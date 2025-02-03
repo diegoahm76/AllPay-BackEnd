@@ -108,3 +108,23 @@ python manage.py migrate
 ```bash
 python manage.py runserver
 ```
+### **Uso**
+Para poder usar las Api debe:
+
+### **Obtener todos los recursos**
+```bash
+curl -X GET http://127.0.0.1:8000/api/recursos/
+```
+
+### **Crear un nuevo recurso**
+```bash
+curl -X POST http://127.0.0.1:8000/api/recursos/ -d '{"nombre": "Ejemplo", "descripcion": "Esto es un ejemplo"}' -H "Content-Type: application/json"
+```
+
+### **Autenticación**
+
+Para obtener un token JWT:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/token/ -d '{"username": "tu_usuario", "password": "tu_contraseña"}' -H "Content-Type: application/json"
+```

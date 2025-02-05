@@ -1179,7 +1179,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             #     return respuesta_bandeja
 
             #FIN CREACION DE BANDEJA DE TAREAS
-            Util.notificacion(serializador,subject,template,absurl=absurl)
+            
+            # Util.notificacion(serializador,subject,template,absurl=absurl)
         
             return Response({'success':True, 'detail':'Se creo la persona natural y el usuario correctamente'},status=status.HTTP_200_OK)
     

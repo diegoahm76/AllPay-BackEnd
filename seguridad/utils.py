@@ -3,7 +3,7 @@ from seguridad.models.transversal_models import Personas
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage
-from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
+# from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
 from backend.settings import EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
@@ -77,12 +77,13 @@ class Util:
             
     @staticmethod
     def validate_dns(email):
-        try: 
-            validation = validate_email(email, check_deliverability=True)
-            validate = validation.email
-            return True
-        except EmailUndeliverableError as e:
-            return False
+        # try: 
+        #     validation = validate_email(email, check_deliverability=True)
+        #     validate = validation.email
+        #     return True
+        # except EmailUndeliverableError as e:
+        #     return False
+        return True
         
     @staticmethod
     def send_sms(phone, sms):

@@ -79,7 +79,6 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserPutSerializer(serializers.ModelSerializer):
     password = serializers.CharField(required=False)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
 
     def validate_password(self, value):
         if not re.search(r'[A-Z]', value):
@@ -97,19 +96,17 @@ class UserPutSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields =['password', 'id_archivo_foto', 'profile_img']
+        fields =['password']
 
 class UserPutAdminSerializer(serializers.ModelSerializer):
     tipo_usuario = serializers.CharField(max_length=1, write_only=True)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     is_active = serializers.BooleanField(required=False)
     is_blocked = serializers.BooleanField(write_only=True)
     justificacion = serializers.CharField(max_length=255, write_only=True, required=False)
-    #sucursal_defecto = serializers.ReadOnlyField(source='sucursal_defecto.id_sucursal_empresa', default=None)
 
     class Meta:
         model = User
-        fields = ['is_active', 'is_blocked', 'tipo_usuario', 'id_archivo_foto', 'profile_img', 'justificacion', 'sucursal_defecto']
+        fields = ['is_active', 'is_blocked', 'tipo_usuario', 'justificacion']
 
 class UsuarioRolesLookSerializers(serializers.ModelSerializer):
     nombre_usuario = serializers.ReadOnlyField(source='id_usuario.nombre_de_usuario', default=None)
@@ -141,7 +138,6 @@ class RolesSerializers(serializers.ModelSerializer):
         fields=['id_rol', 'nombre_rol']
 
 class RegisterSerializer(serializers.ModelSerializer):
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     
     def validate_nombre_de_usuario(self, value):
         # if not value.isalnum():
@@ -160,7 +156,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['persona', 'nombre_de_usuario', 'id_archivo_foto', 'profile_img', 'tipo_usuario', 'id_usuario_creador']
+        fields = ['persona', 'nombre_de_usuario', 'tipo_usuario', 'id_usuario_creador']
 
 class RegisterExternoSerializer(serializers.ModelSerializer):
     password = serializers.CharField(max_length= 68, min_length = 8, write_only=True)
@@ -226,17 +222,13 @@ class LoginSerializer(serializers.ModelSerializer):
     tipo_usuario = serializers.CharField(read_only=True)
     id_persona = serializers.IntegerField(read_only=True)
     tipo_persona = serializers.CharField(read_only=True)
-    id_unidad_organizacional_actual = serializers.IntegerField(read_only=True)
-    nombre_unidad_organizacional = serializers.CharField(read_only=True)
     activated_at = serializers.DateTimeField(read_only=True)
-    id_archivo_foto = serializers.IntegerField(read_only=True)
-    profile_img = serializers.CharField(read_only=True)
     permisos = serializers.DictField(read_only=True)
     representante_legal =serializers.DictField(read_only=True)
     
     class Meta:
         model=Login
-        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona', 'id_unidad_organizacional_actual', 'nombre_unidad_organizacional', 'activated_at', 'id_archivo_foto', 'profile_img', 'permisos', 'representante_legal']
+        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona', 'id_unidad_organizacional_actual', 'activated_at', 'permisos', 'representante_legal']
     
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()
@@ -279,11 +271,7 @@ class LoginSerializer(serializers.ModelSerializer):
             'tipo_usuario': user.tipo_usuario,
             'id_persona': user.persona.id_persona,
             'tipo_persona': user.persona.tipo_persona,
-            'id_unidad_organizacional_actual': user.persona.id_unidad_organizacional_actual.id_unidad_organizacional if user.persona.id_unidad_organizacional_actual else None,
-            'nombre_unidad_organizacional': user.persona.id_unidad_organizacional_actual.nombre if user.persona.id_unidad_organizacional_actual else None,
             'activated_at': user.activated_at,
-            'id_archivo_foto': user.id_archivo_foto.id_archivo_digital if user.id_archivo_foto else None,
-            'profile_img': user.id_archivo_foto.ruta_archivo.url if user.id_archivo_foto else None
         }
  
 class LoginPostSerializers(serializers.ModelSerializer):
@@ -503,9 +491,6 @@ class UsuarioFullSerializer(serializers.ModelSerializer):
     justificacion_ultimo_cambio_activacion = serializers.SerializerMethodField()
     fecha_ultimo_cambio_bloqueo = serializers.SerializerMethodField()
     justificacion_ultimo_cambio_bloqueo = serializers.SerializerMethodField()
-    id_sucursal_empresa = serializers.ReadOnlyField(source='sucursal_defecto.id_sucursal_empresa',default=None)
-    descripcion_sucursal_empresa = serializers.ReadOnlyField(source='sucursal_defecto.descripcion_sucursal',default=None)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     
     #RETORNAR NOMBRE COMPLETO
     def get_nombre_completo(self, obj):
@@ -608,9 +593,7 @@ class UsuarioFullSerializer(serializers.ModelSerializer):
             'id_usuario_creador',
             'primer_nombre_usuario_creador',
             'primer_apellido_usuario_creador',
-            'roles',
-            'id_sucursal_empresa',
-            'descripcion_sucursal_empresa'
+            'roles'
         ]
         model = User
 

@@ -27,13 +27,3 @@ class UsuarioRolesSerializers(serializers.ModelSerializer):
     class Meta:
         model=UsuariosRol
         fields='__all__'
-
-
-        
-        
-        
-        
-        
-        
-        
-        

@@ -52,7 +52,6 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class PersonasSerializer(serializers.ModelSerializer):
-    nombre_unidad_organizacional_actual=serializers.ReadOnlyField(source='id_unidad_organizacional_actual.nombre',default=None)
     tiene_usuario = serializers.SerializerMethodField()
     primer_nombre = serializers.SerializerMethodField()
     segundo_nombre = serializers.SerializerMethodField()
@@ -137,8 +136,6 @@ class PersonaNaturalSerializer(serializers.ModelSerializer):
             'nombre_comercial',
             'direccion_residencia',
             'direccion_residencia_ref',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'municipio_residencia',
             'pais_residencia',
             'direccion_laboral',
@@ -153,7 +150,6 @@ class PersonaNaturalSerializer(serializers.ModelSerializer):
             'fecha_nacimiento',
             'pais_nacimiento',
             'sexo',
-            'estado_civil',
             'acepta_notificacion_sms',
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
@@ -185,8 +181,6 @@ class PersonaJuridicaSerializer(serializers.ModelSerializer):
             'pais_residencia',
             'municipio_residencia',
             'cod_municipio_notificacion_nal',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'telefono_celular_empresa',
             'telefono_empresa_2',
             'telefono_empresa',
@@ -214,11 +208,8 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'telefono_celular',
             'telefono_empresa_2',
             'sexo',
-            'estado_civil',
             'pais_nacimiento',
             'email_empresarial',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'telefono_fijo_residencial',
             'pais_residencia',
             'municipio_residencia',
@@ -253,7 +244,6 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'fecha_nacimiento': {'required': True,'allow_null':False},
             'email': {'required': True,'allow_null':False, 'allow_blank':False},
             'sexo': {'required': True,'allow_null':False},
-            'estado_civil': {'required': True,'allow_null':False},
             'cod_municipio_expedicion_id': {'required': True,'allow_null':False},
             'pais_residencia': {'required': True,'allow_null':False},
             'direccion_residencia': {'required': False,'allow_null':True, 'allow_blank':False},
@@ -273,8 +263,6 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'direccion_residencia',
             'direccion_residencia_ref',
             'direccion_notificacion_referencia',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'municipio_residencia',
             'pais_residencia',
             'direccion_laboral',
@@ -289,7 +277,6 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'fecha_nacimiento',
             'pais_nacimiento',
             'sexo',
-            'estado_civil',
             "cod_municipio_expedicion_id",
             "fecha_ultim_actualiz_diferente_crea",
             "id_persona_ultim_actualiz_diferente_crea"
@@ -299,7 +286,6 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
                 'fecha_nacimiento': {'required': True,'allow_null':False},
                 'email': {'required': True,'allow_null':False, 'allow_blank':False},
                 'sexo': {'required': True,'allow_null':False},
-                'estado_civil': {'required': True,'allow_null':False},
                 'cod_municipio_expedicion_id': {'required': True,'allow_null':False},
                 'pais_residencia': {'required': True,'allow_null':False},
                 'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
@@ -429,8 +415,6 @@ class GetPersonaJuridicaByRepresentanteLegalSerializer(serializers.ModelSerializ
             'pais_residencia',
             'municipio_residencia',
             'cod_municipio_notificacion_nal',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'telefono_celular_empresa',
             'telefono_empresa_2',
             'telefono_empresa',
@@ -459,11 +443,8 @@ class PersonaNaturalPostByUserSerializer(serializers.ModelSerializer):
             'telefono_celular',
             'telefono_empresa_2',
             'sexo',
-            'estado_civil',
             'pais_nacimiento',
             'email_empresarial',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'telefono_fijo_residencial',
             'pais_residencia',
             'municipio_residencia',
@@ -533,7 +514,6 @@ class PersonaNaturalPostByUserSerializer(serializers.ModelSerializer):
 
 class PersonaNaturalUpdateUserPermissionsSerializer(serializers.ModelSerializer):
     telefono_celular = serializers.CharField(max_length=15, min_length=10)
-    ubicacion_georeferenciada = serializers.CharField(max_length=50, min_length=5)
 
     class Meta:
         model = Personas
@@ -542,8 +522,6 @@ class PersonaNaturalUpdateUserPermissionsSerializer(serializers.ModelSerializer)
             'nombre_comercial',
             'direccion_residencia',
             'direccion_residencia_ref',
-            'ubicacion_georeferenciada',
-            'ubicacion_georeferenciada_lon',
             'municipio_residencia',
             'pais_residencia',
             'direccion_laboral',
@@ -559,14 +537,11 @@ class PersonaNaturalUpdateUserPermissionsSerializer(serializers.ModelSerializer)
             'fecha_nacimiento',
             'pais_nacimiento',
             'sexo',
-            'estado_civil',
             'id_cargo',
-            'id_unidad_organizacional_actual',
             'fecha_asignacion_unidad',
             'acepta_notificacion_sms',
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
-            'es_unidad_organizacional_actual'
         ]
 
 # class PersonaJuridicaInternaUpdateSerializer(serializers.ModelSerializer):
@@ -752,7 +727,6 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'cod_naturaleza_empresa',
             'tiene_usuario',
             'tipo_usuario',
-            'id_unidad_organizacional_actual'
         ]
 
 class UsuarioAdminSerializer(serializers.ModelSerializer):

@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from seguridad.models import Auditorias
+from seguridad.models.seguridad_models import Auditorias
 from seguridad.serializers.user_serializers import UserSerializer
 from seguridad.serializers.permisos_serializers import PermisosSerializer, ModulosSerializers
 

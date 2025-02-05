@@ -1,8 +1,8 @@
 from django.db import models
-from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, Group, Permission
 
 from seguridad.models.transversal_models import Personas
-from .managers import CustomUserManager
+from ..managers import CustomUserManager
 from rest_framework_simplejwt.tokens import RefreshToken
 from seguridad.choices.cod_permiso_choices import cod_permiso_CHOICES
 from seguridad.choices.subsistemas_choices import subsistemas_CHOICES
@@ -129,7 +129,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     activated_at = models.DateTimeField(blank=True, null=True, db_column='TzfechaActivacionInicial')
     last_login = models.DateTimeField(blank=True, null=True, db_column='TzfechaUltimoLogin')
     tipo_usuario = models.CharField(max_length=1, default='E', choices=tipo_usuario_CHOICES, db_column='TztipoUsuario')
-    id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='TzId_ArchivoFoto')
+    
+   # id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='TzId_ArchivoFoto')
     
     USERNAME_FIELD = 'nombre_de_usuario'
     REQUIRED_FIELDS = []

@@ -1,6 +1,6 @@
 from django.core import signing
 from urllib.parse import quote_plus, unquote_plus
-from backend.settings.base import FRONTEND_URL
+from backend.settings import FRONTEND_URL
 from django.urls import reverse
 from django.shortcuts import redirect
 from rest_framework.decorators import api_view, permission_classes
@@ -15,8 +15,6 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
-from drf_yasg.utils import swagger_auto_schema
-from drf_yasg import openapi
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
 from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer
@@ -60,7 +58,7 @@ class MyTokenObtainPairView(TokenObtainPairView):
 
 class UpdateUserProfile(generics.UpdateAPIView):
     serializer_class = UserPutSerializer
-    permission_classes = [IsAuthenticated, (PermisoActualizarAdministracionDatosCuentaPropiaUsuarioInterno|PermisoActualizarAdministracionDatosCuentaPropiaUsuarioExterno)]
+    permission_classes = [IsAuthenticated]
 
     def get_object(self):
         return self.request.user
@@ -569,7 +567,7 @@ def updateUserAdmin(request, pk):
 class AsignarRolSuperUsuario(generics.CreateAPIView):
     serializer_class = UsuarioRolesSerializers
     queryset = UsuariosRol.objects.all()
-    permission_classes = [IsAuthenticated, IsAdminUser, PermisoDelegarRolSuperUsuario]
+    permission_classes = [IsAuthenticated, IsAdminUser]
 
     def post(self, request, id_persona):
         user_logeado = request.user.id_usuario
@@ -706,7 +704,7 @@ class UnBlockUserPassword(generics.GenericAPIView):
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
-    permission_classes = [IsAuthenticated, PermisoCrearAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request):
         data = request.data
@@ -925,9 +923,9 @@ class RegisterExternoView(generics.CreateAPIView):
 class Verify(views.APIView):
 
     serializer_class = EmailVerificationSerializer
-    token_param_config = openapi.Parameter('token', in_=openapi.IN_QUERY, description='Description', type=openapi.TYPE_STRING)
+#    token_param_config = openapi.Parameter('token', in_=openapi.IN_QUERY, description='Description', type=openapi.TYPE_STRING)
 
-    @swagger_auto_schema(manual_parameters=[token_param_config])
+    #@swagger_auto_schema(manual_parameters=[token_param_config])
     def get(self, request):
         token = request.GET.get('token')
         redirect_url= request.query_params.get('redirect-url')

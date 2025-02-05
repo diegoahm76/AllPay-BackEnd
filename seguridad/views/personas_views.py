@@ -2,7 +2,7 @@ from urllib.parse import quote_plus
 from rest_framework.exceptions import APIException, ValidationError, NotFound, PermissionDenied
 from datetime import datetime, date
 import copy
-from backend.settings.base import FRONTEND_URL
+from backend.settings import FRONTEND_URL
 
 
 #from seguridad.permissions.permissions_seguridad import PermisoActualizarAutorizacionNotificacionesCuentaPropia
@@ -40,10 +40,6 @@ from seguridad.models.seguridad_models import (
 
 from seguridad.serializers.transversal_serializers import (
     EmpresaSerializer,
-    EstadoCivilSerializer,
-    EstadoCivilPostSerializer,
-    EstadoCivilPutSerializer,
-    GetClaseTerceroSerializers,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
@@ -60,15 +56,12 @@ from seguridad.serializers.transversal_serializers import (
     PersonaNaturalUpdateUserPermissionsSerializer,
     PersonaJuridicaUpdateSerializer,
     PersonaJuridicaUpdateUserPermissionsSerializer,
-    HistoricoEmailsSerializer,
     HistoricoDireccionSerializer,
     GetPersonaJuridicaByRepresentanteLegalSerializer,
     CargosSerializer,
     PersonasFilterSerializer,
-    BusquedaHistoricoCambiosSerializer,
     UpdatePersonasNaturalesSerializer,
     UpdatePersonasJuridicasSerializer,
-    HistoricoNotificacionesSerializer,
     HistoricoRepresentLegalSerializer
 )
 
@@ -1197,7 +1190,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
 
 class AutorizacionNotificacionesPersonas(generics.RetrieveUpdateAPIView):
-    serializer_class = AutorizacionNotificacionesSerializer
+    #serializer_class = AutorizacionNotificacionesSerializer
     queryset = Personas.objects.all()
     permission_classes = [IsAuthenticated]
 

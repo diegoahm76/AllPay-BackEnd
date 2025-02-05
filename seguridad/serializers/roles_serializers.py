@@ -1,6 +1,6 @@
 
 from rest_framework import serializers
-from seguridad.models import Roles,UsuariosRol
+from seguridad.models.seguridad_models import Roles,UsuariosRol
 
 
 class RolesByIdUsuarioSerializer(serializers.ModelSerializer):

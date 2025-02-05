@@ -1,14 +1,14 @@
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from seguridad.models import Roles, UsuariosRol,User, UsuariosRol
+from seguridad.models.seguridad_models import Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
 from seguridad.serializers.roles_serializers import RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
 from seguridad.serializers.user_serializers import UsuarioRolesLookSerializers
 from django.db.models import Q
 from rest_framework.permissions import IsAuthenticated
-from seguridad.permissions.permissions_seguridad import PermisoActualizarRoles,PermisoBorrarRoles,PermisoConsultarRoles,PermisoCrearRoles
+#from seguridad.permissions.permissions_seguridad import PermisoActualizarRoles,PermisoBorrarRoles,PermisoConsultarRoles,PermisoCrearRoles
 from rest_framework.response import Response    
 from rest_framework.generics import ListAPIView, CreateAPIView , RetrieveAPIView, DestroyAPIView, UpdateAPIView, RetrieveUpdateAPIView
 from rest_framework import generics
@@ -41,12 +41,12 @@ class GetUsersByRol(ListAPIView):
 
 class GetRolById(RetrieveAPIView):
     serializer_class=RolesSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarRoles]
+    permission_classes = [IsAuthenticated]
     queryset=Roles.objects.all()   
     
 class GetRolByName(ListAPIView):
     serializer_class=RolesSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarRoles]
+    permission_classes = [IsAuthenticated]
     def get_queryset(self):
         keyword = self.request.query_params.get('keyword')
         queryset = Roles.objects.filter(nombre_rol__icontains = keyword)
@@ -59,14 +59,14 @@ class GetRol(ListAPIView):
     
 class RegisterRol(CreateAPIView):
     serializer_class=RolesSerializer
-    permission_classes = [IsAuthenticated, PermisoCrearRoles]
+    permission_classes = [IsAuthenticated]
     queryset=Roles.objects.all()
 
 #------------------------------------------------> Borrar un rol a un usuario
 class DeleteUserRol(DestroyAPIView):
     serializer_class = UsuarioRolesSerializers
     queryset = UsuariosRol.objects.all()
-    permission_classes = [IsAuthenticated, PermisoActualizarRoles]
+    permission_classes = [IsAuthenticated,]
     
     def delete(self, request, pk):
         try:
@@ -102,7 +102,7 @@ class DeleteUserRol(DestroyAPIView):
 class DeleteRol(generics.RetrieveDestroyAPIView):
     serializer_class = RolesSerializer
     queryset = Roles.objects.all()
-    permission_classes = [IsAuthenticated, PermisoBorrarRoles]
+    permission_classes = [IsAuthenticated,]
 
     def delete(self, request, id_rol):
 
@@ -189,7 +189,7 @@ def registerRol(request):
 
 class UpdateRol(RetrieveUpdateAPIView):
     queryset=Roles.objects.all()
-    permission_classes = [IsAuthenticated, PermisoActualizarRoles]
+    permission_classes = [IsAuthenticated,]
     serializer_class=RolesSerializer
 
     def put(self, request, pk):

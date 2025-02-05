@@ -2,7 +2,7 @@ from seguridad.serializers.roles_serializers import RolesSerializer
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
 from seguridad.choices.subsistemas_choices import subsistemas_CHOICES
-from seguridad.models import (
+from seguridad.models.seguridad_models import (
     Permisos, 
     PermisosModulo, 
     PermisosModuloRol,

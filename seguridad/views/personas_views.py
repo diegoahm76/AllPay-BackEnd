@@ -1063,9 +1063,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
     queryset = Personas.objects.all()
     
     def post(self,request):
-        
         try:
-            
             data = request.data
             fecha_nacimiento_str = data['fecha_nacimiento']
 
@@ -1130,7 +1128,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             dirip = Util.get_client_ip(request)
             auditoria_data = {
                 'id_usuario': serializer_response.pk,
-                "id_modulo" : 9,
+                "id_modulo" : 1,
                 "cod_permiso": "CR",
                 "subsistema": 'TRSV',
                 "dirip": dirip,
@@ -1144,7 +1142,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             valores_creados_detalles = [{"NombreRol": rol.nombre_rol}]
             auditoria_data = {
                 'id_usuario': serializer_response.pk,
-                'id_modulo': 10,
+                'id_modulo': 1,
                 'cod_permiso': 'CR',
                 'subsistema': 'SEGU',
                 'dirip': dirip,
@@ -1160,9 +1158,9 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             # relativeLink= reverse('verify')
             # absurl= 'http://'+ current_site + relativeLink + "?token="+ str(token) + '&redirect-url=' + redirect_url
             
-            subject = "Registro exitoso"
-            template = "verificacion-cuenta.html"
-            absurl = FRONTEND_URL+"#/auth/login"
+            # subject = "Registro exitoso"
+            # template = "verificacion-cuenta.html"
+            # absurl = FRONTEND_URL+"#/auth/login"
 
             #CREACION DE BANDEJA DE ALERTAS
             # crear_bandeja=BandejaAlertaPersonaCreate()

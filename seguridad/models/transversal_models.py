@@ -93,7 +93,7 @@ class Personas(models.Model):
     cod_municipio_expedicion_id = models.ForeignKey('Municipio', related_name='cod_municipio_expedicion_id', on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_MunicipioExpID')
     digito_verificacion = models.CharField(max_length=1, null=True, blank=True, db_column='digitoVerificacion')
     tipo_persona = models.CharField(max_length=1, choices=tipo_persona_CHOICES, db_column='TipoPersona')
-    cod_naturaleza_empresa = models.CharField(max_length=2, choices=cod_naturaleza_empresa_CHOICES, null=True, blank=True, db_column='T010codNaturalezaEmpresa')
+    cod_naturaleza_empresa = models.CharField(max_length=2, choices=cod_naturaleza_empresa_CHOICES, null=True, blank=True, db_column='codNaturalezaEmpresa')
     primer_nombre = models.CharField(max_length=50, null=True, blank=True, db_column='primerNombre')
     segundo_nombre = models.CharField(max_length=50, null=True, blank=True, db_column='segundoNombre')
     primer_apellido = models.CharField(max_length=50, null=True, blank=True, db_column='primerApellido')

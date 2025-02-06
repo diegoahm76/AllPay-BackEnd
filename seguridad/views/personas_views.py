@@ -773,7 +773,7 @@ class GetPersonasByFilters(generics.ListAPIView):
         filter = {}
         
         for key,value in request.query_params.items():
-            if key in ['tipo_documento','numero_documento','primer_nombre','primer_apellido','razon_social','nombre_comercial', 'tipo_persona']:
+            if key in ['numero_documento','primer_nombre','primer_apellido','razon_social','nombre_comercial']:
                 if key in ['primer_nombre','primer_apellido','razon_social','nombre_comercial']:
                     if value != "":
                         filter[key+'__icontains']=  value

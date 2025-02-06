@@ -768,42 +768,42 @@ class RegisterView(generics.CreateAPIView):
 
         user_serializer=serializer.save()
         
-        if file:
-            archivo_digital_class = ArchivosDgitalesCreate()
-            file_size = archivo_digital_class.obtener_tamano_archivo(file)
+        # if file:
+        #     archivo_digital_class = ArchivosDgitalesCreate()
+        #     file_size = archivo_digital_class.obtener_tamano_archivo(file)
             
-            nombre = file.name
-            nombre_sin_extension, extension = os.path.splitext(nombre)
-            extension_sin_punto = extension[1:] if extension.startswith('.') else extension
+        #     nombre = file.name
+        #     nombre_sin_extension, extension = os.path.splitext(nombre)
+        #     extension_sin_punto = extension[1:] if extension.startswith('.') else extension
             
-            if extension_sin_punto.lower() not in ['jpg', 'jpeg', 'png']:
-                raise ValidationError('La extensión del archivo no es válida')
+        #     if extension_sin_punto.lower() not in ['jpg', 'jpeg', 'png']:
+        #         raise ValidationError('La extensión del archivo no es válida')
             
-            if file_size > 50:
-                raise ValidationError('El tamaño del archivo excede el límite permitido de 50kb')
+        #     if file_size > 50:
+        #         raise ValidationError('El tamaño del archivo excede el límite permitido de 50kb')
             
-            # CASO 1
+        #     # CASO 1
                 
-            # CREAR ARCHIVO EN T238
-            ruta = os.path.join("home", "BIA", "Otros", "FotosPerfil")
+        #     # CREAR ARCHIVO EN T238
+        #     ruta = os.path.join("home", "BIA", "Otros", "FotosPerfil")
 
-            current_date = datetime.now().date()
-            formatted_date = current_date.strftime('%d%m%Y')
-            nombre_archivo = f"Pf-{user_serializer.id_usuario:008d}-{formatted_date}"
-            file.name = nombre_archivo+'.'+extension_sin_punto
+        #     current_date = datetime.now().date()
+        #     formatted_date = current_date.strftime('%d%m%Y')
+        #     nombre_archivo = f"Pf-{user_serializer.id_usuario:008d}-{formatted_date}"
+        #     file.name = nombre_archivo+'.'+extension_sin_punto
 
-            # Crea el archivo digital y obtiene su ID
-            data_archivo = {
-                'es_Doc_elec_archivo': False,
-                'ruta': ruta,
-                'md5_hash': nombre_archivo,
-                'nombre_cifrado': False
-            }
+        #     # Crea el archivo digital y obtiene su ID
+        #     data_archivo = {
+        #         'es_Doc_elec_archivo': False,
+        #         'ruta': ruta,
+        #         'md5_hash': nombre_archivo,
+        #         'nombre_cifrado': False
+        #     }
             
-            respuesta = archivo_digital_class.crear_archivo(data_archivo, file)
-            archivo_digital = ArchivosDigitales.objects.filter(id_archivo_digital=respuesta.data.get('data').get('id_archivo_digital')).first()
-            user_serializer.id_archivo_foto = archivo_digital
-            user_serializer.save()
+        #     respuesta = archivo_digital_class.crear_archivo(data_archivo, file)
+        #     archivo_digital = ArchivosDigitales.objects.filter(id_archivo_digital=respuesta.data.get('data').get('id_archivo_digital')).first()
+        #     user_serializer.id_archivo_foto = archivo_digital
+        #     user_serializer.save()
 
         for rol in roles:
             UsuariosRol.objects.create(
@@ -820,12 +820,12 @@ class RegisterView(generics.CreateAPIView):
         relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
         redirect_url= request.data.get('redirect_url','')
         redirect_url=quote_plus(redirect_url)
-        absurl='http://'+ current_site + relativeLink + '?redirect-url='+ redirect_url
+        # absurl='http://'+ current_site + relativeLink + '?redirect-url='+ redirect_url
         
-        subject = "Verifica tu usuario"
-        template = "activación-de-usuario.html"
+        # subject = "Verifica tu usuario"
+        # template = "activación-de-usuario.html"
 
-        Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
+        # Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
         
         return Response({'success':True, 'detail':'Usuario creado exitosamente, se ha enviado un correo a ' + persona.email + ', con la información para la activación del usuario en el sistema', 'data': serializer.data}, status=status.HTTP_201_CREATED)
 

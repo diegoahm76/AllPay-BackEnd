@@ -122,7 +122,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=False, db_column='activo')
     is_superuser = models.BooleanField(default=False, db_column='superUser')  #Añadido por Juan
     is_blocked = models.BooleanField(default=False, db_column='bloqueado')
-    creado_por_portal = models.BooleanField(default=False, db_column='TzcreadoPorPortal')
+    creado_por_portal = models.BooleanField(default=False, db_column='creadoPorPortal')
     id_usuario_creador = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True ,db_column="Id_UsuarioCreador")
     created_at = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     activated_at = models.DateTimeField(blank=True, null=True, db_column='fechaActivacionInicial')

@@ -226,17 +226,13 @@ class LoginSerializer(serializers.ModelSerializer):
     tipo_usuario = serializers.CharField(read_only=True)
     id_persona = serializers.IntegerField(read_only=True)
     tipo_persona = serializers.CharField(read_only=True)
-    id_unidad_organizacional_actual = serializers.IntegerField(read_only=True)
-    nombre_unidad_organizacional = serializers.CharField(read_only=True)
     activated_at = serializers.DateTimeField(read_only=True)
-    id_archivo_foto = serializers.IntegerField(read_only=True)
-    profile_img = serializers.CharField(read_only=True)
     permisos = serializers.DictField(read_only=True)
     representante_legal =serializers.DictField(read_only=True)
     
     class Meta:
         model=Login
-        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona', 'id_unidad_organizacional_actual', 'nombre_unidad_organizacional', 'activated_at', 'id_archivo_foto', 'profile_img', 'permisos', 'representante_legal']
+        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona',  'activated_at', 'permisos', 'representante_legal']
     
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()
@@ -266,6 +262,7 @@ class LoginSerializer(serializers.ModelSerializer):
         else:
             nombre = user.persona.razon_social
 
+
         return {
             'email': user.persona.email,
             'telefono_celular': user.persona.telefono_celular,
@@ -279,11 +276,7 @@ class LoginSerializer(serializers.ModelSerializer):
             'tipo_usuario': user.tipo_usuario,
             'id_persona': user.persona.id_persona,
             'tipo_persona': user.persona.tipo_persona,
-            'id_unidad_organizacional_actual': user.persona.id_unidad_organizacional_actual.id_unidad_organizacional if user.persona.id_unidad_organizacional_actual else None,
-            'nombre_unidad_organizacional': user.persona.id_unidad_organizacional_actual.nombre if user.persona.id_unidad_organizacional_actual else None,
             'activated_at': user.activated_at,
-            'id_archivo_foto': user.id_archivo_foto.id_archivo_digital if user.id_archivo_foto else None,
-            'profile_img': user.id_archivo_foto.ruta_archivo.url if user.id_archivo_foto else None
         }
  
 class LoginPostSerializers(serializers.ModelSerializer):

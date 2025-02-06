@@ -1035,9 +1035,6 @@ class LoginApiView(generics.CreateAPIView):
         device = Util.get_client_device(request)
         if user:
             if user.is_active:
-                logins = Login.objects.filter(id_usuario=user.id_usuario)
-                if user.tipo_usuario == 'I' and logins.count() == 0:
-                    raise PermissionDenied('El usuario tiene que realizar el cambio de contraseña')
                 roles = UsuariosRol.objects.filter(id_usuario=user.id_usuario).values()
                 rol_id_list = [rol['id_rol_id'] for rol in roles]
                 permisos_list = []
@@ -1047,7 +1044,6 @@ class LoginApiView(generics.CreateAPIView):
                
                 try:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).last()
-                    
                     serializer = self.serializer_class(data=data)
                     serializer.is_valid(raise_exception=True)
 
@@ -1055,46 +1051,31 @@ class LoginApiView(generics.CreateAPIView):
                         id_usuario = user,
                         dirip = str(ip),
                         dispositivo_conexion = device,
-                        cod_tipo_usuario = user.tipo_usuario
                     )
-
                     LoginPostSerializers(login, many=False)
 
                     if login_error:
                         login_error.contador = 0
                         login_error.save()
-                    
                     # REPRESENTANTE LEGAL
                     representante_legal=Personas.objects.filter(representante_legal=user.persona.id_persona)
                     representante_legal_list=RepresentanteLegalGetSerializer(representante_legal, many=True)
                     representante_legal_list=representante_legal_list.data
                     
-                    # APODERADOS
-                    apoderados=ApoderadoPersona.objects.filter(persona_apoderada=user.persona.id_persona)
-                    apoderados_list=ApoderadoPersonaGetSerializer(apoderados, many=True)
-                    apoderados_list=apoderados_list.data
                     
                     # DEFINIR SI UN USUARIO SI O SI DEBE TENER UN PERMISO O NO
                     permisos_list = permisos_list[0] if permisos_list else []
-                    
                     serializer_data = serializer.data
 
-                    #TAMAÑO MAXIMO DE ARCHIVOS
-                    #FormatosTiposMedioGetSerializer
-                    maximo_archivo = FormatosTiposMedio.objects.filter(control_tamagno_max__isnull=False)
-                    
-                    data_archivos = FormatosTiposMedioGetSerializer(maximo_archivo, many=True)
-                    
-                    user_info={'userinfo':serializer_data,'permisos':permisos_list,'representante_legal':representante_legal_list, 'apoderados':apoderados_list,'tamagno_archivos':data_archivos.data}
+                   
+                    user_info={'userinfo':serializer_data,'permisos':permisos_list,'representante_legal':representante_legal_list}
                     sms = "Bia Cormacarena te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
-                    
-                    if user.persona.telefono_celular:
-                        Util.send_sms(user.persona.telefono_celular, sms)
-                    else:
-                        subject = "Login exitoso"
-                        template = "notificacion-login.html"
-                        Util.notificacion(user.persona,subject,template,nombre_de_usuario=user.nombre_de_usuario)
-                    
+                    # if user.persona.telefono_celular:
+                    #     Util.send_sms(user.persona.telefono_celular, sms)
+                    # else:
+                    #     subject = "Login exitoso"
+                    #     template = "notificacion-login.html"
+                    #     Util.notificacion(user.persona,subject,template,nombre_de_usuario=user.nombre_de_usuario)
                     return Response({'userinfo':user_info}, status=status.HTTP_200_OK)
                 except:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).first()

@@ -258,6 +258,7 @@ class LoginSerializer(serializers.ModelSerializer):
         else:
             nombre = user.persona.razon_social
 
+
         return {
             'email': user.persona.email,
             'telefono_celular': user.persona.telefono_celular,

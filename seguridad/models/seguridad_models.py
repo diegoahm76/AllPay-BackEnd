@@ -1,5 +1,5 @@
 from django.db import models
-from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, Group, Permission
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 
 from seguridad.models.transversal_models import Personas
 from ..managers import CustomUserManager
@@ -128,7 +128,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     activated_at = models.DateTimeField(blank=True, null=True, db_column='fechaActivacionInicial')
     tipo_usuario = models.CharField(max_length=1, default='E', choices=tipo_usuario_CHOICES, db_column='tipoUsuario')
     
-   # id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='TzId_ArchivoFoto')
+   # id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_ArchivoFoto')
     
     USERNAME_FIELD = 'nombre_de_usuario'
     REQUIRED_FIELDS = []
@@ -226,7 +226,6 @@ class Auditorias(models.Model):
     dirip = models.GenericIPAddressField(db_column='dirIp')
     descripcion = models.TextField(db_column='descripcion')
     valores_actualizados = models.TextField(null=True, blank=True, db_column='valoresActualizados')
-    valores_anteriores = models.TextField(null=True, blank=True, db_column='valoresAnteriores') # agregado por Juan Vicente
 
     def __str__(self):
         return str(self.descripcion) 
@@ -243,7 +242,7 @@ class HistoricoActivacion(models.Model):
     cod_operacion = models.ForeignKey(OperacionesSobreUsuario, on_delete=models.CASCADE, db_column='Cod_Operacion')
     fecha_operacion = models.DateTimeField(auto_now=True, db_column='fechaOperacion')
     justificacion = models.CharField(db_column='justificacion', max_length=255)
-    usuario_operador = models.ForeignKey(User, related_name='usuarioOperador', on_delete=models.CASCADE, db_column='Id_UsuarioOperador')
+    usuario_operador = models.ForeignKey(User, related_name='usuarioOperador', on_delete=models.CASCADE, db_column='Id_UsuarioOperador')  #Añadido por Juan
 
     def __str__(self):
         return str(self.cod_operacion)

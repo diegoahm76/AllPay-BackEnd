@@ -222,21 +222,21 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         serializador = persona_serializada.save()
         
         # auditoria actualizar persona
-        usuario = request.user.id_usuario
-        direccion=Util.get_client_ip(request)
-        descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
-        valores_actualizados = {'current': persona, 'previous': previous_persona}
+        # usuario = request.user.id_usuario
+        # direccion=Util.get_client_ip(request)
+        # descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
+        # valores_actualizados = {'current': persona, 'previous': previous_persona}
 
-        auditoria_data = {
-            "id_usuario" : usuario,
-            "id_modulo" : 1,
-            "cod_permiso": "AC",
-            "subsistema": 'TRSV',
-            "dirip": direccion,
-            "descripcion": descripcion, 
-            "valores_actualizados": valores_actualizados
-        }
-        Util.save_auditoria(auditoria_data)
+        # auditoria_data = {
+        #     "id_usuario" : usuario,
+        #     "id_modulo" : 1,
+        #     "cod_permiso": "AC",
+        #     "subsistema": 'TRSV',
+        #     "dirip": direccion,
+        #     "descripcion": descripcion, 
+        #     "valores_actualizados": valores_actualizados
+        # }
+        # Util.save_auditoria(auditoria_data)
     
         return Response({'success':True, 'detail':'Persona actualizada correctamente', 'data': persona_serializada.data}, status=status.HTTP_201_CREATED)
     
@@ -296,21 +296,21 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
                 persona_actualizada.save()
             
             # AUDITORIA ACTUALIZAR PERSONA
-            descripcion = {"TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "PrimerNombre": str(persona_actualizada.primer_nombre), "PrimerApellido": str(persona_actualizada.primer_apellido)}
-            direccion=Util.get_client_ip(request)
+            # descripcion = {"TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "PrimerNombre": str(persona_actualizada.primer_nombre), "PrimerApellido": str(persona_actualizada.primer_apellido)}
+            # direccion=Util.get_client_ip(request)
 
-            auditoria_data = {
-                'id_usuario': request.user.id_usuario,
-                "id_modulo" : 1,
-                "cod_permiso": "AC",
-                "subsistema": 'SEGU',
-                "dirip": direccion,
-                "descripcion": descripcion,
-                "valores_actualizados_maestro": {'previous':persona_previous, 'current':persona},
-                "valores_creados_detalles": validaciones_cargo['valores_creados_detalles'],
-                "valores_eliminados_detalles": validaciones_cargo['valores_eliminados_detalles']
-            }
-            Util.save_auditoria_maestro_detalle(auditoria_data)
+            # auditoria_data = {
+            #     'id_usuario': request.user.id_usuario,
+            #     "id_modulo" : 1,
+            #     "cod_permiso": "AC",
+            #     "subsistema": 'SEGU',
+            #     "dirip": direccion,
+            #     "descripcion": descripcion,
+            #     "valores_actualizados_maestro": {'previous':persona_previous, 'current':persona},
+            #     "valores_creados_detalles": validaciones_cargo['valores_creados_detalles'],
+            #     "valores_eliminados_detalles": validaciones_cargo['valores_eliminados_detalles']
+            # }
+            # Util.save_auditoria_maestro_detalle(auditoria_data)
         
             return Response({'success':True, 'detail':'Se actualizó la persona correctamente','data':persona_serializada.data},status=status.HTTP_200_OK)
         
@@ -564,21 +564,21 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         serializador = persona_serializada.save()
         
         # auditoria actualizar persona
-        usuario = request.user.id_usuario
-        direccion=Util.get_client_ip(request)
-        descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
-        valores_actualizados = {'current': persona, 'previous': previous_persona}
+        # usuario = request.user.id_usuario
+        # direccion=Util.get_client_ip(request)
+        # descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
+        # valores_actualizados = {'current': persona, 'previous': previous_persona}
 
-        auditoria_data = {
-            "id_usuario" : usuario,
-            "id_modulo" : 1,
-            "cod_permiso": "AC",
-            "subsistema": 'TRSV',
-            "dirip": direccion,
-            "descripcion": descripcion, 
-            "valores_actualizados": valores_actualizados
-        }
-        Util.save_auditoria(auditoria_data)
+        # auditoria_data = {
+        #     "id_usuario" : usuario,
+        #     "id_modulo" : 1,
+        #     "cod_permiso": "AC",
+        #     "subsistema": 'TRSV',
+        #     "dirip": direccion,
+        #     "descripcion": descripcion, 
+        #     "valores_actualizados": valores_actualizados
+        # }
+        # Util.save_auditoria(auditoria_data)
         
         return Response({'success':True, 'detail':'Persona actualizada correctamente', 'data': persona_serializada.data}, status=status.HTTP_201_CREATED)
 

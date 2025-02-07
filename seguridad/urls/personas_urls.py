@@ -4,6 +4,9 @@ from seguridad.views import personas_views as views
 
 urlpatterns = [
 
+    # Geograficos
+    path('departamento/get-list/', views.GetDepartamento.as_view(), name="departamento-get"),
+    path('municipio/get-list/<str:pk>/', views.GetMunicipio.as_view(), name="municipio-get-codDepartamento"),
 
     # Tipo Documento 
     path('tipos-documento/get-list/', views.GetTipoDocumento.as_view(), name="tipo-documento-get"),
@@ -34,7 +37,7 @@ urlpatterns = [
     # - Actualizaciones
     path('persona-natural/self/update/', views.UpdatePersonaNaturalByself.as_view(), name='persona-natural-update-by-self'),
     path('persona-juridica/self/update/', views.UpdatePersonaJuridicaBySelf.as_view(), name='persona-juridica-update-by-self'),
-    path('update-personas-naturales-restringidos/<str:id_persona>/', views.ActualizarPersonasNatCamposRestringidosView.as_view(), name='update-nat-restringido'),    
+    path('update-personas-naturales-restringidos/<str:id_persona>/', views.ActualizarPersonasNatCamposRestringidosView.as_view(), name='update-nat-restringido'),
     path('update-personas-juridicas-restringidos/<str:id_persona>/', views.ActualizarPersonasJurCamposRestringidosView.as_view(), name='update-jur-restringido'),
     
 

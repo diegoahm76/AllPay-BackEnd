@@ -30,6 +30,8 @@ from seguridad.models.transversal_models import (
     TipoDocumento,
     HistoricoDireccion,
     HistoricoRepresentLegales,
+    Departamento,
+    Municipio
 )
 from seguridad.models.transversal_models import Personas
 from seguridad.models.seguridad_models import (
@@ -62,7 +64,9 @@ from seguridad.serializers.transversal_serializers import (
     PersonasFilterSerializer,
     UpdatePersonasNaturalesSerializer,
     UpdatePersonasJuridicasSerializer,
-    HistoricoRepresentLegalSerializer
+    HistoricoRepresentLegalSerializer,
+    DepartamentosSerializer,
+    MunicipiosSerializer
 )
 
 from rest_framework.views import APIView
@@ -70,17 +74,37 @@ from django.conf import settings
 import jwt
 
 
-# Views for Tipo Documento
+# Views for Departamento
 
+class GetDepartamento(generics.ListAPIView):
+    serializer_class = DepartamentosSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Departamento.objects.all()
+
+
+# View municipio por su departamento
+class GetMunicipio(generics.GenericAPIView):
+    serializer_class = MunicipiosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        municipios = Municipio.objects.filter(cod_departamento=pk)
+        if municipios:
+            serializer = self.serializer_class(municipios, many=True)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        else:
+            return Response([], status=status.HTTP_200_OK)
+
+# Views for Tipo Documento
 
 class GetTipoDocumento(generics.ListAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated] # PermisoConsultarTipoDocumento]
     queryset = TipoDocumento.objects.all()
 
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
+    permission_classes = [IsAuthenticated] # PermisoConsultarTipoDocumento]
     queryset = TipoDocumento.objects.all()
 
 

@@ -288,17 +288,27 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'sexo',
             "cod_municipio_expedicion_id",
             "fecha_ultim_actualiz_diferente_crea",
-            "id_persona_ultim_actualiz_diferente_crea"
+            "id_persona_ultim_actualiz_diferente_crea",
+            "primer_nombre",
+            "segundo_nombre",
+            "primer_apellido",
+            "segundo_apellido"
         ]
             
         extra_kwargs = {
-                'fecha_nacimiento': {'required': True,'allow_null':False},
-                'email': {'required': True,'allow_null':False, 'allow_blank':False},
-                'sexo': {'required': True,'allow_null':False},
-                'cod_municipio_expedicion_id': {'required': True,'allow_null':False},
-                'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
-                'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
-                'direccion_residencia': {'required': True,'allow_null':False, 'allow_blank':False},
+            'primer_nombre': {'required': True, 'allow_null':False, 'allow_blank':False},
+            'segundo_nombre': {'required': False,'allow_null':False},
+            'primer_apellido': {'required': True,'allow_null':False, 'allow_blank':False},
+            'segundo_apellido': {'required': True,'allow_null':False, 'allow_blank':False},
+            'nombre_comercial': {'required': True,'allow_null':False, 'allow_blank':False},
+            'telefono_celular': {'required': True,'allow_null':False, 'allow_blank':False},
+            'fecha_nacimiento': {'required': True,'allow_null':False},
+            'email': {'required': True,'allow_null':False, 'allow_blank':False},
+            'sexo': {'required': True,'allow_null':False},
+            'cod_municipio_expedicion_id': {'required': True,'allow_null':False},
+            'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
+            'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
+            'direccion_residencia': {'required': True,'allow_null':False, 'allow_blank':False},
             }
         
 class PersonaNaturalUpdateAdminSerializer(PersonaNaturalUpdateSerializer):
@@ -380,6 +390,8 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'direccion_notificacion_referencia',
             'cod_municipio_notificacion_nal',
             'email',
+            'nombre_comercial',
+            'razon_social',
             'email_empresarial',
             'telefono_empresa',
             'telefono_celular_empresa',
@@ -391,8 +403,13 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             "id_persona_ultim_actualiz_diferente_crea",
             "fecha_cambio_representante_legal"
         ]
-        
+
         extra_kwargs = {
+            'nombre_comercial': {'required': True, 'allow_null':False, 'allow_blank':False},
+            'razon_social': {'required': True,'allow_null':False, 'allow_blank':False},
+            'telefono_empresa': {'required': True,'allow_null':False, 'allow_blank':False},
+            'telefono_celular_empresa': {'required': False,'allow_null':True, 'allow_blank':True},
+            'telefono_empresa_2': {'required': False,'allow_null':True, 'allow_blank':True},
             'representante_legal': {'required': True,'allow_null':False},
             'email': {'required': True},'allow_null':False, 'allow_blank':False,
             'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},

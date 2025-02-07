@@ -14,6 +14,8 @@ import re, requests
 from django.template.loader import render_to_string
 import os
 from email.mime.application import MIMEApplication
+from django.db import models  # Importa el módulo models
+
 class Util:
 
     @staticmethod
@@ -172,55 +174,17 @@ class Util:
             permiso = Permisos.objects.get(cod_permiso = data.get('cod_permiso'))
             data_descripcion = data.get('descripcion')
             data_actualizados = data.get('valores_actualizados')
-            descripcion = None
-            
-            if data_descripcion:
-                descripcion = ''
-                for field, value in data_descripcion.items():
-                    descripcion += '' if not descripcion else '|'
-                    descripcion += field + ":" + str(value)
-                    
-                descripcion += '.'
-                
-            valores_actualizados = None
-            
             if data_actualizados:
-                valores_actualizados = ""
-                
-                data_previous = data_actualizados.get('previous')
-                data_current = data_actualizados.get('current')
-                
-                if data_previous.__dict__.get("_state"):
-                    del data_previous.__dict__["_state"]
-                if data_previous.__dict__.get("_django_version"):
-                    del data_previous.__dict__["_django_version"]
-                
-                for field, value in data_previous.__dict__.items():
-                    new_value = getattr(data_current,field)
-                    
-                    # ABREVIATURAS
-                    abrv = next((item for item in fields_abrv_LIST if item["field"] == field), None)
-                    if abrv:
-                        field = abrv['abrv']
-                    
-                    if value != new_value:
-                        valores_actualizados += '' if not valores_actualizados else '|'
-                        valores_actualizados += field + ":" + str(value) + " con " + str(new_value)
-                
-                if not valores_actualizados:
-                    valores_actualizados = None
-                else:
-                    valores_actualizados += '.'
-                    auditoria_user = Auditorias.objects.create(
-                        id_usuario = usuario,
-                        id_modulo = modulo,
-                        id_cod_permiso_accion = permiso,
-                        subsistema = data.get('subsistema'),
-                        dirip = data.get('dirip'),
-                        descripcion = descripcion,
-                        valores_actualizados = valores_actualizados
-                    )
-                    auditoria_user.save()
+                auditoria_user = Auditorias.objects.create(
+                    id_usuario = usuario,
+                    id_modulo = modulo,
+                    id_cod_permiso_accion = permiso,
+                    subsistema = data.get('subsistema'),
+                    dirip = data.get('dirip'),
+                    descripcion = data_descripcion,
+                    valores_actualizados = data_actualizados
+                )
+                auditoria_user.save()
             else:
                 auditoria_user = Auditorias.objects.create(
                     id_usuario = usuario,
@@ -228,8 +192,8 @@ class Util:
                     id_cod_permiso_accion = permiso,
                     subsistema = data.get('subsistema'),
                     dirip = data.get('dirip'),
-                    descripcion = descripcion,
-                    valores_actualizados = valores_actualizados
+                    descripcion = data_descripcion,
+                    valores_actualizados = data_actualizados
                 )
                 auditoria_user.save()
         
@@ -556,4 +520,15 @@ class Util:
     #     # Util.save_auditoria_maestro_detalle(auditoria_data)    
         
     #     return {'success':True,'actualizado':actualizado, 'valores_creados_detalles':valores_creados_detalles, 'valores_eliminados_detalles':valores_eliminados_detalles}
-        
+
+def convertir_valores_a_string(data):
+    if isinstance(data, dict):
+            return {k: convertir_valores_a_string(v) for k, v in data.items()}
+    elif isinstance(data, (list, tuple)):
+            return [convertir_valores_a_string(i) for i in data]
+    elif isinstance(data, models.Model):
+        return data.pk  # Acceder al valor de la clave primaria
+    elif isinstance(data, (date, datetime)):
+        return data.strftime('%Y-%m-%d')
+    else:
+        return data

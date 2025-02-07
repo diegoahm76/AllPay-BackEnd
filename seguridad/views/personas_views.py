@@ -31,9 +31,10 @@ from seguridad.models.transversal_models import (
     HistoricoDireccion,
     HistoricoRepresentLegales,
     Departamento,
-    Municipio
+    Municipio,
+    Personas,
+    Paises
 )
-from seguridad.models.transversal_models import Personas
 from seguridad.models.seguridad_models import (
     User,
     UsuariosRol,
@@ -66,7 +67,8 @@ from seguridad.serializers.transversal_serializers import (
     UpdatePersonasJuridicasSerializer,
     HistoricoRepresentLegalSerializer,
     DepartamentosSerializer,
-    MunicipiosSerializer
+    MunicipiosSerializer,
+    PaisesSerializer
 )
 
 from rest_framework.views import APIView
@@ -74,8 +76,14 @@ from django.conf import settings
 import jwt
 
 
-# Views for Departamento
+# Views for Paises
+class GetPaises(generics.ListAPIView):
+    serializer_class = PaisesSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Paises.objects.all()
 
+
+# Views for Departamento
 class GetDepartamento(generics.ListAPIView):
     serializer_class = DepartamentosSerializer
     permission_classes = [IsAuthenticated]
@@ -95,8 +103,8 @@ class GetMunicipio(generics.GenericAPIView):
         else:
             return Response([], status=status.HTTP_200_OK)
 
-# Views for Tipo Documento
 
+# Views for Tipo Documento
 class GetTipoDocumento(generics.ListAPIView):
     serializer_class = TipoDocumentoSerializer
     queryset = TipoDocumento.objects.all()
@@ -276,7 +284,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         persona = self.queryset.all().filter(id_persona = id_persona).first()
         
         if persona:
-            persona_previous = copy.copy(persona)
+            # persona_previous = copy.copy(persona)
             if persona.direccion_notificaciones != None:
                 if data["direccion_notificaciones"] == None:
                     raise PermissionDenied('No se puede dejar en blanco debido a que ya había una dirección de notificación')
@@ -306,18 +314,19 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             if not validaciones_persona['success']:
                 return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
             
-            validaciones_cargo = Util.actualizacion_clase_tercero_admin(persona,request)
+            # validaciones_cargo = Util.actualizacion_clase_tercero_admin(persona,request)
             
-            if not validaciones_cargo['success']:
-                return Response({'success':validaciones_cargo['success'], 'detail':validaciones_cargo['detail']}, status=validaciones_cargo['status'])       
+            # if not validaciones_cargo['success']:
+            #     return Response({'success':validaciones_cargo['success'], 'detail':validaciones_cargo['detail']}, status=validaciones_cargo['status'])       
         
             persona_actualizada = persona_serializada.save()
             
-            if validaciones_cargo['actualizado'] == True and not cambio:
-
-                persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
-                persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
-                persona_actualizada.save()
+            # if validaciones_cargo['actualizado'] == True and not cambio:
+                # Esto es un bloque de codigo las 3 lineas siguiente
+            persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
+            persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
+            persona_actualizada.save()
+            # Aqui termina el bloque de codigo del if
             
             # AUDITORIA ACTUALIZAR PERSONA
             # descripcion = {"TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "PrimerNombre": str(persona_actualizada.primer_nombre), "PrimerApellido": str(persona_actualizada.primer_apellido)}
@@ -350,7 +359,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         persona_logueada = request.user.persona.id_persona
         data = request.data
         persona = self.queryset.all().filter(id_persona = id_persona).first()
-        print("PERSONA",persona.cod_naturaleza_empresa)
+
         if persona:
             
             if persona.tipo_persona != "J":
@@ -379,7 +388,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
                 else:
                     fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
                     fecha_ahora = date.today()
-                    if fecha_formateada > fecha_ahora or fecha_formateada <= persona.fecha_inicio_cargo_rep_legal:
+
+                    if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
                         raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
 
             else:
@@ -404,18 +414,17 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             if not validaciones_persona['success']:
                 return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
             
-            validaciones_cargo=Util.actualizacion_clase_tercero_admin(persona,request)
+            # validaciones_cargo=Util.actualizacion_clase_tercero_admin(persona,request)
             
-            if not validaciones_cargo['success']:
-                return Response({'success':validaciones_cargo['success'], 'detail':validaciones_cargo['detail']}, status=validaciones_cargo['status'])       
+            # if not validaciones_cargo['success']:
+            #     return Response({'success':validaciones_cargo['success'], 'detail':validaciones_cargo['detail']}, status=validaciones_cargo['status'])       
         
             persona_actualizada= persona_serializada.save()
             
-            if validaciones_cargo['actualizado'] == True and not cambio:
-                print("ENTRÓ")
-                persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
-                persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
-                persona_actualizada.save()
+            # if validaciones_cargo['actualizado'] == True and not cambio:
+            persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
+            persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
+            persona_actualizada.save()
             
             return Response({'success':True, 'detail':'Se actualizó la persona correctamente','data':persona_serializada.data},status=status.HTTP_200_OK)
         
@@ -445,17 +454,17 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
 
         
         # AUDITORIA CREAR PERSONA
-        descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
-        direccion=Util.get_client_ip(request)
+        # descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
+        # direccion=Util.get_client_ip(request)
 
-        auditoria_data = {
-            "id_modulo" : 9,
-            "cod_permiso": "CR",
-            "subsistema": 'TRSV',
-            "dirip": direccion,
-            "descripcion": descripcion, 
-        }
-        Util.save_auditoria(auditoria_data)
+        # auditoria_data = {
+        #     "id_modulo" : 1,
+        #     "cod_permiso": "CR",
+        #     "subsistema": 'TRSV',
+        #     "dirip": direccion,
+        #     "descripcion": descripcion, 
+        # }
+        # Util.save_auditoria(auditoria_data)
         #CREACION DE BANDEJA DE ALERTAS
         #crear_bandeja=BandejaAlertaPersonaCreate()
 
@@ -475,11 +484,11 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        
+
         persona = request.data
         
         persona_logueada = request.user.persona.id_persona
-        persona['id_persona_crea'] = persona_logueada 
+        persona['id_persona_crea'] = persona_logueada
         
         serializer = self.serializer_class(data=persona)
         serializer.is_valid(raise_exception=True)
@@ -492,8 +501,8 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
         serializador = serializer.save()
     
         # AUDITORIA CREAR PERSONA
-        descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
-        direccion=Util.get_client_ip(request)
+        # descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
+        # direccion=Util.get_client_ip(request)
 
         # auditoria_data = {
         #     "id_modulo" : 1,
@@ -517,7 +526,7 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
         # if respuesta_bandeja.status_code != status.HTTP_201_CREATED:
         #     return respuesta_bandeja
 
-        return Response({'success':True, 'detail':'Se creo la persona jurídica correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Se creo la persona natural correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
 
 
 
@@ -560,7 +569,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             else:
                 fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
                 fecha_ahora = date.today()
-                if fecha_formateada > fecha_ahora or fecha_formateada <= persona.fecha_inicio_cargo_rep_legal:
+                
+                if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
                     raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
 
         else:
@@ -979,12 +989,15 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         
         if not validaciones_persona['success']:
             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
-      
+
         #CREACION DE USUARIO PARA LA PERSONA JURIDICA
         
         redirect_url=request.data.get('redirect_url','')
         redirect_url=quote_plus(redirect_url)
-        
+
+        if not request.data.get('nombre_de_usuario'):
+            return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
+
         if " " in data['nombre_de_usuario']:
             raise PermissionDenied('No puede contener espacios en el nombre de usuario')
         
@@ -1000,6 +1013,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         
         serializer = self.serializer_class_usuario(data=data)
         serializer.is_valid(raise_exception=True)
+        if not data['nombre_de_usuario']:
+            return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
         nombre_de_usuario = str(serializer.validated_data.get('nombre_de_usuario', '')).lower()
         serializer_response = serializer.save()
         
@@ -1117,6 +1132,9 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             
             redirect_url=request.data.get('redirect_url','')
             redirect_url=quote_plus(redirect_url)
+
+            if not request.data.get('nombre_de_usuario'):
+                return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
             
             if " " in data['nombre_de_usuario']:
                 raise PermissionDenied('No puede contener espacios en el nombre de usuario')
@@ -1132,8 +1150,10 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             
             serializer = self.serializer_class_usuario(data=data)
             serializer.is_valid(raise_exception=True)
-            
+
             nombre_de_usuario = str(serializer.validated_data.get('nombre_de_usuario', '')).lower()
+
+
             
             serializer_response = serializer.save()
             serializer_response.id_usuario_creador = serializer_response

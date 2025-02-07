@@ -14,8 +14,14 @@ from seguridad.models.transversal_models import (
     HistoricoRepresentLegales,
     Personas,
     Departamento,
-    Municipio
+    Municipio,
+    Paises
 )
+
+class PaisesSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Paises
+        fields = '__all__'
 
 
 class DepartamentosSerializer(serializers.ModelSerializer):
@@ -27,11 +33,6 @@ class MunicipiosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Municipio
         fields = '__all__'
-        extra_kwargs = {
-            'cod_departamento': {'required': True},
-            'cod_municipio': {'required': True},
-            'nombre': {'required': True}
-        }
 
 class TipoDocumentoSerializer(serializers.ModelSerializer):
     class Meta:

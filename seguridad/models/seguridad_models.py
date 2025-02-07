@@ -120,7 +120,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
     password = models.CharField(db_column='contrasegna', max_length=255)
     is_active = models.BooleanField(default=False, db_column='activo')
-    is_superuser = models.BooleanField(default=False, db_column='superUser')  #Añadido por Juan
+    is_superuser = models.BooleanField(default=False, db_column='superUser')
+    is_staff = models.BooleanField(default=False, db_column='staff')
     is_blocked = models.BooleanField(default=False, db_column='bloqueado')
     creado_por_portal = models.BooleanField(default=False, db_column='creadoPorPortal')
     id_usuario_creador = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True ,db_column="Id_UsuarioCreador")

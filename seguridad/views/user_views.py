@@ -704,11 +704,10 @@ class UnBlockUserPassword(generics.GenericAPIView):
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
-    permission_classes = [IsAuthenticated]
+    # permission_classes = [IsAuthenticated]
 
     def post(self, request):
         data = request.data
-        data._mutable = True
         usuario_logueado = request.user.id_usuario
         persona = Personas.objects.filter(id_persona=data['persona']).first()
         
@@ -723,7 +722,6 @@ class RegisterView(generics.CreateAPIView):
         #VALIDACION DE USUARIO EXISTENTE A LA PERSONA
         usuario = persona.user_set.exclude(id_usuario=1).first()
 
-        print("usuario",usuario)
         if usuario:
             if usuario.is_active:
                 raise PermissionDenied('La persona ya posee un usuario en el sistema')
@@ -745,7 +743,10 @@ class RegisterView(generics.CreateAPIView):
         
         valores_creados_detalles = []
         # ASIGNACIÓN DE ROLES
-        roles_por_asignar = data.getlist("roles")
+        if not request.data.get('roles'):
+            return Response({'success': False, 'detail': 'Debe asignar minimo un rol'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        roles_por_asignar = data["roles"]
         
         if not roles_por_asignar:
             raise ValidationError('Debe enviar mínimo un rol para asignar al usuario')
@@ -814,12 +815,12 @@ class RegisterView(generics.CreateAPIView):
             valores_creados_detalles.append(descripcion)
 
 
-        uidb64 =signing.dumps({'user':str(user_serializer.id_usuario)})
-        token = PasswordResetTokenGenerator().make_token(user_serializer)
-        current_site=get_current_site(request=request).domain
-        relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
-        redirect_url= request.data.get('redirect_url','')
-        redirect_url=quote_plus(redirect_url)
+        # uidb64 =signing.dumps({'user':str(user_serializer.id_usuario)})
+        # token = PasswordResetTokenGenerator().make_token(user_serializer)
+        # current_site=get_current_site(request=request).domain
+        # relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
+        # redirect_url= request.data.get('redirect_url','')
+        # redirect_url=quote_plus(redirect_url)
         # absurl='http://'+ current_site + relativeLink + '?redirect-url='+ redirect_url
         
         # subject = "Verifica tu usuario"
@@ -995,24 +996,23 @@ class LoginListApiViews(generics.ListAPIView):
     queryset = Login.objects.all()
 
 class DeactivateUsers(generics.ListAPIView):
-    serializer_class=LoginSerializers
-    queryset = User.objects.all()
+    serializer_class= LoginSerializers
     permission_classes = [IsAuthenticated, IsAdminUser]
-    
+
     def post(self, request, id_persona):
-        usuario = self.queryset.all().filter(persona__id_persona = id_persona).first()
+        usuario = User.objects.filter(persona__id_persona = id_persona).first()
         sesiones = Session.objects.all()
-        
+
         if usuario:
             for sesion in sesiones:
                 if sesion.get_decoded().get('_auth_user_id') == usuario.id_usuario:
                     sesion.delete()
             usuario.is_active = False
             usuario.save()
-            
-            return Response({'success':True, 'detail':'Se eliminó la sesión del usuario elegido'}, status=status.HTTP_200_OK)
+
+            return Response({'success':True, 'detail':'Se eliminó la sesión y se desactivo el usuario'}, status=status.HTTP_200_OK)
         else:
-            raise ValidationError('No se encontró el usuario para la persona ingresada')
+            raise ValidationError({'success':False, 'detail':'No se encontró el usuario para la persona ingresada'})
 
 #__________________LoginErroneo
 

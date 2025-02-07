@@ -61,7 +61,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get__id(self, obj):
         return obj.id_usuario
-
+    
     def get_isAdmin(self, obj):
         return obj.is_staff
 

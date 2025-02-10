@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta,date
-from seguridad.models.transversal_models import Personas
+import secrets
+from seguridad.models.transversal_models import Personas, Verificacion_2FA
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage
@@ -484,75 +485,6 @@ class Util:
                 if value != valor_previous:
                     return True
         return False
-    
-    # def actualizacion_clase_tercero_admin(instance,request):
         
-    #     data = request.data
-        
-    #     clase_tercero_personas = ClasesTerceroPersona.objects.filter(id_persona=instance.id_persona)
-        
-    #     #LISTA DE ID DE LAS CLASES TERCERO QUE TIENE LA PERSONA  EN LA BASE DE DATOS
-    #     lista_clase_tecero_bd = [clase_tercero.id_clase_tercero.id_clase_tercero for clase_tercero in clase_tercero_personas]
-        
-    #     #LISTA DE ID DE LAS CLASES TERCERO QUE TIENE LA PERSONA EN EL JSON
-    #     lista_id_clase_tercero_json = data['datos_clasificacion_persona']
-        
-    #     valores_creados_detalles=[]
-    #     valores_eliminados_detalles = []
-        
-    #     actualizado = False
-        
-    #     #COMPARACION DE DOS LISTAS
-    #     if set(lista_clase_tecero_bd) != set(lista_id_clase_tercero_json):
-        
-    #         actualizado = True
-    #         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
-    #         data['id_persona_ultim_actualiz_diferente_crea'] = request.user.persona.id_persona
-            
-    #         # VALIDAR EXISTENCIA CLASES TERCERO
-            
-    #         clases_tercero = ClasesTercero.objects.filter(id_clase_tercero__in = lista_id_clase_tercero_json)
-    #         if len(set(lista_id_clase_tercero_json)) != len(clases_tercero):
-    #             return {'success':False, 'detail':'Debe validar que todas las clases tercero elegidas existan','status':status.HTTP_400_BAD_REQUEST}
-            
-    #         #CREACION DE DE REGISTRO DE LA TABLA INTERMEDIA, CLASES TERCERO PERSONA.
-    #         for clase in clases_tercero:
-
-    #             if clase.id_clase_tercero not in lista_clase_tecero_bd:
-    
-    #                 ClasesTerceroPersona.objects.create(
-    #                 id_persona = instance,
-    #                 id_clase_tercero = clase
-    #                 )
-                    
-    #                 descripcion={'nombre':clase.nombre}
-    #                 valores_creados_detalles.append(descripcion)
-                    
-    #         #BORRAR CLASES TERCERO
-    #         for clase_tercero in lista_clase_tecero_bd:
                 
-    #             if clase_tercero not in lista_id_clase_tercero_json:
-                    
-    #                 clase_tercero_persona_borrar = clase_tercero_personas.filter(id_persona =instance.id_persona,id_clase_tercero = clase_tercero ).first()
-                    
-    #                 diccionario = {'nombre':clase_tercero_persona_borrar.id_clase_tercero.nombre}
-    #                 valores_eliminados_detalles.append(diccionario)
-    #                 clase_tercero_persona_borrar.delete()
-                        
-    #     # #AUDITORIA DEL SERVICIO DE ACTUALIZADO PARA DETALLES  
-    #     # descripcion = {"TipodeDocumentoID": instance.tipo_documento, "NumeroDocumentoID": instance.numero_documento}
-    #     # direccion=Util.get_client_ip(request)
-    #     # auditoria_data = {
-    #     #     "id_usuario" : request.user.id_usuario,
-    #     #     "id_modulo" : 1,
-    #     #     "cod_permiso": "AC",
-    #     #     "subsistema": 'SEGU',
-    #     #     "dirip": direccion,
-    #     #     "descripcion": descripcion,
-    #     #     "valores_creados_detalles":valores_creados_detalles,
-    #     #     "valores_eliminados_detalles":valores_eliminados_detalles
-    #     # }
-    #     # Util.save_auditoria_maestro_detalle(auditoria_data)    
-        
-    #     return {'success':True,'actualizado':actualizado, 'valores_creados_detalles':valores_creados_detalles, 'valores_eliminados_detalles':valores_eliminados_detalles}
         

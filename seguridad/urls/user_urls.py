@@ -45,5 +45,12 @@ urlpatterns = [
     path('historico-activacion/<str:id_usuario_afectado>/', views.BusquedaHistoricoActivacion.as_view(),name='historico-activacion'),
     path('usuario/interno-a-externo/<str:id_usuario>/', views.UsuarioInternoAExterno.as_view(), name='usuario-interno-a-externo'),
 
-    
+
+
+    #Segundo Factor de Autenticación
+    path('segundo-facto-autenticacion/get/', views.SegundoFactorAutenticacionGet.as_view(), name='segundo-facto-autenticacion-get'),
+    path('segundo-facto-autenticacion/usuario/get/', views.SegundoFAPersonaGet.as_view(), name='segundo-facto-autenticacion-usuario-get'),
+    path('segundo-facto-autenticacion/usuario/create/', views.SegundoFAPersonaPost.as_view(), name='segundo-facto-autenticacion-usuario-create'),
+    path('segundo-facto-autenticacion/usuario/delete/<str:pk>/', views.SegundoFAPersonaDelete.as_view(), name='segundo-facto-autenticacion-usuario-delete'),
+
 ]

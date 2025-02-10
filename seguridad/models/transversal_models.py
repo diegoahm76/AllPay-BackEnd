@@ -3,6 +3,7 @@ from django.db import models
 from seguridad.choices.tipo_persona_choices import tipo_persona_CHOICES
 from seguridad.choices.cod_naturaleza_empresa_choices import cod_naturaleza_empresa_CHOICES
 from seguridad.choices.tipo_direccion_choices import tipo_direccion_CHOICES
+from seguridad.choices.cod_tipo_2FA_choices import cod_tipo_2FA_CHOICES
 
 
 class Paises(models.Model):
@@ -178,3 +179,70 @@ class HistoricoRepresentLegales(models.Model):
         db_table = 'HistoricoRepLegales'
         verbose_name = 'Histórico de representante legal'
         verbose_name_plural = 'Histórico de representantes legales'
+
+    
+class HistoricoAutorizacionNotificaciones(models.Model):
+    id_historico_autorizacion = models.AutoField(primary_key=True, editable=False, db_column='IdHistoAutorizaNoti')
+    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
+    email_notificacion = models.EmailField(max_length=100, db_column='emailDeNotificacion')
+    telefono_celular = models.CharField(max_length=15, db_column='telDeNotificacion')
+    acepta_notificacion_email = models.BooleanField(default=False, db_column='aceptaNotificacionEMail')
+    acepta_notificacion_sms = models.BooleanField(default=False, db_column='aceptaNotificacionSMS')
+    fecha_autorizacion = models.DateTimeField(auto_now_add=True, db_column='fechaAutorizacion')
+    
+    def __str__(self):
+        return str(self.id_historico_autorizacion)
+    
+    class Meta:
+        db_table = 'HistoricoAutorizaNoti'
+        verbose_name = 'Histórico de autorización de notificaciones'
+        verbose_name_plural = 'Histórico de autorizaciones de notificaciones'
+
+
+class SegundoFactorAutenticacion(models.Model):
+    id_2fa = models.AutoField(primary_key=True, editable=False, db_column='Id2FA')
+    tipo_2fa = models.CharField(max_length=6, choices=cod_tipo_2FA_CHOICES, db_column='codTipo2FA')
+    descripcion = models.CharField(max_length=500, db_column='descripcion')
+    fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
+    
+    def __str__(self):
+        return str(self.id_2fa)
+    
+    class Meta:
+        db_table = '2FA'
+        verbose_name = '2FA'
+        verbose_name_plural = '2FA'
+
+
+class SegundoFAPersona(models.Model):
+    id_2fa_persona = models.AutoField(primary_key=True, editable=False, db_column='Id2FAPersona')
+    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
+    id_2fa = models.ForeignKey(SegundoFactorAutenticacion, on_delete=models.CASCADE, db_column='Id_2FA')
+    email_verificacion = models.EmailField(max_length=100, null=True, blank=True, db_column='emailVerificacion')
+    tel_verificacion = models.CharField(max_length=15, null=True, blank=True, db_column='telVerificacion')
+    
+    def __str__(self):
+        return str(self.id_2fa_persona)
+    
+    class Meta:
+        db_table = '2FAPersona'
+        verbose_name = '2FA de persona'
+        verbose_name_plural = '2FA de personas'
+        unique_together = ['id_persona', 'id_2fa']
+
+
+
+class Verificacion_2FA(models.Model):
+    id_verificacion_2fa = models.AutoField(primary_key=True, editable=False, db_column='IdVerificacion_2FA')
+    id_2fa_persona = models.ForeignKey(SegundoFAPersona, on_delete=models.CASCADE, db_column='Id_2FAPersona')
+    codigo_verificacion = models.CharField(max_length=6, db_column='codigoVerificacion')
+    verificacion_exitosa = models.BooleanField(default=False, db_column='verificacionExitosa')
+    fecha_verificacion = models.DateTimeField(auto_now_add=True, db_column='fechaVerificacion')
+    
+    def __str__(self):
+        return str(self.id_verificacion_2fa)
+    
+    class Meta:
+        db_table = 'Verificacion_2FA'
+        verbose_name = 'Verificación 2FA'
+        verbose_name_plural = 'Verificaciones 2FA'

@@ -8,6 +8,8 @@ from seguridad.models.seguridad_models import (
 )
 from seguridad.models.transversal_models import (
     Departamento,
+    SegundoFAPersona,
+    SegundoFactorAutenticacion,
     TipoDocumento,
     Cargos,
     HistoricoDireccion,
@@ -929,3 +931,21 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
             'segundo_apellido',
             'nombre_completo'
         ]
+
+
+class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='get_tipo_2fa_display', default=None)
+    class Meta:
+        model = SegundoFactorAutenticacion
+        fields = '__all__'
+
+
+class SegundoFAPersonaSerializer(serializers.ModelSerializer):
+    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
+    descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
+
+    class Meta:
+        model = SegundoFAPersona
+        fields = '__all__'
+        

@@ -202,23 +202,23 @@ class PersonaJuridicaSerializer(serializers.ModelSerializer):
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
             'tiene_usuario'
-        ]          
-        
+        ]
+
 #CREACION DE PERSONA NATURAL
-class PersonaNaturalPostSerializer(serializers.ModelSerializer):  
+class PersonaNaturalPostSerializer(serializers.ModelSerializer):
     class Meta:
         model = Personas
         fields = [
-            'tipo_persona', 
-            'tipo_documento', 
-            'numero_documento', 
-            'nombre_comercial', 
-            'primer_nombre', 
-            'segundo_nombre', 
-            'primer_apellido', 
-            'segundo_apellido', 
-            'fecha_nacimiento', 
-            'email', 
+            'tipo_persona',
+            'tipo_documento',
+            'numero_documento',
+            'nombre_comercial',
+            'primer_nombre',
+            'segundo_nombre',
+            'primer_apellido',
+            'segundo_apellido',
+            'fecha_nacimiento',
+            'email',
             'telefono_celular',
             'telefono_empresa_2',
             'sexo',
@@ -237,9 +237,11 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'acepta_tratamiento_datos',
             "cod_municipio_expedicion_id",
             "id_persona_crea",
-        
+            "id_cargo",
+            "fecha_inicio_cargo_actual",
+            'fecha_a_finalizar_cargo_actual'
         ]
-        
+
         validators = [
             UniqueTogetherValidator(
                 queryset = Personas.objects.all(),
@@ -248,6 +250,9 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             )
         ]
         extra_kwargs = {
+            'fecha_a_finalizar_cargo_actual': {'required': False},
+            'fecha_inicio_cargo_actual': {'required': False},
+            'id_cargo': {'required': False,'allow_null':False},
             'tipo_persona': {'required': True,'allow_null':False, 'allow_blank':False},
             'tipo_documento': {'required': True,'allow_null':False},
             'numero_documento': {'required': True,'allow_null':False, 'allow_blank':False},
@@ -264,12 +269,15 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'acepta_notificacion_email': {'required': True,'allow_null':False},
             'acepta_tratamiento_datos': {'required': True,'allow_null':False},
         }
-        
+
 #ACTUALIZACION PERSONA NATURAL
 class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Personas
         fields = [
+            'fecha_a_finalizar_cargo_actual',
+            'fecha_inicio_cargo_actual',
+            'id_cargo',
             'nombre_comercial',
             'direccion_residencia',
             'direccion_notificacion_referencia',
@@ -294,8 +302,11 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             "primer_apellido",
             "segundo_apellido"
         ]
-            
+
         extra_kwargs = {
+            'fecha_a_finalizar_cargo_actual': {'required': False},
+            'fecha_inicio_cargo_actual': {'required': False},
+            'id_cargo': {'required': False,'allow_null':False},
             'primer_nombre': {'required': True, 'allow_null':False, 'allow_blank':False},
             'segundo_nombre': {'required': False,'allow_null':False},
             'primer_apellido': {'required': True,'allow_null':False, 'allow_blank':False},
@@ -310,7 +321,7 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
             'direccion_residencia': {'required': True,'allow_null':False, 'allow_blank':False},
             }
-        
+
 class PersonaNaturalUpdateAdminSerializer(PersonaNaturalUpdateSerializer):
     
     class Meta:

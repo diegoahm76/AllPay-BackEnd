@@ -1,3 +1,4 @@
+import secrets
 from django.core import signing
 from urllib.parse import quote_plus, unquote_plus
 from backend.settings import FRONTEND_URL
@@ -17,7 +18,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
-from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer
+from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, SegundoFAPersonaSerializer
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -39,7 +40,7 @@ from django.http import HttpResponsePermanentRedirect
 from django.contrib.sessions.models import Session
 from rest_framework.exceptions import NotFound,ValidationError, PermissionDenied
 
-from seguridad.models.transversal_models import Personas
+from seguridad.models.transversal_models import Personas, SegundoFAPersona, SegundoFactorAutenticacion, Verificacion_2FA
 
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -1067,6 +1068,7 @@ class LoginApiView(generics.CreateAPIView):
                     permisos_list = permisos_list[0] if permisos_list else []
                     serializer_data = serializer.data
 
+
                    
                     user_info={'userinfo':serializer_data,'permisos':permisos_list,'representante_legal':representante_legal_list}
                     sms = "Bia Cormacarena te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
@@ -1167,6 +1169,7 @@ class RequestPasswordResetEmail(generics.CreateAPIView):
             uidb64 =signing.dumps({'user':str(usuario.id_usuario)})
             print(uidb64)
             token = PasswordResetTokenGenerator().make_token(usuario)
+            print(token)
             current_site=get_current_site(request=request).domain
             relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
             redirect_url= request.data.get('redirect_url','')
@@ -1174,46 +1177,14 @@ class RequestPasswordResetEmail(generics.CreateAPIView):
             absurl='http://'+ current_site + relativeLink 
 
             data_email = None
-            sms = None
-            nro_telefono = None
-            
-            if usuario.persona.tipo_persona == "N":
-                template = 'recuperar-contraseña.html'
-                subject = 'Actualiza tu contraseña'
+            template = 'recuperar-contraseña.html'
+            subject = 'Actualiza tu contraseña'
 
-                short_url = Util.get_short_url(request, absurl+'?redirect-url='+redirect_url)
-                sms = subject + ' ' + short_url
-                
-                nro_telefono = usuario.persona.telefono_celular
-            else:
-                template = 'recuperar-contraseña.html'
-                subject = 'Actualiza tu contraseña'
             
-                short_url = Util.get_short_url(request, absurl+'?redirect-url='+redirect_url)
-                sms = subject + ' ' + short_url
-                
-                nro_telefono = usuario.persona.telefono_celular_empresa
-            
-            if usuario.persona.email and not nro_telefono:
-                Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)
-            else:
-                if not data.get('tipo_envio') or data.get('tipo_envio') == '':
-
-                    data_persona = {
-                        'email': usuario.persona.email,
-                        'sms': nro_telefono
-                    }   
-                    
-                    return Response({'success':True, 'detail':'Selecciona uno de los medios para la recuperación de contraseña', 'data':data_persona},status=status.HTTP_200_OK)
-                else:
-                    if data.get('tipo_envio') == 'email':
-                        Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)
-                    elif data.get('tipo_envio') == 'sms':
-                        Util.send_sms(nro_telefono, sms)
-                    else:
-                        raise ValidationError('Debe elegir un tipo de envío valido')
-                    
-            return Response({'success':True, 'detail':'Se ha enviado correctamente la notificación de la recuperación de contraseña'},status=status.HTTP_200_OK)
+            if usuario.persona.email:
+                Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)           
+                return Response({'success':True, 'detail':'Se ha enviado correctamente la notificación de la recuperación de contraseña'},status=status.HTTP_200_OK)
+            return Response({'success':False, 'detail':'No se ha podido enviar la notificación de la recuperación de contraseña'},status=status.HTTP_400_BAD_REQUEST)
         else:
             raise NotFound('No se encontró ningún usuario por el nombre de usuario ingresado')
 
@@ -1507,3 +1478,135 @@ class RecuperarNombreDeUsuario(generics.UpdateAPIView):
             else:
                 raise NotFound('No existe usuario') 
         raise NotFound('No existe usuario')
+    
+
+class SegundoFactorAutenticacionGet(generics.ListAPIView):
+    serializer_class = SegundoFactorAutenticacionSerielizer
+    
+    def get(self, request):
+        segundo_factor = SegundoFactorAutenticacion.objects.all()
+        
+        if not segundo_factor:
+            raise NotFound('No se encontró el segundo factor de autenticación')
+        
+        serializador = self.serializer_class(segundo_factor, many=True)
+        return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
+    
+
+
+
+class SegundoFAPersonaGet(generics.RetrieveAPIView):
+    serializer_class = SegundoFAPersonaSerializer
+    
+    def get(self, request):
+        segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona).first()
+        
+        if not segundo_factor:
+            raise NotFound('No se encontró el segundo factor de autenticación')
+        
+        serializador = self.serializer_class(segundo_factor, many=True)
+        return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
+    
+
+class SegundoFAPersonaPost(generics.CreateAPIView):
+    serializer_class = SegundoFAPersonaSerializer
+    
+    def post(self, request):
+        data = request.data
+        data['id_persona'] = request.user.persona.id_persona
+        print(data)
+        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+
+        if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
+            raise ValidationError('Debe ingresar un correo electrónico')
+        
+        if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
+            raise ValidationError('Debe ingresar un número de teléfono celular')
+
+        
+        serializador = self.serializer_class(data=data)
+        serializador.is_valid(raise_exception=True)
+        serializador.save()
+        
+        return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
+    
+
+class SegundoFAPersonaDelete(generics.DestroyAPIView):
+    serializer_class = SegundoFAPersonaSerializer
+    
+    def delete(self, request, pk):
+        segundo_factor = SegundoFAPersona.objects.filter(id_2fa_persona=pk).first()
+        
+        if not segundo_factor:
+            raise NotFound('No se encontró el segundo factor de autenticación')
+        
+        segundo_factor.delete()
+        
+        return Response({'success':True, 'detail':'Se eliminó el segundo factor de autenticación'}, status=status.HTTP_200_OK)
+    
+
+class CrearCodigoVerificacion(generics.CreateAPIView):
+    
+    def post(self, request, pk):
+        persona = request.user.persona
+
+        verification_code = secrets.randbelow(10**6)
+        verification_code_str = f'{verification_code:06}'
+        
+        doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=pk).first()
+        
+        if doble_verificacion:
+            segundos = (datetime.now() - doble_verificacion.fecha_verificacion).total_seconds()
+            if segundos < 60:
+                raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
+            doble_verificacion.codigo_verificacion = verification_code_str
+            doble_verificacion.verificacion_exitosa = datetime.now()
+            doble_verificacion.save()
+        else:
+            Verificacion_2FA.objects.create(
+                codigo_verificacion=verification_code_str,
+                verificacion_exitosa=datetime.now()
+            )
+        
+        # ENVIAR SMS Y/O EMAIL
+        
+        if persona.telefono_celular:
+            sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
+            Util.send_sms(persona.telefono_celular, sms)
+        
+        if persona.email:
+            subject = "Código de Verificación - "
+            template = "codigo-verificacion-firma.html"
+            Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
+        
+        return Response({'success':True, 'detail':'Se ha realizado el envío del código de verificación'}, status=status.HTTP_200_OK)
+    
+
+class VerificarCodigoVerificacion(generics.UpdateAPIView):
+    
+    def update(self, request):
+        codigo = request.data.get('codigo')
+        id_verificacion_2fa = request.data.get('id_verificacion_2fa')
+        
+        if not codigo:
+            raise ValidationError('Debe enviar el código')
+        
+        persona = request.user
+        current_time = datetime.now()
+        
+        
+        doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=id_verificacion_2fa).first()
+        if not doble_verificacion:
+            raise ValidationError('No se encuentra un código de verificación asociado a este usuario')
+        
+        minutos = (current_time - doble_verificacion.verificacion_exitosa).total_seconds() / 60.0
+        if minutos > 5:
+            raise ValidationError('El código ingresado ha expirado')
+        else:
+            if doble_verificacion.codigo_verificacion != codigo:
+                raise ValidationError('El código es inválido. Intente nuevamente')
+            else:
+                doble_verificacion.verificacion_exitosa = True
+                doble_verificacion.save()
+
+        return Response({'success':True, 'detail':'El código es válido'}, status=status.HTTP_200_OK)

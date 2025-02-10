@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta,date
-from seguridad.models.transversal_models import Personas
+import secrets
+from seguridad.models.transversal_models import Personas, Verificacion_2FA
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage

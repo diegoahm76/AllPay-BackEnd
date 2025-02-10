@@ -7,8 +7,8 @@ from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.tokens import RefreshToken
 from seguridad.models.seguridad_models import OperacionesSobreUsuario, User, UsuariosRol, HistoricoActivacion,Login,LoginErroneo,PermisosModuloRol
-from seguridad.models.transversal_models import Personas
-from seguridad.serializers.transversal_serializers import PersonasSerializer
+from seguridad.models.transversal_models import Personas, SegundoFAPersona
+from seguridad.serializers.transversal_serializers import PersonasSerializer, SegundoFAPersonaSerializer
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 import re
 from seguridad.utils import Util
@@ -225,10 +225,11 @@ class LoginSerializer(serializers.ModelSerializer):
     activated_at = serializers.DateTimeField(read_only=True)
     permisos = serializers.DictField(read_only=True)
     representante_legal =serializers.DictField(read_only=True)
+    persona_2fa = serializers.ListField(read_only=True)
     
     class Meta:
         model=Login
-        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona', 'activated_at', 'permisos', 'representante_legal']
+        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona',  'activated_at', 'persona_2fa', 'permisos', 'representante_legal']
     
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()
@@ -258,6 +259,17 @@ class LoginSerializer(serializers.ModelSerializer):
         else:
             nombre = user.persona.razon_social
 
+        data_2fa = None
+        print("pase")
+        print(user)
+        print(user.tiene_2FA)
+        if user.tiene_2FA:
+            print("Entre")
+            persona_2fa = SegundoFAPersona.objects.filter(id_persona=user.persona.id_persona)
+            persona_2fa_serializer = SegundoFAPersonaSerializer(persona_2fa, many=True)
+            data_2fa = persona_2fa_serializer.data
+            print("aqui falle")
+
 
         return {
             'email': user.persona.email,
@@ -273,6 +285,7 @@ class LoginSerializer(serializers.ModelSerializer):
             'id_persona': user.persona.id_persona,
             'tipo_persona': user.persona.tipo_persona,
             'activated_at': user.activated_at,
+            'persona_2fa': data_2fa,
         }
  
 class LoginPostSerializers(serializers.ModelSerializer):
@@ -399,18 +412,6 @@ class SetNewPasswordUnblockUserSerializer(serializers.Serializer):
             user.set_password(password)
             user.is_blocked = False
             user.save()
-            logins = Login.objects.filter(id_usuario=user)
-            if user.tipo_usuario == 'I' and logins.count() == 0:
-                request = self.context['request']
-                ip = Util.get_client_ip(request)
-                device = Util.get_client_device(request)
-
-                login = Login.objects.create(
-                    id_usuario = user,
-                    dirip = str(ip),
-                    dispositivo_conexion = device,
-                    cod_tipo_usuario = user.tipo_usuario
-                )
             
             cod_operacion_instance = OperacionesSobreUsuario.objects.filter(cod_operacion='D').first()
             

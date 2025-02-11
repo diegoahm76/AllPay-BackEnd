@@ -4,6 +4,9 @@ from seguridad.views import personas_views as views
 
 urlpatterns = [
 
+    # Sexo
+    path('sexo/get-list/', views.GetSexo.as_view(), name="sexo-get"),
+
     # Geograficos
     path('paises/get-list/', views.GetPaises.as_view(), name="paises-get"),
     path('departamento/get-list/', views.GetDepartamento.as_view(), name="departamento-get"),
@@ -45,7 +48,7 @@ urlpatterns = [
     path('update-persona-juridica-admin-personas/<str:id_persona>/', views.UpdatePersonaJuridicaAdminPersonas.as_view(), name='update-personal-juridica-admin-personas'),
 
     # Historico Direcciones
-    path('historico-direccion/<int:id_persona>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
+    path('historico-direccion/<int:pk>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
 
     # Historico Representante Legal
     path('historico-representante-legal/<int:id_persona_empresa>/', views.HistoricoRepresentLegalView.as_view(), name="historico-representante"),

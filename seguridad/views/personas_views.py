@@ -3,7 +3,7 @@ from rest_framework.exceptions import ValidationError, NotFound, PermissionDenie
 from datetime import datetime, date
 import copy
 from backend.settings import FRONTEND_URL
-from seguridad.utils import convertir_valores_a_string
+from seguridad.utils import convertir_valores_a_string, historico_direcciones_validacion
 
 
 #from seguridad.permissions.permissions_seguridad import PermisoActualizarAutorizacionNotificacionesCuentaPropia
@@ -33,7 +33,8 @@ from seguridad.models.transversal_models import (
     Departamento,
     Municipio,
     Personas,
-    Paises
+    Paises,
+    Sexo
 )
 from seguridad.models.seguridad_models import (
     User,
@@ -60,26 +61,55 @@ from seguridad.serializers.transversal_serializers import (
     HistoricoRepresentLegalSerializer,
     DepartamentosSerializer,
     MunicipiosSerializer,
-    PaisesSerializer
+    PaisesSerializer,
+    SexoSerializer
 )
 
-from rest_framework.views import APIView
 from django.conf import settings
 import jwt
 
 
+# Views for Sexo
+class GetSexo(generics.GenericAPIView):
+    serializer_class = SexoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        sexo = Sexo.objects.all()
+        if sexo:
+            serializer = self.serializer_class(sexo, many=True)
+            return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success':False, 'detail':'No se encontraron datos', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+
+
 # Views for Paises
-class GetPaises(generics.ListAPIView):
+class GetPaises(generics.GenericAPIView):
     serializer_class = PaisesSerializer
     permission_classes = [IsAuthenticated]
-    queryset = Paises.objects.all()
+
+    def get(self, request):
+        pais = Paises.objects.all()
+        if pais:
+            serializer = self.serializer_class(pais, many=True)
+            return Response({'success':True, 'detail':'Se encontraron los siguientes paises', 'data': serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success':False, 'detail':'No se encontraron paises', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+
 
 
 # Views for Departamento
-class GetDepartamento(generics.ListAPIView):
+class GetDepartamento(generics.GenericAPIView):
     serializer_class = DepartamentosSerializer
     permission_classes = [IsAuthenticated]
-    queryset = Departamento.objects.all()
+
+    def get(self, request):
+        departamentos = Departamento.objects.all()
+        if departamentos:
+            serializer = self.serializer_class(departamentos, many=True)
+            return Response({'success':True, 'detail':'Se encontraron los siguientes departamentos', 'data': serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success':False, 'detail':'No se encontraron departamentos', 'data': []}, status=status.HTTP_404_NOT_FOUND)
 
 
 # View municipio por su departamento
@@ -88,13 +118,15 @@ class GetMunicipio(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        municipios = Municipio.objects.filter(cod_departamento=pk)
-        if municipios:
-            serializer = self.serializer_class(municipios, many=True)
-            return Response(serializer.data, status=status.HTTP_200_OK)
+        if pk:
+            municipios = Municipio.objects.filter(cod_departamento=pk)
+            if municipios:
+                serializer = self.serializer_class(municipios, many=True)
+                return Response({'success':True, 'detail':'Se encontraron los siguientes municipios', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontraron municipios a la busqueda asociada', 'data': []}, status=status.HTTP_404_NOT_FOUND)
         else:
-            return Response([], status=status.HTTP_200_OK)
-
+            raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
 
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
@@ -106,13 +138,23 @@ class GetTipoDocumento(generics.GenericAPIView):
             serializer = self.serializer_class(tipoDocumento, many=True)
             return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de documentos', 'data': serializer.data}, status=status.HTTP_200_OK)
         else:
-            return Response({'success':True, 'detail':'No se encontraron tipos de documentos', 'data': []}, status=status.HTTP_200_OK)
+            return Response({'success':False, 'detail':'No se encontraron tipos de documentos', 'data': []}, status=status.HTTP_404_NOT_FOUND)
 
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
     permission_classes = [IsAuthenticated] # PermisoConsultarTipoDocumento]
-    queryset = TipoDocumento.objects.all()
+
+    def get(self, request, pk):
+        if pk:
+            tipo_documentos = TipoDocumento.objects.filter(cod_tipo_documento=pk)
+            if tipo_documentos:
+                serializer = self.serializer_class(tipo_documentos, many=True)
+                return Response({'success':True, 'detail':'Se encontro el siguiente dato', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontró ningún tipo de documento con estos parámetros', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('No se envio el id del tipo de documento')
 
 
 class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
@@ -137,7 +179,15 @@ class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
 class RegisterTipoDocumento(generics.CreateAPIView):
     serializer_class = TipoDocumentoPostSerializer
     permission_classes = [IsAuthenticated]
-    queryset = TipoDocumento.objects.all()
+
+    def post(self, request):
+        data = request.data
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({'success':True, 'detail':'Se creo el tipo de documento correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+
 
 
 class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
@@ -162,8 +212,8 @@ class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
         else:
             raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
 
-# Views for Personas
 
+# Views for Personas
 
 class GetPersonasByTipoDocumentoAndNumeroDocumento(generics.GenericAPIView):
     serializer_class = PersonasFilterSerializer
@@ -220,6 +270,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
     serializer_class = PersonaNaturalUpdateSerializer
     permission_classes = [IsAuthenticated]
 
+
     def patch(self, request):
         data = request.data
         persona = request.user.persona
@@ -247,9 +298,12 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         validaciones_persona = Util.guardar_persona(data)
 
         if not validaciones_persona['success']:
-            return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
+            return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
 
         serializador = persona_serializada.save()
+
+        # Historico de direcciónes
+        historico_direcciones_validacion(request.data, previous_persona, False)
 
         # auditoria actualizar persona
         usuario = request.user.id_usuario
@@ -276,7 +330,6 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             "descripcion": descripcion,
             "valores_actualizados": valores_actualizados
         }
-
 
         Util.save_auditoria(auditoria_data)
 
@@ -354,10 +407,13 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             if not fecha_fin:
                     fecha_fin = datetime.now()
             else:
-                fecha_formateada_fin = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+                fecha_formateada_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
                 fecha_ahora = date.today()
                 if fecha_formateada_fin < fecha_formateada:
                     raise PermissionDenied('La fecha de fin del cargo no debe ser inferior a la fecha de inicio del cargo')
+
+            # Historico de direcciónes
+            historico_direcciones_validacion(request.data, persona_previous, False)
 
             # AUDITORIA ACTUALIZAR PERSONA
             usuario = request.user.id_usuario
@@ -415,7 +471,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
                     data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
             else:
                 data['fecha_ultim_actualiz_diferente_crea'] = None
-                data['id_persona_ultim_actualiz_diferente_crea'] = None 
+                data['id_persona_ultim_actualiz_diferente_crea'] = None
 
             #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
 
@@ -454,6 +510,9 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
             persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
             persona_actualizada.save()
+
+            # Historico de direcciónes
+            historico_direcciones_validacion(request.data, persona_previous, False)
 
             # AUDITORIA ACTUALIZAR PERSONA
             usuario = request.user.id_usuario
@@ -518,6 +577,10 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             if tipo:
                 tipo.update(item_ya_usado=True)
 
+
+        # Historico de direcciónes
+        historico_direcciones_validacion(request.data, serializador, True)
+
         # AUDITORIA CREAR PERSONA
         usuario = request.user.id_usuario
         descripcion = {"Mensaje":"Se crea persona juridica por usuario administrador", "TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
@@ -580,13 +643,15 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
         if not fecha_fin:
                 fecha_fin = datetime.now()
         else:
-            fecha_formateada_fin = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+            fecha_formateada_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
             fecha_ahora = date.today()
             if fecha_formateada_fin < fecha_ahora:
                 raise PermissionDenied('La fecha de fin del cargo no debe ser inferior a la del sistema')
             if fecha_formateada_fin < fecha_formateada:
                 raise PermissionDenied('La fecha de fin del cargo no debe ser inferior a la fecha de inicio del cargo')
 
+        # Historico de direcciónes
+        historico_direcciones_validacion(request.data, serializador, True)
 
         # AUDITORIA CREAR PERSONA
         usuario = request.user.id_usuario
@@ -666,6 +731,10 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
 
         serializador = persona_serializada.save()
 
+
+        # Historico de direcciónes
+        historico_direcciones_validacion(request.data, previous_persona, False)
+
         # auditoria actualizar persona
         usuario = request.user.id_usuario
         direccion=Util.get_client_ip(request)
@@ -700,10 +769,16 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
     serializer_class = HistoricoDireccionSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        id_persona = self.kwargs['id_persona']
-        queryset = HistoricoDireccion.objects.filter(id_persona=id_persona)
-        return queryset
+    def get(self, request, pk):
+        if pk:
+            queryset = HistoricoDireccion.objects.filter(id_persona=pk)
+            if queryset:
+                serializer = self.serializer_class(queryset, many=True)
+                return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontraron datos relacionados a la busqueda', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('Debe ingresar id de la persona')
 
 
 class GetCargosList(generics.ListAPIView):
@@ -716,10 +791,8 @@ class GetCargosList(generics.ListAPIView):
         if cargos:
             return Response({'success':True, 'detail':'Se encontraron cargos', 'data':serializador.data}, status=status.HTTP_200_OK)
         else:
-            try:
-                raise NotFound('No se encontró ningún cargo')
-            except NotFound as e:
-                return Response({'success':False, 'detail':'No se encontró ningún cargo', 'data':[]}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'success':False, 'detail':'No se encontró ningún cargo', 'data':[]}, status=status.HTTP_404_NOT_FOUND)
+
 
 class RegisterCargos(generics.CreateAPIView):
     serializer_class =  CargosSerializer
@@ -733,6 +806,7 @@ class RegisterCargos(generics.CreateAPIView):
         serializador.save()
         return Response({'success':True, 'detail':'Se ha creado el cargo', 'data':serializador.data}, status=status.HTTP_201_CREATED)
 
+
 class UpdateCargos(generics.UpdateAPIView):
     serializer_class = CargosSerializer
     queryset = Cargos.objects.all()
@@ -742,7 +816,7 @@ class UpdateCargos(generics.UpdateAPIView):
         cargo = Cargos.objects.filter(id_cargo=pk).first()
 
         if cargo:
-            if not cargo.item_usado:
+            if not cargo.item_ya_usado:
                 serializer = self.serializer_class(cargo, data=request.data)
                 serializer.is_valid(raise_exception=True)
                 serializer.save()
@@ -760,7 +834,7 @@ class DeleteCargo(generics.DestroyAPIView):
     def delete(self, request, pk):
         cargo = Cargos.objects.filter(id_cargo=pk).first()
         if cargo:
-            if not cargo.item_usado:
+            if not cargo.item_ya_usado:
                 cargo.delete()
                 return Response({'success':True, 'detail':'El cargo ha sido eliminado exitosamente'}, status=status.HTTP_200_OK)
             else:
@@ -843,6 +917,9 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             id_usuario = usuario_por_asignar
         )
 
+        # Historico de direcciónes
+        historico_direcciones_validacion(request.data, serializador, True)
+
         # AUDITORIA AL REGISTRAR USUARIO
 
         dirip = Util.get_client_ip(request)
@@ -866,7 +943,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         valores_actualizados = {'create': {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
             'id_usuario': serializer_response.pk,
-            'id_modulo': 1,
+            'id_modulo': 2,
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
             'dirip': dirip,
@@ -925,8 +1002,6 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
 
             #CREACION DE USUARIO
-            redirect_url=request.data.get('redirect_url','')
-            redirect_url=quote_plus(redirect_url)
 
             if not request.data.get('nombre_de_usuario'):
                 return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
@@ -955,11 +1030,14 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             #ASIGNARLE ROL USUARIO EXTERNO POR DEFECTO
             rol = Roles.objects.get(id_rol=2)
-            usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)   
+            usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
             UsuariosRol.objects.create(
                 id_rol = rol,
                 id_usuario = usuario_por_asignar
             )
+
+            # Historico de direcciónes
+            historico_direcciones_validacion(request.data, serializador, True)
 
             # AUDITORIA AL REGISTRAR USUARIO
             dirip = Util.get_client_ip(request)
@@ -983,7 +1061,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             valores_actualizados = {'create': {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
             auditoria_data = {
                 'id_usuario': serializer_response.pk,
-                'id_modulo': 1,
+                'id_modulo': 2,
                 'cod_permiso': 'CR',
                 'subsistema': 'SEGU',
                 'dirip': dirip,

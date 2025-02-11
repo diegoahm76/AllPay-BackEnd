@@ -146,7 +146,7 @@ class Personas(models.Model):
 
 class HistoricoDireccion(models.Model):
     id_historico_direccion = models.AutoField(primary_key=True, editable=False, db_column='IdHistoDireccion')
-    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')    
+    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
     direccion = models.CharField(max_length=255, db_column='direccion')
     cod_municipio = models.ForeignKey(Municipio, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_MunicipioEnCol')
     cod_pais_exterior = models.ForeignKey(Paises, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_PaisEnElExterior')
@@ -179,7 +179,7 @@ class HistoricoRepresentLegales(models.Model):
         verbose_name = 'Histórico de representante legal'
         verbose_name_plural = 'Histórico de representantes legales'
 
-    
+
 class HistoricoAutorizacionNotificaciones(models.Model):
     id_historico_autorizacion = models.AutoField(primary_key=True, editable=False, db_column='IdHistoAutorizaNoti')
     id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')

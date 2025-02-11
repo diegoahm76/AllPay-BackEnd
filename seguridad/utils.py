@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta,date
 import secrets
-from seguridad.models.transversal_models import Personas, Verificacion_2FA
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage
@@ -8,6 +7,12 @@ from django.core.mail import EmailMessage
 from backend.settings import EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
+from seguridad.models.transversal_models import (
+    HistoricoDireccion,
+    Municipio,
+    Paises,
+    Personas
+)
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import status
 import re
@@ -320,3 +325,88 @@ def convertir_valores_a_string(data):
         return data.strftime('%Y-%m-%d')
     else:
         return data
+
+
+def historico_direcciones_validacion(request, model, create):
+    # Historico de direcciónes
+    if create:
+        codigo_pais_exterior = None
+        municipio = None
+        if request.get('pais_nacimiento'):
+            codigo_pais_exterior = Paises.objects.filter(cod_pais=request['pais_nacimiento']).first()
+            if not codigo_pais_exterior:
+                codigo_pais_exterior = None
+        if request.get('cod_municipio_notificacion_nal'):
+            municipio = Municipio.objects.filter(cod_municipio=request['cod_municipio_notificacion_nal']).first()
+            if not municipio:
+                municipio = None
+
+        if request.get("direccion_notificaciones"):
+            HistoricoDireccion.objects.create(
+                id_persona = model,
+                direccion = request["direccion_notificaciones"],
+                tipo_direccion = 'Not',
+                cod_municipio = municipio,
+                cod_pais_exterior = codigo_pais_exterior
+            )
+
+        if request.get("direccion_residencia"):
+            HistoricoDireccion.objects.create(
+                id_persona = model,
+                direccion = request["direccion_residencia"],
+                tipo_direccion = 'Res',
+                cod_municipio = municipio,
+                cod_pais_exterior = codigo_pais_exterior
+            )
+
+        if request.get("direccion_laboral"):
+            HistoricoDireccion.objects.create(
+                id_persona = model,
+                direccion = request["direccion_laboral"],
+                tipo_direccion = 'Lab',
+                cod_municipio = municipio,
+                cod_pais_exterior = codigo_pais_exterior
+            )
+
+    else:
+    # Valido si cambio la dirección de notificaciones
+        codigo_pais_exterior = None
+        municipio = None
+        if request.get('pais_nacimiento'):
+            codigo_pais_exterior = Paises.objects.filter(cod_pais=request['pais_nacimiento']).first()
+            if not codigo_pais_exterior:
+                codigo_pais_exterior = None
+        if request.get('cod_municipio_notificacion_nal'):
+            municipio = Municipio.objects.filter(cod_municipio=request['cod_municipio_notificacion_nal']).first()
+            if not municipio:
+                municipio = None
+
+        if request.get("direccion_notificaciones"):
+            if request["direccion_notificaciones"] !=  model.direccion_notificaciones:
+                HistoricoDireccion.objects.create(
+                    id_persona = model,
+                    direccion = request["direccion_notificaciones"],
+                    tipo_direccion = 'Not',
+                    cod_municipio = municipio,
+                    cod_pais_exterior = codigo_pais_exterior
+                )
+
+        if request.get("direccion_residencia"):
+            if request["direccion_residencia"] !=  model.direccion_residencia:
+                HistoricoDireccion.objects.create(
+                    id_persona = model,
+                    direccion = request["direccion_residencia"],
+                    tipo_direccion = 'Res',
+                    cod_municipio = municipio,
+                    cod_pais_exterior = codigo_pais_exterior
+                )
+
+        if request.get("direccion_laboral"):
+            if request["direccion_laboral"] !=  model.direccion_laboral:
+                HistoricoDireccion.objects.create(
+                    id_persona = model,
+                    direccion = request["direccion_laboral"],
+                    tipo_direccion = 'Lab',
+                    cod_municipio = municipio,
+                    cod_pais_exterior = codigo_pais_exterior
+                )

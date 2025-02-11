@@ -17,7 +17,8 @@ from seguridad.models.transversal_models import (
     Personas,
     Departamento,
     Municipio,
-    Paises
+    Paises,
+    Sexo
 )
 
 class PaisesSerializer(serializers.ModelSerializer):
@@ -34,6 +35,11 @@ class DepartamentosSerializer(serializers.ModelSerializer):
 class MunicipiosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Municipio
+        fields = '__all__'
+
+class SexoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Sexo
         fields = '__all__'
 
 class TipoDocumentoSerializer(serializers.ModelSerializer):
@@ -647,21 +653,18 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
             'cod_relacion_con_el_titular',
             'id_usuario'
         ]
-        
 
 
 class HistoricoDireccionSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
-    
     def get_nombre_completo(self, obj):
         return f"{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}"
-        
+
     class Meta:
         model = HistoricoDireccion
         fields = '__all__'
-    
-        
-        
+
+
 class CargosSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -671,14 +674,7 @@ class CargosSerializer(serializers.ModelSerializer):
             'nombre': {'required': True},
             'id_cargo': {'read_only': True}
         }
-    
 
-    
-
-# class BusquedaPersonaNaturalSerializer(serializers.ModelSerializer):
-#     class Meta:
-#         model = Personas
-#         fields = ['tipo_documento','numero_documento','primer_nombre','primer_apellido']
 
 class PersonasFilterSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
@@ -690,10 +686,11 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     razon_social = serializers.SerializerMethodField()
     tipo_persona_desc = serializers.CharField(source='get_tipo_persona_display')
     tipo_usuario = serializers.SerializerMethodField()
+
     def get_tiene_usuario(self, obj):
-        usuario = User.objects.filter(persona=obj.id_persona).exists()   
+        usuario = User.objects.filter(persona=obj.id_persona).exists()
         return usuario
-    
+
     def get_nombre_completo(self, obj):
         nombre_completo = None
         if obj.tipo_persona == 'J':

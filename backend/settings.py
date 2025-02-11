@@ -23,7 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/4.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-ge!&b5#*%!2$8^e1ew22n$pyr10&tow25d8qlld2vvwn+6n&+s"
+SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -44,6 +44,8 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
+    'storages',
+
 
     "seguridad.apps.SeguridadConfig",
     "recaudo.apps.RecaudoConfig",
@@ -98,15 +100,18 @@ ROOT_URLCONF = "backend.urls"
 
 TEMPLATES = [
     {
-        "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
-        "APP_DIRS": True,
-        "OPTIONS": {
-            "context_processors": [
-                "django.template.context_processors.debug",
-                "django.template.context_processors.request",
-                "django.contrib.auth.context_processors.auth",
-                "django.contrib.messages.context_processors.messages",
+        'BACKEND': 'django.template.backends.django.DjangoTemplates',
+        'DIRS': [
+            os.path.join(BASE_DIR, 'build'),
+            os.path.join(BASE_DIR, 'templates')
+        ],
+        'APP_DIRS': True,
+        'OPTIONS': {
+            'context_processors': [
+                'django.template.context_processors.debug',
+                'django.template.context_processors.request',
+                'django.contrib.auth.context_processors.auth',
+                'django.contrib.messages.context_processors.messages',
             ],
         },
     },
@@ -117,18 +122,30 @@ WSGI_APPLICATION = "backend.wsgi.application"
 
 # Database
 # https://docs.djangoproject.com/en/4.1/ref/settings/#databases
-print(os.environ.get('BIA_DB_PORT'))
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('BIA_DB_NAME'),
-        'USER': os.environ.get('BIA_DB_USER'),
-        'PASSWORD': os.environ.get('BIA_DB_PASSWORD'),
-        'HOST': os.environ.get('BIA_DB_HOST'),
-        'PORT': os.environ.get('BIA_DB_PORT'),
+        'NAME': os.environ.get('FEDECACAO_DB_NAME'),
+        'USER': os.environ.get('FEDECACAO_DB_USER'),
+        'PASSWORD': os.environ.get('FEDECACAO_DB_PASSWORD'),
+        'HOST': os.environ.get('FEDECACAO_DB_HOST'),
+        'PORT': os.environ.get('FEDECACAO_DB_PORT'),
         'ATOMIC_REQUESTS': True
     }
 }
+
+
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID")
+AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY")
+AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME")
+AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME")
+
+
+# Configurar Django-Storages para usar S3
+DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+AWS_S3_ADDRESSING_STYLE = "virtual"
+AWS_S3_FILE_OVERWRITE = False  # No sobrescribir archivos
+AWS_QUERYSTRING_AUTH = False  # Deshabilita autenticación en URL (opcional) 
 
 
 # Password validation
@@ -187,8 +204,8 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_USE_TLS = True
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
-EMAIL_HOST_USER = os.environ.get('BIA_EMAIL_HOST_USER')
-EMAIL_HOST_PASSWORD = os.environ.get('BIA_EMAIL_HOST_PASSWORD')
+EMAIL_HOST_USER = os.environ.get('FEDECACAO_EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.environ.get('FEDECACAO_EMAIL_HOST_PASSWORD')
 
 
 AUTH_USER_MODEL = 'seguridad.User'

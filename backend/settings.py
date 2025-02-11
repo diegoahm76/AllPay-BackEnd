@@ -28,7 +28,7 @@ SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['18.231.214.12', 'localhost', '127.0.0.1']
 
 
 # Application definition

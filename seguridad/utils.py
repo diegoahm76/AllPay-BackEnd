@@ -9,6 +9,7 @@ from backend.settings import EMAIL_HOST_USER
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
 from seguridad.models.transversal_models import (
     HistoricoDireccion,
+    HistoricoRepresentLegales,
     Municipio,
     Paises,
     Personas
@@ -410,3 +411,30 @@ def historico_direcciones_validacion(request, model, create):
                     cod_municipio = municipio,
                     cod_pais_exterior = codigo_pais_exterior
                 )
+
+
+def historico_representante_validacion(request, model):
+    # Historico de representante legales
+    if request.get('representante_legal'):
+        representante = Personas.objects.filter(id_persona=request['representante_legal']).first()
+        if representante:
+                consec = 0
+                consec = HistoricoRepresentLegales.objects.filter(id_persona_empresa=model.id_persona).count()
+                if consec > 0 :
+                    HistoricoRepresentLegales.objects.create(
+                        id_persona_empresa = model,
+                        id_persona_represent_legal = representante,
+                        fecha_inicio_cargo = request['fecha_inicio_cargo_rep_legal'],
+                        consec_representacion = consec + 1
+                    )
+                    return True
+                else:
+                    HistoricoRepresentLegales.objects.create(
+                        id_persona_empresa = model,
+                        id_persona_represent_legal = representante,
+                        fecha_inicio_cargo = request['fecha_inicio_cargo_rep_legal'],
+                        consec_representacion = 1
+                    )
+                    return True
+        else:
+            return False

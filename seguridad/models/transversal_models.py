@@ -168,8 +168,8 @@ class HistoricoRepresentLegales(models.Model):
     id_persona_empresa = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaEmpresa', related_name='persona_empresa_historico')
     consec_representacion = models.SmallIntegerField(db_column='consecRepresentacion')
     id_persona_represent_legal = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRepLegal', related_name='rep_legal_historico')
-    fecha_cambio_sistema = models.DateTimeField(db_column='fechaCambioEnSistema')
-    fecha_inicio_cargo = models.DateTimeField(db_column='fechaInicioCargo')
+    fecha_cambio_sistema = models.DateTimeField(auto_now_add=True, db_column='fechaCambioEnSistema')
+    fecha_inicio_cargo = models.DateField(db_column='fechaInicioCargo')
 
     def __str__(self):
         return str(self.id_persona_empresa + ' ' + str(self.consec_representacion))

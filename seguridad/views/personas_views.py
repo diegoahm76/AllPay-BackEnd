@@ -3,7 +3,11 @@ from rest_framework.exceptions import ValidationError, NotFound, PermissionDenie
 from datetime import datetime, date
 import copy
 from backend.settings import FRONTEND_URL
-from seguridad.utils import convertir_valores_a_string, historico_direcciones_validacion
+from seguridad.utils import (
+    convertir_valores_a_string,
+    historico_direcciones_validacion,
+    historico_representante_validacion
+)
 
 
 #from seguridad.permissions.permissions_seguridad import PermisoActualizarAutorizacionNotificacionesCuentaPropia
@@ -18,7 +22,7 @@ from django.db.models import Q
 from datetime import datetime
 #from dateutil.parser import parse
 # from seguridad.permissions.permissions_transversal import (
-#     PermisoActualizarTiposDocumentosID, 
+#     PermisoActualizarTiposDocumentosID,
 #     PermisoBorrarEstadoCivil,
 #     PermisoBorrarTiposDocumentosID,
 #     PermisoCrearEstadoCivil,
@@ -126,7 +130,7 @@ class GetMunicipio(generics.GenericAPIView):
             else:
                 return Response({'success':False, 'detail':'No se encontraron municipios a la busqueda asociada', 'data': []}, status=status.HTTP_404_NOT_FOUND)
         else:
-            raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
+            raise NotFound('No se envio el parametro de id departamento')
 
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
@@ -230,7 +234,7 @@ class GetPersonasByTipoDocumentoAndNumeroDocumento(generics.GenericAPIView):
                     return Response({'success':False, 'detail':'El documento ingresado existe en el sistema, sin embargo no tiene un correo electrónico de notificación asociado, debe acercarse a Cormacarena y realizar una actualizacion  de datos para proceder con la creación del usuario en el sistema', 'data':persona_serializer.data}, status=status.HTTP_403_FORBIDDEN)
             return Response({'success':True, 'detail':'Se encontró la siguiente persona', 'data': persona_serializer.data}, status=status.HTTP_200_OK)
         else:
-            return Response({'success':True, 'detail':'No existe una persona con los parametros ingresados'}, status=status.HTTP_200_OK)
+            return Response({'success':False, 'detail':'No existe una persona con los parametros ingresados'}, status=status.HTTP_404_NOT_FOUND)
 
 class GetPersonasByID(generics.GenericAPIView):
     serializer_class = PersonasSerializer
@@ -475,7 +479,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
             #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
 
-            if persona.representante_legal.id_persona != data["representante_legal"]:
+            if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
                 data['fecha_cambio_representante_legal'] = datetime.now()
                 fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
                 if not fecha_inicio:
@@ -513,6 +517,13 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
             # Historico de direcciónes
             historico_direcciones_validacion(request.data, persona_previous, False)
+
+             # Historico de representantes legales
+            if str(persona_previous.representante_legal.id_persona) != str(data["representante_legal"]):
+                result_representante = historico_representante_validacion(request.data, persona_previous)
+
+            if not result_representante:
+                return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
 
             # AUDITORIA ACTUALIZAR PERSONA
             usuario = request.user.id_usuario
@@ -581,6 +592,12 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
         # Historico de direcciónes
         historico_direcciones_validacion(request.data, serializador, True)
 
+        # Historico de representantes legales
+        result_representante = historico_representante_validacion(request.data, serializador)
+
+        if not result_representante:
+            return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+
         # AUDITORIA CREAR PERSONA
         usuario = request.user.id_usuario
         descripcion = {"Mensaje":"Se crea persona juridica por usuario administrador", "TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
@@ -599,6 +616,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
         Util.save_auditoria(auditoria_data)
 
         return Response({'success':True, 'detail':'Se creo la persona jurídica correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+
 
 class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
     serializer_class = PersonaNaturalPostAdminSerializer
@@ -699,7 +717,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
         #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
-        if persona.representante_legal.id_persona != data["representante_legal"]:
+        if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
             data['fecha_cambio_representante_legal'] = datetime.now()
 
             fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
@@ -734,6 +752,13 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
 
         # Historico de direcciónes
         historico_direcciones_validacion(request.data, previous_persona, False)
+
+        # Historico de representantes legales
+        if str(previous_persona.representante_legal.id_persona) != str(data["representante_legal"]):
+            result_representante = historico_representante_validacion(request.data, previous_persona)
+
+            if not result_representante:
+                return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
 
         # auditoria actualizar persona
         usuario = request.user.id_usuario
@@ -862,7 +887,10 @@ class GetPersonasByFilters(generics.ListAPIView):
                         filter[key] = value
         personas = self.queryset.all().filter(**filter)
         serializer = self.serializer_class(personas, many=True)
-        return Response({'success':True, 'detail':'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda', 'data':serializer.data}, status=status.HTTP_200_OK)
+        if personas:
+            return Response({'success':True, 'detail':'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda', 'data':serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success':False, 'detail':'No se encontraro personas que coincidan con los criterios de búsqueda'}, status=status.HTTP_404_NOT_FOUND)
 
 
 class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
@@ -920,8 +948,14 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         # Historico de direcciónes
         historico_direcciones_validacion(request.data, serializador, True)
 
-        # AUDITORIA AL REGISTRAR USUARIO
+        # Historico de representantes legales
+        result_representante = historico_representante_validacion(request.data, serializador)
 
+        if not result_representante:
+            return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+        # AUDITORIA AL REGISTRAR USUARIO
         dirip = Util.get_client_ip(request)
         descripcion = {"Mensaje": "Se crea usuario", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
         valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
@@ -1120,17 +1154,19 @@ class AutorizacionNotificacionesPersonas(generics.RetrieveUpdateAPIView):
             nuevo = {}
             anterior = {}
             # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
-            for clave, valor in request.data.items():
-                info = convertir_valores_a_string(getattr(previous_user, clave))
-                if info != data[clave]:
-                    nuevo[clave] = valor
-                    anterior[clave] = info
+            if previous_user.acepta_notificacion_email != data['acepta_autorizacion_email']:
+                nuevo['acepta_notificacion_email'] = data['acepta_autorizacion_email']
+                anterior['acepta_notificacion_email'] = previous_user.acepta_notificacion_email
+
+            if previous_user.acepta_notificacion_sms != data['acepta_autorizacion_sms']:
+                nuevo['acepta_notificacion_sms'] = data['acepta_autorizacion_sms']
+                anterior['acepta_notificacion_sms'] = previous_user.acepta_notificacion_sms
 
             valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
 
             auditoria_data = {
                 'id_usuario': persona_,
-                'id_modulo': 69,
+                'id_modulo': 1,
                 'cod_permiso': 'AC',
                 'subsistema': 'SEGU',
                 'dirip': dirip,
@@ -1165,10 +1201,16 @@ class HistoricoRepresentLegalView(generics.ListAPIView):
     serializer_class = HistoricoRepresentLegalSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        id_persona_empresa = self.kwargs['id_persona_empresa']
-        queryset = HistoricoRepresentLegales.objects.filter(id_persona_empresa=id_persona_empresa)
-        return queryset
+    def get(self, request, id_persona_empresa):
+        if id_persona_empresa:
+            queryset = HistoricoRepresentLegales.objects.filter(id_persona_empresa=id_persona_empresa)
+            if queryset:
+                serializer = self.serializer_class(queryset, many=True)
+                return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontraron datos relacionados a la busqueda', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('No se envio el id de persona empresa a busacar')
 
 
 class ValidacionTokenView(generics.ListAPIView):

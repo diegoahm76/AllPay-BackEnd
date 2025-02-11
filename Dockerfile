@@ -4,6 +4,8 @@ FROM python:3.12.9-slim
 # Crea un usuario y un grupo para la aplicación
 RUN groupadd -g 1001 app && useradd -u 1001 -g app app
 
+RUN apt-get update
+
 # Define una variable para la ruta de tu proyecto
 ENV DockerHOME=/home/app/fedecacaobackend
 

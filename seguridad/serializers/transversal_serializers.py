@@ -8,6 +8,7 @@ from seguridad.models.seguridad_models import (
 )
 from seguridad.models.transversal_models import (
     Departamento,
+    DocumentosPersona,
     SegundoFAPersona,
     SegundoFactorAutenticacion,
     TipoDocumento,
@@ -947,5 +948,12 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SegundoFAPersona
+        fields = '__all__'
+
+
+
+class DocumentosPersonaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DocumentosPersona
         fields = '__all__'
         

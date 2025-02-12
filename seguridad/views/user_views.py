@@ -1023,18 +1023,11 @@ class LoginApiView(generics.CreateAPIView):
     def post(self, request):
         data = request.data
         user = User.objects.filter(nombre_de_usuario=str(data['nombre_de_usuario']).lower()).first()
-        
+
         ip = Util.get_client_ip(request)
         device = Util.get_client_device(request)
         if user:
             if user.is_active:
-                roles = UsuariosRol.objects.filter(id_usuario=user.id_usuario).values()
-                rol_id_list = [rol['id_rol_id'] for rol in roles]
-                permisos_list = []
-                for rol in rol_id_list:
-                    permisos = PermisosModuloRol.objects.filter(id_rol=rol).values()
-                    permisos_list.append(permisos)
-               
                 try:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).last()
                     serializer = self.serializer_class(data=data)
@@ -1051,19 +1044,10 @@ class LoginApiView(generics.CreateAPIView):
                         login_error.contador = 0
                         login_error.save()
                     # REPRESENTANTE LEGAL
-                    representante_legal=Personas.objects.filter(representante_legal=user.persona.id_persona)
-                    representante_legal_list=RepresentanteLegalGetSerializer(representante_legal, many=True)
-                    representante_legal_list=representante_legal_list.data
-                    
-                    
-                    # DEFINIR SI UN USUARIO SI O SI DEBE TENER UN PERMISO O NO
-                    permisos_list = permisos_list[0] if permisos_list else []
                     serializer_data = serializer.data
 
-
-                   
-                    user_info={'userinfo':serializer_data,'permisos':permisos_list,'representante_legal':representante_legal_list}
-                    sms = "Bia Cormacarena te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                    user_info={'userinfo':serializer_data}
+                    sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                     # if user.persona.telefono_celular:
                     #     Util.send_sms(user.persona.telefono_celular, sms)
                     # else:
@@ -1087,9 +1071,9 @@ class LoginApiView(generics.CreateAPIView):
                             if login_error.contador == 3:
                                 user.is_blocked = True
                                 user.save()
-                                
+
                                 cod_operacion_instance = OperacionesSobreUsuario.objects.filter(cod_operacion='B').first()
-                        
+
                                 HistoricoActivacion.objects.create(
                                     id_usuario_afectado = user,
                                     cod_operacion = cod_operacion_instance,
@@ -1097,7 +1081,7 @@ class LoginApiView(generics.CreateAPIView):
                                     justificacion = 'Usuario bloqueado por exceder los intentos incorrectos en el login',
                                     usuario_operador = user,
                                 )
-                                
+
 
                                 # raise PermissionDenied('Su usuario ha sido bloqueado')
                                 return Response({'success':False, 'detail':'Su usuario ha sido bloqueado'}, status=status.HTTP_403_FORBIDDEN)

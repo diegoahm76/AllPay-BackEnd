@@ -44,13 +44,10 @@ class SexoSerializer(serializers.ModelSerializer):
 class TipoDocumentoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TipoDocumento
-        fields = '__all__'
+        fields = ['cod_tipo_documento', 'nombre']
         extra_kwargs = {
             'cod_tipo_documento': {'required': True},
-            'nombre': {'required': True},
-            'precargado': {'read_only': True},
-            'activo': {'read_only': True},
-            'item_ya_usado': {'read_only': True}
+            'nombre': {'required': True}
         }
 
 class TipoDocumentoPostSerializer(serializers.ModelSerializer):

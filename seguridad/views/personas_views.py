@@ -137,12 +137,13 @@ class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
 
     def get(self, request):
-        tipoDocumento = TipoDocumento.objects.all()
+        active = request.query_params.get('activo')
+        tipoDocumento = TipoDocumento.objects.filter(activo=active)
         if tipoDocumento:
             serializer = self.serializer_class(tipoDocumento, many=True)
             return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de documentos', 'data': serializer.data}, status=status.HTTP_200_OK)
         else:
-            return Response({'success':False, 'detail':'No se encontraron tipos de documentos', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'success':False, 'detail':'No se encontraron tipos de documentos'}, status=status.HTTP_404_NOT_FOUND)
 
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
@@ -151,12 +152,12 @@ class GetTipoDocumentoById(generics.RetrieveAPIView):
 
     def get(self, request, pk):
         if pk:
-            tipo_documentos = TipoDocumento.objects.filter(cod_tipo_documento=pk)
+            tipo_documentos = TipoDocumento.objects.filter(cod_tipo_documento=pk, activo=True)
             if tipo_documentos:
                 serializer = self.serializer_class(tipo_documentos, many=True)
                 return Response({'success':True, 'detail':'Se encontro el siguiente dato', 'data': serializer.data}, status=status.HTTP_200_OK)
             else:
-                return Response({'success':False, 'detail':'No se encontró ningún tipo de documento con estos parámetros', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+                return Response({'success':False, 'detail':'No se encontró ningún tipo de documento con estos parámetros o esta inactivo'}, status=status.HTTP_404_NOT_FOUND)
         else:
             raise NotFound('No se envio el id del tipo de documento')
 
@@ -190,7 +191,7 @@ class RegisterTipoDocumento(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
-        return Response({'success':True, 'detail':'Se creo el tipo de documento correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Se creo el tipo de documento correctamente'}, status=status.HTTP_201_CREATED)
 
 
 
@@ -210,7 +211,7 @@ class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
                 serializer.is_valid(raise_exception=True)
                 serializer.save()
 
-                return Response({'success':True, 'detail':'Registro actualizado exitosamente', 'data': serializer.data}, status=status.HTTP_201_CREATED)
+                return Response({'success':True, 'detail':'Registro actualizado exitosamente'}, status=status.HTTP_200_OK)
             else:
                 raise PermissionDenied('Este es un dato precargado en el sistema, no se puede actualizar')
         else:

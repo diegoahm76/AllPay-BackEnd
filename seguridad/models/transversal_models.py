@@ -245,3 +245,17 @@ class Verificacion_2FA(models.Model):
         db_table = 'Verificacion_2FA'
         verbose_name = 'Verificación 2FA'
         verbose_name_plural = 'Verificaciones 2FA'
+
+
+
+class DocumentosPersona(models.Model):
+    id_documento_persona = models.AutoField(primary_key=True, editable=False, db_column='IdDocumentoPersona')
+    archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='archivoRUT')
+    
+    def __str__(self):
+        return str(self.id_documento_persona)
+    
+    class Meta:
+        db_table = 'DocumentosPersona'
+        verbose_name = 'Documento de persona'
+        verbose_name_plural = 'Documentos de personas'

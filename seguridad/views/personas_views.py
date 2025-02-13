@@ -31,6 +31,7 @@ from datetime import datetime
 #     )
 from seguridad.models.transversal_models import (
     Cargos,
+    DocumentosPersona,
     TipoDocumento,
     HistoricoDireccion,
     HistoricoRepresentLegales,
@@ -47,6 +48,8 @@ from seguridad.models.seguridad_models import (
 )
 
 from seguridad.serializers.transversal_serializers import (
+    DocumentosPersonaSerializer,
+    EmpresaSerializer,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
@@ -1235,3 +1238,24 @@ class ValidacionTokenView(generics.ListAPIView):
             return Response({'success': False, 'detail': 'El token ha expirado'}, status=status.HTTP_401_UNAUTHORIZED)
         except jwt.DecodeError:
             return Response({'success': False, 'detail': 'El token no es válido'}, status=status.HTTP_401_UNAUTHORIZED)
+
+
+
+class DocumentosPersonaView(APIView):
+    serializer_class = DocumentosPersonaSerializer
+
+    def get(self, request):
+        queryset = DocumentosPersona.objects.all()
+        serializer = self.serializer_class(queryset, many=True)
+        return Response({'success':True, 'detail':'Se encontraron los siguientes documentos', 'data':serializer.data}, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        print(request.FILES)
+        data = DocumentosPersona.objects.create(
+            archivo_rut=request.FILES.get('archivo')
+        )
+        print(data)
+        # serializer = self.serializer_class(data=data)
+        # serializer.is_valid(raise_exception=True)
+        # serializer.save()
+        return Response({'success':True, 'detail':'Se ha creado el documento'}, status=status.HTTP_201_CREATED)

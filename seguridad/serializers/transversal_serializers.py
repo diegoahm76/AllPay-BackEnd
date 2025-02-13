@@ -30,12 +30,12 @@ class PaisesSerializer(serializers.ModelSerializer):
 class DepartamentosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Departamento
-        fields = '__all__'
+        fields = ['cod_departamento', 'nombre']
 
 class MunicipiosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Municipio
-        fields = '__all__'
+        fields = ['cod_municipio', 'nombre']
 
 class SexoSerializer(serializers.ModelSerializer):
     class Meta:
@@ -611,7 +611,7 @@ class CargosSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Cargos
-        fields = ['id_cargo', 'nombre', 'activo']
+        fields = ['id_cargo', 'nombre']
         extra_kwargs = {
             'nombre': {'required': True},
             'id_cargo': {'read_only': True}

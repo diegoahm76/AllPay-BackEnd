@@ -9,7 +9,7 @@ urlpatterns = [
 
     # Geograficos
     path('paises/get-list/', views.GetPaises.as_view(), name="paises-get"),
-    path('departamento/get-list/', views.GetDepartamento.as_view(), name="departamento-get"),
+    path('departamento/get-list/<str:pk>/', views.GetDepartamento.as_view(), name="departamento-get"),
     path('municipio/get-list/<str:pk>/', views.GetMunicipio.as_view(), name="municipio-get-codDepartamento"),
 
     # Tipo Documento

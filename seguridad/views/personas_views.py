@@ -110,14 +110,16 @@ class GetDepartamento(generics.GenericAPIView):
     serializer_class = DepartamentosSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        departamentos = Departamento.objects.all()
-        if departamentos:
-            serializer = self.serializer_class(departamentos, many=True)
-            return Response({'success':True, 'detail':'Se encontraron los siguientes departamentos', 'data': serializer.data}, status=status.HTTP_200_OK)
+    def get(self, request, pk):
+        if pk:
+            departamentos = Departamento.objects.filter(pais=pk)
+            if departamentos:
+                serializer = self.serializer_class(departamentos, many=True)
+                return Response({'success':True, 'detail':'Se encontraron los siguientes departamentos', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontraron departamentos'}, status=status.HTTP_404_NOT_FOUND)
         else:
-            return Response({'success':False, 'detail':'No se encontraron departamentos', 'data': []}, status=status.HTTP_404_NOT_FOUND)
-
+            return Response({'success':False, 'detail':'Codigo del pais es requerido'}, status=status.HTTP_404_NOT_FOUND)
 
 # View municipio por su departamento
 class GetMunicipio(generics.GenericAPIView):
@@ -812,15 +814,14 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
 
 class GetCargosList(generics.ListAPIView):
     serializer_class = CargosSerializer
-    queryset = Cargos.objects.all()
 
     def get(self, request):
-        cargos = Cargos.objects.all().order_by('nombre')
+        cargos = Cargos.objects.filter(activo=True).order_by('nombre')
         serializador = self.serializer_class(cargos, many=True)
         if cargos:
             return Response({'success':True, 'detail':'Se encontraron cargos', 'data':serializador.data}, status=status.HTTP_200_OK)
         else:
-            return Response({'success':False, 'detail':'No se encontró ningún cargo', 'data':[]}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'success':False, 'detail':'No se encontró ningún cargo'}, status=status.HTTP_404_NOT_FOUND)
 
 
 class RegisterCargos(generics.CreateAPIView):
@@ -833,7 +834,7 @@ class RegisterCargos(generics.CreateAPIView):
         serializador = self.serializer_class(data=data)
         serializador.is_valid(raise_exception=True)
         serializador.save()
-        return Response({'success':True, 'detail':'Se ha creado el cargo', 'data':serializador.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Se ha creado el cargo exitosamente'}, status=status.HTTP_201_CREATED)
 
 
 class UpdateCargos(generics.UpdateAPIView):
@@ -849,7 +850,7 @@ class UpdateCargos(generics.UpdateAPIView):
                 serializer = self.serializer_class(cargo, data=request.data)
                 serializer.is_valid(raise_exception=True)
                 serializer.save()
-                return Response({'success':True, 'detail':'Registro actualizado exitosamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+                return Response({'success':True, 'detail':'Registro actualizado exitosamente'}, status=status.HTTP_201_CREATED)
             else:
                 raise PermissionDenied('Este cargo ya está siendo usado, por lo cual no es actualizable')
         else:

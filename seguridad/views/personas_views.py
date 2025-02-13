@@ -1,6 +1,7 @@
 from urllib.parse import quote_plus
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from datetime import datetime, date
+from rest_framework.decorators import APIView
 import copy
 from backend.settings import FRONTEND_URL
 from seguridad.utils import (
@@ -49,7 +50,6 @@ from seguridad.models.seguridad_models import (
 
 from seguridad.serializers.transversal_serializers import (
     DocumentosPersonaSerializer,
-    EmpresaSerializer,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
@@ -1248,7 +1248,7 @@ class DocumentosPersonaView(APIView):
         queryset = DocumentosPersona.objects.all()
         serializer = self.serializer_class(queryset, many=True)
         return Response({'success':True, 'detail':'Se encontraron los siguientes documentos', 'data':serializer.data}, status=status.HTTP_200_OK)
-    
+
     def post(self, request):
         print(request.FILES)
         data = DocumentosPersona.objects.create(

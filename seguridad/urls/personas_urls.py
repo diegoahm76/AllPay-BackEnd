@@ -4,8 +4,15 @@ from seguridad.views import personas_views as views
 
 urlpatterns = [
 
+    # Sexo
+    path('sexo/get-list/', views.GetSexo.as_view(), name="sexo-get"),
 
-    # Tipo Documento 
+    # Geograficos
+    path('paises/get-list/', views.GetPaises.as_view(), name="paises-get"),
+    path('departamento/get-list/<str:pk>/', views.GetDepartamento.as_view(), name="departamento-get"),
+    path('municipio/get-list/<str:pk>/', views.GetMunicipio.as_view(), name="municipio-get-codDepartamento"),
+
+    # Tipo Documento
     path('tipos-documento/get-list/', views.GetTipoDocumento.as_view(), name="tipo-documento-get"),
     path('tipos-documento/get-by-id/<str:pk>/', views.GetTipoDocumentoById.as_view(), name='tipo-documento-id-get'),
     path('tipos-documento/delete/<str:pk>/', views.DeleteTipoDocumento.as_view(), name='tipo-documento-delete'),
@@ -13,50 +20,36 @@ urlpatterns = [
     path('tipos-documento/update/<str:pk>/', views.UpdateTipoDocumento.as_view(), name='estado-civil-update'),
 
     # PERSONAS
-    
     # - Consultas
     path('get-by-id/<str:pk>/', views.GetPersonasByID.as_view(), name='persona-id-get'),
     path('get-personas-by-document/<str:tipodocumento>/<str:numerodocumento>/', views.GetPersonasByTipoDocumentoAndNumeroDocumento.as_view(), name='persona-by-document-and-tipo-documento-get'),
     path('get-personas-filters/', views.GetPersonasByFilters.as_view(), name='get-personas-filters'),
-    
+
     # - Consultas Admin Usuarios
-    
     path('get-personas-by-document-admin-user/<str:tipodocumento>/<str:numerodocumento>/', views.GetPersonasByTipoDocumentoAndNumeroDocumentoAdminUser.as_view(), name='persona-by-document-and-tipo-documento-get-admin-user'),
     path('get-personas-filters-admin-user/', views.GetPersonasByFiltersAdminUser.as_view(), name='get-personas-filters-admin-user'),
-    
+
     path('get-persona-juridica/representante-legal/',views.GetPersonaJuridicaByRepresentanteLegal.as_view(),name='verify-persona-juridica'),
-    
+
     # - Registros
     path('persona-natural-and-usuario/create/', views.CreatePersonaNaturalAndUsuario.as_view(), name='persona-natural-and-usuario-create'),
     path('persona-juridica-and-usuario/create/', views.CreatePersonaJuridicaAndUsuario.as_view(), name='persona-juridica-and-usuario-create'),
-    # path('persona-natural/create-by-user-interno/', views.RegisterPersonaNaturalByUserInterno.as_view(), name='persona-natural-register-by-user-interno'),
-    
+
     # - Actualizaciones
     path('persona-natural/self/update/', views.UpdatePersonaNaturalByself.as_view(), name='persona-natural-update-by-self'),
     path('persona-juridica/self/update/', views.UpdatePersonaJuridicaBySelf.as_view(), name='persona-juridica-update-by-self'),
-    path('update-personas-naturales-restringidos/<str:id_persona>/', views.ActualizarPersonasNatCamposRestringidosView.as_view(), name='update-nat-restringido'),    
-    path('update-personas-juridicas-restringidos/<str:id_persona>/', views.ActualizarPersonasJurCamposRestringidosView.as_view(), name='update-jur-restringido'),
-    
 
     path('autorizacion-notificaciones-self/', views.AutorizacionNotificacionesPersonas.as_view(), name='autorizacion-notificaciones-self'),
-    
-    # - Empresas
-    path('get-empresa-by-document/<str:tipo_documento>/<str:numero_documento>/', views.GetEmpresasByTipoDocumentoAndNumeroDocumento.as_view(), name='get-empresa-by-document'),
-    path('get-empresas-filters/', views.GetEmpresasByFilters.as_view(), name='get-empresas-filters'),
 
     #ADMINISTRACIÓ DE PERSONAS
     path('register-persona-natural-admin-personas/', views.RegisterPersonaNaturalAdmin.as_view(), name='register-personal-natural-admin-personas'),
     path('update-persona-natural-admin-personas/<str:id_persona>/', views.UpdatePersonaNaturalAdminPersonas.as_view(), name='update-personal-natural-admin-personas'),
     path('register-persona-juridica-admin-personas/', views.RegisterPersonaJuridicaAdmin.as_view(), name='register-personal-juridica-admin-personas'),
     path('update-persona-juridica-admin-personas/<str:id_persona>/', views.UpdatePersonaJuridicaAdminPersonas.as_view(), name='update-personal-juridica-admin-personas'),
-  
 
-    
     # Historico Direcciones
-    path('historico-direccion/<int:id_persona>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
-    
+    path('historico-direccion/<int:pk>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
 
-    
     # Historico Representante Legal
     path('historico-representante-legal/<int:id_persona_empresa>/', views.HistoricoRepresentLegalView.as_view(), name="historico-representante"),
     # Cargos

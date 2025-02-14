@@ -6,38 +6,39 @@ from seguridad.choices.cod_naturaleza_empresa_choices import cod_naturaleza_empr
 from seguridad.choices.tipo_direccion_choices import tipo_direccion_CHOICES
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework import status
 
 class SubsistemasChoices(APIView):
     def get(self,request):
         choices = subsistemas_CHOICES
-        return Response(choices)
-    
-    
+        return Response({'success':True, 'detail':'Se encontraron los siguientes subsistemas', 'data': choices}, status=status.HTTP_200_OK)
+
+
+
 class TipoUsuarioChoices(APIView):
     def get(self,request):
         choices = tipo_usuario_CHOICES
-        return Response(choices)
-    
+        return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de usuario', 'data': choices}, status=status.HTTP_200_OK)
+
+
 class DireccionesChoices(APIView):
     def get(self,request):
         choices = direcciones_CHOICES
         return Response(choices)
-    
+
 
 
 class TipoPersonaChoices(APIView):
     def get(self,request):
         choices = tipo_persona_CHOICES
-        return Response(choices)
+        return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de persona', 'data': choices}, status=status.HTTP_200_OK)
 
 class CodNaturalezaEmpresaChoices(APIView):
     def get(self,request):
         choices = cod_naturaleza_empresa_CHOICES
-        return Response(choices)
+        return Response({'success':True, 'detail':'Se encontraron los siguientes codigos de naturaleza de empresa', 'data': choices}, status=status.HTTP_200_OK)
 
 class TipoDireccionChoices(APIView):
     def get(self,request):
         choices = tipo_direccion_CHOICES
         return Response(choices)
-    
-    

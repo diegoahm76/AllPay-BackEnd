@@ -22,9 +22,9 @@ urlpatterns = [
     path('get-by-numero-documento/<str:keyword1>/<str:keyword2>/', views.GetUserByPersonDocument.as_view(), name='get-users-by-doc'),
     path('get-by-email/<str:email>/', views.GetUserByEmail.as_view(), name='get-user-by-email-person'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
-    path('password-reset/<str:uidb64>/<token>/', views.PasswordTokenCheckApi.as_view(), name='password-reset-confirm'),
+    path('password-reset/<str:uidb64>/<str:token>/', views.PasswordTokenCheckApi.as_view(), name='password-reset-confirm'),
     path('request-reset-email/', views.RequestPasswordResetEmail.as_view(),name='request-reset-email'),
-    path('pasword-reset-complete', views.SetNewPasswordApiView.as_view(),name='pasword-reset-complete'), 
+    path('pasword-reset-complete', views.SetNewPasswordApiView.as_view(),name='pasword-reset-complete'),
     path('delegate-rol-super-usuario/<str:id_persona>/', views.AsignarRolSuperUsuario.as_view(), name='delegar-rol-super-usuario'),
     path('get-nuevo-super-usuario/<str:tipo_documento>/<str:numero_documento>/', views.GetNuevoSuperUsuario.as_view(), name='get-nuevo-super-usuario'),
     path('get-nuevo-super-usuario-filters/', views.GetNuevoSuperUsuarioFilters.as_view(),name='get-nuevo-super-usuario-filters'),
@@ -44,8 +44,6 @@ urlpatterns = [
     path('deactivate/<str:id_persona>/', views.DeactivateUsers.as_view(),name='deactivate-user'),
     path('historico-activacion/<str:id_usuario_afectado>/', views.BusquedaHistoricoActivacion.as_view(),name='historico-activacion'),
     path('usuario/interno-a-externo/<str:id_usuario>/', views.UsuarioInternoAExterno.as_view(), name='usuario-interno-a-externo'),
-
-
 
     #Segundo Factor de Autenticación
     path('segundo-facto-autenticacion/get/', views.SegundoFactorAutenticacionGet.as_view(), name='segundo-facto-autenticacion-get'),

@@ -9,10 +9,10 @@ from seguridad.choices.cod_tipo_2FA_choices import cod_tipo_2FA_CHOICES
 class Paises(models.Model):
     cod_pais = models.CharField(primary_key=True, max_length=2, db_column='CodPais')
     nombre = models.CharField(max_length=50, unique=True, db_column='nombre')
-    
+
     def __str__(self):
         return str(self.cod_pais)
-    
+
     class Meta:
         db_table = "Paises"
         verbose_name = 'Pais'
@@ -31,7 +31,7 @@ class Municipio(models.Model):
         verbose_name = 'Municipio'
         verbose_name_plural = 'Municipios'
         unique_together = (('nombre', 'cod_departamento'),)
-        
+
 class Departamento(models.Model):
     cod_departamento = models.CharField(primary_key=True, max_length=2, db_column='CodDepartamento')
     nombre = models.CharField(max_length=50, unique=True, db_column='nombre')
@@ -49,14 +49,14 @@ class Sexo(models.Model):
     cod_sexo = models.CharField(primary_key=True, max_length=1, db_column='CodSexo')
     nombre = models.CharField(max_length=20, unique=True, db_column='nombre')
 
-    def __str__(self):  
+    def __str__(self):
         return str(self.nombre)
-    
+
     class Meta:
         db_table = 'Sexo'
         verbose_name = 'Sexo'
         verbose_name_plural = 'Sexo'
-        
+
 
 class TipoDocumento(models.Model):
     cod_tipo_documento = models.CharField(max_length=2, primary_key=True, db_column='CodTipoDocumentoID')
@@ -66,22 +66,22 @@ class TipoDocumento(models.Model):
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     def __str__(self):
         return str(self.nombre)
-    
+
     class Meta:
         db_table = 'TiposDocumentoID'
         verbose_name = 'Tipo de documento'
         verbose_name_plural = 'Tipos de documentos'
-        
+
 
 class Cargos(models.Model):
     id_cargo = models.SmallAutoField(primary_key=True, editable=False, db_column='IdCargo')
     nombre = models.CharField(max_length=50, unique=True, db_column='nombre')
     activo = models.BooleanField(default=True, db_column='activo')
-    item_usado = models.BooleanField(default=False, db_column='itemYaUsado')
-    
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+
     def __str__(self):
         return str(self.nombre)
-        
+
     class Meta:
         db_table = 'Cargos'
         verbose_name = 'Cargo'
@@ -123,7 +123,7 @@ class Personas(models.Model):
     pais_nacimiento = models.ForeignKey('Paises', on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_PaisNacimiento')
     sexo = models.ForeignKey('Sexo', on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_Sexo')
     id_cargo = models.ForeignKey('Cargos', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_CargoActual')
-    fecha_inicio_cargo_actual = models.DateTimeField(null=True, blank=True, db_column='fechaInicioCargoActual')
+    fecha_inicio_cargo_actual = models.DateField(null=True, blank=True, db_column='fechaInicioCargoActual')
     fecha_a_finalizar_cargo_actual = models.DateField(null=True, blank=True, db_column='fechaAFinalizarCargoActual')
     acepta_notificacion_sms = models.BooleanField(default=False, db_column='aceptaNotificacionSMS')
     acepta_notificacion_email = models.BooleanField(default=False, db_column='aceptaNotificacionEMail')
@@ -136,7 +136,7 @@ class Personas(models.Model):
 
     def __str__(self):
         return str(self.primer_nombre) + ' ' + str(self.primer_apellido)
-    
+
     class Meta:
         db_table = 'Personas'
         verbose_name = 'Persona'
@@ -144,16 +144,15 @@ class Personas(models.Model):
         unique_together = ['tipo_documento', 'numero_documento']
 
 
-
 class HistoricoDireccion(models.Model):
     id_historico_direccion = models.AutoField(primary_key=True, editable=False, db_column='IdHistoDireccion')
-    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')    
+    id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
     direccion = models.CharField(max_length=255, db_column='direccion')
     cod_municipio = models.ForeignKey(Municipio, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_MunicipioEnCol')
     cod_pais_exterior = models.ForeignKey(Paises, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_PaisEnElExterior')
     tipo_direccion = models.CharField(max_length=3, choices=tipo_direccion_CHOICES, db_column='tipoDeDireccion')
     fecha_cambio = models.DateTimeField(auto_now_add=True, db_column='fechaCambio')
-        
+
     def __str__(self):
         return str(self.id_historico_direccion)
 
@@ -169,18 +168,18 @@ class HistoricoRepresentLegales(models.Model):
     id_persona_empresa = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaEmpresa', related_name='persona_empresa_historico')
     consec_representacion = models.SmallIntegerField(db_column='consecRepresentacion')
     id_persona_represent_legal = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRepLegal', related_name='rep_legal_historico')
-    fecha_cambio_sistema = models.DateTimeField(db_column='fechaCambioEnSistema')
-    fecha_inicio_cargo = models.DateTimeField(db_column='fechaInicioCargo')
+    fecha_cambio_sistema = models.DateTimeField(auto_now_add=True, db_column='fechaCambioEnSistema')
+    fecha_inicio_cargo = models.DateField(db_column='fechaInicioCargo')
 
     def __str__(self):
         return str(self.id_persona_empresa + ' ' + str(self.consec_representacion))
-    
+
     class Meta:
         db_table = 'HistoricoRepLegales'
         verbose_name = 'Histórico de representante legal'
         verbose_name_plural = 'Histórico de representantes legales'
 
-    
+
 class HistoricoAutorizacionNotificaciones(models.Model):
     id_historico_autorizacion = models.AutoField(primary_key=True, editable=False, db_column='IdHistoAutorizaNoti')
     id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')

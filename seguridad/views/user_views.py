@@ -709,51 +709,49 @@ class RegisterView(generics.CreateAPIView):
 
     def post(self, request):
         data = request.data
-        data._mutable = True
         usuario_logueado = request.user.id_usuario
         persona = Personas.objects.filter(id_persona=data['persona']).first()
-        
-        file = request.FILES.get('profile_img', None)
-        
+
         # ASIGNAR USUARIO CREADO COMO ID_USUARIO_CREADOR
         data['id_usuario_creador'] = usuario_logueado
-        
+
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
-        
+
         #VALIDACION DE USUARIO EXISTENTE A LA PERSONA
         usuario = persona.user_set.exclude(id_usuario=1).first()
 
-        print("usuario",usuario)
         if usuario:
             if usuario.is_active:
                 raise PermissionDenied('La persona ya posee un usuario en el sistema')
             elif not usuario.is_active:
                 raise PermissionDenied('La persona ya posee un usuario en el sistema pero está inactivo')
-        
+
         if data["tipo_usuario"] == "I":
             # VALIDAR QUE PERSONA NO SEA JURIDICA
             if persona.tipo_persona == 'J':
                 raise PermissionDenied('No puede registrar una persona jurídica como un usuario interno')
-                
+
             # VALIDAR QUE TENGA CARGO
             if not persona.id_cargo:
                 raise PermissionDenied('La persona no tiene un cargo asociado')
-            
+
             # VALIDAR QUE ESTE VIGENTE EL CARGO
             if not persona.fecha_a_finalizar_cargo_actual or persona.fecha_a_finalizar_cargo_actual <= datetime.now().date():
                 raise PermissionDenied('La fecha de finalización del cargo actual no es vigente')
-        
+
         valores_creados_detalles = []
         # ASIGNACIÓN DE ROLES
-        roles_por_asignar = data.getlist("roles")
-        
+        if not request.data.get('roles'):
+            return Response({'success': False, 'detail': 'Debe asignar minimo un rol'}, status=status.HTTP_400_BAD_REQUEST)
+
+        roles_por_asignar = data["roles"]
         if not roles_por_asignar:
             raise ValidationError('Debe enviar mínimo un rol para asignar al usuario')
-        
+
         roles_por_asignar = [int(a) for a in roles_por_asignar]
         roles_por_asignar= set(roles_por_asignar)
-    
+
         if data["tipo_usuario"] == "I":
             if 2 not in roles_por_asignar:
                 roles_por_asignar.append(2)
@@ -761,50 +759,13 @@ class RegisterView(generics.CreateAPIView):
                 roles_por_asignar.remove(1)
         elif data["tipo_usuario"] == "E":
             roles_por_asignar = [2]
-        
+
         roles = Roles.objects.filter(id_rol__in=roles_por_asignar)
-        
+
         if len(roles) != len(set(roles_por_asignar)):
             raise ValidationError('Deben existir todos los roles asignados')
 
         user_serializer=serializer.save()
-        
-        if file:
-            archivo_digital_class = ArchivosDgitalesCreate()
-            file_size = archivo_digital_class.obtener_tamano_archivo(file)
-            
-            nombre = file.name
-            nombre_sin_extension, extension = os.path.splitext(nombre)
-            extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-            
-            if extension_sin_punto.lower() not in ['jpg', 'jpeg', 'png']:
-                raise ValidationError('La extensión del archivo no es válida')
-            
-            if file_size > 50:
-                raise ValidationError('El tamaño del archivo excede el límite permitido de 50kb')
-            
-            # CASO 1
-                
-            # CREAR ARCHIVO EN T238
-            ruta = os.path.join("home", "BIA", "Otros", "FotosPerfil")
-
-            current_date = datetime.now().date()
-            formatted_date = current_date.strftime('%d%m%Y')
-            nombre_archivo = f"Pf-{user_serializer.id_usuario:008d}-{formatted_date}"
-            file.name = nombre_archivo+'.'+extension_sin_punto
-
-            # Crea el archivo digital y obtiene su ID
-            data_archivo = {
-                'es_Doc_elec_archivo': False,
-                'ruta': ruta,
-                'md5_hash': nombre_archivo,
-                'nombre_cifrado': False
-            }
-            
-            respuesta = archivo_digital_class.crear_archivo(data_archivo, file)
-            archivo_digital = ArchivosDigitales.objects.filter(id_archivo_digital=respuesta.data.get('data').get('id_archivo_digital')).first()
-            user_serializer.id_archivo_foto = archivo_digital
-            user_serializer.save()
 
         for rol in roles:
             UsuariosRol.objects.create(
@@ -814,6 +775,38 @@ class RegisterView(generics.CreateAPIView):
             descripcion={'nombre':rol.nombre_rol}
             valores_creados_detalles.append(descripcion)
 
+        # AUDITORIA AL REGISTRAR USUARIO
+
+        dirip = Util.get_client_ip(request)
+        descripcion = {"Mensaje":"Se crea usuario", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
+        valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+
+        auditoria_data = {
+            'id_usuario': user_serializer.pk,
+            'id_modulo': 1,
+            'cod_permiso': 'CR',
+            'subsistema': 'SEGU',
+            'dirip': dirip,
+            'descripcion': descripcion,
+            'valores_actualizados': valores_actualizados
+        }
+        Util.save_auditoria(auditoria_data)
+
+        #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
+        dirip = Util.get_client_ip(request)
+        descripcion = {"Mensaje": "Se asigna rol al usuario",'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), 'Rol': rol}
+        valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+        auditoria_data = {
+            'id_usuario': user_serializer.pk,
+            'id_modulo': 2,
+            'cod_permiso': 'CR',
+            'subsistema': 'SEGU',
+            'dirip': dirip,
+            'descripcion': descripcion,
+            'valores_actualizados': valores_actualizados
+        }
+        Util.save_auditoria(auditoria_data)
+
 
         uidb64 =signing.dumps({'user':str(user_serializer.id_usuario)})
         token = PasswordResetTokenGenerator().make_token(user_serializer)
@@ -822,12 +815,12 @@ class RegisterView(generics.CreateAPIView):
         redirect_url= request.data.get('redirect_url','')
         redirect_url=quote_plus(redirect_url)
         absurl='http://'+ current_site + relativeLink + '?redirect-url='+ redirect_url
-        
+
         subject = "Verifica tu usuario"
-        template = "activación-de-usuario.html"
+        template = "activacion-de-usuario.html"
 
         Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
-        
+
         return Response({'success':True, 'detail':'Usuario creado exitosamente, se ha enviado un correo a ' + persona.email + ', con la información para la activación del usuario en el sistema', 'data': serializer.data}, status=status.HTTP_201_CREATED)
 
 class RegisterExternoView(generics.CreateAPIView):
@@ -884,7 +877,7 @@ class RegisterExternoView(generics.CreateAPIView):
         descripcion = {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
 
         auditoria_data = {
-            'id_usuario': serializer_response.pk,
+            'id_usuario': request.user.id_usuario,
             'id_modulo': 10,
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
@@ -897,7 +890,7 @@ class RegisterExternoView(generics.CreateAPIView):
         dirip = Util.get_client_ip(request)
         descripcion = {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), 'Rol': rol}
         auditoria_data = {
-            'id_usuario': serializer_response.pk,
+            'id_usuario': request.user.id_usuario,
             'id_modulo': 5,
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
@@ -996,24 +989,23 @@ class LoginListApiViews(generics.ListAPIView):
     queryset = Login.objects.all()
 
 class DeactivateUsers(generics.ListAPIView):
-    serializer_class=LoginSerializers
-    queryset = User.objects.all()
+    serializer_class= LoginSerializers
     permission_classes = [IsAuthenticated, IsAdminUser]
-    
+
     def post(self, request, id_persona):
-        usuario = self.queryset.all().filter(persona__id_persona = id_persona).first()
+        usuario = User.objects.filter(persona__id_persona = id_persona).first()
         sesiones = Session.objects.all()
-        
+
         if usuario:
             for sesion in sesiones:
                 if sesion.get_decoded().get('_auth_user_id') == usuario.id_usuario:
                     sesion.delete()
             usuario.is_active = False
             usuario.save()
-            
-            return Response({'success':True, 'detail':'Se eliminó la sesión del usuario elegido'}, status=status.HTTP_200_OK)
+
+            return Response({'success':True, 'detail':'Se eliminó la sesión y se desactivo el usuario'}, status=status.HTTP_200_OK)
         else:
-            raise ValidationError('No se encontró el usuario para la persona ingresada')
+            raise ValidationError({'success':False, 'detail':'No se encontró el usuario para la persona ingresada'})
 
 #__________________LoginErroneo
 
@@ -1031,18 +1023,11 @@ class LoginApiView(generics.CreateAPIView):
     def post(self, request):
         data = request.data
         user = User.objects.filter(nombre_de_usuario=str(data['nombre_de_usuario']).lower()).first()
-        
+
         ip = Util.get_client_ip(request)
         device = Util.get_client_device(request)
         if user:
             if user.is_active:
-                roles = UsuariosRol.objects.filter(id_usuario=user.id_usuario).values()
-                rol_id_list = [rol['id_rol_id'] for rol in roles]
-                permisos_list = []
-                for rol in rol_id_list:
-                    permisos = PermisosModuloRol.objects.filter(id_rol=rol).values()
-                    permisos_list.append(permisos)
-               
                 try:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).last()
                     serializer = self.serializer_class(data=data)
@@ -1059,26 +1044,16 @@ class LoginApiView(generics.CreateAPIView):
                         login_error.contador = 0
                         login_error.save()
                     # REPRESENTANTE LEGAL
-                    representante_legal=Personas.objects.filter(representante_legal=user.persona.id_persona)
-                    representante_legal_list=RepresentanteLegalGetSerializer(representante_legal, many=True)
-                    representante_legal_list=representante_legal_list.data
-                    
-                    
-                    # DEFINIR SI UN USUARIO SI O SI DEBE TENER UN PERMISO O NO
-                    permisos_list = permisos_list[0] if permisos_list else []
                     serializer_data = serializer.data
 
-
-                   
-                    user_info={'userinfo':serializer_data,'permisos':permisos_list,'representante_legal':representante_legal_list}
-                    sms = "Bia Cormacarena te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                    sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                     # if user.persona.telefono_celular:
                     #     Util.send_sms(user.persona.telefono_celular, sms)
                     # else:
                     #     subject = "Login exitoso"
                     #     template = "notificacion-login.html"
                     #     Util.notificacion(user.persona,subject,template,nombre_de_usuario=user.nombre_de_usuario)
-                    return Response({'userinfo':user_info}, status=status.HTTP_200_OK)
+                    return Response({'success': True, 'detail':'Login correcto', 'data': serializer_data}, status=status.HTTP_200_OK)
                 except:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).first()
                     if login_error:
@@ -1095,9 +1070,9 @@ class LoginApiView(generics.CreateAPIView):
                             if login_error.contador == 3:
                                 user.is_blocked = True
                                 user.save()
-                                
+
                                 cod_operacion_instance = OperacionesSobreUsuario.objects.filter(cod_operacion='B').first()
-                        
+
                                 HistoricoActivacion.objects.create(
                                     id_usuario_afectado = user,
                                     cod_operacion = cod_operacion_instance,
@@ -1105,7 +1080,7 @@ class LoginApiView(generics.CreateAPIView):
                                     justificacion = 'Usuario bloqueado por exceder los intentos incorrectos en el login',
                                     usuario_operador = user,
                                 )
-                                
+
 
                                 # raise PermissionDenied('Su usuario ha sido bloqueado')
                                 return Response({'success':False, 'detail':'Su usuario ha sido bloqueado'}, status=status.HTTP_403_FORBIDDEN)
@@ -1157,32 +1132,26 @@ class LoginApiView(generics.CreateAPIView):
 class RequestPasswordResetEmail(generics.CreateAPIView):
     serializer_class = ResetPasswordEmailRequestSerializer
     queryset = User.objects.all()
-    
+
     def post(self,request):
-        
         data = request.data
-        
         usuario = self.queryset.all().filter(nombre_de_usuario=str(data['nombre_de_usuario']).lower()).first()
-        
         if usuario:
-            
             uidb64 =signing.dumps({'user':str(usuario.id_usuario)})
-            print(uidb64)
             token = PasswordResetTokenGenerator().make_token(usuario)
-            print(token)
             current_site=get_current_site(request=request).domain
             relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
             redirect_url= request.data.get('redirect_url','')
             redirect_url=quote_plus(redirect_url)
-            absurl='http://'+ current_site + relativeLink 
+            absurl='http://'+ current_site + relativeLink
 
             data_email = None
             template = 'recuperar-contraseña.html'
             subject = 'Actualiza tu contraseña'
 
-            
+
             if usuario.persona.email:
-                Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)           
+                Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)
                 return Response({'success':True, 'detail':'Se ha enviado correctamente la notificación de la recuperación de contraseña'},status=status.HTTP_200_OK)
             return Response({'success':False, 'detail':'No se ha podido enviar la notificación de la recuperación de contraseña'},status=status.HTTP_400_BAD_REQUEST)
         else:
@@ -1202,77 +1171,77 @@ class PasswordTokenCheckApi(generics.GenericAPIView):
                     return redirect(redirect_url+'token-valid=False')
                 else:
                     return redirect(FRONTEND_URL+redirect_url+'token-valid=False')
-            
+
             # ELIMINAR DIRECCIÓN CORTA SI EXISTE
             current_site=get_current_site(request=request).domain
             relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
-            
+
             absurl='http://'+ current_site + relativeLink + '?redirect-url=' + redirect_url
-            short_url = Shortener.objects.filter(long_url=absurl).first()
-            if short_url:
-                short_url.delete()
+            # short_url = Shortener.objects.filter(long_url=absurl).first()
+            # if short_url:
+            #     short_url.delete()
             redirect_url = redirect_url + '&' if '?' in redirect_url else redirect_url + '?'
             return redirect(redirect_url+'token-valid=True&message=Credentials-valid&uidb64='+uidb64+'&token='+token)
         except encoding.DjangoUnicodeDecodeError as identifier:
             # ELIMINAR DIRECCIÓN CORTA SI EXISTE
             current_site=get_current_site(request=request).domain
             relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
-            
+
             absurl='http://'+ current_site + relativeLink + '?redirect-url=' + redirect_url
-            short_url = Shortener.objects.filter(long_url=absurl).first()
-            if short_url:
-                short_url.delete()
-                
+            # short_url = Shortener.objects.filter(long_url=absurl).first()
+            # if short_url:
+            #     short_url.delete()
+
             if not PasswordResetTokenGenerator().check_token(user):
                 # ELIMINAR DIRECCIÓN CORTA SI EXISTE
                 current_site=get_current_site(request=request).domain
                 relativeLink=reverse('password-reset-confirm',kwargs={'uidb64':uidb64,'token':token})
-                
+
                 absurl='http://'+ current_site + relativeLink + '?redirect-url=' + redirect_url
-                short_url = Shortener.objects.filter(long_url=absurl).first()
-                if short_url:
-                    short_url.delete()
+                # short_url = Shortener.objects.filter(long_url=absurl).first()
+                # if short_url:
+                #     short_url.delete()
                 redirect_url = redirect_url + '&' if '?' in redirect_url else redirect_url + '?'
                 return redirect(redirect_url+'token-valid=False')
 
 
 class SetNewPasswordApiView(generics.GenericAPIView):
     serializer_class=SetNewPasswordSerializer
-    
+
     def patch(self,request):
         serializer=self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
-        
+
         password = request.data.get('password')
         uidb64 = request.data.get('uidb64')
         id = int(signing.loads(uidb64)['user'])
         user = User.objects.filter(id_usuario=id).first()
-        
+
         if user.password and user.password != "":
             message = 'Contraseña actualizada'
         else:
             user.is_active = True
             user.activated_at = datetime.now()
-            
+
             cod_operacion_instance = OperacionesSobreUsuario.objects.filter(cod_operacion='A').first()
-            
+
             HistoricoActivacion.objects.create(
                 id_usuario_afectado=user,
                 justificacion='Activación Inicial del Usuario',
                 usuario_operador=user,
                 cod_operacion=cod_operacion_instance
             )
-            
-            subject = "Verificación exitosa"
-            template = "verificacion-cuenta.html"
-            absurl = FRONTEND_URL+"#/auth/login"
-            Util.notificacion(user.persona,subject,template,absurl=absurl)
-            
+
+            # subject = "Verificación exitosa"
+            # template = "verificacion-cuenta.html"
+            # absurl = FRONTEND_URL+"#/auth/login"
+            # Util.notificacion(user.persona,subject,template,absurl=absurl)
+
             message = 'Usuario activado correctamente'
-        
+
         user.set_password(password)
         user.save()
-        
+
         return Response({'success':True, 'detail':message},status=status.HTTP_200_OK)
 
 @api_view(['POST'])

@@ -61,7 +61,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get__id(self, obj):
         return obj.id_usuario
-
+    
     def get_isAdmin(self, obj):
         return obj.is_staff
 
@@ -79,7 +79,6 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserPutSerializer(serializers.ModelSerializer):
     password = serializers.CharField(required=False)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
 
     def validate_password(self, value):
         if not re.search(r'[A-Z]', value):
@@ -97,19 +96,17 @@ class UserPutSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields =['password', 'id_archivo_foto', 'profile_img']
+        fields =['password']
 
 class UserPutAdminSerializer(serializers.ModelSerializer):
     tipo_usuario = serializers.CharField(max_length=1, write_only=True)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     is_active = serializers.BooleanField(required=False)
     is_blocked = serializers.BooleanField(write_only=True)
     justificacion = serializers.CharField(max_length=255, write_only=True, required=False)
-    #sucursal_defecto = serializers.ReadOnlyField(source='sucursal_defecto.id_sucursal_empresa', default=None)
 
     class Meta:
         model = User
-        fields = ['is_active', 'is_blocked', 'tipo_usuario', 'id_archivo_foto', 'profile_img', 'justificacion', 'sucursal_defecto']
+        fields = ['is_active', 'is_blocked', 'tipo_usuario', 'justificacion']
 
 class UsuarioRolesLookSerializers(serializers.ModelSerializer):
     nombre_usuario = serializers.ReadOnlyField(source='id_usuario.nombre_de_usuario', default=None)
@@ -141,7 +138,6 @@ class RolesSerializers(serializers.ModelSerializer):
         fields=['id_rol', 'nombre_rol']
 
 class RegisterSerializer(serializers.ModelSerializer):
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     
     def validate_nombre_de_usuario(self, value):
         # if not value.isalnum():
@@ -160,7 +156,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['persona', 'nombre_de_usuario', 'id_archivo_foto', 'profile_img', 'tipo_usuario', 'id_usuario_creador']
+        fields = ['persona', 'nombre_de_usuario', 'tipo_usuario', 'id_usuario_creador']
 
 class RegisterExternoSerializer(serializers.ModelSerializer):
     password = serializers.CharField(max_length= 68, min_length = 8, write_only=True)
@@ -213,28 +209,16 @@ class LoginSerializers(serializers.ModelSerializer):
 
 class LoginSerializer(serializers.ModelSerializer):
 
-    email = serializers.CharField(max_length=255, min_length=3,read_only=True)
-    telefono_celular = serializers.CharField(max_length=15, read_only=True)
-    tipo_documento = serializers.CharField(max_length=2, read_only=True)
-    numero_documento = serializers.CharField(max_length=20, read_only=True)
     password= serializers.CharField(max_length=68, min_length=6, write_only=True)
     nombre_de_usuario = serializers.CharField(max_length=68, min_length=6)
     nombre = serializers.CharField(read_only=True)
     tokens = serializers.DictField(read_only=True)
-    is_superuser = serializers.BooleanField(read_only=True, default=False)
-    id_usuario = serializers.IntegerField(read_only=True)
-    tipo_usuario = serializers.CharField(read_only=True)
-    id_persona = serializers.IntegerField(read_only=True)
-    tipo_persona = serializers.CharField(read_only=True)
-    activated_at = serializers.DateTimeField(read_only=True)
-    permisos = serializers.DictField(read_only=True)
-    representante_legal =serializers.DictField(read_only=True)
     persona_2fa = serializers.ListField(read_only=True)
-    
+
     class Meta:
         model=Login
-        fields= ['email', 'telefono_celular', 'tipo_documento', 'numero_documento', 'password', 'nombre_de_usuario', 'nombre', 'tokens', 'is_superuser', 'id_usuario', 'tipo_usuario', 'id_persona', 'tipo_persona',  'activated_at', 'persona_2fa', 'permisos', 'representante_legal']
-    
+        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa']
+
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()
         password = attrs.get('password', '')
@@ -243,18 +227,18 @@ class LoginSerializer(serializers.ModelSerializer):
 
         if not user:
             raise AuthenticationFailed('Credenciales invalidas intenta de nuevo')
-        
+
         if not user.is_active:
             raise AuthenticationFailed('Cuenta no verificada')
-        
+
         if user.is_blocked:
             raise AuthenticationFailed('Tu cuenta ha sido bloqueada, contacta un Admin')
-        
+
         if user.tipo_usuario == 'E':
             tokens = Util.change_token_expire_externo(user)
         else:
             tokens = user.tokens()
-            
+
         if user.persona.tipo_persona == 'N':
             nombre_list = [user.persona.primer_nombre, user.persona.segundo_nombre,
                             user.persona.primer_apellido, user.persona.segundo_apellido]
@@ -264,34 +248,19 @@ class LoginSerializer(serializers.ModelSerializer):
             nombre = user.persona.razon_social
 
         data_2fa = None
-        print("pase")
-        print(user)
-        print(user.tiene_2FA)
         if user.tiene_2FA:
-            print("Entre")
             persona_2fa = SegundoFAPersona.objects.filter(id_persona=user.persona.id_persona)
             persona_2fa_serializer = SegundoFAPersonaSerializer(persona_2fa, many=True)
             data_2fa = persona_2fa_serializer.data
-            print("aqui falle")
 
 
         return {
-            'email': user.persona.email,
-            'telefono_celular': user.persona.telefono_celular,
-            'tipo_documento': user.persona.tipo_documento.cod_tipo_documento,
-            'numero_documento': user.persona.numero_documento,
             'nombre_de_usuario': user.nombre_de_usuario,
             'nombre':nombre,
             'tokens': tokens,
-            'is_superuser': user.is_superuser,
-            'id_usuario': user.id_usuario,
-            'tipo_usuario': user.tipo_usuario,
-            'id_persona': user.persona.id_persona,
-            'tipo_persona': user.persona.tipo_persona,
-            'activated_at': user.activated_at,
             'persona_2fa': data_2fa,
         }
- 
+
 class LoginPostSerializers(serializers.ModelSerializer):
     class Meta:
         model=Login
@@ -497,9 +466,6 @@ class UsuarioFullSerializer(serializers.ModelSerializer):
     justificacion_ultimo_cambio_activacion = serializers.SerializerMethodField()
     fecha_ultimo_cambio_bloqueo = serializers.SerializerMethodField()
     justificacion_ultimo_cambio_bloqueo = serializers.SerializerMethodField()
-    id_sucursal_empresa = serializers.ReadOnlyField(source='sucursal_defecto.id_sucursal_empresa',default=None)
-    descripcion_sucursal_empresa = serializers.ReadOnlyField(source='sucursal_defecto.descripcion_sucursal',default=None)
-    profile_img = serializers.ReadOnlyField(source='id_archivo_foto.ruta_archivo.url', default=None)
     
     #RETORNAR NOMBRE COMPLETO
     def get_nombre_completo(self, obj):
@@ -602,9 +568,7 @@ class UsuarioFullSerializer(serializers.ModelSerializer):
             'id_usuario_creador',
             'primer_nombre_usuario_creador',
             'primer_apellido_usuario_creador',
-            'roles',
-            'id_sucursal_empresa',
-            'descripcion_sucursal_empresa'
+            'roles'
         ]
         model = User
 

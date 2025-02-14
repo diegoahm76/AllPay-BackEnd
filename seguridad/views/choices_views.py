@@ -14,18 +14,15 @@ class SubsistemasChoices(APIView):
         return Response({'success':True, 'detail':'Se encontraron los siguientes subsistemas', 'data': choices}, status=status.HTTP_200_OK)
 
 
-
 class TipoUsuarioChoices(APIView):
     def get(self,request):
         choices = tipo_usuario_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de usuario', 'data': choices}, status=status.HTTP_200_OK)
 
-
 class DireccionesChoices(APIView):
     def get(self,request):
         choices = direcciones_CHOICES
         return Response(choices)
-
 
 
 class TipoPersonaChoices(APIView):

@@ -31,7 +31,7 @@ class AuditoriasSerializers(serializers.ModelSerializer):
     class Meta:
         model=Auditorias
         fields= ['id_auditoria', 'id_usuario', 'id_modulo', 'id_cod_permiso_accion', 'fecha_accion',
-                 'subsistema', 'dirip', 'descripcion', 'valores_anteriores', 'valores_actualizados', 'nombre_modulo',
+                 'subsistema', 'dirip', 'descripcion', 'valores_actualizados', 'nombre_modulo',
                  'nombre_de_usuario', 'nombre_completo', 'cod_tipo_documento',
                  'nombre_tipo_documento', 'numero_documento', 'nombre_permiso', 'cod_permiso']
 

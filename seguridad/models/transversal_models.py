@@ -92,6 +92,8 @@ class Personas(models.Model):
     tipo_documento = models.ForeignKey('TipoDocumento', on_delete=models.CASCADE, db_column='Cod_TipoDocumentoID')
     numero_documento = models.CharField(max_length=20, db_column='nroDocumentoID')
     cod_municipio_expedicion_id = models.ForeignKey('Municipio', related_name='cod_municipio_expedicion_id', on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_MunicipioExpID')
+    proveedor = models.BooleanField(default=True, db_column='esProveedor')
+    cod_tipo_comprador = models.CharField(max_length=50, null=True, blank=True, db_column='codTipoComprador')
     digito_verificacion = models.CharField(max_length=1, null=True, blank=True, db_column='digitoVerificacion')
     tipo_persona = models.CharField(max_length=1, choices=tipo_persona_CHOICES, db_column='TipoPersona')
     cod_naturaleza_empresa = models.CharField(max_length=2, choices=cod_naturaleza_empresa_CHOICES, null=True, blank=True, db_column='codNaturalezaEmpresa')
@@ -133,6 +135,10 @@ class Personas(models.Model):
     id_persona_crea = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea', related_name='persona_crea')
     fecha_ultim_actualiz_diferente_crea = models.DateTimeField(null=True, blank=True, db_column='fechaUltActuaDifCrea')
     id_persona_ultim_actualiz_diferente_crea = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaUltActuaDifCrea', related_name='persona_ult_act_dif')
+    archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='Id_DocRut')
+    camaraComercio = models.FileField(max_length=500, upload_to='camara_comercio/', null=True, blank=True, db_column='Id_DocCamaraComercio')
+    documentoRepresentante = models.FileField(max_length=500, upload_to='documento_representante/', null=True, blank=True, db_column='Id_DocDocumentoRep')
+
 
     def __str__(self):
         return str(self.primer_nombre) + ' ' + str(self.primer_apellido)

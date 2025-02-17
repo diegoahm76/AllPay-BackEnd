@@ -985,6 +985,7 @@ class LoginConsultarApiViews(generics.RetrieveAPIView):
     queryset = Login.objects.all()
 
 class LoginListApiViews(generics.ListAPIView):
+    permission_classes = [IsAuthenticated]
     serializer_class=LoginSerializers
     queryset = Login.objects.all()
 
@@ -1013,9 +1014,16 @@ class LoginErroneoConsultarApiViews(generics.RetrieveAPIView):
     serializer_class=LoginErroneoSerializers
     queryset = LoginErroneo.objects.all()
 
-class LoginErroneoListApiViews(generics.ListAPIView):
+
+class LoginErroneoListApiViews(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
     serializer_class=LoginErroneoSerializers
-    queryset = LoginErroneo.objects.all()
+
+    def get(self, request):
+        queryset = LoginErroneo.objects.all()
+        serializer = self.serializer_class(queryset, many=True)
+        return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
+
 
 class LoginApiView(generics.CreateAPIView):
     serializer_class=LoginSerializer

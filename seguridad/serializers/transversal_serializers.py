@@ -73,6 +73,30 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
         model = Personas
         fields = '__all__'
 
+
+class PersonasBasicSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona',
+            'tipo_documento',
+            'numero_documento',
+            'digito_verificacion',
+            'tipo_persona',
+            'primer_nombre',
+            'segundo_nombre',
+            'primer_apellido',
+            'segundo_apellido',
+            'nombre_comercial',
+            'email',
+            'email_empresarial',
+            'telefono_fijo_residencial',
+            'telefono_celular',
+            'telefono_empresa_2'
+            ]
+
+
 class PersonasSerializer(serializers.ModelSerializer):
     tiene_usuario = serializers.SerializerMethodField()
     primer_nombre = serializers.SerializerMethodField()
@@ -206,7 +230,12 @@ class PersonaJuridicaSerializer(serializers.ModelSerializer):
             'acepta_notificacion_sms',
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
-            'tiene_usuario'
+            'tiene_usuario',
+            'proveedor',
+            'cod_tipo_comprador',
+            'archivo_rut',
+            'camaraComercio',
+            'documentoRepresentante'
         ]
 
 #CREACION DE PERSONA NATURAL
@@ -369,7 +398,12 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'acepta_notificacion_email',
             'fecha_inicio_cargo_rep_legal',
             "id_persona_crea",
-            "cod_naturaleza_empresa"
+            "cod_naturaleza_empresa",
+            'proveedor',
+            'cod_tipo_comprador',
+            'archivo_rut',
+            'camaraComercio',
+            'documentoRepresentante'
         ]
         validators = [
             UniqueTogetherValidator(
@@ -392,7 +426,12 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
             'fecha_inicio_cargo_rep_legal': {'required':True,'allow_null':False},
             'acepta_notificacion_sms': {'required':True,'allow_null':False},
-            'acepta_notificacion_email': {'required':True,'allow_null':False}
+            'acepta_notificacion_email': {'required':True,'allow_null':False},
+            'proveedor': {'required':True,'allow_null': True},
+            'cod_tipo_comprador': {'required':False,'allow_null':True},
+            'archivo_rut': {'required':False,'allow_null':True},
+            'camaraComercio': {'required':False,'allow_null':True},
+            'documentoRepresentante': {'required':False,'allow_null':True},
         }
 
 #ACTUALIZACION DE PERSONA JURIDICA
@@ -415,7 +454,12 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             "fecha_inicio_cargo_rep_legal",
             "fecha_ultim_actualiz_diferente_crea",
             "id_persona_ultim_actualiz_diferente_crea",
-            "fecha_cambio_representante_legal"
+            "fecha_cambio_representante_legal",
+            'proveedor',
+            'cod_tipo_comprador',
+            'archivo_rut',
+            'camaraComercio',
+            'documentoRepresentante'
         ]
 
         extra_kwargs = {
@@ -429,7 +473,12 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
             'fecha_inicio_cargo_rep_legal': {'required':True,'allow_null':False},
             'cod_municipio_notificacion_nal': {'required':True,'allow_null':False},
-            'cod_pais_nacionalidad_empresa': {'required':True,'allow_null':False}
+            'cod_pais_nacionalidad_empresa': {'required':True,'allow_null':False},
+            'proveedor': {'required':False,'allow_null': True},
+            'cod_tipo_comprador': {'required':False,'allow_null':True},
+            'archivo_rut': {'required':False,'allow_null':True},
+            'camaraComercio': {'required':False,'allow_null':True},
+            'documentoRepresentante': {'required':False,'allow_null':True},
         }
 
 

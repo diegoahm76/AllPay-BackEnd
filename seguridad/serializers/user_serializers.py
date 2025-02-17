@@ -8,7 +8,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.tokens import RefreshToken
 from seguridad.models.seguridad_models import OperacionesSobreUsuario, User, UsuariosRol, HistoricoActivacion,Login,LoginErroneo,PermisosModuloRol
 from seguridad.models.transversal_models import Personas, SegundoFAPersona
-from seguridad.serializers.transversal_serializers import PersonasSerializer, SegundoFAPersonaSerializer
+from seguridad.serializers.transversal_serializers import PersonasSerializer, PersonasBasicSerializer, SegundoFAPersonaSerializer
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 import re
 from seguridad.utils import Util
@@ -41,6 +41,25 @@ class UsuarioCreadorSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = '__all__'
+
+class UserBasicSerializer(serializers.ModelSerializer):
+    id_usuario_creador = UsuarioCreadorSerializer(read_only=True)
+    persona = PersonasBasicSerializer(read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id_usuario_creador',
+            'nombre_de_usuario',
+            'created_at',
+            'is_blocked',
+            'is_active',
+            'persona'
+        ]
+    
+    def get__id(self, obj):
+        return obj.id_usuario
+
 
 class UserSerializer(serializers.ModelSerializer):
     _id = serializers.SerializerMethodField(read_only=True)
@@ -274,17 +293,27 @@ class LoginPostSerializers(serializers.ModelSerializer):
             }
         
 class LoginErroneoSerializers(serializers.ModelSerializer):
-    id_usuario=UserSerializer(read_only=True)
+    id_usuario=UserBasicSerializer(read_only=True)
     class Meta:
         model=LoginErroneo
-        fields= '__all__'
+        fields= ['id_login_error',
+                 'id_usuario',
+                 'dirip',
+                 'dispositivo_conexion',
+                 'fecha_login_error',
+                 'contador']
 
 class LoginErroneoPostSerializers(serializers.ModelSerializer):
     restantes = serializers.IntegerField(read_only=True)
     class Meta:
-     model=LoginErroneo
-     fields= '__all__'
-     extra_kwargs = {
+        model=LoginErroneo
+        fields= ['id_login_error',
+                 'id_usuario',
+                 'dirip',
+                 'dispositivo_conexion',
+                 'fecha_login_error',
+                 'contador']
+        extra_kwargs = {
                 'id_login_error': {'required': True},
                 'id_usuario': {'required': True},
                 'dirip':  {'required': True},

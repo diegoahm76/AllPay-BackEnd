@@ -3,6 +3,7 @@ from rest_framework.exceptions import ValidationError, NotFound, PermissionDenie
 from datetime import datetime, date
 from rest_framework.decorators import APIView
 import copy
+import uuid
 from backend.settings import FRONTEND_URL
 from seguridad.utils import (
     convertir_valores_a_string,
@@ -907,9 +908,34 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
     def post(self,request):
 
         data = request.data
+        request.POST._mutable = True
         #CREACION DE PERSONA JURIDICA
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
+
+        if request.FILES.get('archivo_rut'):
+            data['archivo_rut'] = request.FILES.get('archivo_rut')
+            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('camaraComercio'):
+            data['camaraComercio']= request.FILES.get('camaraComercio')
+            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('documentoRepresentante'):
+            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
+            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
 
         validaciones_persona = Util.guardar_persona(data)
 
@@ -935,12 +961,15 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         data['is_active'] = False
         data['persona'] = serializador.id_persona
 
+        request.POST._mutable = False
+
         serializer = self.serializer_class_usuario(data=data)
         serializer.is_valid(raise_exception=True)
         if not data['nombre_de_usuario']:
             return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
         nombre_de_usuario = str(serializer.validated_data.get('nombre_de_usuario', '')).lower()
         serializer_response = serializer.save()
+
 
         #ASIGNARLE ROL USUARIO EXTERNO POR DEFECTO
         rol = Roles.objects.get(id_rol=2)
@@ -1007,6 +1036,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             "valores_actualizados": valores_actualizados
         }
         Util.save_auditoria(auditoria_data)
+
 
         return Response({'success':True, 'detail':'Se creo la persona jurídica y el usuario correctamente'},status=status.HTTP_200_OK)
 

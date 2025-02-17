@@ -3,9 +3,9 @@ from seguridad.views import choices_views as views
 
 urlpatterns = [
     path('subsistemas/', views.SubsistemasChoices.as_view(), name='subsistemas'),
-    path('tipo-direccion/', views.TipoDireccionChoices.as_view(), name='tipo-direccion'),
+    # path('tipo-direccion/', views.TipoDireccionChoices.as_view(), name='tipo-direccion'),
     path('tipo-persona/', views.TipoPersonaChoices.as_view(), name='tipo-persona'),
     path('tipo-usuario/', views.TipoUsuarioChoices.as_view(), name='tipo-usuario'),
-    path('direcciones/', views.DireccionesChoices.as_view(), name='direcciones'),
+    # path('direcciones/', views.DireccionesChoices.as_view(), name='direcciones'),
     path('cod-naturaleza-empresa/', views.CodNaturalezaEmpresaChoices.as_view(), name='cod-naturaleza-empresa')
 ]

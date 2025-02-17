@@ -754,7 +754,7 @@ class RegisterView(generics.CreateAPIView):
 
         if data["tipo_usuario"] == "I":
             if 2 not in roles_por_asignar:
-                roles_por_asignar.append(2)
+                roles_por_asignar.add(2)
             if 1 in roles_por_asignar:
                 roles_por_asignar.remove(1)
         elif data["tipo_usuario"] == "E":

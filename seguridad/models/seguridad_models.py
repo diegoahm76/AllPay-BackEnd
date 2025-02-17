@@ -131,7 +131,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     activated_at = models.DateTimeField(blank=True, null=True, db_column='fechaActivacionInicial')
     tipo_usuario = models.CharField(max_length=1, default='E', choices=tipo_usuario_CHOICES, db_column='tipoUsuario')
     tiene_2FA = models.BooleanField(default=False, db_column='tiene2FA')
-    last_login = models.DateTimeField(blank=True, null=True, db_column='last_login')
+    last_login = models.DateTimeField(blank=True, null=True, db_column='fechaUltimoLogin')
 
    # id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_ArchivoFoto')
 

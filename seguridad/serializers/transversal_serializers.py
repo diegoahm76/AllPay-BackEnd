@@ -476,9 +476,9 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'cod_pais_nacionalidad_empresa': {'required':True,'allow_null':False},
             'proveedor': {'required':False,'allow_null': True},
             'cod_tipo_comprador': {'required':False,'allow_null':True},
-            'archivo_rut': {'required':True,'allow_null':False},
-            'camaraComercio': {'required':True,'allow_null':False},
-            'documentoRepresentante': {'required':True,'allow_null':False},
+            'archivo_rut': {'required':False,'allow_null':True},
+            'camaraComercio': {'required':False,'allow_null':True},
+            'documentoRepresentante': {'required':False,'allow_null':True},
         }
 
 

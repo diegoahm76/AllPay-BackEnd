@@ -469,6 +469,32 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         data = request.data
         persona = self.queryset.all().filter(id_persona = id_persona).first()
 
+        request.POST._mutable = True
+
+        if request.FILES.get('archivo_rut'):
+            data['archivo_rut'] = request.FILES.get('archivo_rut')
+            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('camaraComercio'):
+            data['camaraComercio']= request.FILES.get('camaraComercio')
+            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('documentoRepresentante'):
+            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
+            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+
         if persona:
             persona_previous = copy.copy(persona)
             if persona.tipo_persona != "J":
@@ -512,6 +538,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             #PARA UTILIZARLO EN EL UTIL
             data['tipo_persona'] = persona.tipo_persona
 
+            request.POST._mutable = False
+
             validaciones_persona = Util.guardar_persona(data)
 
             if not validaciones_persona['success']:
@@ -525,12 +553,12 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             # Historico de direcciónes
             historico_direcciones_validacion(request.data, persona_previous, False)
 
-             # Historico de representantes legales
+            # Historico de representantes legales
             if str(persona_previous.representante_legal.id_persona) != str(data["representante_legal"]):
                 result_representante = historico_representante_validacion(request.data, persona_previous)
 
-            if not result_representante:
-                return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+                if not result_representante:
+                    return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
 
             # AUDITORIA ACTUALIZAR PERSONA
             usuario = request.user.id_usuario
@@ -571,9 +599,37 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
     def post(self, request):
         persona = request.data
         persona_logueada = request.user.persona.id_persona
+        request.POST._mutable = True
+
+        if request.FILES.get('archivo_rut'):
+            persona['archivo_rut'] = request.FILES.get('archivo_rut')
+            nameFile = persona['archivo_rut'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            persona['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('camaraComercio'):
+            persona['camaraComercio']= request.FILES.get('camaraComercio')
+            nameFile = persona['camaraComercio'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            persona['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('documentoRepresentante'):
+            persona['documentoRepresentante']= request.FILES.get('documentoRepresentante')
+            nameFile = persona['documentoRepresentante'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            persona['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+
         persona['id_persona_crea'] = persona_logueada
         id_cargo = persona.get('id_cargo', None)
         tipo_documento = persona.get('tipo_documento', None)
+
+        request.POST._mutable = False
 
         serializer = self.serializer_class(data=persona)
         serializer.is_valid(raise_exception=True)
@@ -710,6 +766,32 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         persona = request.user.persona
         previous_persona = copy.copy(persona)
 
+        request.POST._mutable = True
+
+        if request.FILES.get('archivo_rut'):
+            data['archivo_rut'] = request.FILES.get('archivo_rut')
+            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('camaraComercio'):
+            data['camaraComercio']= request.FILES.get('camaraComercio')
+            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+
+        if request.FILES.get('documentoRepresentante'):
+            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
+            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            arreglo = nameFile.split(".")  # separo por .
+            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+
         if persona.tipo_persona != "J":
             raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
 
@@ -749,6 +831,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
 
         #PARA UTULIZARLO EN EL UTIL
         data['tipo_persona'] = persona.tipo_persona
+
+        request.POST._mutable = False
 
         validaciones_persona = Util.guardar_persona(data)
         if not validaciones_persona['success']:

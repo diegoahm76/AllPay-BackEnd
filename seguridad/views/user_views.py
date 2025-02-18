@@ -4,6 +4,7 @@ from urllib.parse import quote_plus, unquote_plus
 from backend.settings import FRONTEND_URL
 from django.urls import reverse
 from django.shortcuts import redirect
+import json
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 # from gestion_documental.models.expedientes_models import ArchivosDigitales
@@ -778,32 +779,32 @@ class RegisterView(generics.CreateAPIView):
         # AUDITORIA AL REGISTRAR USUARIO
 
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje":"Se crea usuario", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
-        valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+        descripcion = {"Mensaje":"Se crea usuario", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
+        valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
 
         auditoria_data = {
-            'id_usuario': user_serializer.pk,
-            'id_modulo': 1,
-            'cod_permiso': 'CR',
-            'subsistema': 'SEGU',
-            'dirip': dirip,
-            'descripcion': descripcion,
-            'valores_actualizados': valores_actualizados
+            "id_usuario": user_serializer.pk,
+            "id_modulo": 1,
+            "cod_permiso": 'CR',
+            "subsistema": 'SEGU',
+            "dirip": dirip,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
         #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje": "Se asigna rol al usuario",'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), 'Rol': rol}
-        valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+        descripcion = {"Mensaje": "Se asigna rol al usuario",'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
+        valores_actualizados = {"create": {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
-            'id_usuario': user_serializer.pk,
-            'id_modulo': 2,
-            'cod_permiso': 'CR',
-            'subsistema': 'SEGU',
-            'dirip': dirip,
-            'descripcion': descripcion,
-            'valores_actualizados': valores_actualizados
+            "id_usuario": user_serializer.pk,
+            "id_modulo": 2,
+            "cod_permiso": 'CR',
+            "subsistema": 'SEGU',
+            "dirip": dirip,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 

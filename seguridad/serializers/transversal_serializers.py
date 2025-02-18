@@ -269,10 +269,10 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'acepta_notificacion_sms',
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
-            "cod_municipio_expedicion_id",
-            "id_persona_crea",
-            "id_cargo",
-            "fecha_inicio_cargo_actual",
+            'cod_municipio_expedicion_id',
+            'id_persona_crea',
+            'id_cargo',
+            'fecha_inicio_cargo_actual',
             'fecha_a_finalizar_cargo_actual'
         ]
 

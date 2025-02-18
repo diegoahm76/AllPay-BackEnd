@@ -1,6 +1,7 @@
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+import json
 from seguridad.models.seguridad_models import Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
@@ -100,12 +101,12 @@ class DeleteUserRol(DestroyAPIView):
             dirip = Util.get_client_ip(request)
 
             auditoria_data = {
-                'id_usuario': usuario,
-                'id_modulo': 5,
-                'cod_permiso': 'BO',
-                'subsistema': 'SEGU',
-                'dirip': dirip,
-                'descripcion': descripcion
+                "id_usuario": usuario,
+                "id_modulo": 5,
+                "cod_permiso": 'BO',
+                "subsistema": 'SEGU',
+                "dirip": dirip,
+                "descripcion": json.dumps(descripcion)
             }
 
             Util.save_auditoria(auditoria_data)
@@ -145,7 +146,7 @@ class DeleteRol(generics.RetrieveDestroyAPIView):
             "cod_permiso": "BO",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
+            "descripcion": json.dumps(descripcion),
         }
         Util.save_auditoria(auditoria_data)
         return Response({'success':True, 'detail':'El rol fue eliminado'},status=status.HTTP_200_OK)

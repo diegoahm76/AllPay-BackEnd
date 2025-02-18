@@ -1101,8 +1101,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
             'dirip': dirip,
-            'descripcion': json.dumps(descripcion),
-            'valores_actualizados': json.dumps(valores_actualizados)
+            'descripcion': descripcion,
+            'valores_actualizados': valores_actualizados
         }
         Util.save_auditoria(auditoria_data)
 
@@ -1220,8 +1220,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 "cod_permiso": 'CR',
                 "subsistema": 'SEGU',
                 "dirip": dirip,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
+                "descripcion": descripcion,
+                "valores_actualizados": valores_actualizados
             }
             Util.save_auditoria(auditoria_data)
 

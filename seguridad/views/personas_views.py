@@ -578,7 +578,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             }
             Util.save_auditoria(auditoria_data)
 
-            return Response({'success':True, 'detail':'Se actualizó la persona correctamente','data':persona_serializada.data},status=status.HTTP_200_OK)
+            return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
 
         raise NotFound('No existe la persona')
 
@@ -669,7 +669,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        return Response({'success':True, 'detail':'Se creo la persona jurídica correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Se creo la persona jurídica correctamente'}, status=status.HTTP_201_CREATED)
 
 
 class RegisterPersonaNaturalAdmin(generics.CreateAPIView):

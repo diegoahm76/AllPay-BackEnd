@@ -235,30 +235,20 @@ class GetPersonasByTipoDocumentoAndNumeroDocumento(generics.GenericAPIView):
         persona = self.queryset.all().filter(tipo_documento=tipodocumento, numero_documento=numerodocumento).first()
         if persona:
             persona_serializer = self.serializer_class(persona)
-            if not persona.email:
-                try:
-                    raise PermissionDenied('El documento ingresado existe en el sistema, sin embargo no tiene un correo electrónico de notificación asociado, debe acercarse a Cormacarena y realizar una actualizacion  de datos para proceder con la creación del usuario en el sistema')
-                except PermissionDenied as e:
-                    return Response({'success':False, 'detail':'El documento ingresado existe en el sistema, sin embargo no tiene un correo electrónico de notificación asociado, debe acercarse a Cormacarena y realizar una actualizacion  de datos para proceder con la creación del usuario en el sistema', 'data':persona_serializer.data}, status=status.HTTP_403_FORBIDDEN)
             return Response({'success':True, 'detail':'Se encontró la siguiente persona', 'data': persona_serializer.data}, status=status.HTTP_200_OK)
         else:
             return Response({'success':False, 'detail':'No existe una persona con los parametros ingresados'}, status=status.HTTP_404_NOT_FOUND)
 
 class GetPersonasByID(generics.GenericAPIView):
-    serializer_class = PersonasSerializer
+    serializer_class = PersonasFilterSerializer
     queryset = Personas.objects.all()
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        persona = Personas.objects.filter(id_persona=pk).first()
+        persona = Personas.objects.filter(id_persona=pk)
         if persona:
-            persona_serializer = self.serializer_class(persona)
-            if not persona.email:
-                try:
-                    raise PermissionDenied('El documento ingresado existe en el sistema, sin embargo no tiene un correo electrónico de notificación asociado, debe acercarse a Cormacarena y realizar una actualizacion  de datos para proceder con la creación del usuario en el sistema')
-                except PermissionDenied as e:
-                    return Response({'success':False, 'detail':'El documento ingresado existe en el sistema, sin embargo no tiene un correo electrónico de notificación asociado, debe acercarse a Cormacarena y realizar una actualizacion  de datos para proceder con la creación del usuario en el sistema', 'data':persona_serializer.data}, status=status.HTTP_403_FORBIDDEN)
-            return Response({'success':True, 'detail':'Se encontró la persona.','data': persona_serializer.data}, status=status.HTTP_200_OK)
+            serializer = self.serializer_class(persona, many=True)
+            return Response({'success':True, 'detail':'Se encontró la persona.','data':serializer.data }, status=status.HTTP_200_OK)
         else:
             raise NotFound('No encontró ninguna persona con los parametros ingresados')
 
@@ -345,7 +335,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
 
         Util.save_auditoria(auditoria_data)
 
-        return Response({'success':True, 'detail':'Persona actualizada correctamente', 'data': persona_serializada.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
 
 class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaNaturalUpdateAdminSerializer
@@ -374,7 +364,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             if persona_logueada != persona.id_persona_crea.id_persona:
 
                 if cambio:
-                    data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+                    data['fecha_ultim_actualiz_diferente_crea'] = datetime.now().date()
                     data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
             else:
                 data['fecha_ultim_actualiz_diferente_crea'] = None
@@ -454,7 +444,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             }
             Util.save_auditoria(auditoria_data)
 
-            return Response({'success':True, 'detail':'Se actualizó la persona correctamente','data':persona_serializada.data},status=status.HTTP_200_OK)
+            return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
 
         raise NotFound('No existe la persona')
 
@@ -800,7 +790,6 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         if persona.id_persona != persona.id_persona_crea.id_persona:
             cambio = Util.comparacion_campos_actualizados(data,persona)
             if cambio:
-                print(cambio)
                 data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
                 data['id_persona_ultim_actualiz_diferente_crea'] = persona.id_persona
         else:
@@ -879,7 +868,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        return Response({'success':True, 'detail':'Persona actualizada correctamente', 'data': persona_serializada.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
 
 
 # Views for Historico Direcciones
@@ -1093,16 +1082,16 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
-        valores_actualizados = {"create": {"Nuevo": {"rol": rol, "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
+        descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
+        valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
             'id_usuario': serializer_response.pk,
             'id_modulo': 2,
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
             'dirip': dirip,
-            'descripcion': descripcion,
-            'valores_actualizados': valores_actualizados
+            'descripcion': json.dumps(descripcion),
+            'valores_actualizados': json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -1212,16 +1201,16 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
             dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
-            valores_actualizados = {"create": {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+            descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
+            valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
             auditoria_data = {
                 "id_usuario": serializer_response.pk,
                 "id_modulo": 2,
                 "cod_permiso": 'CR',
                 "subsistema": 'SEGU',
                 "dirip": dirip,
-                "descripcion": descripcion,
-                "valores_actualizados": valores_actualizados
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
@@ -1270,7 +1259,10 @@ class AutorizacionNotificacionesPersonas(generics.RetrieveUpdateAPIView):
 
             # AUDITORIA AUTORIZACION NOTIFICACIONES
             dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje":"Se actualiza la autorización de notificaciones", 'tipo_documento': persona.tipo_documento, 'numero_documento':persona.numero_documento}
+            tipo = persona.tipo_documento
+            print(tipo.pk)
+            print(type(tipo.pk))
+            descripcion = {"Mensaje":"Se actualiza la autorización de notificaciones", "tipo_documento": persona.tipo_documento.pk, "numero_documento":persona.numero_documento}
 
             nuevo = {}
             anterior = {}

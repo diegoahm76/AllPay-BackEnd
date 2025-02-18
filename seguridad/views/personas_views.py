@@ -3,6 +3,7 @@ from rest_framework.exceptions import ValidationError, NotFound, PermissionDenie
 from datetime import datetime, date
 from rest_framework.decorators import APIView
 import copy
+import json
 import uuid
 from backend.settings import FRONTEND_URL
 from seguridad.utils import (
@@ -330,7 +331,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
                 nuevo[clave] = valor
                 anterior[clave] = info
 
-        valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
+        valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
         auditoria_data = {
             "id_usuario" : usuario,
@@ -338,8 +339,8 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
-            "valores_actualizados": valores_actualizados
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
 
         Util.save_auditoria(auditoria_data)
@@ -440,7 +441,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
                     nuevo[clave] = valor
                     anterior[clave] = info
 
-            valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
+            valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
             auditoria_data = {
                 "id_usuario" : usuario,
@@ -448,8 +449,8 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
                 "cod_permiso": "AC",
                 "subsistema": 'SEGU',
                 "dirip": direccion,
-                "descripcion": descripcion,
-                "valores_actualizados": valores_actualizados
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
@@ -574,7 +575,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
                     nuevo[clave] = valor
                     anterior[clave] = info
 
-            valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
+            valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
             auditoria_data = {
                 "id_usuario" : usuario,
@@ -582,8 +583,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
                 "cod_permiso": "AC",
                 "subsistema": 'SEGU',
                 "dirip": direccion,
-                "descripcion": descripcion,
-                "valores_actualizados": valores_actualizados
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
@@ -665,7 +666,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
         usuario = request.user.id_usuario
         descripcion = {"Mensaje":"Se crea persona juridica por usuario administrador", "TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
         direccion=Util.get_client_ip(request)
-        valores_actualizados = {'create': {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}}}
+        valores_actualizados = {"create": {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}}}
 
         auditoria_data = {
             "id_usuario" : usuario,
@@ -673,8 +674,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             "cod_permiso": "CR",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
-            "valores_actualizados": valores_actualizados
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -738,7 +739,8 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
         usuario = request.user.id_usuario
         descripcion = {"Mensaje":"Se crea persona natural por usuario administrador", "TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
         direccion=Util.get_client_ip(request)
-        valores_actualizados = {'create': {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}}}
+        valores_actualizados = {"create": {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}}}
+
 
         auditoria_data = {
             "id_usuario" : usuario,
@@ -746,8 +748,8 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             "cod_permiso": "CR",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
-            "valores_actualizados": valores_actualizados
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -864,7 +866,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
                 nuevo[clave] = valor
                 anterior[clave] = info
 
-        valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
+        valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
         auditoria_data = {
             "id_usuario" : usuario,
@@ -872,8 +874,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
-            "valores_actualizados": valores_actualizados
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -1076,7 +1078,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         # AUDITORIA AL REGISTRAR USUARIO
         dirip = Util.get_client_ip(request)
         descripcion = {"Mensaje": "Se crea usuario", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
-        valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+        valores_actualizados = {"create": {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
 
         auditoria_data = {
             'id_usuario': serializer_response.pk,
@@ -1084,23 +1086,23 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
             'dirip': dirip,
-            'descripcion': descripcion,
-            "valores_actualizados": valores_actualizados
+            'descripcion': json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
         #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje":"Se asigna rol", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), 'Rol': rol}
-        valores_actualizados = {'create': {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+        descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
+        valores_actualizados = {"create": {"Nuevo": {"rol": rol, "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
             'id_usuario': serializer_response.pk,
             'id_modulo': 2,
             'cod_permiso': 'CR',
             'subsistema': 'SEGU',
             'dirip': dirip,
-            'descripcion': descripcion,
-            'valores_actualizados': valores_actualizados
+            'descripcion': json.dumps(descripcion),
+            'valores_actualizados': json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -1108,7 +1110,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         descripcion = {"Mensaje":"Se crea persona","TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
         direccion=Util.get_client_ip(request)
 
-        valores_actualizados = {'create': {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}}}
+        valores_actualizados = {"create": {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}}}
 
         auditoria_data = {
             "id_usuario" : serializer_response.pk,
@@ -1116,8 +1118,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             "cod_permiso": "CR",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": descripcion,
-            "valores_actualizados": valores_actualizados
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
 
@@ -1194,32 +1196,32 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             # AUDITORIA AL REGISTRAR USUARIO
             dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje": "Se crea usuario", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}
-            valores_actualizados = {'create': {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+            descripcion = {"Mensaje": "Se crea usuario", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
+            valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
 
             auditoria_data = {
-                'id_usuario': serializer_response.pk,
-                'id_modulo': 1,
-                'cod_permiso': 'CR',
-                'subsistema': 'SEGU',
-                'dirip': dirip,
-                'descripcion': descripcion,
-                "valores_actualizados": valores_actualizados
+                "id_usuario": serializer_response.pk,
+                "id_modulo": 1,
+                "cod_permiso": 'CR',
+                "subsistema": 'SEGU',
+                "dirip": dirip,
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
             #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
             dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje":"Se asigna rol", 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), 'Rol': rol}
-            valores_actualizados = {'create': {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
+            descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
+            valores_actualizados = {"create": {"Nuevo": {"rol": rol, 'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
             auditoria_data = {
-                'id_usuario': serializer_response.pk,
-                'id_modulo': 2,
-                'cod_permiso': 'CR',
-                'subsistema': 'SEGU',
-                'dirip': dirip,
-                'descripcion': descripcion,
-                'valores_actualizados': valores_actualizados
+                "id_usuario": serializer_response.pk,
+                "id_modulo": 2,
+                "cod_permiso": 'CR',
+                "subsistema": 'SEGU',
+                "dirip": dirip,
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
@@ -1227,7 +1229,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             descripcion = {"Mensaje":"Se crea persona","TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
             direccion=Util.get_client_ip(request)
 
-            valores_actualizados = {'create': {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}}}
+            valores_actualizados = {"create": {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}}}
 
             auditoria_data = {
                 "id_usuario" : serializer_response.pk,
@@ -1235,8 +1237,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 "cod_permiso": "CR",
                 "subsistema": 'SEGU',
                 "dirip": direccion,
-                "descripcion": descripcion,
-                "valores_actualizados": valores_actualizados
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
 
@@ -1281,16 +1283,16 @@ class AutorizacionNotificacionesPersonas(generics.RetrieveUpdateAPIView):
                 nuevo['acepta_notificacion_sms'] = data['acepta_autorizacion_sms']
                 anterior['acepta_notificacion_sms'] = previous_user.acepta_notificacion_sms
 
-            valores_actualizados = {'update': {"Nuevo": nuevo, 'Anterior': anterior}}
+            valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
             auditoria_data = {
-                'id_usuario': persona_,
-                'id_modulo': 1,
-                'cod_permiso': 'AC',
-                'subsistema': 'SEGU',
-                'dirip': dirip,
-                'descripcion': descripcion,
-                'valores_actualizados': valores_actualizados
+                "id_usuario": persona_,
+                "id_modulo": 1,
+                "cod_permiso": 'AC',
+                "subsistema": 'SEGU',
+                "dirip": dirip,
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
             }
 
             Util.save_auditoria(auditoria_data)

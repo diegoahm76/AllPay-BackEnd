@@ -135,9 +135,9 @@ class Personas(models.Model):
     id_persona_crea = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea', related_name='persona_crea')
     fecha_ultim_actualiz_diferente_crea = models.DateTimeField(null=True, blank=True, db_column='fechaUltActuaDifCrea')
     id_persona_ultim_actualiz_diferente_crea = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaUltActuaDifCrea', related_name='persona_ult_act_dif')
-    archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='Id_DocRut')
-    camaraComercio = models.FileField(max_length=500, upload_to='camara_comercio/', null=True, blank=True, db_column='Id_DocCamaraComercio')
-    documentoRepresentante = models.FileField(max_length=500, upload_to='documento_representante/', null=True, blank=True, db_column='Id_DocDocumentoRep')
+    archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='docRut')
+    camaraComercio = models.FileField(max_length=500, upload_to='camara_comercio/', null=True, blank=True, db_column='docCamaraComercio')
+    documentoRepresentante = models.FileField(max_length=500, upload_to='documento_representante/', null=True, blank=True, db_column='docDocumentoRep')
 
 
     def __str__(self):

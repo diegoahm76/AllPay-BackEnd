@@ -629,6 +629,20 @@ class UnblockUser(generics.CreateAPIView):
     serializer_class = DesbloquearUserSerializer
 
     def post(self, request):
+
+        if (not request.data.get('nombre_de_usuario')):
+            raise ValidationError('Debe ingresar nombre de usurio')
+        if (not request.data.get('tipo_documento')):
+            raise ValidationError('Debe ingresar tipo de documento')
+        if (not request.data.get('numero_documento')):
+            raise ValidationError('Debe ingresar numero de documento')
+        if (not request.data.get('telefono_celular')):
+            raise ValidationError('Debe ingresar telefono celular')
+        if (not request.data.get('email')):
+            raise ValidationError('Debe ingresar email')
+        if (not request.data.get('fecha_nacimiento')):
+            raise ValidationError('Debe ingresar fecha de nacimiento')
+
         nombre_de_usuario = request.data['nombre_de_usuario']
         tipo_documento = request.data['tipo_documento']
         numero_documento = request.data['numero_documento']
@@ -642,7 +656,7 @@ class UnblockUser(generics.CreateAPIView):
             pass
         except:
             raise ValidationError('Los datos ingresados de usuario son incorrectos, intenta nuevamente')
-        
+
         uidb64 = signing.dumps({'user': str(usuario_bloqueado.id_usuario)})
         token = PasswordResetTokenGenerator().make_token(usuario_bloqueado)
         current_site = get_current_site(request=request).domain
@@ -695,6 +709,7 @@ class UnblockUser(generics.CreateAPIView):
             Util.notificacion(persona_usuario_bloqueado,subject,template,absurl=absurl+'?redirect-url='+ redirect_url)
 
         return Response({'success':True, 'detail':'Email y sms enviado para desbloquear usuario'}, status=status.HTTP_200_OK)
+
 
 class UnBlockUserPassword(generics.GenericAPIView):
     serializer_class = SetNewPasswordUnblockUserSerializer
@@ -794,8 +809,9 @@ class RegisterView(generics.CreateAPIView):
         Util.save_auditoria(auditoria_data)
 
         #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
+
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje": "Se asigna rol al usuario",'NombreUsuario': str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
+        descripcion = {"Mensaje": "Se asigna rol al usuario","NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
         valores_actualizados = {"create": {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
             "id_usuario": user_serializer.pk,
@@ -803,7 +819,7 @@ class RegisterView(generics.CreateAPIView):
             "cod_permiso": 'CR',
             "subsistema": 'SEGU',
             "dirip": dirip,
-            "descripcion": json.dumps(descripcion),
+            "descripcion": descripcion,
             "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)

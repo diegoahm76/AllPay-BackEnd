@@ -400,10 +400,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             "id_persona_crea",
             "cod_naturaleza_empresa",
             'proveedor',
-            'cod_tipo_comprador',
-            'archivo_rut',
-            'camaraComercio',
-            'documentoRepresentante'
+            'cod_tipo_comprador'
         ]
         validators = [
             UniqueTogetherValidator(
@@ -428,10 +425,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'acepta_notificacion_sms': {'required':True,'allow_null':False},
             'acepta_notificacion_email': {'required':True,'allow_null':False},
             'proveedor': {'required':True,'allow_null': True},
-            'cod_tipo_comprador': {'required':False,'allow_null':True},
-            'archivo_rut': {'required':True,'allow_null':False},
-            'camaraComercio': {'required':True,'allow_null':False},
-            'documentoRepresentante': {'required':True,'allow_null':False},
+            'cod_tipo_comprador': {'required':False,'allow_null':True}
         }
 
 #ACTUALIZACION DE PERSONA JURIDICA

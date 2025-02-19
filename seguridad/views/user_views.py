@@ -811,7 +811,7 @@ class RegisterView(generics.CreateAPIView):
         #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
 
         dirip = Util.get_client_ip(request)
-        descripcion = {"Mensaje": "Se asigna rol al usuario","NombreUsuario": str(request.data["nombre_de_usuario"]).lower(), "Rol": rol}
+        descripcion = {"Mensaje": "Se asigna rol al usuario","NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
         valores_actualizados = {"create": {"Nuevo": {'NombreUsuario': str(request.data["nombre_de_usuario"]).lower()}}}
         auditoria_data = {
             "id_usuario": user_serializer.pk,
@@ -819,7 +819,7 @@ class RegisterView(generics.CreateAPIView):
             "cod_permiso": 'CR',
             "subsistema": 'SEGU',
             "dirip": dirip,
-            "descripcion": descripcion,
+            "descripcion": json.dumps(descripcion),
             "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
@@ -1006,18 +1006,35 @@ class LoginListApiViews(generics.ListAPIView):
     serializer_class=LoginSerializers
     queryset = Login.objects.all()
 
+
+class ActivateUsers(generics.ListAPIView):
+    serializer_class= LoginSerializers
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def post(self, request, id_persona):
+        usuario = User.objects.filter(persona__id_persona = id_persona).first()
+
+        if usuario:
+            usuario.is_active = True
+            usuario.save()
+
+            return Response({'success':True, 'detail':'Se activo el usuario'}, status=status.HTTP_200_OK)
+        else:
+            raise ValidationError({'success':False, 'detail':'No se encontró el usuario para la persona ingresada'})
+
+
 class DeactivateUsers(generics.ListAPIView):
     serializer_class= LoginSerializers
     permission_classes = [IsAuthenticated, IsAdminUser]
 
     def post(self, request, id_persona):
         usuario = User.objects.filter(persona__id_persona = id_persona).first()
-        sesiones = Session.objects.all()
+        # sesiones = Session.objects.all()
 
         if usuario:
-            for sesion in sesiones:
-                if sesion.get_decoded().get('_auth_user_id') == usuario.id_usuario:
-                    sesion.delete()
+            # for sesion in sesiones:
+            #     if sesion.get_decoded().get('_auth_user_id') == usuario.id_usuario:
+            #         sesion.delete()
             usuario.is_active = False
             usuario.save()
 

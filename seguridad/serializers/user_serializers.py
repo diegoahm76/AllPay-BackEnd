@@ -310,6 +310,7 @@ class LoginErroneoPostSerializers(serializers.ModelSerializer):
         fields= ['id_login_error',
                  'id_usuario',
                  'dirip',
+                 'restantes',
                  'dispositivo_conexion',
                  'fecha_login_error',
                  'contador']

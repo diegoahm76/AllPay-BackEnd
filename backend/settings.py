@@ -149,7 +149,7 @@ AWS_QUERYSTRING_AUTH = False  # Deshabilita autenticación en URL (opcional)
 AWS_S3_SIGNATURE_VERSION = "s3v4"  # Versión de la firma
 
 # Configurar Django-Storages para usar S3
-#DEFAULT_FILE_STORAGE = "storages.backends.s3.S3Storagee"
+DEFAULT_FILE_STORAGE = "storages.backends.s3.S3Storagee"
 
 STORAGES ={
     "default": {

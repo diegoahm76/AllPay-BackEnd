@@ -599,6 +599,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             persona['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar rut'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('camaraComercio'):
             persona['camaraComercio']= request.FILES.get('camaraComercio')
@@ -607,6 +609,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             persona['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar camara de comercio'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('documentoRepresentante'):
             persona['documentoRepresentante']= request.FILES.get('documentoRepresentante')
@@ -615,6 +619,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             persona['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
 
         persona['id_persona_crea'] = persona_logueada
         id_cargo = persona.get('id_cargo', None)
@@ -631,6 +637,11 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
 
         serializador = serializer.save()
+
+        persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
+        if persona_creada:
+            persona_creada.update(archivo_rut=persona['archivo_rut'], camaraComercio=persona['camaraComercio'],
+                                  documentoRepresentante=persona['documentoRepresentante'])
 
         if id_cargo:
             cargo = Cargos.objects.filter(id_cargo=id_cargo)
@@ -995,6 +1006,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar rut'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('camaraComercio'):
             data['camaraComercio']= request.FILES.get('camaraComercio')
@@ -1003,6 +1016,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar camara de comercio'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('documentoRepresentante'):
             data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
@@ -1011,6 +1026,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
             data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+        else:
+            return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
 
         validaciones_persona = Util.guardar_persona(data)
 
@@ -1030,6 +1047,11 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         serializador = serializer.save()
         serializador.id_persona_crea = serializador
         serializador.save()
+
+        persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
+        if persona_creada:
+            persona_creada.update(archivo_rut=data['archivo_rut'], camaraComercio=data['camaraComercio'],
+                                  documentoRepresentante=data['documentoRepresentante'])
 
         #USUARIO
         data['creado_por_portal'] = True

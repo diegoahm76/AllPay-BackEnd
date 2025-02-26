@@ -1,0 +1,150 @@
+from django.db import models
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+
+from seguridad.models.transversal_models import Personas, Municipio, Departamento
+ 
+from recaudo.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
+from recaudo.choices.cod_estado_choices import cod_estado_CHOICES
+
+
+
+class PorcentajesCobro(models.Model):
+
+    id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
+    cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    valor = models.DecimalField(max_digits=30, decimal_places=2, db_column='valor')
+    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
+    id_persona_actualiza = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaActualiza')
+
+    def __str__(self):
+        return f"{self.cod_tipo_cobro}: {self.valor}%"
+
+    class Meta:
+        db_table= 'PorcentajesCobro'
+        verbose_name = 'Porcentaje de Cobro'
+        verbose_name_plural = 'Porcentajes de Cobro'
+
+
+class LiquidacionesFacturaUnica(models.Model):
+    id_liq_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdLiqFacturaUnica')
+    cod_estado = models.CharField(max_length=1, choices=cod_estado_CHOICES, db_column='codEstado')
+    nro_doc_pago = models.CharField(max_length=255, unique=True, db_column='nroDocPago')
+    fecha_pago = models.DateTimeField(null=True, blank=True, db_column='fechaPago')
+    valor_pagar = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorPagar')
+    valor_intereses = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorIntereses')
+    fecha_liquidacion = models.DateTimeField(auto_now_add=True, db_column='fechaLiquidacion')
+    id_persona_liquida = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaLiquida')
+    doc_pago = models.CharField(max_length=255, db_column='docPago')
+    codigo_barras = models.CharField(max_length=255, db_column='codigoBarras')
+
+    def __str__(self):
+        return f"Liquidación {self.id_liq_factura_unica} - Estado: {self.cod_estado}"
+    
+
+    class Meta:
+        db_table= 'LiquidacionesFacturaUnica'
+        verbose_name = 'Liquidación de Factura Única'
+        verbose_name_plural = 'Liquidaciones de Factura Única'
+
+
+class FacturaUnica(models.Model):
+    id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
+    id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
+    id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
+    fecha_compra = models.DateTimeField(auto_now_add=True, db_column='fechaCompra')
+    nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
+    total_kilos = models.SmallIntegerField(db_column='totalKilos')
+    valor_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorBruto')
+    cuota_fomento = models.DecimalField(max_digits=30, decimal_places=2, db_column='cuotaFomento')
+    valor_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorNeto')
+    id_persona_proveedor = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_proveedor', db_column='Id_PersonaProveedor', )
+    id_municipio_cacao = models.ForeignKey(Municipio, on_delete=models.CASCADE, db_column='Id_MunicipioCacao')
+    id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
+    id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
+    doc_soporte = models.CharField(max_length=255, db_column='docSoporte')
+    fecha_doc_soporte = models.DateTimeField(auto_now_add=True, db_column='fechaDocSoporte')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return f"Factura {self.nro_factura_unica} - {self.valor_neto}"
+    
+    class Meta:
+        db_table= 'FacturaUnica'
+        verbose_name = 'Factura Única'
+        verbose_name_plural = 'Facturas Únicas'
+
+
+class TiposCacao(models.Model):
+    id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
+    nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
+    activo = models.BooleanField(default=False, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return self.nombre
+
+    class Meta:
+        db_table = 'TiposCacao'
+        verbose_name = 'Tipo de Cacao'
+        verbose_name_plural = 'Tipos de Cacao'
+
+class DetallesFacturaUnica(models.Model):
+    id_detalle_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdDetalle_FacturaUnica')
+    id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
+    id_tipo_cacao = models.ForeignKey(TiposCacao, on_delete=models.CASCADE, db_column='Id_TipoCacao')
+    nro_kilos = models.SmallIntegerField(db_column='nroKilos')
+    valor_kilo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorKilo')
+
+    def __str__(self):
+        return f"Detalle {self.id_detalle_factura_unica} - Factura {self.id_factura_unica.nro_factura_unica}"
+
+    class Meta:
+        db_table = 'Detalles_FacturaUnica'
+        verbose_name = 'Detalle de Factura Única'
+        verbose_name_plural = 'Detalles de Facturas Únicas'
+
+        
+    
+class ConfiguracionConsecutivo(models.Model):
+    id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
+    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
+    anio_consecutivo = models.SmallIntegerField(db_column='anioConsecutivo')
+    prefijo_consecutivo = models.CharField(max_length=20, db_column='prefijoConsecutivo')
+    consecutivo_actual = models.SmallIntegerField(db_column='consecutivoActual')
+    fecha_configuracion = models.DateTimeField(auto_now_add=True, db_column='fechaConfiguracion')
+    id_persona_configura = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaConfigura')
+
+    def __str__(self):
+        return f"{self.cod_tipo_cobro} - {self.anio_consecutivo} ({self.prefijo_consecutivo})"
+    
+    class Meta:
+        db_table = 'ConfigConsecutivo'
+        verbose_name = 'Configuración de Consecutivo'
+        verbose_name_plural = 'Configuraciones de Consecutivos'
+        unique_together = ('cod_tipo_cobro', 'anio_consecutivo', 'prefijo_consecutivo')
+
+    
+
+
+class FechasCierre(models.Model):
+    id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
+    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    dias_registro_compra = models.SmallIntegerField(db_column='diasRegistroCompra')
+    dias_pago = models.SmallIntegerField(db_column='diasPago')
+    dias_pago_interes = models.SmallIntegerField(db_column='diasPagoInteres')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
+    id_persona_actualiza = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaActualiza')
+
+    def __str__(self):
+        return f"{self.cod_tipo_cobro} - Último día de pago: {self.dias_pago}"
+
+    class Meta:
+        db_table = 'FechasCierre'
+        verbose_name = 'Fecha de Cierre'
+        verbose_name_plural = 'Fechas de Cierre'
+
+    

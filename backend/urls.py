@@ -27,6 +27,10 @@ urlpatterns = [
     path('api/personas/', include('seguridad.urls.personas_urls')), 
     path('api/permisos/', include('seguridad.urls.permisos_urls')),
     path('api/choices/', include('seguridad.urls.choices_urls')),
+
+     #RECAUDO
+    path('api/choices/', include('recaudo.urls.choices_urls')),
+
  
 ]
 

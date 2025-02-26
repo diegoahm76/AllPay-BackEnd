@@ -1,0 +1,18 @@
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
+from recaudo.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
+from recaudo.choices.cod_estado_choices import cod_estado_CHOICES
+
+
+
+class CodigoTipoCobro(APIView):
+    def get(self,request):
+        choices = cod_tipo_cobro_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de cobros', 'data': choices}, status=status.HTTP_200_OK)
+    
+
+class CodigoEstado(APIView):
+    def get(self,request):
+        choices = cod_estado_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes codigos de estados', 'data': choices}, status=status.HTTP_200_OK)

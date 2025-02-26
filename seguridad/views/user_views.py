@@ -1070,6 +1070,13 @@ class LoginApiView(generics.CreateAPIView):
         device = Util.get_client_device(request)
         if user:
             if user.is_active:
+                roles = UsuariosRol.objects.filter(id_usuario=user.id_usuario).values()
+                rol_id_list = [rol['id_rol_id'] for rol in roles]
+                permisos_list = []
+                for rol in rol_id_list:
+                    permisos = PermisosModuloRol.objects.filter(id_rol=rol).values()
+                    permisos_list.append(permisos)
+
                 try:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).last()
                     serializer = self.serializer_class(data=data)
@@ -1086,8 +1093,10 @@ class LoginApiView(generics.CreateAPIView):
                         login_error.contador = 0
                         login_error.save()
                     # REPRESENTANTE LEGAL
+                    # DEFINIR SI UN USUARIO SI O SI DEBE TENER UN PERMISO O NO
+                    permisos_list = permisos_list[0] if permisos_list else []
                     serializer_data = serializer.data
-
+                    
                     sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                     # if user.persona.telefono_celular:
                     #     Util.send_sms(user.persona.telefono_celular, sms)
@@ -1095,7 +1104,7 @@ class LoginApiView(generics.CreateAPIView):
                     #     subject = "Login exitoso"
                     #     template = "notificacion-login.html"
                     #     Util.notificacion(user.persona,subject,template,nombre_de_usuario=user.nombre_de_usuario)
-                    return Response({'success': True, 'detail':'Login correcto', 'data': serializer_data}, status=status.HTTP_200_OK)
+                    return Response({'success': True, 'detail':'Login correcto', 'data': serializer_data, 'permisos':permisos_list }, status=status.HTTP_200_OK)
                 except:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).first()
                     if login_error:

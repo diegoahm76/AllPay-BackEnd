@@ -233,10 +233,11 @@ class LoginSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(read_only=True)
     tokens = serializers.DictField(read_only=True)
     persona_2fa = serializers.ListField(read_only=True)
+    permisos = serializers.DictField(read_only=True)
 
     class Meta:
         model=Login
-        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa']
+        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa', 'permisos',]
 
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()

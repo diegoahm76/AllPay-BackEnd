@@ -1208,6 +1208,28 @@ class RequestPasswordResetEmail(generics.CreateAPIView):
         else:
             raise NotFound('No se encontró ningún usuario por el nombre de usuario ingresado')
 
+
+class RequestValidate(generics.CreateAPIView):
+    queryset = User.objects.all()
+
+    def post(self,request):
+        # codigos
+        # 101 usuario existe y no esta ni bloqueado ni desactivado
+        # 102 usuario bloqueado
+        # 103 usuario desactivado
+        # 104 usuario no existe
+        data = request.data
+        usuario = self.queryset.all().filter(nombre_de_usuario=str(data['nombre_de_usuario']).lower()).first()
+        if usuario:
+            if usuario.is_blocked:
+                return Response({'success':False, 'code': 102},status=status.HTTP_400_BAD_REQUEST)
+            if usuario.is_active == False:
+                return Response({'success':False, 'code': 103},status=status.HTTP_400_BAD_REQUEST)
+            return Response({'success':True, 'code': 101},status=status.HTTP_200_OK)
+        else:
+            return Response({'success':False, 'code': 104},status=status.HTTP_400_BAD_REQUEST)
+
+
 class PasswordTokenCheckApi(generics.GenericAPIView):
     serializer_class=UserSerializer
     def get(self,request,uidb64,token):

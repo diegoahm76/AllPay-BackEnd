@@ -193,8 +193,8 @@ class RegisterExternoSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         nombre_de_usuario=attrs.get('nombre_de_usuario', '')
         # redirect_url=attrs.get('redirect_url','')
-        # if not nombre_de_usuario.isalnum():
-        #     raise serializers.ValidationError("El Nombre de usuario solo debe tener caracteres alfanumericos")
+        if not nombre_de_usuario.isalnum():
+            raise serializers.ValidationError("El Nombre de usuario solo debe tener caracteres alfanumericos")
         
         attrs['nombre_de_usuario'] = str(attrs['nombre_de_usuario']).lower()
         
@@ -233,10 +233,11 @@ class LoginSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(read_only=True)
     tokens = serializers.DictField(read_only=True)
     persona_2fa = serializers.ListField(read_only=True)
+    permisos = serializers.DictField(read_only=True)
 
     class Meta:
         model=Login
-        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa']
+        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa', 'permisos',]
 
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()

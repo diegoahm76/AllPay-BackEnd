@@ -25,6 +25,7 @@ urlpatterns = [
     # path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('password-reset/<str:uidb64>/<str:token>/', views.PasswordTokenCheckApi.as_view(), name='password-reset-confirm'),
     path('request-reset-email/', views.RequestPasswordResetEmail.as_view(),name='request-reset-email'),
+    path('validate/', views.RequestValidate.as_view(),name='request-validate'),
     path('pasword-reset-complete', views.SetNewPasswordApiView.as_view(),name='pasword-reset-complete'),
     path('delegate-rol-super-usuario/<str:id_persona>/', views.AsignarRolSuperUsuario.as_view(), name='delegar-rol-super-usuario'),
     path('get-nuevo-super-usuario/<str:tipo_documento>/<str:numero_documento>/', views.GetNuevoSuperUsuario.as_view(), name='get-nuevo-super-usuario'),

@@ -81,7 +81,6 @@ import jwt
 # Views for Sexo
 class GetSexo(generics.GenericAPIView):
     serializer_class = SexoSerializer
-    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         sexo = Sexo.objects.all()
@@ -95,7 +94,6 @@ class GetSexo(generics.GenericAPIView):
 # Views for Paises
 class GetPaises(generics.GenericAPIView):
     serializer_class = PaisesSerializer
-    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         pais = Paises.objects.all()
@@ -110,7 +108,6 @@ class GetPaises(generics.GenericAPIView):
 # Views for Departamento
 class GetDepartamento(generics.GenericAPIView):
     serializer_class = DepartamentosSerializer
-    permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         if pk:
@@ -126,7 +123,6 @@ class GetDepartamento(generics.GenericAPIView):
 # View municipio por su departamento
 class GetMunicipio(generics.GenericAPIView):
     serializer_class = MunicipiosSerializer
-    permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         if pk:

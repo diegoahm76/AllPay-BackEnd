@@ -46,9 +46,8 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     'storages',
 
-
     "seguridad.apps.SeguridadConfig",
-    "recaudo.apps.RecaudoConfig",
+    "recaudos.apps.RecaudosConfig",
 ]
 
 REST_FRAMEWORK = {

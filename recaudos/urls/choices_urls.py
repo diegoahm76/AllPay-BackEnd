@@ -1,5 +1,5 @@
 from django.urls import path
-from recaudo.views import choices_views as views
+from recaudos.views import choices_views as views
 
 urlpatterns = [
 

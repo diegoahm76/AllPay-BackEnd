@@ -29,7 +29,7 @@ urlpatterns = [
     path('api/choices/', include('seguridad.urls.choices_urls')),
 
      #RECAUDO
-    path('api/choices/', include('recaudo.urls.choices_urls')),
+    path('api/choices/', include('recaudos.urls.choices_urls')),
 
  
 ]

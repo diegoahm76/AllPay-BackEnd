@@ -1,8 +1,8 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from recaudo.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
-from recaudo.choices.cod_estado_choices import cod_estado_CHOICES
+from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
+from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 
 
 

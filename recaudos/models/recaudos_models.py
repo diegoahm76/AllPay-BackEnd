@@ -3,8 +3,8 @@ from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
  
-from recaudo.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
-from recaudo.choices.cod_estado_choices import cod_estado_CHOICES
+from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
+from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 
 
 
@@ -110,7 +110,7 @@ class DetallesFacturaUnica(models.Model):
     
 class ConfiguracionConsecutivo(models.Model):
     id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
-    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro' )
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
     anio_consecutivo = models.SmallIntegerField(db_column='anioConsecutivo')
     prefijo_consecutivo = models.CharField(max_length=20, db_column='prefijoConsecutivo')
@@ -132,7 +132,7 @@ class ConfiguracionConsecutivo(models.Model):
 
 class FechasCierre(models.Model):
     id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
-    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    cod_tipo_cobro_fecha = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobroFecha')
     dias_registro_compra = models.SmallIntegerField(db_column='diasRegistroCompra')
     dias_pago = models.SmallIntegerField(db_column='diasPago')
     dias_pago_interes = models.SmallIntegerField(db_column='diasPagoInteres')
@@ -147,4 +147,3 @@ class FechasCierre(models.Model):
         verbose_name = 'Fecha de Cierre'
         verbose_name_plural = 'Fechas de Cierre'
 
-    

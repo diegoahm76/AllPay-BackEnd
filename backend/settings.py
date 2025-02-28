@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     'storages',
 
+
+
     "seguridad.apps.SeguridadConfig",
     "recaudos.apps.RecaudosConfig",
 ]
@@ -221,6 +223,8 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 FRONTEND_URL = os.environ.get('FRONTEND_URL')
 
+AUTHENTICATION_360_NRS = os.environ.get('AUTHENTICATION_360_NRS')
+
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_USE_TLS = True
 EMAIL_HOST = 'smtp.gmail.com'
@@ -235,3 +239,4 @@ AUTH_USER_MODEL = 'seguridad.User'
 # https://docs.djangoproject.com/en/4.1/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+

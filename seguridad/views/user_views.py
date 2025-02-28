@@ -1098,8 +1098,8 @@ class LoginApiView(generics.CreateAPIView):
                     serializer_data = serializer.data
                     
                     sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
-                    # if user.persona.telefono_celular:
-                    #     Util.send_sms(user.persona.telefono_celular, sms)
+                    if user.persona.telefono_celular:
+                        Util.send_sms(user.persona.telefono_celular, sms)
                     # else:
                     #     subject = "Login exitoso"
                     #     template = "notificacion-login.html"

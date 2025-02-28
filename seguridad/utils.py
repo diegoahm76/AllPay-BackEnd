@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta,date
 import secrets
+import requests
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage
 # from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
-from backend.settings import EMAIL_HOST_USER
+from backend.settings import AUTHENTICATION_360_NRS, EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
 from seguridad.models.transversal_models import (
@@ -108,7 +109,7 @@ class Util:
         print("PAYLOAD",payload)
         headers = {
         'Content-Type': 'application/json', 
-        #'Authorization': 'Basic ' + AUTHENTICATION_360_NRS
+        'Authorization': 'Basic ' + AUTHENTICATION_360_NRS
         }
 
         # account_sid = os.environ['TWILIO_ACCOUNT_SID']
@@ -124,8 +125,8 @@ class Util:
         #                     to=to_whatsapp_number)
 
         # SE COMENTA PARA NO CONSUMIR SALDO EN AMBIENTES DE PRUEBAS
-        # response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
-        # print(response.text)
+        response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
+        print(response.text)
 
         #client.messages.create(messaging_service_sid=TWILIO_MESSAGING_SERVICE_SID, body=sms, from_=PHONE_NUMBER, to=phone)
 

@@ -749,6 +749,11 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
+        
+        #NOTIFICACIÓN POR CORREO
+        subject = "Registro exitoso Fedecaco"
+        template = "email-register-persona-natural.html"
+        Util.notificacion(serializador, subject, template, nombre_de_usuario=User.nombre_de_usuario)
 
         return Response({'success':True, 'detail':'Se creo la persona natural correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
 
@@ -1130,6 +1135,11 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
+        #NOTIFICACIÓN POR CORREO
+        subject = "Registro exitoso Fedecaco"
+        template = "email-register-persona-juridica.html"
+        Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
+
 
         return Response({'success':True, 'detail':'Se creo la persona jurídica y el usuario correctamente'},status=status.HTTP_200_OK)
 
@@ -1248,6 +1258,13 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 "valores_actualizados": json.dumps(valores_actualizados)
             }
             Util.save_auditoria(auditoria_data)
+
+
+            #NOTIFICACIÓN POR CORREO
+            subject = "Registro exitoso Fedecaco"
+            template = "email-register-persona-natural.html"
+            Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
+
 
             return Response({'success':True, 'detail':'Se creo la persona natural y el usuario correctamente'},status=status.HTTP_200_OK)
 

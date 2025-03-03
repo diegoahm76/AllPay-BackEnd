@@ -20,7 +20,7 @@ from django.conf import settings
 urlpatterns = [
     path("admin/", admin.site.urls),
 
-     #USUARIOS
+    #USUARIOS
     path('api/users/', include('seguridad.urls.user_urls')),
     path('api/auditorias/', include('seguridad.urls.auditoria_urls')),
     path('api/roles/', include('seguridad.urls.roles_urls')),
@@ -28,10 +28,10 @@ urlpatterns = [
     path('api/permisos/', include('seguridad.urls.permisos_urls')),
     path('api/choices/', include('seguridad.urls.choices_urls')),
 
-     #RECAUDO
+    #RECAUDO
     path('api/choices/', include('recaudos.urls.choices_urls')),
+    path('api/recaudos/', include('recaudos.urls.recaudos_urls')),
 
- 
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

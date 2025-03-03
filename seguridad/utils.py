@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta,date
 import secrets
+import requests
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail import EmailMessage
 # from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
-from backend.settings import EMAIL_HOST_USER
+from backend.settings import AUTHENTICATION_360_NRS, EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
 from seguridad.models.transversal_models import (
@@ -22,6 +23,7 @@ from django.template.loader import render_to_string
 import os
 from email.mime.application import MIMEApplication
 from django.db import models  # Importa el módulo models
+from django.utils.html import strip_tags
 
 class Util:
 
@@ -108,7 +110,7 @@ class Util:
         print("PAYLOAD",payload)
         headers = {
         'Content-Type': 'application/json', 
-        #'Authorization': 'Basic ' + AUTHENTICATION_360_NRS
+        'Authorization': 'Basic ' + AUTHENTICATION_360_NRS
         }
 
         # account_sid = os.environ['TWILIO_ACCOUNT_SID']
@@ -124,8 +126,8 @@ class Util:
         #                     to=to_whatsapp_number)
 
         # SE COMENTA PARA NO CONSUMIR SALDO EN AMBIENTES DE PRUEBAS
-        # response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
-        # print(response.text)
+        response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
+        print(response.text)
 
         #client.messages.create(messaging_service_sid=TWILIO_MESSAGING_SERVICE_SID, body=sms, from_=PHONE_NUMBER, to=phone)
 
@@ -278,7 +280,7 @@ class Util:
         if persona.tipo_persona == "N":
             primer_nombre = [persona.primer_nombre, persona.primer_apellido]
             primer_nombre = ' '.join(item for item in primer_nombre if item is not None)
-            context = {'primer_nombre': primer_nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email}
+            context = {'primer_nombre': primer_nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
             for field, value in kwargs.items():
                 context[field] = value
             template = render_to_string((template_name), context)
@@ -291,7 +293,7 @@ class Util:
                 context[field] = value
             template = render_to_string((template_name), context)
             subject = subject_email + ' ' + persona.razon_social
-            email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email} 
+            email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
             Util.send_email(email_data)
         return True
 

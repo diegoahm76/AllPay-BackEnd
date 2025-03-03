@@ -1,5 +1,5 @@
 cod_estado_CHOICES = (
-    ("G", "Generado"),
+    ("G", "Guardado"),
     ("L", "Liquidado"),
     ("P", "Pagado")
 )

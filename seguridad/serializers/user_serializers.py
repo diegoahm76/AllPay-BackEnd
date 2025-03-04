@@ -12,6 +12,8 @@ from seguridad.serializers.transversal_serializers import PersonasSerializer, Pe
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 import re
 from seguridad.utils import Util
+from django.contrib.auth.hashers import check_password
+from rest_framework.serializers import Serializer, CharField, ValidationError
 
 class HistoricoActivacionSerializers(serializers.ModelSerializer):
     nombre_operador = serializers.SerializerMethodField()
@@ -622,3 +624,37 @@ class RecuperarUsuarioSerializer(serializers.ModelSerializer):
             'numero_documento': {'required': True, 'allow_null':False, 'allow_blank':False},
             'email': {'required': True, 'allow_null':False, 'allow_blank':False},
         }
+
+
+class ChangePasswordSerializer(Serializer):
+    current_password = CharField(write_only=True, required=True)
+    new_password = CharField(write_only=True, required=True)
+    confirm_new_password = CharField(write_only=True, required=True)
+
+    def validate_current_password(self, value):
+        """Verifica que la contraseña actual sea correcta"""
+        user = self.context['request'].user
+        if not check_password(value, user.password):
+            raise ValidationError("La contraseña actual es incorrecta.")
+        return value
+
+    def validate(self, data):
+        """Valida que las contraseñas nuevas coincidan y cumplan requisitos"""
+        new_password = data['new_password']
+        confirm_new_password = data['confirm_new_password']
+
+        # Verificar que las contraseñas nuevas coincidan
+        if new_password != confirm_new_password:
+            raise ValidationError({"confirm_new_password": "Las contraseñas nuevas no coinciden."})
+
+        # Validar seguridad de la nueva contraseña (mínimo 8 caracteres, una mayúscula, un número)
+        if len(new_password) < 8:
+            raise ValidationError({"new_password": "La nueva contraseña debe tener al menos 8 caracteres."})
+        
+        if not re.search(r'[A-Z]', new_password):
+            raise ValidationError({"new_password": "La nueva contraseña debe contener al menos una letra mayúscula."})
+        
+        if not re.search(r'\d', new_password):
+            raise ValidationError({"new_password": "La nueva contraseña debe contener al menos un número."})
+
+        return data

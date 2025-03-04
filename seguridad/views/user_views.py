@@ -25,7 +25,7 @@ from django.contrib.auth.hashers import make_password
 from rest_framework import status
 import jwt, os
 from django.conf import settings
-from seguridad.serializers.user_serializers import EmailVerificationSerializer, RecuperarUsuarioSerializer, ResetPasswordEmailRequestSerializer, SetNewPasswordSerializer, UserPutAdminSerializer,  UserPutSerializer, UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer  ,LoginSerializer, DesbloquearUserSerializer, SetNewPasswordUnblockUserSerializer, HistoricoActivacionSerializers, UsuarioBasicoSerializer, UsuarioFullSerializer, UsuarioInternoAExternoSerializers
+from seguridad.serializers.user_serializers import ChangePasswordSerializer, EmailVerificationSerializer, RecuperarUsuarioSerializer, ResetPasswordEmailRequestSerializer, SetNewPasswordSerializer, UserPutAdminSerializer,  UserPutSerializer, UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer  ,LoginSerializer, DesbloquearUserSerializer, SetNewPasswordUnblockUserSerializer, HistoricoActivacionSerializers, UsuarioBasicoSerializer, UsuarioFullSerializer, UsuarioInternoAExternoSerializers
 from rest_framework.generics import RetrieveUpdateAPIView
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -474,6 +474,40 @@ class UpdateUser(generics.RetrieveUpdateAPIView):
                 raise ValidationError('No se encontró el usuario')
         else:
             raise ValidationError('No puede actualizar sus propios datos por este módulo')
+        
+class ChangePasswordView(generics.GenericAPIView):
+    serializer_class = ChangePasswordSerializer
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, *args, **kwargs):
+        user = request.user
+        serializer = self.get_serializer(data=request.data, context={'request': request})
+
+        if not serializer.is_valid():
+            return Response({
+                "success": False,
+                "detail": "Error en la validación de los datos.",
+                "errors": serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener la nueva contraseña antes de encriptarla
+        new_password_plaintext = serializer.validated_data['new_password']
+
+        # Actualizar la contraseña
+        user.set_password(new_password_plaintext)
+        user.save()
+
+        return Response({
+            "success": True,
+            "detail": "Contraseña actualizada correctamente.",
+            "data": {
+                "id_usuario": user.id_usuario,
+                "nombre_usuario": user.nombre_de_usuario,
+                "nueva_contraseña": new_password_plaintext 
+            }
+        }, status=status.HTTP_200_OK)
+
+
 
 @api_view(['GET'])
 def roles(request):

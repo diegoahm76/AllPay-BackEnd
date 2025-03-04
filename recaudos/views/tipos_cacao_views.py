@@ -7,10 +7,11 @@ from recaudos.serializers.tipos_cacao_serializers import TiposCacaoSerializer
 from seguridad.utils import Util
 
 
-class TiposCacaoCreateView(generics.CreateAPIView):
+class TiposCacaoGetCreateView(generics.CreateAPIView):
     serializer_class = TiposCacaoSerializer
     permission_classes = [IsAuthenticated]
     
+    #Obtener tipo de cacao
     def get(self, request):
         queryset = TiposCacao.objects.all()
 
@@ -28,6 +29,7 @@ class TiposCacaoCreateView(generics.CreateAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+    #Crear tipo de cacao
     def post(self, request, *args, **kwargs):
         tipo_cacao_data = request.data.copy()
 
@@ -70,9 +72,9 @@ class TiposCacaoCreateView(generics.CreateAPIView):
 
         # auditoria_data = {
         #     "id_usuario": usuario,
-        #     "id_modulo": 2,  # Ajusta el módulo según corresponda
+        #     "id_modulo": 2,  # pediente
         #     "cod_permiso": "CR",
-        #     "subsistema": 'RECA',  # Ajusta el subsistema si es necesario
+        #     "subsistema": 'RECA',  # pediente
         #     "dirip": direccion,
         #     "descripcion": json.dumps(descripcion),
         #     "valores_actualizados": json.dumps(valores_actualizados)
@@ -86,23 +88,66 @@ class TiposCacaoCreateView(generics.CreateAPIView):
         }, status=status.HTTP_201_CREATED)
     
 
-class GetTiposCacao(generics.GenericAPIView):
+class UpdateDeleteTiposCacao(generics.GenericAPIView):
     serializer_class = TiposCacaoSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        queryset = TiposCacao.objects.all()
-
-        if queryset.exists():  
-            serializer = self.serializer_class(queryset, many=True)
-            return Response({
-                'success': True,
-                'detail': 'Se encontraron los siguientes tipos de cacao',
-                'data': serializer.data
-            }, status=status.HTTP_200_OK)
-        else:
+    #Eliminar tipo de cacao
+    def delete(self, request, pk):
+        try:
+            tipo_cacao = TiposCacao.objects.get(pk=pk)
+        except TiposCacao.DoesNotExist:
             return Response({
                 'success': False,
-                'detail': 'No se encontraron tipos de cacao',
-                'data': []
+                'detail': 'El tipo de cacao no existe'
             }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(tipo_cacao)
+
+        tipo_cacao.delete()
+
+        return Response({
+            'success': True,
+            'detail': 'Tipo de cacao eliminado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+    
+
+    #Actualizar tipo de cacao
+    def put(self, request, pk):
+        try:
+            tipo_cacao = TiposCacao.objects.get(pk=pk)
+        except TiposCacao.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'El tipo de cacao no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(tipo_cacao, data=request.data, partial=False)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Tipo de cacao actualizado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        try:
+            tipo_cacao = TiposCacao.objects.get(pk=pk)
+        except TiposCacao.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'El tipo de cacao no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(tipo_cacao, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Tipo de cacao actualizado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)

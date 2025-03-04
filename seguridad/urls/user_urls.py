@@ -14,6 +14,7 @@ urlpatterns = [
 
     path('profile/', views.getUserProfile, name="users-profile"),
     path('profile/update/', views.UpdateUserProfile.as_view(), name="profile-update"),
+    path('profile/change-password/', views.ChangePasswordView.as_view(), name="password-update"),
 
 
     path('roles/', views.roles, name='roles'),

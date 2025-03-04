@@ -96,7 +96,7 @@ class GetPaises(generics.GenericAPIView):
     serializer_class = PaisesSerializer
 
     def get(self, request):
-        pais = Paises.objects.all()
+        pais = Paises.objects.all().order_by('nombre')
         if pais:
             serializer = self.serializer_class(pais, many=True)
             return Response({'success':True, 'detail':'Se encontraron los siguientes paises', 'data': serializer.data}, status=status.HTTP_200_OK)
@@ -692,7 +692,7 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
 
         serializer = self.serializer_class(data=persona)
         serializer.is_valid(raise_exception=True)
-
+    
         validaciones_persona = Util.guardar_persona(persona)
         if not validaciones_persona['success']:
             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
@@ -749,11 +749,18 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             "valores_actualizados": json.dumps(valores_actualizados)
         }
         Util.save_auditoria(auditoria_data)
+
         
-        #NOTIFICACIÓN POR CORREO
-        subject = "Registro exitoso Fedecaco"
+        # Buscar si existe un usuario relacionado con la persona recién creada
+        usuario_relacionado = User.objects.filter(persona=serializador).first()
+
+        # Verificar si el usuario existe y obtener su nombre
+        nombre_usuario = usuario_relacionado.nombre_de_usuario if usuario_relacionado else "Usuario Desconocido"
+
+        # NOTIFICACIÓN POR CORREO
+        subject = "Registro exitoso Fedecacao"
         template = "email-register-persona-natural.html"
-        Util.notificacion(serializador, subject, template, nombre_de_usuario=User.nombre_de_usuario)
+        Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_usuario)
 
         return Response({'success':True, 'detail':'Se creo la persona natural correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
 

@@ -15,6 +15,7 @@ from rest_framework.generics import ListAPIView, CreateAPIView , RetrieveAPIView
 from rest_framework import generics
 from seguridad.utils import Util
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
+from django.db.models import Count, Prefetch
 
 class GetRolesByUser(ListAPIView):
     serializer_class = UsuarioRolesLookSerializers
@@ -231,3 +232,39 @@ class GetRolesByIdPersona(generics.ListAPIView):
         serializador= self.serializer_class(roles, many= True)
 
         return Response({'success':True, 'detail':'Correcto','data':serializador.data},status=status.HTTP_200_OK)
+    
+
+
+class GetAllUsersByRoles(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Obtener todos los roles con su cantidad de usuarios
+        roles = Roles.objects.annotate(
+            cantidad_usuarios=Count('usuariosrol')
+        ).prefetch_related(
+            Prefetch('usuariosrol_set', queryset=UsuariosRol.objects.select_related('id_usuario'))
+        ).order_by('nombre_rol')
+
+        data = []
+        for rol in roles:
+            usuarios = UsuarioRolesLookSerializers(rol.usuariosrol_set.all(), many=True).data
+            data.append({
+                "id_rol": rol.id_rol,
+                "nombre_rol": rol.nombre_rol,
+                "cantidad_usuarios": rol.cantidad_usuarios,
+                "usuarios": usuarios
+            })
+
+        if data:
+            return Response({
+                'success': True,
+                'detail': 'Se encontraron los usuarios organizados por roles',
+                'data': data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron usuarios asociados a roles',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)

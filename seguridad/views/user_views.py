@@ -1601,19 +1601,23 @@ class SegundoFactorAutenticacionGet(generics.ListAPIView):
         return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
     
 
-
-
 class SegundoFAPersonaGet(generics.RetrieveAPIView):
     serializer_class = SegundoFAPersonaSerializer
-    
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona).first()
-        
+
         if not segundo_factor:
-            raise NotFound('No se encontró el segundo factor de autenticación')
+            raise NotFound({'success': False, 'detail': 'No se encontró el segundo factor de autenticación'})
+
+        serializer = self.serializer_class(segundo_factor)  
         
-        serializador = self.serializer_class(segundo_factor, many=True)
-        return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
+        return Response({
+            'success': True,
+            'detail': 'Se encontró el segundo factor de autenticación',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
     
 
 class SegundoFAPersonaPost(generics.CreateAPIView):

@@ -138,6 +138,8 @@ class Personas(models.Model):
     archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='docRut')
     camaraComercio = models.FileField(max_length=500, upload_to='camara_comercio/', null=True, blank=True, db_column='docCamaraComercio')
     documentoRepresentante = models.FileField(max_length=500, upload_to='documento_representante/', null=True, blank=True, db_column='docDocumentoRep')
+    coordenada_x = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaX')
+    coordenada_y = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaY')
 
 
     def __str__(self):

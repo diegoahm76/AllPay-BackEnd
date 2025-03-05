@@ -475,12 +475,15 @@ class UpdateUser(generics.RetrieveUpdateAPIView):
         else:
             raise ValidationError('No puede actualizar sus propios datos por este módulo')
         
-class ChangePasswordView(generics.GenericAPIView):
+class ChangePasswordView(generics.UpdateAPIView):
     serializer_class = ChangePasswordSerializer
     permission_classes = [IsAuthenticated]
 
-    def patch(self, request, *args, **kwargs):
-        user = request.user
+    def get_object(self):
+        return self.request.user
+
+    def update(self, request, *args, **kwargs):
+        user = self.get_object()
         serializer = self.get_serializer(data=request.data, context={'request': request})
 
         if not serializer.is_valid():
@@ -490,8 +493,37 @@ class ChangePasswordView(generics.GenericAPIView):
                 "errors": serializer.errors
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Obtener la nueva contraseña antes de encriptarla
         new_password_plaintext = serializer.validated_data['new_password']
+
+        # Guardar auditoría antes del cambio
+        previous_user = copy.copy(user)
+        ip_address = Util.get_client_ip(request)
+
+        modulo = Modulos.objects.get(id_modulo=2)  # Ajusta según tu BD
+        permiso = Permisos.objects.get(cod_permiso="AC")  # Ajusta según tu BD
+
+        descripcion = {
+            "Mensaje": "Cambio de contraseña realizado.",
+            "Usuario": user.nombre_de_usuario,
+            "Fecha": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "IP": ip_address
+        }
+
+        valores_actualizados = {
+            "current": {"password": "******** (hash anterior)"},
+            "previous": {"password": "******** (cambiado)"}
+        }
+
+        # Registrar auditoría en la BD
+        Auditorias.objects.create(
+            id_usuario=user,
+            id_modulo=modulo,
+            subsistema="SEGU",
+            id_cod_permiso_accion=permiso,
+            dirip=ip_address,
+            descripcion=json.dumps(descripcion),
+            valores_actualizados=json.dumps(valores_actualizados)
+        )
 
         # Actualizar la contraseña
         user.set_password(new_password_plaintext)
@@ -503,7 +535,7 @@ class ChangePasswordView(generics.GenericAPIView):
             "data": {
                 "id_usuario": user.id_usuario,
                 "nombre_usuario": user.nombre_de_usuario,
-                "nueva_contraseña": new_password_plaintext 
+                "nueva_contraseña": new_password_plaintext
             }
         }, status=status.HTTP_200_OK)
 
@@ -1574,19 +1606,23 @@ class SegundoFactorAutenticacionGet(generics.ListAPIView):
         return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
     
 
-
-
 class SegundoFAPersonaGet(generics.RetrieveAPIView):
     serializer_class = SegundoFAPersonaSerializer
-    
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona).first()
-        
+
         if not segundo_factor:
-            raise NotFound('No se encontró el segundo factor de autenticación')
+            raise NotFound({'success': False, 'detail': 'No se encontró el segundo factor de autenticación'})
+
+        serializer = self.serializer_class(segundo_factor)  
         
-        serializador = self.serializer_class(segundo_factor, many=True)
-        return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
+        return Response({
+            'success': True,
+            'detail': 'Se encontró el segundo factor de autenticación',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
     
 
 class SegundoFAPersonaPost(generics.CreateAPIView):

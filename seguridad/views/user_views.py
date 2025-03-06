@@ -1728,7 +1728,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
 
             case 'VEMAIL':
                 if persona.email:
-                    subject = "Código de Verificación - "
+                    subject = "Código de Verificación"
                     template = "codigo-verificacion-firma.html"
                     Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
         

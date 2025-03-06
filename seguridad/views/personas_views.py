@@ -76,6 +76,8 @@ from seguridad.serializers.transversal_serializers import (
 
 from django.conf import settings
 import jwt
+from django.db import transaction
+
 
 
 # Views for Sexo
@@ -1006,34 +1008,39 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         #CREACION DE PERSONA JURIDICA
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
+        archivo_rut = None
+
 
         if request.FILES.get('archivo_rut'):
-            data['archivo_rut'] = request.FILES.get('archivo_rut')
-            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            # data['archivo_rut'] = request.FILES.get('archivo_rut')
+            archivo_rut = request.FILES.get('archivo_rut')
+            nameFile = archivo_rut.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+            archivo_rut.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar rut'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('camaraComercio'):
-            data['camaraComercio']= request.FILES.get('camaraComercio')
-            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            # data['camaraComercio']= request.FILES.get('camaraComercio')
+            camaraComercio= request.FILES.get('camaraComercio')
+            nameFile = camaraComercio.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+            camaraComercio.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar camara de comercio'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('documentoRepresentante'):
-            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
-            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            # data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
+            documentoRepresentante= request.FILES.get('documentoRepresentante')
+            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1054,12 +1061,16 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         #GUARDAR PERSONA
         serializador = serializer.save()
         serializador.id_persona_crea = serializador
+        serializador.archivo_rut = archivo_rut
+        serializador.camaraComercio = camaraComercio
+        serializador.documentoRepresentante = documentoRepresentante
+        
         serializador.save()
 
-        persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
-        if persona_creada:
-            persona_creada.update(archivo_rut=data['archivo_rut'], camaraComercio=data['camaraComercio'],
-                                  documentoRepresentante=data['documentoRepresentante'])
+        # persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
+        # if persona_creada:
+        #     persona_creada.update(archivo_rut=data['archivo_rut'], camaraComercio=data['camaraComercio'],
+        #                           documentoRepresentante=data['documentoRepresentante'])
 
         #USUARIO
         data['creado_por_portal'] = True

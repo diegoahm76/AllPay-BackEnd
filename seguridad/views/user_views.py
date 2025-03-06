@@ -1291,7 +1291,12 @@ class RequestValidate(generics.CreateAPIView):
                 return Response({'success':False, 'code': 102},status=status.HTTP_400_BAD_REQUEST)
             if usuario.is_active == False:
                 return Response({'success':False, 'code': 103},status=status.HTTP_400_BAD_REQUEST)
-            return Response({'success':True, 'code': 101},status=status.HTTP_200_OK)
+            else:
+                login_error = LoginErroneo.objects.filter(id_usuario=usuario.id_usuario)
+                if login_error:
+                    serializer = LoginErroneoPostSerializers(login_error, many=True)
+                    return Response({'success':True, 'code': 101, 'data': serializer.data},status=status.HTTP_200_OK)
+                return Response({'success':True, 'code': 101},status=status.HTTP_200_OK)
         else:
             return Response({'success':False, 'code': 104},status=status.HTTP_400_BAD_REQUEST)
 

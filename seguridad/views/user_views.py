@@ -1782,7 +1782,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
                     template = "codigo-verificacion-firma.html"
                     Util.notificacion(persona, subject, template, nombre_de_usuario=request.user.nombre_de_usuario, verification_code_str=verification_code_str)
 
-        # ✅ Retornar los datos creados
+        # Retornar los datos creados
         return Response({
             'success': True,
             'detail': 'Se ha realizado el envío del código de verificación',

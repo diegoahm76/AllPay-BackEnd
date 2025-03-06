@@ -140,7 +140,7 @@ class Personas(models.Model):
     documentoRepresentante = models.FileField(max_length=500, upload_to='documento_representante/', null=True, blank=True, db_column='docDocumentoRep')
     coordenada_x = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaX')
     coordenada_y = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaY')
-
+    tiene2FA = models.BooleanField(default=False, db_column='tiene2FA')  
 
     def __str__(self):
         return str(self.primer_nombre) + ' ' + str(self.primer_apellido)

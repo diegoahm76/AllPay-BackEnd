@@ -1620,28 +1620,58 @@ class SegundoFAPersonaGet(generics.RetrieveAPIView):
         }, status=status.HTTP_200_OK)
     
 
+# class SegundoFAPersonaPost(generics.CreateAPIView):
+#     serializer_class = SegundoFAPersonaSerializer
+    
+#     def post(self, request):
+#         data = request.data
+#         data['id_persona'] = request.user.persona.id_persona
+#         print(data)
+#         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+
+#         if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
+#             raise ValidationError('Debe ingresar un correo electrónico')
+        
+#         if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
+#             raise ValidationError('Debe ingresar un número de teléfono celular')
+
+        
+#         serializador = self.serializer_class(data=data)
+#         serializador.is_valid(raise_exception=True)
+#         serializador.save()
+        
+#         return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
+    
 class SegundoFAPersonaPost(generics.CreateAPIView):
     serializer_class = SegundoFAPersonaSerializer
     
     def post(self, request):
         data = request.data
-        data['id_persona'] = request.user.persona.id_persona
-        print(data)
-        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+        persona = request.user.persona  # Obtener la persona asociada al usuario autenticado
+        data['id_persona'] = persona.id_persona
 
+        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+        if not segundo_factor:
+            raise ValidationError('El tipo de 2FA proporcionado no es válido')
+
+        # Validaciones según el tipo de 2FA
         if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
             raise ValidationError('Debe ingresar un correo electrónico')
         
         if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
             raise ValidationError('Debe ingresar un número de teléfono celular')
 
-        
+        # Guardar el segundo factor de autenticación
         serializador = self.serializer_class(data=data)
         serializador.is_valid(raise_exception=True)
         serializador.save()
-        
-        return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
-    
+
+        # Actualizar el atributo tiene2FA de la persona
+        persona.tiene2FA = True
+        persona.save(update_fields=['tiene2FA'])
+
+        return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
+
 
 class SegundoFAPersonaDelete(generics.DestroyAPIView):
     serializer_class = SegundoFAPersonaSerializer

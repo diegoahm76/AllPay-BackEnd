@@ -2,8 +2,8 @@ import json
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import TiposCacao
-from recaudos.serializers.tipos_cacao_serializers import TiposCacaoSerializer
+from recaudos.models.recaudos_models import FacturaUnica, TiposCacao
+from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, TiposCacaoSerializer
 from seguridad.utils import Util
 
 
@@ -151,3 +151,55 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'detail': 'Tipo de cacao actualizado correctamente',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+    
+
+
+#Registro de compras de cacao
+
+class FacturaUnicaGetCreateView(generics.CreateAPIView):
+    serializer_class = FacturaUnicaSerializer
+    permission_classes = [IsAuthenticated]
+
+    # Obtener lista de facturas
+    def get(self, request):
+        queryset = FacturaUnica.objects.all()
+
+        if queryset.exists():  
+            serializer = self.serializer_class(queryset, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+    # Crear nueva factura
+    def post(self, request, *args, **kwargs):
+        factura_data = request.data.copy()
+
+        # Validar que el usuario tiene una persona asociada
+        if not hasattr(request.user, 'persona') or request.user.persona is None:
+            return Response({'success': False, 'detail': 'El usuario no tiene una persona asociada'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Asignar la persona logueada automáticamente
+        factura_data['id_persona_crea'] = request.user.persona.id_persona
+
+        # Validar si ya existe una factura con el mismo número
+        if FacturaUnica.objects.filter(nro_factura_unica=factura_data['nro_factura_unica']).exists():
+            return Response({'success': False, 'detail': 'El número de factura ya existe'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Guardar la factura
+        serializer = self.serializer_class(data=factura_data)
+        serializer.is_valid(raise_exception=True)
+        factura = serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Factura creada correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_201_CREATED)

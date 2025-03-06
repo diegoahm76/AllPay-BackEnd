@@ -1291,7 +1291,12 @@ class RequestValidate(generics.CreateAPIView):
                 return Response({'success':False, 'code': 102},status=status.HTTP_400_BAD_REQUEST)
             if usuario.is_active == False:
                 return Response({'success':False, 'code': 103},status=status.HTTP_400_BAD_REQUEST)
-            return Response({'success':True, 'code': 101},status=status.HTTP_200_OK)
+            else:
+                login_error = LoginErroneo.objects.filter(id_usuario=usuario.id_usuario)
+                if login_error:
+                    serializer = LoginErroneoPostSerializers(login_error, many=True)
+                    return Response({'success':True, 'code': 101, 'data': serializer.data},status=status.HTTP_200_OK)
+                return Response({'success':True, 'code': 101},status=status.HTTP_200_OK)
         else:
             return Response({'success':False, 'code': 104},status=status.HTTP_400_BAD_REQUEST)
 
@@ -1601,43 +1606,79 @@ class SegundoFactorAutenticacionGet(generics.ListAPIView):
         return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
     
 
-
-
 class SegundoFAPersonaGet(generics.RetrieveAPIView):
     serializer_class = SegundoFAPersonaSerializer
-    
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
-        segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona).first()
-        
+        segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona)
+
         if not segundo_factor:
-            raise NotFound('No se encontró el segundo factor de autenticación')
+            raise NotFound({'success': False, 'detail': 'No se encontró el segundo factor de autenticación'})
+
+        serializer = self.serializer_class(segundo_factor, many=True)  
         
-        serializador = self.serializer_class(segundo_factor, many=True)
-        return Response({'success':True, 'detail':'Se encontró el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_200_OK)
+        return Response({
+            'success': True,
+            'detail': 'Se encontró el segundo factor de autenticación',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
     
 
+# class SegundoFAPersonaPost(generics.CreateAPIView):
+#     serializer_class = SegundoFAPersonaSerializer
+    
+#     def post(self, request):
+#         data = request.data
+#         data['id_persona'] = request.user.persona.id_persona
+#         print(data)
+#         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+
+#         if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
+#             raise ValidationError('Debe ingresar un correo electrónico')
+        
+#         if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
+#             raise ValidationError('Debe ingresar un número de teléfono celular')
+
+        
+#         serializador = self.serializer_class(data=data)
+#         serializador.is_valid(raise_exception=True)
+#         serializador.save()
+        
+#         return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
+    
 class SegundoFAPersonaPost(generics.CreateAPIView):
     serializer_class = SegundoFAPersonaSerializer
     
     def post(self, request):
         data = request.data
-        data['id_persona'] = request.user.persona.id_persona
-        print(data)
-        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+        usuario = request.user  #
+        data['id_persona'] = usuario.persona.id_persona
 
+        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+        if not segundo_factor:
+            raise ValidationError('El tipo de 2FA proporcionado no es válido')
+
+        # Validaciones según el tipo de 2FA
         if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
             raise ValidationError('Debe ingresar un correo electrónico')
         
         if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
             raise ValidationError('Debe ingresar un número de teléfono celular')
 
-        
+        # Guardar el segundo factor de autenticación
         serializador = self.serializer_class(data=data)
         serializador.is_valid(raise_exception=True)
         serializador.save()
-        
-        return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
-    
+
+        # Actualizar el campo tiene_2FA en User
+        usuario.tiene_2FA = True
+        usuario.save(update_fields=['tiene_2FA'])
+
+        return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
+
+
+
 
 class SegundoFAPersonaDelete(generics.DestroyAPIView):
     serializer_class = SegundoFAPersonaSerializer
@@ -1653,42 +1694,136 @@ class SegundoFAPersonaDelete(generics.DestroyAPIView):
         return Response({'success':True, 'detail':'Se eliminó el segundo factor de autenticación'}, status=status.HTTP_200_OK)
     
 
+# class CrearCodigoVerificacion(generics.CreateAPIView):
+    
+#     def post(self, request, pk):
+#         persona = request.user.persona
+#         doble_verificacion_persona = SegundoFAPersona.objects.filter(id_2fa_persona=pk).first()
+#         verification_code = secrets.randbelow(10**6)
+#         verification_code_str = f'{verification_code:06}'
+        
+#         doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=doble_verificacion_persona.id_2fa.id_2fa).first()
+        
+#         if doble_verificacion:
+#             segundos = (datetime.now() - doble_verificacion.fecha_verificacion).total_seconds()
+#             if segundos < 60:
+#                 raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
+#             doble_verificacion.codigo_verificacion = verification_code_str
+#             doble_verificacion.id_2fa_persona = doble_verificacion_persona
+#             doble_verificacion.save()
+#         else:
+#             Verificacion_2FA.objects.create(
+#                 codigo_verificacion=verification_code_str,
+#                 id_2fa_persona = doble_verificacion_persona
+
+#             )
+        
+#         # ENVIAR SMS Y/O EMAIL
+#         match (doble_verificacion_persona.id_2fa.tipo_2fa):
+#             case 'VSMS':
+#                 if persona.telefono_celular:
+#                     sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
+#                     Util.send_sms(persona.telefono_celular, sms)
+
+
+#             case 'VEMAIL':
+#                 if persona.email:
+#                     subject = "Código de Verificación"
+#                     template = "codigo-verificacion-firma.html"
+#                     Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
+        
+#         return Response({'success':True, 'detail':'Se ha realizado el envío del código de verificación'}, status=status.HTTP_200_OK)
+    
+from django.utils import timezone  # ✅ Importación correcta
+
 class CrearCodigoVerificacion(generics.CreateAPIView):
     
     def post(self, request, pk):
         persona = request.user.persona
+        doble_verificacion_persona = SegundoFAPersona.objects.filter(id_2fa_persona=pk).first()
 
+        if not doble_verificacion_persona:
+            raise ValidationError("No se encontró un segundo factor de autenticación asociado a esta persona.")
+        
         verification_code = secrets.randbelow(10**6)
         verification_code_str = f'{verification_code:06}'
         
-        doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=pk).first()
-        
+        current_time = timezone.now()  # ✅ Ahora usa django.utils.timezone.now()
+
+        doble_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=doble_verificacion_persona).first()
+
         if doble_verificacion:
-            segundos = (datetime.now() - doble_verificacion.fecha_verificacion).total_seconds()
+            segundos = (current_time - doble_verificacion.fecha_verificacion).total_seconds()
             if segundos < 60:
                 raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
+
+            # Actualizar código de verificación existente
             doble_verificacion.codigo_verificacion = verification_code_str
-            doble_verificacion.verificacion_exitosa = datetime.now()
+            doble_verificacion.fecha_verificacion = current_time
             doble_verificacion.save()
         else:
-            Verificacion_2FA.objects.create(
+            # Crear un nuevo código de verificación
+            doble_verificacion = Verificacion_2FA.objects.create(
                 codigo_verificacion=verification_code_str,
-                verificacion_exitosa=datetime.now()
+                id_2fa_persona=doble_verificacion_persona,
+                fecha_verificacion=current_time
             )
-        
+
         # ENVIAR SMS Y/O EMAIL
-        
-        if persona.telefono_celular:
-            sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
-            Util.send_sms(persona.telefono_celular, sms)
-        
-        if persona.email:
-            subject = "Código de Verificación - "
-            template = "codigo-verificacion-firma.html"
-            Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
-        
-        return Response({'success':True, 'detail':'Se ha realizado el envío del código de verificación'}, status=status.HTTP_200_OK)
+        match (doble_verificacion_persona.id_2fa.tipo_2fa):
+            case 'VSMS':
+                if persona.telefono_celular:
+                    sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
+                    Util.send_sms(persona.telefono_celular, sms)
+
+            case 'VEMAIL':
+                if persona.email:
+                    subject = "Código de Verificación"
+                    template = "codigo-verificacion-firma.html"
+                    Util.notificacion(persona, subject, template, nombre_de_usuario=request.user.nombre_de_usuario, verification_code_str=verification_code_str)
+
+        # Retornar los datos creados
+        return Response({
+            'success': True,
+            'detail': 'Se ha realizado el envío del código de verificación',
+            'data': {
+                'id_verificacion_2fa': doble_verificacion.id_verificacion_2fa,
+                'id_2fa_persona': doble_verificacion.id_2fa_persona.id_2fa_persona,
+                'codigo_verificacion': doble_verificacion.codigo_verificacion,
+                'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")  # ✅ Formato compatible con JSON
+            }
+        }, status=status.HTTP_201_CREATED)
+
+# class VerificarCodigoVerificacion(generics.UpdateAPIView):
     
+#     def update(self, request):
+#         codigo = request.data.get('codigo')
+#         id_verificacion_2fa = request.data.get('id_verificacion_2fa')
+        
+#         if not codigo:
+#             raise ValidationError('Debe enviar el código')
+        
+#         persona = request.user
+#         current_time = datetime.now()
+        
+        
+#         doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=id_verificacion_2fa).first()
+#         if not doble_verificacion:
+#             raise ValidationError('No se encuentra un código de verificación asociado a este usuario')
+        
+#         minutos = (current_time - doble_verificacion.verificacion_exitosa).total_seconds() / 60.0
+#         if minutos > 5:
+#             raise ValidationError('El código ingresado ha expirado')
+#         else:
+#             if doble_verificacion.codigo_verificacion != codigo:
+#                 raise ValidationError('El código es inválido. Intente nuevamente')
+#             else:
+#                 doble_verificacion.verificacion_exitosa = True
+#                 doble_verificacion.save()
+
+#         return Response({'success':True, 'detail':'El código es válido'}, status=status.HTTP_200_OK)
+
+
 
 class VerificarCodigoVerificacion(generics.UpdateAPIView):
     
@@ -1700,21 +1835,30 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
             raise ValidationError('Debe enviar el código')
         
         persona = request.user
-        current_time = datetime.now()
-        
-        
+        current_time = timezone.now()
         doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=id_verificacion_2fa).first()
         if not doble_verificacion:
             raise ValidationError('No se encuentra un código de verificación asociado a este usuario')
+
+        minutos = (current_time - doble_verificacion.fecha_verificacion).total_seconds() / 60.0
         
-        minutos = (current_time - doble_verificacion.verificacion_exitosa).total_seconds() / 60.0
         if minutos > 5:
             raise ValidationError('El código ingresado ha expirado')
-        else:
-            if doble_verificacion.codigo_verificacion != codigo:
-                raise ValidationError('El código es inválido. Intente nuevamente')
-            else:
-                doble_verificacion.verificacion_exitosa = True
-                doble_verificacion.save()
+        
+        if doble_verificacion.codigo_verificacion != codigo:
+            raise ValidationError('El código es inválido. Intente nuevamente')
 
-        return Response({'success':True, 'detail':'El código es válido'}, status=status.HTTP_200_OK)
+        doble_verificacion.verificacion_exitosa = True
+        doble_verificacion.save()
+
+        return Response({
+            'success': True,
+            'detail': 'El código es válido',
+            'data': {
+                'id_verificacion_2fa': doble_verificacion.id_verificacion_2fa,
+                'id_2fa_persona': doble_verificacion.id_2fa_persona.id_2fa_persona,
+                'codigo_verificacion': doble_verificacion.codigo_verificacion,
+                'verificacion_exitosa': doble_verificacion.verificacion_exitosa,
+                'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")
+            }
+        }, status=status.HTTP_200_OK)

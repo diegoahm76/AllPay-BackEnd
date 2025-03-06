@@ -54,5 +54,7 @@ urlpatterns = [
     path('segundo-facto-autenticacion/usuario/get/', views.SegundoFAPersonaGet.as_view(), name='segundo-facto-autenticacion-usuario-get'),
     path('segundo-facto-autenticacion/usuario/create/', views.SegundoFAPersonaPost.as_view(), name='segundo-facto-autenticacion-usuario-create'),
     path('segundo-facto-autenticacion/usuario/delete/<str:pk>/', views.SegundoFAPersonaDelete.as_view(), name='segundo-facto-autenticacion-usuario-delete'),
+    path('enviar-codigo-segundo-facto-autenticacion/<str:pk>/', views.CrearCodigoVerificacion.as_view(), name='enviar-codigo-segundo-facto-autenticacion'),
+    path('verificar-codigo-segundo-facto-autenticacion/<str:pk>/', views.CrearCodigoVerificacion.as_view(), name='verificar-codigo-segundo-facto-autenticacion'),
 
 ]

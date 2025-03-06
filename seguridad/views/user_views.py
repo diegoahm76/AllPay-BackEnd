@@ -1611,12 +1611,12 @@ class SegundoFAPersonaGet(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona).first()
+        segundo_factor = SegundoFAPersona.objects.filter(id_persona=request.user.persona.id_persona)
 
         if not segundo_factor:
             raise NotFound({'success': False, 'detail': 'No se encontró el segundo factor de autenticación'})
 
-        serializer = self.serializer_class(segundo_factor)  
+        serializer = self.serializer_class(segundo_factor, many=True)  
         
         return Response({
             'success': True,
@@ -1652,8 +1652,8 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
     
     def post(self, request):
         data = request.data
-        persona = request.user.persona  # Obtener la persona asociada al usuario autenticado
-        data['id_persona'] = persona.id_persona
+        usuario = request.user  #
+        data['id_persona'] = usuario.persona.id_persona
 
         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
         if not segundo_factor:
@@ -1671,11 +1671,13 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
         serializador.is_valid(raise_exception=True)
         serializador.save()
 
-        # Actualizar el atributo tiene2FA de la persona
-        persona.tiene2FA = True
-        persona.save(update_fields=['tiene2FA'])
+        # Actualizar el campo tiene_2FA en User
+        usuario.tiene_2FA = True
+        usuario.save(update_fields=['tiene_2FA'])
 
         return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
+
+
 
 
 class SegundoFAPersonaDelete(generics.DestroyAPIView):
@@ -1696,35 +1698,39 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
     
     def post(self, request, pk):
         persona = request.user.persona
-
+        doble_verificacion_persona = SegundoFAPersona.objects.filter(id_2fa_persona=pk).first()
         verification_code = secrets.randbelow(10**6)
         verification_code_str = f'{verification_code:06}'
         
-        doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=pk).first()
+        doble_verificacion = Verificacion_2FA.objects.filter(id_verificacion_2fa=doble_verificacion_persona.id_2fa.id_2fa).first()
         
         if doble_verificacion:
             segundos = (datetime.now() - doble_verificacion.fecha_verificacion).total_seconds()
             if segundos < 60:
                 raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
             doble_verificacion.codigo_verificacion = verification_code_str
-            doble_verificacion.verificacion_exitosa = datetime.now()
+            doble_verificacion.id_2fa_persona = doble_verificacion_persona
             doble_verificacion.save()
         else:
             Verificacion_2FA.objects.create(
                 codigo_verificacion=verification_code_str,
-                verificacion_exitosa=datetime.now()
+                id_2fa_persona = doble_verificacion_persona
+
             )
         
         # ENVIAR SMS Y/O EMAIL
-        
-        if persona.telefono_celular:
-            sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
-            Util.send_sms(persona.telefono_celular, sms)
-        
-        if persona.email:
-            subject = "Código de Verificación - "
-            template = "codigo-verificacion-firma.html"
-            Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
+        match (doble_verificacion_persona.id_2fa.tipo_2fa):
+            case 'VSMS':
+                if persona.telefono_celular:
+                    sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
+                    Util.send_sms(persona.telefono_celular, sms)
+
+
+            case 'VEMAIL':
+                if persona.email:
+                    subject = "Código de Verificación - "
+                    template = "codigo-verificacion-firma.html"
+                    Util.notificacion(persona,subject,template,nombre_de_usuario=request.user.nombre_de_usuario,verification_code_str=verification_code_str)
         
         return Response({'success':True, 'detail':'Se ha realizado el envío del código de verificación'}, status=status.HTTP_200_OK)
     

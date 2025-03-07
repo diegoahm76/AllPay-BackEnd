@@ -77,6 +77,9 @@ from seguridad.serializers.transversal_serializers import (
 from django.conf import settings
 import jwt
 from django.db import transaction
+from rest_framework.pagination import PageNumberPagination
+import math
+from django.db.models import Q
 
 
 
@@ -461,28 +464,28 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         request.POST._mutable = True
 
         if request.FILES.get('archivo_rut'):
-            data['archivo_rut'] = request.FILES.get('archivo_rut')
-            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            archivo_rut = request.FILES.get('archivo_rut')
+            nameFile = archivo_rut.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+            archivo_rut.name = str(uuid.uuid4()) + "." + extension
 
         if request.FILES.get('camaraComercio'):
-            data['camaraComercio']= request.FILES.get('camaraComercio')
-            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            camaraComercio= request.FILES.get('camaraComercio')
+            nameFile = camaraComercio.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+            camaraComercio.name = str(uuid.uuid4()) + "." + extension
 
         if request.FILES.get('documentoRepresentante'):
-            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
-            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            documentoRepresentante= request.FILES.get('documentoRepresentante')
+            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
 
         if persona:
             persona_previous = copy.copy(persona)
@@ -539,6 +542,12 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
             persona_actualizada.save()
 
+            # Asignamos los archivos después de serializar
+            persona_actualizada.archivo_rut = archivo_rut
+            persona_actualizada.camaraComercio = camaraComercio
+            persona_actualizada.documentoRepresentante = documentoRepresentante
+            persona_actualizada.save()
+
             # Historico de direcciónes
             historico_direcciones_validacion(request.data, persona_previous, False)
 
@@ -591,32 +600,32 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
         request.POST._mutable = True
 
         if request.FILES.get('archivo_rut'):
-            persona['archivo_rut'] = request.FILES.get('archivo_rut')
-            nameFile = persona['archivo_rut'].name  # Obtengo nombre del archivo
+            archivo_rut = request.FILES.get('archivo_rut')
+            nameFile = archivo_rut.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            persona['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+            archivo_rut.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar rut'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('camaraComercio'):
-            persona['camaraComercio']= request.FILES.get('camaraComercio')
-            nameFile = persona['camaraComercio'].name  # Obtengo nombre del archivo
+            camaraComercio= request.FILES.get('camaraComercio')
+            nameFile = camaraComercio.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            persona['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+            camaraComercio.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar camara de comercio'}, status=status.HTTP_400_BAD_REQUEST)
 
         if request.FILES.get('documentoRepresentante'):
-            persona['documentoRepresentante']= request.FILES.get('documentoRepresentante')
-            nameFile = persona['documentoRepresentante'].name  # Obtengo nombre del archivo
+            documentoRepresentante= request.FILES.get('documentoRepresentante')
+            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            persona['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
         else:
             return Response({'success': False, 'detail': 'Para creación de persona juridica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -635,11 +644,15 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
 
         serializador = serializer.save()
+        serializador.archivo_rut = archivo_rut
+        serializador.camaraComercio = camaraComercio
+        serializador.documentoRepresentante = documentoRepresentante
+        serializador.save()
 
-        persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
-        if persona_creada:
-            persona_creada.update(archivo_rut=persona['archivo_rut'], camaraComercio=persona['camaraComercio'],
-                                  documentoRepresentante=persona['documentoRepresentante'])
+        # persona_creada = Personas.objects.filter(id_persona=serializador.id_persona)
+        # if persona_creada:
+        #     persona_creada.update(archivo_rut=persona['archivo_rut'], camaraComercio=persona['camaraComercio'],
+        #                           documentoRepresentante=persona['documentoRepresentante'])
 
         if id_cargo:
             cargo = Cargos.objects.filter(id_cargo=id_cargo)
@@ -782,28 +795,28 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         request.POST._mutable = True
 
         if request.FILES.get('archivo_rut'):
-            data['archivo_rut'] = request.FILES.get('archivo_rut')
-            nameFile = data['archivo_rut'].name  # Obtengo nombre del archivo
+            archivo_rut = request.FILES.get('archivo_rut')
+            nameFile = archivo_rut.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['archivo_rut'].name = str(uuid.uuid4()) + "." + extension
+            archivo_rut.name = str(uuid.uuid4()) + "." + extension
 
         if request.FILES.get('camaraComercio'):
-            data['camaraComercio']= request.FILES.get('camaraComercio')
-            nameFile = data['camaraComercio'].name  # Obtengo nombre del archivo
+            camaraComercio= request.FILES.get('camaraComercio')
+            nameFile = camaraComercio.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['camaraComercio'].name = str(uuid.uuid4()) + "." + extension
+            camaraComercio.name = str(uuid.uuid4()) + "." + extension
 
         if request.FILES.get('documentoRepresentante'):
-            data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
-            nameFile = data['documentoRepresentante'].name  # Obtengo nombre del archivo
+            documentoRepresentante= request.FILES.get('documentoRepresentante')
+            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            data['documentoRepresentante'].name = str(uuid.uuid4()) + "." + extension
+            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
 
         if persona.tipo_persona != "J":
             raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
@@ -851,6 +864,10 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
 
         serializador = persona_serializada.save()
+        serializador.archivo_rut = archivo_rut
+        serializador.camaraComercio = camaraComercio
+        serializador.documentoRepresentante = documentoRepresentante
+        serializador.save()
 
 
         # Historico de direcciónes
@@ -969,30 +986,51 @@ class DeleteCargo(generics.DestroyAPIView):
         else:
             raise NotFound('No existe el cargo')
 
+class CustomPagination(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = 'page_size' 
+    max_page_size = 100  
+
+    def get_paginated_response(self, data):
+        total_pages = math.ceil(self.page.paginator.count / self.page.paginator.per_page)
+        current_page = self.page.number
+
+        return Response({
+            'count': self.page.paginator.count,
+            'total_pages': total_pages,
+            'current_page': current_page,
+            'next': self.get_next_link(),
+            'previous': self.get_previous_link(),
+            'results': data
+        })
 
 class GetPersonasByFilters(generics.ListAPIView):
     serializer_class = PersonasFilterSerializer
     queryset = Personas.objects.all()
+    pagination_class = CustomPagination
 
-    def get(self,request):
+    def get(self, request):
         filter = {}
-        for key,value in request.query_params.items():
-            if key in ['numero_documento','primer_nombre','primer_apellido','razon_social','nombre_comercial']:
-                if key in ['primer_nombre','primer_apellido','razon_social','nombre_comercial']:
-                    if value != "":
-                        filter[key+'__icontains']=  value
-                elif key == "numero_documento":
-                    if value != "":
-                        filter[key+'__icontains'] = value
-                else:
-                    if value != "":
-                        filter[key] = value
-        personas = self.queryset.all().filter(**filter)
-        serializer = self.serializer_class(personas, many=True)
-        if personas:
-            return Response({'success':True, 'detail':'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda', 'data':serializer.data}, status=status.HTTP_200_OK)
-        else:
-            return Response({'success':False, 'detail':'No se encontraro personas que coincidan con los criterios de búsqueda'}, status=status.HTTP_404_NOT_FOUND)
+        for key, value in request.query_params.items():
+            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
+                if value != "":
+                    filter[key + '__icontains'] = value
+
+        personas = self.queryset.filter(**filter)
+
+        # Aplicar paginación correctamente
+        page = self.paginate_queryset(personas)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serializer = self.get_serializer(personas, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
 
 
 class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
@@ -1356,6 +1394,7 @@ class AutorizacionNotificacionesPersonas(generics.RetrieveUpdateAPIView):
 class GetPersonasByTipoDocumentoAndNumeroDocumentoAdminUser(GetPersonasByTipoDocumentoAndNumeroDocumento):
     serializer_class = PersonasFilterAdminUserSerializer
     queryset = Personas.objects.all()
+
 
 
 class GetPersonasByFiltersAdminUser(GetPersonasByFilters):

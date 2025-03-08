@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, TiposCacao
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao
 from seguridad.models.transversal_models import Municipio, Personas
 
 
@@ -67,4 +67,10 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     def get_apellidos(self, obj):
         """Concatenar primer y segundo apellido"""
         return f"{obj.primer_apellido} {obj.segundo_apellido}".strip() if obj.segundo_apellido else obj.primer_apellido
+    
+
+class PorcentajesCobroSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PorcentajesCobro
+        fields = '__all__'
 

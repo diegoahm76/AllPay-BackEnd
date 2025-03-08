@@ -1,12 +1,10 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
-
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
- 
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
-
+from django.utils.timezone import now
 
 
 class PorcentajesCobro(models.Model):

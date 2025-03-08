@@ -1,11 +1,18 @@
 import json
+import uuid
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import FacturaUnica, TiposCacao
-from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, TiposCacaoSerializer
+from recaudos.models.recaudos_models import FacturaUnica, PorcentajesCobro, TiposCacao
+from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer
+from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
+from seguridad.views.personas_views import CustomPagination
+from django.db.models import Q
+from django.utils.timezone import now
 
+
+#Tipos de cacao
 
 class TiposCacaoGetCreateView(generics.CreateAPIView):
     serializer_class = TiposCacaoSerializer
@@ -153,53 +160,334 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
     
 
+#Porcentajes de cobro
 
-#Registro de compras de cacao
-
-class FacturaUnicaGetCreateView(generics.CreateAPIView):
-    serializer_class = FacturaUnicaSerializer
+class PorcentajesCobroGetCreateView(generics.CreateAPIView):
+    serializer_class = PorcentajesCobroSerializer
     permission_classes = [IsAuthenticated]
 
-    # Obtener lista de facturas
+    # Obtener todos los porcentajes de cobro
     def get(self, request):
-        queryset = FacturaUnica.objects.all()
+        queryset = PorcentajesCobro.objects.all()
 
-        if queryset.exists():  
+        if queryset.exists():
             serializer = self.serializer_class(queryset, many=True)
             return Response({
                 'success': True,
-                'detail': 'Facturas encontradas',
+                'detail': 'Se encontraron los siguientes porcentajes de cobro',
                 'data': serializer.data
             }, status=status.HTTP_200_OK)
         else:
             return Response({
                 'success': False,
-                'detail': 'No se encontraron facturas',
+                'detail': 'No se encontraron porcentajes de cobro',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-    # Crear nueva factura
+    # Crear un nuevo porcentaje de cobro
     def post(self, request, *args, **kwargs):
-        factura_data = request.data.copy()
+        data = request.data.copy()
 
-        # Validar que el usuario tiene una persona asociada
         if not hasattr(request.user, 'persona') or request.user.persona is None:
             return Response({'success': False, 'detail': 'El usuario no tiene una persona asociada'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Asignar la persona logueada automáticamente
-        factura_data['id_persona_crea'] = request.user.persona.id_persona
+        data['id_persona_actualiza'] = request.user.persona.id_persona
 
-        # Validar si ya existe una factura con el mismo número
-        if FacturaUnica.objects.filter(nro_factura_unica=factura_data['nro_factura_unica']).exists():
-            return Response({'success': False, 'detail': 'El número de factura ya existe'}, status=status.HTTP_400_BAD_REQUEST)
+        if PorcentajesCobro.objects.filter(cod_tipo_cobro=data['cod_tipo_cobro']).exists():
+            return Response({'success': False, 'detail': 'El tipo de cobro ya tiene un porcentaje asignado'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Guardar la factura
-        serializer = self.serializer_class(data=factura_data)
+        if float(data.get('valor', 0)) < 0:
+            return Response({'success': False, 'detail': 'El valor del porcentaje de cobro no puede ser negativo'}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
-        factura = serializer.save()
+        serializer.save()
 
         return Response({
             'success': True,
-            'detail': 'Factura creada correctamente',
+            'detail': 'Porcentaje de cobro creado correctamente',
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
+    
+class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
+    serializer_class = PorcentajesCobroSerializer
+    permission_classes = [IsAuthenticated]
+
+    # Eliminar porcentaje de cobro
+    def delete(self, request, pk):
+        try:
+            porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
+        except PorcentajesCobro.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'El porcentaje de cobro no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(porcentaje_cobro)
+        porcentaje_cobro.delete()
+
+        return Response({
+            'success': True,
+            'detail': 'Porcentaje de cobro eliminado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+    # Actualizar porcentaje de cobro (PUT)
+    def put(self, request, pk):
+        try:
+            porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
+        except PorcentajesCobro.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'El porcentaje de cobro no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data.copy()
+        data['fecha_actualizacion'] = now()
+
+        serializer = self.serializer_class(porcentaje_cobro, data=data, partial=False)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Porcentaje de cobro actualizado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+    # Actualizar parcialmente un porcentaje de cobro (PATCH)
+    def patch(self, request, pk):
+        try:
+            porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
+        except PorcentajesCobro.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'El porcentaje de cobro no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data.copy()
+        data['fecha_actualizacion'] = now()
+
+        serializer = self.serializer_class(porcentaje_cobro, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Porcentaje de cobro actualizado correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+#Registro de compras de cacao
+
+class CreateFacturaUnicaUserExternoView(generics.CreateAPIView):
+    serializer_class = FacturaUnicaSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        """
+        Servicio para crear una Factura Única sin necesidad de enviar `nro_factura_unica`.
+        """
+        data = request.data.copy()
+        archivos = {}
+
+        ultimo_nro = FacturaUnica.objects.order_by('-nro_factura_unica').first()
+        nuevo_nro_factura = (ultimo_nro.nro_factura_unica + 1) if ultimo_nro else 1
+        data["nro_factura_unica"] = nuevo_nro_factura
+
+        # Validar que los campos requeridos existan en la solicitud
+        required_fields = [
+            "id_persona_recaudador", "cod_tipo_comprador", "total_kilos",
+            "valor_bruto", "cuota_fomento", "valor_neto", "id_persona_proveedor",
+            "id_municipio_cacao", "id_departamento_cacao", "id_porcentaje_cobro"
+        ]
+        missing_fields = [field for field in required_fields if field not in data or data[field] == ""]
+        if missing_fields:
+            return Response({
+                'success': False,
+                'detail': f'Campos requeridos faltantes: {", ".join(missing_fields)}',
+                'data': None
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar existencia de relaciones en la BD
+        try:
+            persona_recaudador = Personas.objects.get(id_persona=data.get("id_persona_recaudador"))
+            persona_proveedor = Personas.objects.get(id_persona=data.get("id_persona_proveedor"))
+            municipio_cacao = Municipio.objects.get(cod_municipio=data.get("id_municipio_cacao"))
+            departamento_cacao = Departamento.objects.get(cod_departamento=data.get("id_departamento_cacao"))
+            porcentaje_cobro = PorcentajesCobro.objects.get(id_porcentaje_cobro=data.get("id_porcentaje_cobro"))
+        except Personas.DoesNotExist:
+            return Response({'success': False, 'detail': 'La persona recaudador o proveedor no existe.', 'data': None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        except Municipio.DoesNotExist:
+            return Response({'success': False, 'detail': 'El municipio seleccionado no existe.', 'data': None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        except Departamento.DoesNotExist:
+            return Response({'success': False, 'detail': 'El departamento seleccionado no existe.', 'data': None},
+                            status=status.HTTP_400_BAD_REQUEST)
+        except PorcentajesCobro.DoesNotExist:
+            return Response({'success': False, 'detail': 'El porcentaje de cobro seleccionado no existe.', 'data': None},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # Manejo de archivos (Renombrado antes de guardar)
+        if request.FILES.get('doc_soporte'):
+            archivo = request.FILES['doc_soporte']
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}" 
+            archivos["doc_soporte"] = archivo
+        else:
+            return Response({'success': False, 'detail': 'El documento de soporte es obligatorio.', 'data': None},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # Crear la factura única con el número de factura asignado correctamente
+        factura = FacturaUnica.objects.create(
+            nro_factura_unica=nuevo_nro_factura,
+            id_persona_recaudador=persona_recaudador,
+            cod_tipo_comprador=data.get("cod_tipo_comprador"),
+            total_kilos=data.get("total_kilos"),
+            valor_bruto=data.get("valor_bruto"),
+            cuota_fomento=data.get("cuota_fomento"),
+            valor_neto=data.get("valor_neto"),
+            id_persona_proveedor=persona_proveedor,
+            id_municipio_cacao=municipio_cacao,
+            id_departamento_cacao=departamento_cacao,
+            id_porcentaje_cobro=porcentaje_cobro,
+            id_persona_crea=request.user.persona
+        )
+
+        # Asignar archivos después de crear la factura
+        factura.doc_soporte = archivos["doc_soporte"]
+        factura.save()
+
+        # Serializar la respuesta con los datos de la factura creada
+        factura_serializada = FacturaUnicaSerializer(factura)
+
+        return Response({
+            'success': True,
+            'detail': 'Factura creada exitosamente',
+            'data': factura_serializada.data
+        }, status=status.HTTP_201_CREATED)
+
+
+    
+
+
+class ProveedoresListView(generics.ListAPIView):
+    serializer_class = PersonaProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = Personas.objects.filter(proveedor=True)
+
+        nombre = self.request.query_params.get('nombre', None)
+        apellido = self.request.query_params.get('apellido', None)
+        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        numero_documento = self.request.query_params.get('numero_documento', None)
+        razon_social = self.request.query_params.get('razon_social', None)
+
+        if nombre:
+            queryset = queryset.filter(
+                Q(primer_nombre__icontains=nombre) | Q(segundo_nombre__icontains=nombre)
+            )
+
+        if apellido:
+            queryset = queryset.filter(
+                Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
+            )
+
+        if tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_pais__icontains=tipo_documento)
+
+        if numero_documento:
+            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+
+        if razon_social:
+            queryset = queryset.filter(razon_social__icontains=razon_social)
+
+        return queryset
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        if not queryset.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron proveedores con los filtros especificados',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serializer = self.serializer_class(queryset, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Lista de proveedores encontrados',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+    
+
+class RecaudadoresListView(generics.ListAPIView):
+    serializer_class = PersonaProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = Personas.objects.filter(proveedor=False)
+
+        nombre = self.request.query_params.get('nombre', None)
+        apellido = self.request.query_params.get('apellido', None)
+        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        numero_documento = self.request.query_params.get('numero_documento', None)
+        razon_social = self.request.query_params.get('razon_social', None)
+
+        if nombre:
+            queryset = queryset.filter(
+                Q(primer_nombre__icontains=nombre) | Q(segundo_nombre__icontains=nombre)
+            )
+
+        if apellido:
+            queryset = queryset.filter(
+                Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
+            )
+
+        if tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_pais__icontains=tipo_documento)
+
+        if numero_documento:
+            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+
+        if razon_social:
+            queryset = queryset.filter(razon_social__icontains=razon_social)
+
+        return queryset
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        if not queryset.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron recaudadores con los filtros especificados',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serializer = self.serializer_class(queryset, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Lista de recaudadores encontrados',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)

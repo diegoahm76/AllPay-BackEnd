@@ -1,11 +1,10 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
-
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
- 
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
-
+from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
+from django.utils.timezone import now
 
 
 class PorcentajesCobro(models.Model):
@@ -51,6 +50,7 @@ class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
     id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
+    cod_tipo_comprador = models.CharField(max_length=1, choices=cod_tipo_comprador_CHOICES, db_column='codTipoComprador')
     fecha_compra = models.DateTimeField(auto_now_add=True, db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
     total_kilos = models.SmallIntegerField(db_column='totalKilos')
@@ -61,7 +61,7 @@ class FacturaUnica(models.Model):
     id_municipio_cacao = models.ForeignKey(Municipio, on_delete=models.CASCADE, db_column='Id_MunicipioCacao')
     id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
     id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
-    doc_soporte = models.CharField(max_length=255, db_column='docSoporte')
+    doc_soporte = models.FileField( upload_to='doc_soporte/', db_column='docSoporte')
     fecha_doc_soporte = models.DateTimeField(auto_now_add=True, db_column='fechaDocSoporte')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')

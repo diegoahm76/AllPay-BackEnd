@@ -9,5 +9,6 @@ urlpatterns = [
     path('tipos-cacao/<int:pk>/', views.UpdateDeleteTiposCacao.as_view(), name='update-delete-tipos-cacao'),
    
     # path('tipos-cacao/get-list/', views.GetTiposCacao.as_view(), name='tipos-cacao-get'),
-    
+    path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
+
 ]

@@ -996,14 +996,14 @@ class CustomPagination(PageNumberPagination):
         current_page = self.page.number
 
         return Response({
-            'count': self.page.paginator.count,
-            'total_pages': total_pages,
-            'current_page': current_page,
-            'next': self.get_next_link(),
-            'previous': self.get_previous_link(),
-            'results': data
+            "success": True,
+            "count": self.page.paginator.count,
+            "total_pages": total_pages,
+            "current_page": current_page,
+            "next": self.get_next_link(),
+            "previous": self.get_previous_link(),
+            "data": data
         })
-
 class GetPersonasByFilters(generics.ListAPIView):
     serializer_class = PersonasFilterSerializer
     queryset = Personas.objects.all()

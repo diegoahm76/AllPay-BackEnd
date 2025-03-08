@@ -3,8 +3,11 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import FacturaUnica, TiposCacao
-from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, TiposCacaoSerializer
+from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, PersonaProveedorSerializer, TiposCacaoSerializer
+from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
+from seguridad.views.personas_views import CustomPagination
+from django.db.models import Q
 
 
 class TiposCacaoGetCreateView(generics.CreateAPIView):
@@ -203,3 +206,64 @@ class FacturaUnicaGetCreateView(generics.CreateAPIView):
             'detail': 'Factura creada correctamente',
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
+    
+
+
+class ProveedoresListView(generics.ListAPIView):
+    serializer_class = PersonaProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = Personas.objects.filter(proveedor=True)
+
+        nombre = self.request.query_params.get('nombre', None)
+        apellido = self.request.query_params.get('apellido', None)
+        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        numero_documento = self.request.query_params.get('numero_documento', None)
+        razon_social = self.request.query_params.get('razon_social', None)
+
+        if nombre:
+            queryset = queryset.filter(
+                Q(primer_nombre__icontains=nombre) | Q(segundo_nombre__icontains=nombre)
+            )
+
+        if apellido:
+            queryset = queryset.filter(
+                Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
+            )
+
+        if tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_pais__icontains=tipo_documento)
+
+        if numero_documento:
+            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+
+        if razon_social:
+            queryset = queryset.filter(razon_social__icontains=razon_social)
+
+        return queryset
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        if not queryset.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron proveedores con los filtros especificados',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serializer = self.serializer_class(queryset, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Lista de proveedores encontrados',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)

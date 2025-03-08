@@ -93,7 +93,6 @@ class Personas(models.Model):
     numero_documento = models.CharField(max_length=20, db_column='nroDocumentoID')
     cod_municipio_expedicion_id = models.ForeignKey('Municipio', related_name='cod_municipio_expedicion_id', on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_MunicipioExpID')
     proveedor = models.BooleanField(default=False, db_column='esProveedor')
-    cod_tipo_comprador = models.CharField(max_length=50, null=True, blank=True, db_column='codTipoComprador')
     digito_verificacion = models.CharField(max_length=1, null=True, blank=True, db_column='digitoVerificacion')
     tipo_persona = models.CharField(max_length=1, choices=tipo_persona_CHOICES, db_column='TipoPersona')
     cod_naturaleza_empresa = models.CharField(max_length=2, choices=cod_naturaleza_empresa_CHOICES, null=True, blank=True, db_column='codNaturalezaEmpresa')

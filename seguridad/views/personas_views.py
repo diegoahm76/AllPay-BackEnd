@@ -1004,6 +1004,7 @@ class CustomPagination(PageNumberPagination):
             "previous": self.get_previous_link(),
             "data": data
         })
+    
 class GetPersonasByFilters(generics.ListAPIView):
     serializer_class = PersonasFilterSerializer
     queryset = Personas.objects.all()
@@ -1012,9 +1013,9 @@ class GetPersonasByFilters(generics.ListAPIView):
     def get(self, request):
         filter = {}
         for key, value in request.query_params.items():
-            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
-                if value != "":
-                    filter[key + '__icontains'] = value
+            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial', 'tipo_documento', 'tipo_persona']:
+                if value:
+                    filter[key] = value if key in ['tipo_documento', 'tipo_persona'] else value + '__icontains'
 
         personas = self.queryset.filter(**filter)
 

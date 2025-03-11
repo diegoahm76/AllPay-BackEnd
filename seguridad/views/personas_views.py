@@ -1,4 +1,5 @@
 from urllib.parse import quote_plus
+from django.http import Http404
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from datetime import datetime, date
 from rest_framework.decorators import APIView
@@ -362,20 +363,6 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
 
-        # Si solo se está actualizando la imagen de perfil, evitar validaciones innecesarias
-        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial"]):
-            usuario = User.objects.get(persona=persona)
-            usuario.image_profile = archivos["image_profile"]
-            usuario.save()
-
-            return Response({
-                'success': True,
-                'detail': 'Imagen de perfil actualizada correctamente',
-                'data': {
-                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
-                }
-            }, status=status.HTTP_200_OK)
-
         # Manejo seguro de `id_persona_crea` para evitar `NoneType` error
         if persona.id_persona_crea and persona.id_persona != persona.id_persona_crea.id_persona:
             cambio = Util.comparacion_campos_actualizados(data, persona)
@@ -386,29 +373,24 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
+        # Omitir validación del email principal y email empresarial
+        data.pop("email", None)
+        data.pop("email_empresarial", None)
+
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
 
-        # PARA UTILIZARLO EN UTIL
-        data['tipo_persona'] = persona.tipo_persona
-
-        # Validar datos antes de guardar
-        validaciones_persona = Util.guardar_persona(data)
-        if not validaciones_persona['success']:
-            return Response({
-                'success': validaciones_persona['success'],
-                'detail': validaciones_persona['detail']
-            }, status=validaciones_persona['status'])
-
         # Guardar la información actualizada de la persona
         persona_actualizada = persona_serializada.save()
 
-        # Guardar la foto de perfil en el modelo `User`
+        # Guardar la foto de perfil en el modelo `User`, eliminando la anterior
         usuario = User.objects.get(persona=persona_actualizada)
         if "image_profile" in archivos:
+            if usuario.image_profile:
+                usuario.image_profile.delete(save=False)  # Eliminar imagen anterior de S3 o local
             usuario.image_profile = archivos["image_profile"]
-            usuario.save()
+            usuario.save(update_fields=["image_profile"])
 
         # Guardar cambios en el histórico de direcciones
         historico_direcciones_validacion(request.data, previous_persona, False)
@@ -427,11 +409,12 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         # Comparar cambios antes y después de la actualización
         nuevo = {}
         anterior = {}
-        for clave, valor in request.data.items():
-            info = convertir_valores_a_string(getattr(previous_persona, clave, ""))
-            if info != data[clave]:
-                nuevo[clave] = valor
-                anterior[clave] = info
+        for clave, valor in data.items():
+            if clave not in ["image_profile"]:  # Evitar serializar archivos
+                info = convertir_valores_a_string(getattr(previous_persona, clave, ""))
+                if str(info) != str(valor):
+                    nuevo[clave] = valor
+                    anterior[clave] = info
 
         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
@@ -441,23 +424,29 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": json.dumps(descripcion),
-            "valores_actualizados": json.dumps(valores_actualizados)
+            "descripcion": json.dumps(descripcion, ensure_ascii=False),  # Asegurar codificación correcta
+            "valores_actualizados": json.dumps(valores_actualizados, ensure_ascii=False)  # Asegurar codificación correcta
         }
 
         Util.save_auditoria(auditoria_data)
 
+        # Construcción de respuesta con los datos actualizados
+        respuesta_data = {
+            "id_persona": persona_actualizada.id_persona,
+            "primer_nombre": persona_actualizada.primer_nombre,
+            "primer_apellido": persona_actualizada.primer_apellido,
+            "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
+            "numero_documento": persona_actualizada.numero_documento
+        }
+        if "image_profile" in archivos:
+            respuesta_data["image_profile"] = usuario.image_profile.url if usuario.image_profile else None
+        if nuevo:
+            respuesta_data.update(nuevo)  # Incluir solo los datos modificados
+
         return Response({
             'success': True,
             'detail': 'Persona actualizada correctamente',
-            'data': {
-                "id_persona": persona_actualizada.id_persona,
-                "primer_nombre": persona_actualizada.primer_nombre,
-                "primer_apellido": persona_actualizada.primer_apellido,
-                "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
-                "numero_documento": persona_actualizada.numero_documento,
-                "image_profile": usuario.image_profile.url if usuario.image_profile else None
-            }
+            'data': respuesta_data
         }, status=status.HTTP_200_OK)
 
 # class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
@@ -598,7 +587,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         if persona.tipo_persona != "N":
             raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
 
-        # Permitir actualizar solo la imagen sin exigir dirección de notificación
+        # Permitir actualizar solo la imagen sin exigir otros campos
         if "direccion_notificaciones" in data and persona.direccion_notificaciones and not data["direccion_notificaciones"]:
             raise PermissionDenied('No se puede dejar en blanco debido a que ya había una dirección de notificación')
 
@@ -609,29 +598,9 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
 
-        # Si solo se está actualizando la imagen, evitar validaciones innecesarias
-        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial"]):
-            usuario = User.objects.get(persona=persona)
-            usuario.image_profile = archivos["image_profile"]
-            usuario.save(update_fields=["image_profile"])  # Guardar solo el campo actualizado
-            return Response({
-                'success': True,
-                'detail': 'Imagen de perfil actualizada correctamente',
-                'data': {
-                    "id_persona": persona.id_persona,
-                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
-                }
-            }, status=status.HTTP_200_OK)
-
-        # Validar cambios en la información de la persona
-        cambio = Util.comparacion_campos_actualizados(data, persona)
-        if persona_logueada != persona.id_persona_crea.id_persona:
-            if cambio:
-                data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()  # ✅ Asegura formato correcto
-                data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
-        else:
-            data['fecha_ultim_actualiz_diferente_crea'] = None
-            data['id_persona_ultim_actualiz_diferente_crea'] = None
+        # ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
+        data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+        data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
 
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -649,12 +618,16 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         # Guardar la información actualizada de la persona
         persona_actualizada = persona_serializada.save()
 
-        # Guardar la foto de perfil en el modelo `User`
+        # Guardar la foto de perfil en el modelo `User` asegurando eliminar la anterior
         try:
             usuario = User.objects.get(persona=persona_actualizada)
             if "image_profile" in archivos:
+                # Verificar si ya tiene una imagen de perfil y eliminarla antes de actualizar
+                if usuario.image_profile:
+                    usuario.image_profile.delete(save=False)  # Eliminar archivo anterior de S3 o local
+                
                 usuario.image_profile = archivos["image_profile"]
-                usuario.save(update_fields=["image_profile"])  # Guardar solo el campo actualizado
+                usuario.save(update_fields=["image_profile"])
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -674,11 +647,15 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
 
         # Comparar cambios antes y después de la actualización
         nuevo, anterior = {}, {}
-        for clave, valor in request.data.items():
+        for clave, valor in data.items():
             info = convertir_valores_a_string(getattr(persona_previous, clave, ""))
             if info != str(valor):
                 nuevo[clave] = valor
                 anterior[clave] = info
+
+        # Agregar imagen si fue actualizada
+        if "image_profile" in archivos:
+            nuevo["image_profile"] = usuario.image_profile.url if usuario.image_profile else None
 
         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
@@ -688,23 +665,21 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": json.dumps(descripcion),
-            "valores_actualizados": json.dumps(valores_actualizados)
+            "descripcion": json.dumps(descripcion, default=str),  # Convertir datetime a string
+            "valores_actualizados": json.dumps(valores_actualizados, default=str)  # Convertir datetime a string
         }
         Util.save_auditoria(auditoria_data)
+
+        # Construcción de respuesta con solo los datos actualizados
+        respuesta_data = {"id_persona": persona_actualizada.id_persona}
+        respuesta_data.update(nuevo)  # Agregar solo los campos modificados
 
         return Response({
             'success': True,
             'detail': 'Se actualizó la persona correctamente',
-            'data': {
-                "id_persona": persona_actualizada.id_persona,
-                "primer_nombre": persona_actualizada.primer_nombre,
-                "primer_apellido": persona_actualizada.primer_apellido,
-                "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
-                "numero_documento": persona_actualizada.numero_documento,
-                "image_profile": usuario.image_profile.url if usuario.image_profile else None
-            }
+            'data': respuesta_data
         }, status=status.HTTP_200_OK)
+
 
 
 
@@ -852,6 +827,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaJuridicaUpdateSerializer
     permission_classes = [IsAuthenticated]
     queryset = Personas.objects.all()
+    lookup_field = "id_persona"
 
     def patch(self, request, id_persona):
         """
@@ -860,94 +836,53 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         """
         data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
-        persona = self.queryset.filter(id_persona=id_persona).first()
-        archivos = {}
 
-        if not persona:
-            raise NotFound('No existe la persona')
+        # 🔹 Obtener la persona asegurando que existe
+        try:
+            persona = self.get_object()
+        except Http404:
+            raise NotFound("No existe la persona con el ID proporcionado")
+
+        if persona.tipo_persona != "J":
+            raise PermissionDenied("No se puede actualizar una persona natural con este servicio")
 
         persona_previous = copy.copy(persona)
 
-        if persona.tipo_persona != "J":
-            raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
+        # 🔹 Manejo de archivos adjuntos (Evitar que Django los cierre)
+        archivos = {}
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
+            if file_key in request.FILES:
+                archivo = request.FILES[file_key]
+                archivo.seek(0)  # Asegurar que el archivo se pueda leer varias veces
+                extension = archivo.name.split('.')[-1]
+                archivo.name = f"{uuid.uuid4()}.{extension}"
+                archivos[file_key] = archivo
 
-        # Manejo de archivos adjuntos (imagen de perfil y documentos)
-        if request.FILES.get('image_profile'):
-            archivo = request.FILES['image_profile']
-            extension = archivo.name.split('.')[-1]
-            archivo.name = f"{uuid.uuid4()}.{extension}"
-            archivos["image_profile"] = archivo
+        # ✅ ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
+        data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+        data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
 
-        if request.FILES.get('archivo_rut'):
-            archivo_rut = request.FILES['archivo_rut']
-            extension = archivo_rut.name.split('.')[-1]
-            archivo_rut.name = f"{uuid.uuid4()}.{extension}"
-            archivos["archivo_rut"] = archivo_rut
-
-        if request.FILES.get('camaraComercio'):
-            camaraComercio = request.FILES['camaraComercio']
-            extension = camaraComercio.name.split('.')[-1]
-            camaraComercio.name = f"{uuid.uuid4()}.{extension}"
-            archivos["camaraComercio"] = camaraComercio
-
-        if request.FILES.get('documentoRepresentante'):
-            documentoRepresentante = request.FILES['documentoRepresentante']
-            extension = documentoRepresentante.name.split('.')[-1]
-            documentoRepresentante.name = f"{uuid.uuid4()}.{extension}"
-            archivos["documentoRepresentante"] = documentoRepresentante
-
-        # Si solo se está actualizando la imagen, evitar validaciones innecesarias
-        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial", "razon_social"]):
-            usuario = User.objects.get(persona=persona)
-            usuario.image_profile = archivos["image_profile"]
-            usuario.save(update_fields=["image_profile"])
-            return Response({
-                'success': True,
-                'detail': 'Imagen de perfil actualizada correctamente',
-                'data': {
-                    "id_persona": persona.id_persona,
-                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
-                }
-            }, status=status.HTTP_200_OK)
-
-        # Validar cambios en la información de la persona
-        cambio = Util.comparacion_campos_actualizados(data, persona)
-        if persona_logueada != persona.id_persona_crea.id_persona:
-            if cambio:
-                data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
-                data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
-        else:
-            data['fecha_ultim_actualiz_diferente_crea'] = None
-            data['id_persona_ultim_actualiz_diferente_crea'] = None
-
-        # Validar cambios en representante legal
-        if str(persona.representante_legal.id_persona) != str(data.get("representante_legal", "")):
-            data['fecha_cambio_representante_legal'] = datetime.now()
-            fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
-
-            if not fecha_inicio:
-                fecha_inicio = datetime.now()
-            else:
-                fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
-                if fecha_formateada > date.today() or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
-                    raise PermissionDenied(
-                        'La fecha de inicio del cargo del representante no debe ser superior a la del sistema y '
-                        'tiene que ser mayor a la fecha de inicio del representante legal anterior')
-
+        # ✅ Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
 
-        # Validaciones antes de guardar
-        data['tipo_persona'] = persona.tipo_persona
-        validaciones_persona = Util.guardar_persona(data)
+        # ✅ Validar solo si los emails están en la petición
+        if "email" in data or "email_empresarial" in data:
+            validaciones_persona = Util.guardar_persona(data)
+            if not validaciones_persona['success']:
+                return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
-        if not validaciones_persona['success']:
-            return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
-
-        # Guardar la información actualizada de la persona
+        # ✅ Guardar la información actualizada de la persona (Sin archivos aún)
         persona_actualizada = persona_serializada.save()
 
-        # Guardar la foto de perfil en el modelo `User`
+        # ✅ Guardar archivos adjuntos en el modelo (Mantenerlos abiertos hasta el final)
+        for file_key, file_value in archivos.items():
+            setattr(persona_actualizada, file_key, file_value)
+
+        persona_actualizada.save()
+
+        # ✅ Guardar la foto de perfil en el modelo `User`
+        usuario = None
         try:
             usuario = User.objects.get(persona=persona_actualizada)
             if "image_profile" in archivos:
@@ -956,16 +891,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Asignamos los archivos después de serializar
-        if "archivo_rut" in archivos:
-            persona_actualizada.archivo_rut = archivos["archivo_rut"]
-        if "camaraComercio" in archivos:
-            persona_actualizada.camaraComercio = archivos["camaraComercio"]
-        if "documentoRepresentante" in archivos:
-            persona_actualizada.documentoRepresentante = archivos["documentoRepresentante"]
-        persona_actualizada.save()
-
-        # Auditoría de actualización de persona
+        # ✅ Auditoría de actualización de persona
         usuario_id = request.user.id_usuario
         direccion = Util.get_client_ip(request)
         descripcion = {
@@ -976,13 +902,17 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             "NombreComercial": str(persona_actualizada.nombre_comercial)
         }
 
-        # Comparar cambios antes y después de la actualización
+        # ✅ Comparar cambios antes y después de la actualización
         nuevo, anterior = {}, {}
-        for clave, valor in request.data.items():
+        for clave, valor in data.items():
             info = convertir_valores_a_string(getattr(persona_previous, clave, ""))
             if info != str(valor):
                 nuevo[clave] = valor
                 anterior[clave] = info
+
+        # ✅ Agregar imagen si fue actualizada
+        if "image_profile" in archivos:
+            nuevo["image_profile"] = usuario.image_profile.url if usuario.image_profile else None
 
         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
@@ -992,22 +922,20 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
-            "descripcion": json.dumps(descripcion),
-            "valores_actualizados": json.dumps(valores_actualizados)
+            "descripcion": json.dumps(descripcion, default=str),
+            "valores_actualizados": json.dumps(valores_actualizados, default=str)
         }
         Util.save_auditoria(auditoria_data)
+
+        # ✅ Construcción de respuesta con solo los datos actualizados
+        respuesta_data = {"id_persona": persona_actualizada.id_persona}
+        respuesta_data.update(nuevo)  # Agregar solo los campos modificados
 
         return Response({
             'success': True,
             'detail': 'Se actualizó la persona correctamente',
-            'data': {
-                "id_persona": persona_actualizada.id_persona,
-                "razon_social": persona_actualizada.razon_social,
-                "nombre_comercial": persona_actualizada.nombre_comercial,
-                "image_profile": usuario.image_profile.url if usuario.image_profile else None
-            }
+            'data': respuesta_data
         }, status=status.HTTP_200_OK)
-
 
 
 class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):

@@ -268,23 +268,117 @@ class GetPersonaJuridicaByRepresentanteLegal(generics.ListAPIView):
         raise NotFound('No está asociado en ninguna empresa como representante legal')
 
 
+# class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
+#     http_method_names = ['patch']
+#     serializer_class = PersonaNaturalUpdateSerializer
+#     permission_classes = [IsAuthenticated]
+
+
+#     def patch(self, request):
+#         data = request.data
+#         persona = request.user.persona
+#         previous_persona = copy.copy(persona)
+
+#         if persona.tipo_persona != "N":
+#             raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
+
+#         if persona.id_persona != persona.id_persona_crea.id_persona:
+
+#             cambio = Util.comparacion_campos_actualizados(data,persona)
+#             if cambio:
+#                 data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+#                 data['id_persona_ultim_actualiz_diferente_crea'] = persona.id_persona
+#         else:
+#             data['fecha_ultim_actualiz_diferente_crea'] = None
+#             data['id_persona_ultim_actualiz_diferente_crea'] = None
+
+#         persona_serializada = self.serializer_class(persona, data=data, many=False)
+#         persona_serializada.is_valid(raise_exception=True)
+
+#         #PARA UTILIZARLO EN EL UTIL
+#         data['tipo_persona'] = persona.tipo_persona
+
+#         validaciones_persona = Util.guardar_persona(data)
+
+#         if not validaciones_persona['success']:
+#             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+
+#         serializador = persona_serializada.save()
+
+#         # Historico de direcciónes
+#         historico_direcciones_validacion(request.data, previous_persona, False)
+
+#         # auditoria actualizar persona
+#         usuario = request.user.id_usuario
+#         direccion=Util.get_client_ip(request)
+#         descripcion = {"Mensaje": "Se actualizaron datos a la siguiente persona:","TipodeDocumentoID": str(serializador.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
+
+#         nuevo = {}
+#         anterior = {}
+#         # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
+#         for clave, valor in request.data.items():
+#             info = convertir_valores_a_string(getattr(previous_persona, clave))
+#             if info != data[clave]:
+#                 nuevo[clave] = valor
+#                 anterior[clave] = info
+
+#         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
+
+#         auditoria_data = {
+#             "id_usuario" : usuario,
+#             "id_modulo" : 1,
+#             "cod_permiso": "AC",
+#             "subsistema": 'SEGU',
+#             "dirip": direccion,
+#             "descripcion": json.dumps(descripcion),
+#             "valores_actualizados": json.dumps(valores_actualizados)
+#         }
+
+#         Util.save_auditoria(auditoria_data)
+
+#         return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
+
 class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
     http_method_names = ['patch']
     serializer_class = PersonaNaturalUpdateSerializer
     permission_classes = [IsAuthenticated]
 
-
     def patch(self, request):
-        data = request.data
+        """
+        Servicio para actualizar información de una persona natural y adjuntar foto de perfil.
+        """
+        data = request.data.copy()
         persona = request.user.persona
         previous_persona = copy.copy(persona)
+        archivos = {}
 
         if persona.tipo_persona != "N":
             raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
 
-        if persona.id_persona != persona.id_persona_crea.id_persona:
+        # Validar si hay una nueva foto de perfil
+        if request.FILES.get('image_profile'):
+            archivo = request.FILES['image_profile']
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
-            cambio = Util.comparacion_campos_actualizados(data,persona)
+        # Si solo se está actualizando la imagen de perfil, evitar validaciones innecesarias
+        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial"]):
+            usuario = User.objects.get(persona=persona)
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save()
+
+            return Response({
+                'success': True,
+                'detail': 'Imagen de perfil actualizada correctamente',
+                'data': {
+                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
+                }
+            }, status=status.HTTP_200_OK)
+
+        # Manejo seguro de `id_persona_crea` para evitar `NoneType` error
+        if persona.id_persona_crea and persona.id_persona != persona.id_persona_crea.id_persona:
+            cambio = Util.comparacion_campos_actualizados(data, persona)
             if cambio:
                 data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
                 data['id_persona_ultim_actualiz_diferente_crea'] = persona.id_persona
@@ -292,32 +386,49 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
-        persona_serializada = self.serializer_class(persona, data=data, many=False)
+        # Serialización y validación de datos
+        persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
 
-        #PARA UTILIZARLO EN EL UTIL
+        # PARA UTILIZARLO EN UTIL
         data['tipo_persona'] = persona.tipo_persona
 
+        # Validar datos antes de guardar
         validaciones_persona = Util.guardar_persona(data)
-
         if not validaciones_persona['success']:
-            return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+            return Response({
+                'success': validaciones_persona['success'],
+                'detail': validaciones_persona['detail']
+            }, status=validaciones_persona['status'])
 
-        serializador = persona_serializada.save()
+        # Guardar la información actualizada de la persona
+        persona_actualizada = persona_serializada.save()
 
-        # Historico de direcciónes
+        # Guardar la foto de perfil en el modelo `User`
+        usuario = User.objects.get(persona=persona_actualizada)
+        if "image_profile" in archivos:
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save()
+
+        # Guardar cambios en el histórico de direcciones
         historico_direcciones_validacion(request.data, previous_persona, False)
 
-        # auditoria actualizar persona
-        usuario = request.user.id_usuario
-        direccion=Util.get_client_ip(request)
-        descripcion = {"Mensaje": "Se actualizaron datos a la siguiente persona:","TipodeDocumentoID": str(serializador.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
+        # Auditoría de actualización de persona
+        usuario_id = request.user.id_usuario
+        direccion = Util.get_client_ip(request)
+        descripcion = {
+            "Mensaje": "Se actualizaron datos a la siguiente persona:",
+            "TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento),
+            "NumeroDocumentoID": str(persona_actualizada.numero_documento),
+            "PrimerNombre": str(persona_actualizada.primer_nombre),
+            "PrimerApellido": str(persona_actualizada.primer_apellido)
+        }
 
+        # Comparar cambios antes y después de la actualización
         nuevo = {}
         anterior = {}
-        # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
         for clave, valor in request.data.items():
-            info = convertir_valores_a_string(getattr(previous_persona, clave))
+            info = convertir_valores_a_string(getattr(previous_persona, clave, ""))
             if info != data[clave]:
                 nuevo[clave] = valor
                 anterior[clave] = info
@@ -325,8 +436,8 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
         auditoria_data = {
-            "id_usuario" : usuario,
-            "id_modulo" : 1,
+            "id_usuario": usuario_id,
+            "id_modulo": 1,
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
@@ -336,258 +447,567 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
 
         Util.save_auditoria(auditoria_data)
 
-        return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
+        return Response({
+            'success': True,
+            'detail': 'Persona actualizada correctamente',
+            'data': {
+                "id_persona": persona_actualizada.id_persona,
+                "primer_nombre": persona_actualizada.primer_nombre,
+                "primer_apellido": persona_actualizada.primer_apellido,
+                "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
+                "numero_documento": persona_actualizada.numero_documento,
+                "image_profile": usuario.image_profile.url if usuario.image_profile else None
+            }
+        }, status=status.HTTP_200_OK)
+
+# class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
+#     serializer_class = PersonaNaturalUpdateAdminSerializer
+#     permission_classes = [IsAuthenticated]
+#     queryset = Personas.objects.all()
+
+#     def put(self,request,id_persona):
+
+#         data = request.data
+#         persona_logueada = request.user.persona.id_persona
+#         persona = self.queryset.all().filter(id_persona = id_persona).first()
+#         id_cargo = data.get('id_cargo', None)
+#         tipo_documento = data.get('tipo_documento', None)
+
+#         if persona:
+#             persona_previous = copy.copy(persona)
+#             if persona.direccion_notificaciones != None:
+#                 if data["direccion_notificaciones"] == None:
+#                     raise PermissionDenied('No se puede dejar en blanco debido a que ya había una dirección de notificación')
+
+#             if persona.tipo_persona != "N":
+#                 raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
+
+#             cambio = Util.comparacion_campos_actualizados(data,persona)
+
+#             if persona_logueada != persona.id_persona_crea.id_persona:
+
+#                 if cambio:
+#                     data['fecha_ultim_actualiz_diferente_crea'] = datetime.now().date()
+#                     data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+#             else:
+#                 data['fecha_ultim_actualiz_diferente_crea'] = None
+#                 data['id_persona_ultim_actualiz_diferente_crea'] = None
+#             persona_serializada = self.serializer_class(persona, data=data, many=False)
+#             persona_serializada.is_valid(raise_exception=True)
+
+#             #PARA UTILIZARLO EN EL UTIL
+#             data['tipo_persona'] = persona.tipo_persona
+
+#             validaciones_persona = Util.guardar_persona(data)
+
+#             if not validaciones_persona['success']:
+#                 return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+
+#             persona_actualizada = persona_serializada.save()
+
+#             persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
+#             persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
+#             persona_actualizada.save()
+
+#             if id_cargo:
+#                 cargo = Cargos.objects.filter(id_cargo=id_cargo)
+#                 if cargo:
+#                     cargo.update(item_ya_usado=True)
+
+#             if tipo_documento:
+#                 tipo = TipoDocumento.objects.filter(cod_tipo_documento=tipo_documento)
+#                 if tipo:
+#                     tipo.update(item_ya_usado=True)
+
+#             fecha_inicio = data.get("fecha_inicio_cargo_actual")
+#             if not fecha_inicio:
+#                     fecha_inicio = datetime.now()
+#             else:
+#                 fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+#                 fecha_ahora = date.today()
+#                 if fecha_formateada > fecha_ahora:
+#                     raise PermissionDenied('La fecha de inicio del cargo no debe ser superior a la del sistema')
+
+#             fecha_fin = data.get("fecha_a_finalizar_cargo_actual")
+#             if not fecha_fin:
+#                     fecha_fin = datetime.now()
+#             else:
+#                 fecha_formateada_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+#                 fecha_ahora = date.today()
+#                 if fecha_formateada_fin < fecha_formateada:
+#                     raise PermissionDenied('La fecha de fin del cargo no debe ser inferior a la fecha de inicio del cargo')
+
+#             # Historico de direcciónes
+#             historico_direcciones_validacion(request.data, persona_previous, False)
+
+#             # AUDITORIA ACTUALIZAR PERSONA
+#             usuario = request.user.id_usuario
+#             direccion=Util.get_client_ip(request)
+#             descripcion = {"Mensaje": "Se actualizaron datos a la siguiente persona natural por administrador:","TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "PrimerNombre": str(persona_actualizada.primer_nombre), "PrimerApellido": str(persona_actualizada.primer_apellido)}
+
+#             nuevo = {}
+#             anterior = {}
+#             # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
+#             for clave, valor in request.data.items():
+#                 info = convertir_valores_a_string(getattr(persona_previous, clave))
+#                 if info != data[clave]:
+#                     nuevo[clave] = valor
+#                     anterior[clave] = info
+
+#             valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
+
+#             auditoria_data = {
+#                 "id_usuario" : usuario,
+#                 "id_modulo" : 1,
+#                 "cod_permiso": "AC",
+#                 "subsistema": 'SEGU',
+#                 "dirip": direccion,
+#                 "descripcion": json.dumps(descripcion),
+#                 "valores_actualizados": json.dumps(valores_actualizados)
+#             }
+#             Util.save_auditoria(auditoria_data)
+
+#             return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
+
+#         raise NotFound('No existe la persona')
+
+from datetime import datetime
 
 class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaNaturalUpdateAdminSerializer
     permission_classes = [IsAuthenticated]
     queryset = Personas.objects.all()
+    lookup_field = "id_persona"  # Configurar para buscar por id_persona
 
-    def put(self,request,id_persona):
-
-        data = request.data
+    def patch(self, request, id_persona):
+        """
+        Servicio para actualizar parcialmente la información de una persona natural
+        por un administrador y adjuntar foto de perfil si se proporciona.
+        """
+        data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
-        persona = self.queryset.all().filter(id_persona = id_persona).first()
-        id_cargo = data.get('id_cargo', None)
-        tipo_documento = data.get('tipo_documento', None)
+        persona = self.get_object()  # Obtiene la persona a actualizar
+        archivos = {}
 
-        if persona:
-            persona_previous = copy.copy(persona)
-            if persona.direccion_notificaciones != None:
-                if data["direccion_notificaciones"] == None:
-                    raise PermissionDenied('No se puede dejar en blanco debido a que ya había una dirección de notificación')
+        if not persona:
+            raise NotFound('No existe la persona')
 
-            if persona.tipo_persona != "N":
-                raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
+        persona_previous = copy.copy(persona)
 
-            cambio = Util.comparacion_campos_actualizados(data,persona)
+        # Validar que la persona sea de tipo Natural
+        if persona.tipo_persona != "N":
+            raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
 
-            if persona_logueada != persona.id_persona_crea.id_persona:
+        # Permitir actualizar solo la imagen sin exigir dirección de notificación
+        if "direccion_notificaciones" in data and persona.direccion_notificaciones and not data["direccion_notificaciones"]:
+            raise PermissionDenied('No se puede dejar en blanco debido a que ya había una dirección de notificación')
 
-                if cambio:
-                    data['fecha_ultim_actualiz_diferente_crea'] = datetime.now().date()
-                    data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
-            else:
-                data['fecha_ultim_actualiz_diferente_crea'] = None
-                data['id_persona_ultim_actualiz_diferente_crea'] = None
-            persona_serializada = self.serializer_class(persona, data=data, many=False)
-            persona_serializada.is_valid(raise_exception=True)
+        # Manejo de archivos adjuntos (Imagen de perfil)
+        if request.FILES.get('image_profile'):
+            archivo = request.FILES['image_profile']
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
-            #PARA UTILIZARLO EN EL UTIL
-            data['tipo_persona'] = persona.tipo_persona
+        # Si solo se está actualizando la imagen, evitar validaciones innecesarias
+        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial"]):
+            usuario = User.objects.get(persona=persona)
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save(update_fields=["image_profile"])  # Guardar solo el campo actualizado
+            return Response({
+                'success': True,
+                'detail': 'Imagen de perfil actualizada correctamente',
+                'data': {
+                    "id_persona": persona.id_persona,
+                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
+                }
+            }, status=status.HTTP_200_OK)
 
+        # Validar cambios en la información de la persona
+        cambio = Util.comparacion_campos_actualizados(data, persona)
+        if persona_logueada != persona.id_persona_crea.id_persona:
+            if cambio:
+                data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()  # ✅ Asegura formato correcto
+                data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+        else:
+            data['fecha_ultim_actualiz_diferente_crea'] = None
+            data['id_persona_ultim_actualiz_diferente_crea'] = None
+
+        # Serialización y validación de datos
+        persona_serializada = self.serializer_class(persona, data=data, partial=True)
+        persona_serializada.is_valid(raise_exception=True)
+
+        # Validaciones adicionales antes de guardar
+        data['tipo_persona'] = persona.tipo_persona
+
+        # 🔹 Verificar si el email fue enviado antes de validarlo
+        if "email" in data or "email_empresarial" in data:
             validaciones_persona = Util.guardar_persona(data)
-
             if not validaciones_persona['success']:
-                return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+                return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
-            persona_actualizada = persona_serializada.save()
+        # Guardar la información actualizada de la persona
+        persona_actualizada = persona_serializada.save()
 
-            persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
-            persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
-            persona_actualizada.save()
+        # Guardar la foto de perfil en el modelo `User`
+        try:
+            usuario = User.objects.get(persona=persona_actualizada)
+            if "image_profile" in archivos:
+                usuario.image_profile = archivos["image_profile"]
+                usuario.save(update_fields=["image_profile"])  # Guardar solo el campo actualizado
+        except User.DoesNotExist:
+            return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
-            if id_cargo:
-                cargo = Cargos.objects.filter(id_cargo=id_cargo)
-                if cargo:
-                    cargo.update(item_ya_usado=True)
+        # Guardar cambios en el histórico de direcciones
+        historico_direcciones_validacion(request.data, persona_previous, False)
 
-            if tipo_documento:
-                tipo = TipoDocumento.objects.filter(cod_tipo_documento=tipo_documento)
-                if tipo:
-                    tipo.update(item_ya_usado=True)
+        # Auditoría de actualización de persona
+        usuario_id = request.user.id_usuario
+        direccion = Util.get_client_ip(request)
+        descripcion = {
+            "Mensaje": "Se actualizaron datos a la siguiente persona natural por administrador:",
+            "TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento),
+            "NumeroDocumentoID": str(persona_actualizada.numero_documento),
+            "PrimerNombre": str(persona_actualizada.primer_nombre),
+            "PrimerApellido": str(persona_actualizada.primer_apellido)
+        }
 
-            fecha_inicio = data.get("fecha_inicio_cargo_actual")
-            if not fecha_inicio:
-                    fecha_inicio = datetime.now()
-            else:
-                fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
-                fecha_ahora = date.today()
-                if fecha_formateada > fecha_ahora:
-                    raise PermissionDenied('La fecha de inicio del cargo no debe ser superior a la del sistema')
+        # Comparar cambios antes y después de la actualización
+        nuevo, anterior = {}, {}
+        for clave, valor in request.data.items():
+            info = convertir_valores_a_string(getattr(persona_previous, clave, ""))
+            if info != str(valor):
+                nuevo[clave] = valor
+                anterior[clave] = info
 
-            fecha_fin = data.get("fecha_a_finalizar_cargo_actual")
-            if not fecha_fin:
-                    fecha_fin = datetime.now()
-            else:
-                fecha_formateada_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
-                fecha_ahora = date.today()
-                if fecha_formateada_fin < fecha_formateada:
-                    raise PermissionDenied('La fecha de fin del cargo no debe ser inferior a la fecha de inicio del cargo')
+        valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
-            # Historico de direcciónes
-            historico_direcciones_validacion(request.data, persona_previous, False)
+        auditoria_data = {
+            "id_usuario": usuario_id,
+            "id_modulo": 1,
+            "cod_permiso": "AC",
+            "subsistema": 'SEGU',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+        Util.save_auditoria(auditoria_data)
 
-            # AUDITORIA ACTUALIZAR PERSONA
-            usuario = request.user.id_usuario
-            direccion=Util.get_client_ip(request)
-            descripcion = {"Mensaje": "Se actualizaron datos a la siguiente persona natural por administrador:","TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "PrimerNombre": str(persona_actualizada.primer_nombre), "PrimerApellido": str(persona_actualizada.primer_apellido)}
-
-            nuevo = {}
-            anterior = {}
-            # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
-            for clave, valor in request.data.items():
-                info = convertir_valores_a_string(getattr(persona_previous, clave))
-                if info != data[clave]:
-                    nuevo[clave] = valor
-                    anterior[clave] = info
-
-            valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
-
-            auditoria_data = {
-                "id_usuario" : usuario,
-                "id_modulo" : 1,
-                "cod_permiso": "AC",
-                "subsistema": 'SEGU',
-                "dirip": direccion,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
+        return Response({
+            'success': True,
+            'detail': 'Se actualizó la persona correctamente',
+            'data': {
+                "id_persona": persona_actualizada.id_persona,
+                "primer_nombre": persona_actualizada.primer_nombre,
+                "primer_apellido": persona_actualizada.primer_apellido,
+                "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
+                "numero_documento": persona_actualizada.numero_documento,
+                "image_profile": usuario.image_profile.url if usuario.image_profile else None
             }
-            Util.save_auditoria(auditoria_data)
+        }, status=status.HTTP_200_OK)
 
-            return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
 
-        raise NotFound('No existe la persona')
 
+
+# class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
+#     serializer_class = PersonaJuridicaUpdateSerializer
+#     permission_classes = [IsAuthenticated]
+#     queryset = Personas.objects.all()
+
+#     def put (self,request,id_persona):
+
+#         persona_logueada = request.user.persona.id_persona
+#         data = request.data
+#         persona = self.queryset.all().filter(id_persona = id_persona).first()
+
+#         request.POST._mutable = True
+
+#         if request.FILES.get('archivo_rut'):
+#             archivo_rut = request.FILES.get('archivo_rut')
+#             nameFile = archivo_rut.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             archivo_rut.name = str(uuid.uuid4()) + "." + extension
+
+#         if request.FILES.get('camaraComercio'):
+#             camaraComercio= request.FILES.get('camaraComercio')
+#             nameFile = camaraComercio.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             camaraComercio.name = str(uuid.uuid4()) + "." + extension
+
+#         if request.FILES.get('documentoRepresentante'):
+#             documentoRepresentante= request.FILES.get('documentoRepresentante')
+#             nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
+
+#         if persona:
+#             persona_previous = copy.copy(persona)
+#             if persona.tipo_persona != "J":
+#                 raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
+
+#             cambio = Util.comparacion_campos_actualizados(data,persona)
+
+#             if not persona.id_persona_crea or persona_logueada != persona.id_persona_crea.id_persona:
+#                 if cambio:
+#                     data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+#                     data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+#             else:
+#                 data['fecha_ultim_actualiz_diferente_crea'] = None
+#                 data['id_persona_ultim_actualiz_diferente_crea'] = None
+
+#             #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
+
+#             if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
+#                 data['fecha_cambio_representante_legal'] = datetime.now()
+#                 fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
+#                 if not fecha_inicio:
+#                     fecha_inicio = datetime.now()
+#                 else:
+#                     fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+#                     fecha_ahora = date.today()
+
+#                     if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
+#                         raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
+
+#             else:
+#                 fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
+#                 if fecha_inicio:
+#                     fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+#                     if persona.fecha_inicio_cargo_rep_legal != fecha_formateada:
+#                         raise PermissionDenied('No se puede actualizar la fecha de inicio de representante legal sin haber cambiado el representante')
+#                 data['fecha_cambio_representante_legal'] = None
+
+#             persona_serializada = self.serializer_class(persona, data=data, many=False)
+#             persona_serializada.is_valid(raise_exception=True)
+
+#             #PARA UTILIZARLO EN EL UTIL
+#             data['tipo_persona'] = persona.tipo_persona
+
+#             request.POST._mutable = False
+
+#             validaciones_persona = Util.guardar_persona(data)
+
+#             if not validaciones_persona['success']:
+#                 return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+
+#             persona_actualizada= persona_serializada.save()
+#             persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
+#             persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
+#             persona_actualizada.save()
+
+#             # Asignamos los archivos después de serializar
+#             persona_actualizada.archivo_rut = archivo_rut
+#             persona_actualizada.camaraComercio = camaraComercio
+#             persona_actualizada.documentoRepresentante = documentoRepresentante
+#             persona_actualizada.save()
+
+#             # Historico de direcciónes
+#             historico_direcciones_validacion(request.data, persona_previous, False)
+
+#             # Historico de representantes legales
+#             if str(persona_previous.representante_legal.id_persona) != str(data["representante_legal"]):
+#                 result_representante = historico_representante_validacion(request.data, persona_previous)
+
+#                 if not result_representante:
+#                     return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+
+#             # AUDITORIA ACTUALIZAR PERSONA
+#             usuario = request.user.id_usuario
+#             direccion=Util.get_client_ip(request)
+#             descripcion = {"Mensaje":"Se actualiza persona por usuario administrador","TipodeDocumentoID": str(persona_actualizada.tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "RazonSocial": str(persona_actualizada.razon_social), "NombreComercial": str(persona_actualizada.nombre_comercial)}
+
+#             nuevo = {}
+#             anterior = {}
+#             # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
+#             for clave, valor in request.data.items():
+#                 info = convertir_valores_a_string(getattr(persona_previous, clave))
+#                 if info != data[clave]:
+#                     nuevo[clave] = valor
+#                     anterior[clave] = info
+
+#             valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
+
+#             auditoria_data = {
+#                 "id_usuario" : usuario,
+#                 "id_modulo" : 1,
+#                 "cod_permiso": "AC",
+#                 "subsistema": 'SEGU',
+#                 "dirip": direccion,
+#                 "descripcion": json.dumps(descripcion),
+#                 "valores_actualizados": json.dumps(valores_actualizados)
+#             }
+#             Util.save_auditoria(auditoria_data)
+
+#             return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
+
+#         raise NotFound('No existe la persona')
 
 class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaJuridicaUpdateSerializer
     permission_classes = [IsAuthenticated]
     queryset = Personas.objects.all()
 
-    def put (self,request,id_persona):
-
+    def patch(self, request, id_persona):
+        """
+        Servicio para actualizar parcialmente la información de una persona jurídica
+        por un administrador, incluyendo la imagen de perfil y documentos adjuntos.
+        """
+        data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
-        data = request.data
-        persona = self.queryset.all().filter(id_persona = id_persona).first()
+        persona = self.queryset.filter(id_persona=id_persona).first()
+        archivos = {}
 
-        request.POST._mutable = True
+        if not persona:
+            raise NotFound('No existe la persona')
+
+        persona_previous = copy.copy(persona)
+
+        if persona.tipo_persona != "J":
+            raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
+
+        # Manejo de archivos adjuntos (imagen de perfil y documentos)
+        if request.FILES.get('image_profile'):
+            archivo = request.FILES['image_profile']
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"
+            archivos["image_profile"] = archivo
 
         if request.FILES.get('archivo_rut'):
-            archivo_rut = request.FILES.get('archivo_rut')
-            nameFile = archivo_rut.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            archivo_rut.name = str(uuid.uuid4()) + "." + extension
+            archivo_rut = request.FILES['archivo_rut']
+            extension = archivo_rut.name.split('.')[-1]
+            archivo_rut.name = f"{uuid.uuid4()}.{extension}"
+            archivos["archivo_rut"] = archivo_rut
 
         if request.FILES.get('camaraComercio'):
-            camaraComercio= request.FILES.get('camaraComercio')
-            nameFile = camaraComercio.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            camaraComercio.name = str(uuid.uuid4()) + "." + extension
+            camaraComercio = request.FILES['camaraComercio']
+            extension = camaraComercio.name.split('.')[-1]
+            camaraComercio.name = f"{uuid.uuid4()}.{extension}"
+            archivos["camaraComercio"] = camaraComercio
 
         if request.FILES.get('documentoRepresentante'):
-            documentoRepresentante= request.FILES.get('documentoRepresentante')
-            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
+            documentoRepresentante = request.FILES['documentoRepresentante']
+            extension = documentoRepresentante.name.split('.')[-1]
+            documentoRepresentante.name = f"{uuid.uuid4()}.{extension}"
+            archivos["documentoRepresentante"] = documentoRepresentante
 
-        if persona:
-            persona_previous = copy.copy(persona)
-            if persona.tipo_persona != "J":
-                raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
+        # Si solo se está actualizando la imagen, evitar validaciones innecesarias
+        if "image_profile" in archivos and not any(field in data for field in ["email", "email_empresarial", "razon_social"]):
+            usuario = User.objects.get(persona=persona)
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save(update_fields=["image_profile"])
+            return Response({
+                'success': True,
+                'detail': 'Imagen de perfil actualizada correctamente',
+                'data': {
+                    "id_persona": persona.id_persona,
+                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
+                }
+            }, status=status.HTTP_200_OK)
 
-            cambio = Util.comparacion_campos_actualizados(data,persona)
+        # Validar cambios en la información de la persona
+        cambio = Util.comparacion_campos_actualizados(data, persona)
+        if persona_logueada != persona.id_persona_crea.id_persona:
+            if cambio:
+                data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+                data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+        else:
+            data['fecha_ultim_actualiz_diferente_crea'] = None
+            data['id_persona_ultim_actualiz_diferente_crea'] = None
 
-            if not persona.id_persona_crea or persona_logueada != persona.id_persona_crea.id_persona:
-                if cambio:
-                    data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
-                    data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+        # Validar cambios en representante legal
+        if str(persona.representante_legal.id_persona) != str(data.get("representante_legal", "")):
+            data['fecha_cambio_representante_legal'] = datetime.now()
+            fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
+
+            if not fecha_inicio:
+                fecha_inicio = datetime.now()
             else:
-                data['fecha_ultim_actualiz_diferente_crea'] = None
-                data['id_persona_ultim_actualiz_diferente_crea'] = None
+                fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+                if fecha_formateada > date.today() or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
+                    raise PermissionDenied(
+                        'La fecha de inicio del cargo del representante no debe ser superior a la del sistema y '
+                        'tiene que ser mayor a la fecha de inicio del representante legal anterior')
 
-            #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
+        persona_serializada = self.serializer_class(persona, data=data, partial=True)
+        persona_serializada.is_valid(raise_exception=True)
 
-            if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
-                data['fecha_cambio_representante_legal'] = datetime.now()
-                fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
-                if not fecha_inicio:
-                    fecha_inicio = datetime.now()
-                else:
-                    fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
-                    fecha_ahora = date.today()
+        # Validaciones antes de guardar
+        data['tipo_persona'] = persona.tipo_persona
+        validaciones_persona = Util.guardar_persona(data)
 
-                    if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
-                        raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
+        if not validaciones_persona['success']:
+            return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
-            else:
-                fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
-                if fecha_inicio:
-                    fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
-                    if persona.fecha_inicio_cargo_rep_legal != fecha_formateada:
-                        raise PermissionDenied('No se puede actualizar la fecha de inicio de representante legal sin haber cambiado el representante')
-                data['fecha_cambio_representante_legal'] = None
+        # Guardar la información actualizada de la persona
+        persona_actualizada = persona_serializada.save()
 
-            persona_serializada = self.serializer_class(persona, data=data, many=False)
-            persona_serializada.is_valid(raise_exception=True)
+        # Guardar la foto de perfil en el modelo `User`
+        try:
+            usuario = User.objects.get(persona=persona_actualizada)
+            if "image_profile" in archivos:
+                usuario.image_profile = archivos["image_profile"]
+                usuario.save(update_fields=["image_profile"])
+        except User.DoesNotExist:
+            return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
-            #PARA UTILIZARLO EN EL UTIL
-            data['tipo_persona'] = persona.tipo_persona
+        # Asignamos los archivos después de serializar
+        if "archivo_rut" in archivos:
+            persona_actualizada.archivo_rut = archivos["archivo_rut"]
+        if "camaraComercio" in archivos:
+            persona_actualizada.camaraComercio = archivos["camaraComercio"]
+        if "documentoRepresentante" in archivos:
+            persona_actualizada.documentoRepresentante = archivos["documentoRepresentante"]
+        persona_actualizada.save()
 
-            request.POST._mutable = False
+        # Auditoría de actualización de persona
+        usuario_id = request.user.id_usuario
+        direccion = Util.get_client_ip(request)
+        descripcion = {
+            "Mensaje": "Se actualizaron datos a la siguiente persona jurídica por administrador:",
+            "TipodeDocumentoID": str(persona_actualizada.tipo_documento.cod_tipo_documento),
+            "NumeroDocumentoID": str(persona_actualizada.numero_documento),
+            "RazonSocial": str(persona_actualizada.razon_social),
+            "NombreComercial": str(persona_actualizada.nombre_comercial)
+        }
 
-            validaciones_persona = Util.guardar_persona(data)
+        # Comparar cambios antes y después de la actualización
+        nuevo, anterior = {}, {}
+        for clave, valor in request.data.items():
+            info = convertir_valores_a_string(getattr(persona_previous, clave, ""))
+            if info != str(valor):
+                nuevo[clave] = valor
+                anterior[clave] = info
 
-            if not validaciones_persona['success']:
-                return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])
+        valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
-            persona_actualizada= persona_serializada.save()
-            persona_actualizada.fecha_ultim_actualiz_diferente_crea = datetime.now()
-            persona_actualizada.id_persona_ultim_actualiz_diferente_crea = request.user.persona
-            persona_actualizada.save()
+        auditoria_data = {
+            "id_usuario": usuario_id,
+            "id_modulo": 1,
+            "cod_permiso": "AC",
+            "subsistema": 'SEGU',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+        Util.save_auditoria(auditoria_data)
 
-            # Asignamos los archivos después de serializar
-            persona_actualizada.archivo_rut = archivo_rut
-            persona_actualizada.camaraComercio = camaraComercio
-            persona_actualizada.documentoRepresentante = documentoRepresentante
-            persona_actualizada.save()
-
-            # Historico de direcciónes
-            historico_direcciones_validacion(request.data, persona_previous, False)
-
-            # Historico de representantes legales
-            if str(persona_previous.representante_legal.id_persona) != str(data["representante_legal"]):
-                result_representante = historico_representante_validacion(request.data, persona_previous)
-
-                if not result_representante:
-                    return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
-
-            # AUDITORIA ACTUALIZAR PERSONA
-            usuario = request.user.id_usuario
-            direccion=Util.get_client_ip(request)
-            descripcion = {"Mensaje":"Se actualiza persona por usuario administrador","TipodeDocumentoID": str(persona_actualizada.tipo_documento), "NumeroDocumentoID": str(persona_actualizada.numero_documento), "RazonSocial": str(persona_actualizada.razon_social), "NombreComercial": str(persona_actualizada.nombre_comercial)}
-
-            nuevo = {}
-            anterior = {}
-            # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
-            for clave, valor in request.data.items():
-                info = convertir_valores_a_string(getattr(persona_previous, clave))
-                if info != data[clave]:
-                    nuevo[clave] = valor
-                    anterior[clave] = info
-
-            valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
-
-            auditoria_data = {
-                "id_usuario" : usuario,
-                "id_modulo" : 1,
-                "cod_permiso": "AC",
-                "subsistema": 'SEGU',
-                "dirip": direccion,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
+        return Response({
+            'success': True,
+            'detail': 'Se actualizó la persona correctamente',
+            'data': {
+                "id_persona": persona_actualizada.id_persona,
+                "razon_social": persona_actualizada.razon_social,
+                "nombre_comercial": persona_actualizada.nombre_comercial,
+                "image_profile": usuario.image_profile.url if usuario.image_profile else None
             }
-            Util.save_auditoria(auditoria_data)
+        }, status=status.HTTP_200_OK)
 
-            return Response({'success':True, 'detail':'Se actualizó la persona correctamente'},status=status.HTTP_200_OK)
-
-        raise NotFound('No existe la persona')
 
 
 class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
@@ -780,49 +1200,185 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
         return Response({'success':True, 'detail':'Se creo la persona natural correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
 
 
+# class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
+#     http_method_names = ['patch']
+#     serializer_class = PersonaJuridicaUpdateSerializer
+#     permission_classes = [IsAuthenticated]
+#     queryset = Personas.objects.all()
+
+#     def patch(self,request):
+
+#         data = request.data
+#         persona = request.user.persona
+#         previous_persona = copy.copy(persona)
+
+#         request.POST._mutable = True
+
+#         if request.FILES.get('archivo_rut'):
+#             archivo_rut = request.FILES.get('archivo_rut')
+#             nameFile = archivo_rut.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             archivo_rut.name = str(uuid.uuid4()) + "." + extension
+
+#         if request.FILES.get('camaraComercio'):
+#             camaraComercio= request.FILES.get('camaraComercio')
+#             nameFile = camaraComercio.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             camaraComercio.name = str(uuid.uuid4()) + "." + extension
+
+#         if request.FILES.get('documentoRepresentante'):
+#             documentoRepresentante= request.FILES.get('documentoRepresentante')
+#             nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
+#             arreglo = nameFile.split(".")  # separo por .
+#             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
+#             extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
+#             documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
+
+#         if persona.tipo_persona != "J":
+#             raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
+
+#         if persona.id_persona != persona.id_persona_crea.id_persona:
+#             cambio = Util.comparacion_campos_actualizados(data,persona)
+#             if cambio:
+#                 data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+#                 data['id_persona_ultim_actualiz_diferente_crea'] = persona.id_persona
+#         else:
+#             data['fecha_ultim_actualiz_diferente_crea'] = None
+#             data['id_persona_ultim_actualiz_diferente_crea'] = None
+
+#         #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
+#         if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
+#             data['fecha_cambio_representante_legal'] = datetime.now()
+
+#             fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
+#             if not fecha_inicio:
+#                 fecha_inicio = datetime.now()
+#             else:
+#                 fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+#                 fecha_ahora = date.today()
+#                 if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
+#                     raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
+
+#         else:
+#             fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
+#             if fecha_inicio:
+#                 fecha_formateada = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+#                 if persona.fecha_inicio_cargo_rep_legal != fecha_formateada:
+#                     raise PermissionDenied('No se puede actualizar la fecha de inicio de representante legal sin haber cambiado el representante')
+#             data['fecha_cambio_representante_legal'] = None
+
+#         persona_serializada = self.serializer_class(persona, data=data, many=False)
+#         persona_serializada.is_valid(raise_exception=True)
+
+#         #PARA UTULIZARLO EN EL UTIL
+#         data['tipo_persona'] = persona.tipo_persona
+
+#         request.POST._mutable = False
+
+#         validaciones_persona = Util.guardar_persona(data)
+#         if not validaciones_persona['success']:
+#             return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
+
+#         serializador = persona_serializada.save()
+#         serializador.archivo_rut = archivo_rut
+#         serializador.camaraComercio = camaraComercio
+#         serializador.documentoRepresentante = documentoRepresentante
+#         serializador.save()
+
+
+#         # Historico de direcciónes
+#         historico_direcciones_validacion(request.data, previous_persona, False)
+
+#         # Historico de representantes legales
+#         if str(previous_persona.representante_legal.id_persona) != str(data["representante_legal"]):
+#             result_representante = historico_representante_validacion(request.data, previous_persona)
+
+#             if not result_representante:
+#                 return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+
+#         # auditoria actualizar persona
+#         usuario = request.user.id_usuario
+#         direccion=Util.get_client_ip(request)
+#         descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
+#         nuevo = {}
+#         anterior = {}
+#         # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
+#         for clave, valor in request.data.items():
+#             info = convertir_valores_a_string(getattr(previous_persona, clave))
+#             if info != data[clave]:
+#                 nuevo[clave] = valor
+#                 anterior[clave] = info
+
+#         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
+
+#         auditoria_data = {
+#             "id_usuario" : usuario,
+#             "id_modulo" : 1,
+#             "cod_permiso": "AC",
+#             "subsistema": 'SEGU',
+#             "dirip": direccion,
+#             "descripcion": json.dumps(descripcion),
+#             "valores_actualizados": json.dumps(valores_actualizados)
+#         }
+#         Util.save_auditoria(auditoria_data)
+
+#         return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
+
+
 class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
     http_method_names = ['patch']
     serializer_class = PersonaJuridicaUpdateSerializer
     permission_classes = [IsAuthenticated]
     queryset = Personas.objects.all()
 
-    def patch(self,request):
-
-        data = request.data
+    def patch(self, request):
+        """
+        Servicio para actualizar información de una persona jurídica y adjuntar documentos.
+        """
+        data = request.data.copy()
         persona = request.user.persona
         previous_persona = copy.copy(persona)
-
-        request.POST._mutable = True
-
-        if request.FILES.get('archivo_rut'):
-            archivo_rut = request.FILES.get('archivo_rut')
-            nameFile = archivo_rut.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            archivo_rut.name = str(uuid.uuid4()) + "." + extension
-
-        if request.FILES.get('camaraComercio'):
-            camaraComercio= request.FILES.get('camaraComercio')
-            nameFile = camaraComercio.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            camaraComercio.name = str(uuid.uuid4()) + "." + extension
-
-        if request.FILES.get('documentoRepresentante'):
-            documentoRepresentante= request.FILES.get('documentoRepresentante')
-            nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
-            arreglo = nameFile.split(".")  # separo por .
-            lenArr = len(arreglo)  # arreglo del string del nombre del archivo
-            extension = arreglo[lenArr - 1]  # ultimo arreglo que contiene extension
-            documentoRepresentante.name = str(uuid.uuid4()) + "." + extension
+        archivos = {}
 
         if persona.tipo_persona != "J":
             raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
 
-        if persona.id_persona != persona.id_persona_crea.id_persona:
-            cambio = Util.comparacion_campos_actualizados(data,persona)
+        # Manejo de archivos adjuntos
+        for field in ['archivo_rut', 'camaraComercio', 'documentoRepresentante']:
+            if request.FILES.get(field):
+                archivo = request.FILES[field]
+                extension = archivo.name.split('.')[-1]
+                archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+                archivos[field] = archivo
+
+        # Validar si hay una nueva foto de perfil
+        if request.FILES.get('image_profile'):
+            archivo = request.FILES['image_profile']
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
+
+        # Si solo se está actualizando la imagen de perfil, evitar validaciones innecesarias
+        if "image_profile" in archivos and not any(field in data for field in ["razon_social", "nombre_comercial"]):
+            usuario = User.objects.get(persona=persona)
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save()
+
+            return Response({
+                'success': True,
+                'detail': 'Imagen de perfil actualizada correctamente',
+                'data': {
+                    "image_profile": usuario.image_profile.url if usuario.image_profile else None
+                }
+            }, status=status.HTTP_200_OK)
+
+        # Verificar cambios en la información
+        if persona.id_persona_crea and persona.id_persona != persona.id_persona_crea.id_persona:
+            cambio = Util.comparacion_campos_actualizados(data, persona)
             if cambio:
                 data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
                 data['id_persona_ultim_actualiz_diferente_crea'] = persona.id_persona
@@ -830,8 +1386,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
-        #Validacion de Fecha de cambio de representante legal y fecha de incio de representantele legalñ
-        if str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
+        # Validación de fecha de cambio de representante legal
+        if "representante_legal" in data and str(persona.representante_legal.id_persona) != str(data["representante_legal"]):
             data['fecha_cambio_representante_legal'] = datetime.now()
 
             fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
@@ -842,7 +1398,6 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
                 fecha_ahora = date.today()
                 if fecha_formateada > fecha_ahora or fecha_formateada < persona.fecha_inicio_cargo_rep_legal:
                     raise PermissionDenied('La fecha de inicio del cargo del representante no debe ser superior a la del sistema y tiene que ser mayor a la fecha de inicio del representante legal anterior')
-
         else:
             fecha_inicio = data.get("fecha_inicio_cargo_rep_legal")
             if fecha_inicio:
@@ -851,44 +1406,53 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
                     raise PermissionDenied('No se puede actualizar la fecha de inicio de representante legal sin haber cambiado el representante')
             data['fecha_cambio_representante_legal'] = None
 
-        persona_serializada = self.serializer_class(persona, data=data, many=False)
+        # Serialización y validación de datos
+        persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
 
-        #PARA UTULIZARLO EN EL UTIL
-        data['tipo_persona'] = persona.tipo_persona
-
-        request.POST._mutable = False
-
+        # Validar antes de guardar
         validaciones_persona = Util.guardar_persona(data)
         if not validaciones_persona['success']:
-            return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
+            return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
-        serializador = persona_serializada.save()
-        serializador.archivo_rut = archivo_rut
-        serializador.camaraComercio = camaraComercio
-        serializador.documentoRepresentante = documentoRepresentante
-        serializador.save()
+        # Guardar la información actualizada de la persona
+        persona_actualizada = persona_serializada.save()
 
+        # Guardar archivos en el modelo `Personas`
+        for field, archivo in archivos.items():
+            setattr(persona_actualizada, field, archivo)
+        persona_actualizada.save()
 
-        # Historico de direcciónes
+        # Guardar la foto de perfil en el modelo `User`
+        usuario = User.objects.get(persona=persona_actualizada)
+        if "image_profile" in archivos:
+            usuario.image_profile = archivos["image_profile"]
+            usuario.save()
+
+        # Guardar cambios en el histórico de direcciones
         historico_direcciones_validacion(request.data, previous_persona, False)
 
-        # Historico de representantes legales
-        if str(previous_persona.representante_legal.id_persona) != str(data["representante_legal"]):
+        # Histórico de representantes legales
+        if "representante_legal" in data and str(previous_persona.representante_legal.id_persona) != str(data["representante_legal"]):
             result_representante = historico_representante_validacion(request.data, previous_persona)
-
             if not result_representante:
-                return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'success': False, 'detail': 'No se encontró al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # auditoria actualizar persona
-        usuario = request.user.id_usuario
-        direccion=Util.get_client_ip(request)
-        descripcion = {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "RazonSocial": str(serializador.razon_social), "NombreComercial": str(serializador.nombre_comercial)}
+        # Auditoría de actualización de persona
+        usuario_id = request.user.id_usuario
+        direccion = Util.get_client_ip(request)
+        descripcion = {
+            "TipodeDocumentoID": str(persona_actualizada.tipo_documento),
+            "NumeroDocumentoID": str(persona_actualizada.numero_documento),
+            "RazonSocial": str(persona_actualizada.razon_social),
+            "NombreComercial": str(persona_actualizada.nombre_comercial)
+        }
+
+        # Comparar cambios antes y después de la actualización
         nuevo = {}
         anterior = {}
-        # Verifico que campos cambiaron y los añado (los campos con llave foranea siempre se guardan)
         for clave, valor in request.data.items():
-            info = convertir_valores_a_string(getattr(previous_persona, clave))
+            info = convertir_valores_a_string(getattr(previous_persona, clave, ""))
             if info != data[clave]:
                 nuevo[clave] = valor
                 anterior[clave] = info
@@ -896,8 +1460,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         valores_actualizados = {"update": {"Nuevo": nuevo, "Anterior": anterior}}
 
         auditoria_data = {
-            "id_usuario" : usuario,
-            "id_modulo" : 1,
+            "id_usuario": usuario_id,
+            "id_modulo": 1,
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
@@ -906,8 +1470,18 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        return Response({'success':True, 'detail':'Persona actualizada correctamente'}, status=status.HTTP_201_CREATED)
-
+        return Response({
+            'success': True,
+            'detail': 'Persona actualizada correctamente',
+            'data': {
+                "id_persona": persona_actualizada.id_persona,
+                "razon_social": persona_actualizada.razon_social,
+                "nombre_comercial": persona_actualizada.nombre_comercial,
+                "tipo_documento": persona_actualizada.tipo_documento.cod_tipo_documento,
+                "numero_documento": persona_actualizada.numero_documento,
+                "image_profile": usuario.image_profile.url if usuario.image_profile else None
+            }
+        }, status=status.HTTP_200_OK)
 
 # Views for Historico Direcciones
 class HistoricoDireccionByIdPersona(generics.ListAPIView):
@@ -1004,6 +1578,7 @@ class CustomPagination(PageNumberPagination):
             "previous": self.get_previous_link(),
             "data": data
         })
+    
 class GetPersonasByFilters(generics.ListAPIView):
     serializer_class = PersonasFilterSerializer
     queryset = Personas.objects.all()
@@ -1012,9 +1587,9 @@ class GetPersonasByFilters(generics.ListAPIView):
     def get(self, request):
         filter = {}
         for key, value in request.query_params.items():
-            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
-                if value != "":
-                    filter[key + '__icontains'] = value
+            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial', 'tipo_documento', 'tipo_persona']:
+                if value:
+                    filter[key] = value if key in ['tipo_documento', 'tipo_persona'] else value + '__icontains'
 
         personas = self.queryset.filter(**filter)
 

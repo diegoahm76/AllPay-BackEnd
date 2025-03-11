@@ -561,7 +561,13 @@ def getUserProfile(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def getUsers(request):
+    nombre_de_usuario = request.query_params.get('nombre_de_usuario', None)
+    
     users = User.objects.all()
+    
+    if nombre_de_usuario:
+        users = users.filter(nombre_de_usuario__icontains=nombre_de_usuario)
+
     serializer = UserSerializer(users, many=True)
     return Response(serializer.data, status=status.HTTP_200_OK)
 

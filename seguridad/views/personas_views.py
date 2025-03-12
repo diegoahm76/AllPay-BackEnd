@@ -823,6 +823,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
 
 #         raise NotFound('No existe la persona')
 
+
 class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaJuridicaUpdateSerializer
     permission_classes = [IsAuthenticated]
@@ -837,7 +838,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
 
-        # 🔹 Obtener la persona asegurando que existe
+        # Obtener la persona asegurando que existe
         try:
             persona = self.get_object()
         except Http404:
@@ -848,50 +849,55 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
         persona_previous = copy.copy(persona)
 
-        # 🔹 Manejo de archivos adjuntos (Evitar que Django los cierre)
+        # Manejo de archivos adjuntos
         archivos = {}
         for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
             if file_key in request.FILES:
                 archivo = request.FILES[file_key]
-                archivo.seek(0)  # Asegurar que el archivo se pueda leer varias veces
                 extension = archivo.name.split('.')[-1]
                 archivo.name = f"{uuid.uuid4()}.{extension}"
                 archivos[file_key] = archivo
 
-        # ✅ ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
+        # ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
         data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
 
-        # ✅ Serialización y validación de datos
+        # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
 
-        # ✅ Validar solo si los emails están en la petición
+        # Validar solo si los emails están en la petición
         if "email" in data or "email_empresarial" in data:
             validaciones_persona = Util.guardar_persona(data)
             if not validaciones_persona['success']:
                 return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
-        # ✅ Guardar la información actualizada de la persona (Sin archivos aún)
+        # Guardar la información actualizada de la persona
         persona_actualizada = persona_serializada.save()
 
-        # ✅ Guardar archivos adjuntos en el modelo (Mantenerlos abiertos hasta el final)
+        # Eliminar archivos anteriores antes de asignar los nuevos
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
+            archivo_actual = getattr(persona_previous, file_key, None)
+            if archivo_actual and file_key in archivos:
+                archivo_actual.delete(save=False)  # 🔥 Eliminar archivo anterior de S3
+
+        # Guardar los nuevos archivos en el modelo
         for file_key, file_value in archivos.items():
             setattr(persona_actualizada, file_key, file_value)
-
         persona_actualizada.save()
 
-        # ✅ Guardar la foto de perfil en el modelo `User`
-        usuario = None
+        # Manejo especial de la imagen de perfil (`image_profile`) en `User`
         try:
             usuario = User.objects.get(persona=persona_actualizada)
             if "image_profile" in archivos:
+                if usuario.image_profile:
+                    usuario.image_profile.delete(save=False)
                 usuario.image_profile = archivos["image_profile"]
                 usuario.save(update_fields=["image_profile"])
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # ✅ Auditoría de actualización de persona
+        # Auditoría de actualización de persona
         usuario_id = request.user.id_usuario
         direccion = Util.get_client_ip(request)
         descripcion = {
@@ -902,7 +908,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             "NombreComercial": str(persona_actualizada.nombre_comercial)
         }
 
-        # ✅ Comparar cambios antes y después de la actualización
+        # Comparar cambios antes y después de la actualización
         nuevo, anterior = {}, {}
         for clave, valor in data.items():
             info = convertir_valores_a_string(getattr(persona_previous, clave, ""))
@@ -910,7 +916,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
                 nuevo[clave] = valor
                 anterior[clave] = info
 
-        # ✅ Agregar imagen si fue actualizada
+        # Agregar imagen si fue actualizada
         if "image_profile" in archivos:
             nuevo["image_profile"] = usuario.image_profile.url if usuario.image_profile else None
 
@@ -927,7 +933,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        # ✅ Construcción de respuesta con solo los datos actualizados
+        # Construcción de respuesta con solo los datos actualizados
         respuesta_data = {"id_persona": persona_actualizada.id_persona}
         respuesta_data.update(nuevo)  # Agregar solo los campos modificados
 
@@ -936,6 +942,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
             'detail': 'Se actualizó la persona correctamente',
             'data': respuesta_data
         }, status=status.HTTP_200_OK)
+
+
 
 
 class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
@@ -1515,9 +1523,11 @@ class GetPersonasByFilters(generics.ListAPIView):
     def get(self, request):
         filter = {}
         for key, value in request.query_params.items():
-            if key in ['numero_documento', 'primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial', 'tipo_documento', 'tipo_persona']:
-                if value:
-                    filter[key] = value if key in ['tipo_documento', 'tipo_persona'] else value + '__icontains'
+            if value: 
+                if key in ['numero_documento', 'tipo_documento', 'tipo_persona']:
+                    filter[key] = value 
+                elif key in ['primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
+                    filter[f"{key}__icontains"] = value 
 
         personas = self.queryset.filter(**filter)
 

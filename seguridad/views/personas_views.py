@@ -1513,9 +1513,11 @@ class GetPersonasByFilters(generics.ListAPIView):
                 if key in ['numero_documento', 'tipo_documento', 'tipo_persona']:
                     filter[key] = value 
                 elif key in ['primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
-                    filter[f"{key}__icontains"] = value 
+                    filter[f"{key}__icontains"] = value
+                elif key == 'nombre_de_usuario':  # Corrección del filtro
+                    filter["user__nombre_de_usuario__iexact"] = value  
 
-        personas = self.queryset.filter(**filter)
+        personas = self.queryset.filter(**filter).distinct()
 
         # Aplicar paginación correctamente
         page = self.paginate_queryset(personas)
@@ -1530,6 +1532,7 @@ class GetPersonasByFilters(generics.ListAPIView):
             'detail': 'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+
 
 
 class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):

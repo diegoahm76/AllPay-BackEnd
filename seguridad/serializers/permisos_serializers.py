@@ -33,9 +33,14 @@ class PermisosModuloPostSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class PermisosModuloRolSerializer(serializers.ModelSerializer):
-    cod_permiso = PermisosSerializer(read_only=True)
+ 
     id_rol = RolesSerializer(read_only=True)
     id_permiso_modulo = PermisosModuloSerializer(read_only=True)
+    cod_permiso = serializers.CharField(source="id_permiso_modulo.cod_permiso.cod_permiso", read_only=True)
+    nombre_permiso = serializers.CharField(source="id_permiso_modulo.cod_permiso.nombre_permiso", read_only=True)
+    id_modulo = serializers.IntegerField(source="id_permiso_modulo.id_modulo.id_modulo", read_only=True)
+    nombre_modulo = serializers.CharField(source="id_permiso_modulo.id_modulo.nombre_modulo", read_only=True)
+
     class Meta:
         model = PermisosModuloRol
         fields = '__all__'

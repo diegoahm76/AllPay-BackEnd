@@ -667,62 +667,66 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     razon_social = serializers.SerializerMethodField()
     tipo_persona_desc = serializers.CharField(source='get_tipo_persona_display')
     tipo_usuario = serializers.SerializerMethodField()
-    is_active = serializers.SerializerMethodField() 
+    is_active = serializers.SerializerMethodField()
+    archivo_rut = serializers.SerializerMethodField()
+    camaraComercio = serializers.SerializerMethodField()
+    documentoRepresentante = serializers.SerializerMethodField()
+    image_profile = serializers.SerializerMethodField()
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
         return usuario.is_active if usuario else None
-    
+
     def get_tiene_usuario(self, obj):
-        usuario = User.objects.filter(persona=obj.id_persona).exists()
-        return usuario
+        return User.objects.filter(persona=obj.id_persona).exists()
 
     def get_nombre_completo(self, obj):
-        nombre_completo = None
         if obj.tipo_persona == 'J':
-            nombre_completo = obj.razon_social
+            return obj.razon_social.upper() if obj.razon_social else None
         else:
-            nombre_list = [obj.primer_nombre, obj.segundo_nombre,
-                            obj.primer_apellido, obj.segundo_apellido]
+            nombre_list = [obj.primer_nombre, obj.segundo_nombre, obj.primer_apellido, obj.segundo_apellido]
             nombre_completo = ' '.join(item for item in nombre_list if item is not None)
-            nombre_completo = nombre_completo.upper() if nombre_completo != "" else None
-        return nombre_completo
+            return nombre_completo.upper() if nombre_completo else None
 
-    def get_primer_nombre(self,obj):
-        primer_nombre2 = obj.primer_nombre
-        primer_nombre2 = primer_nombre2.upper() if primer_nombre2 else primer_nombre2
-        return primer_nombre2
+    def get_primer_nombre(self, obj):
+        return obj.primer_nombre.upper() if obj.primer_nombre else None
 
     def get_segundo_nombre(self, obj):
-        segundo_nombre2 = obj.segundo_nombre
-        segundo_nombre2 = segundo_nombre2.upper() if segundo_nombre2 else segundo_nombre2
-        return segundo_nombre2
+        return obj.segundo_nombre.upper() if obj.segundo_nombre else None
 
     def get_primer_apellido(self, obj):
-        primer_apellido2 = obj.primer_apellido
-        primer_apellido2 = primer_apellido2.upper() if primer_apellido2 else primer_apellido2
-        return primer_apellido2
+        return obj.primer_apellido.upper() if obj.primer_apellido else None
 
     def get_segundo_apellido(self, obj):
-        segundo_apellido2 = obj.segundo_apellido
-        segundo_apellido2 = segundo_apellido2.upper() if segundo_apellido2 else segundo_apellido2
-        return segundo_apellido2
+        return obj.segundo_apellido.upper() if obj.segundo_apellido else None
 
     def get_razon_social(self, obj):
-        razon_social2 = obj.razon_social
-        razon_social2 = razon_social2.upper() if razon_social2 else razon_social2
-        return razon_social2
-    
+        return obj.razon_social.upper() if obj.razon_social else None
+
     def get_tipo_usuario(self, obj):
-        id = obj.id_persona
-        usuario = User.objects.filter(persona=id).first()
-        if usuario:
-            if usuario.tipo_usuario == 'I':
-                return 'Interno'
-            else:
-                return 'Externo'
-        else :
-            return None
+        usuario = User.objects.filter(persona=obj.id_persona).first()
+        return 'Interno' if usuario and usuario.tipo_usuario == 'I' else 'Externo' if usuario else None
+
+    # Obtener URLs de archivos
+    def get_archivo_rut(self, obj):
+        return self._get_file_url(obj.archivo_rut)
+
+    def get_camaraComercio(self, obj):
+        return self._get_file_url(obj.camaraComercio)
+
+    def get_documentoRepresentante(self, obj):
+        return self._get_file_url(obj.documentoRepresentante)
+
+    def get_image_profile(self, obj):
+        usuario = User.objects.filter(persona=obj.id_persona).first()
+        return self._get_file_url(usuario.image_profile) if usuario else None
+
+    def _get_file_url(self, file_field):
+        request = self.context.get('request')
+        if file_field and hasattr(file_field, 'url'):
+            return request.build_absolute_uri(file_field.url) if request else file_field.url
+        return None
+
     class Meta:
         model = Personas
         fields = [
@@ -743,7 +747,12 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'tiene_usuario',
             'tipo_usuario',
             'is_active',
+            'archivo_rut',
+            'camaraComercio',
+            'documentoRepresentante',
+            'image_profile',
         ]
+
 
 class UsuarioAdminSerializer(serializers.ModelSerializer):
     class Meta:

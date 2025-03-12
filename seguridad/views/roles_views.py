@@ -2,20 +2,22 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
-from seguridad.models.seguridad_models import Roles, UsuariosRol,User, UsuariosRol
+from seguridad.models.seguridad_models import PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
+from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 from seguridad.serializers.roles_serializers import RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
 from seguridad.serializers.user_serializers import UsuarioRolesLookSerializers
 from django.db.models import Q
 from rest_framework.permissions import IsAuthenticated
-#from seguridad.permissions.permissions_seguridad import PermisoActualizarRoles,PermisoBorrarRoles,PermisoConsultarRoles,PermisoCrearRoles
 from rest_framework.response import Response    
 from rest_framework.generics import ListAPIView, CreateAPIView , RetrieveAPIView, DestroyAPIView, UpdateAPIView, RetrieveUpdateAPIView
 from rest_framework import generics
 from seguridad.utils import Util
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from django.db.models import Count, Prefetch
+from django.db import transaction
+from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 
 class GetRolesByUser(ListAPIView):
     serializer_class = UsuarioRolesLookSerializers
@@ -268,3 +270,176 @@ class GetAllUsersByRoles(generics.GenericAPIView):
                 'detail': 'No se encontraron usuarios asociados a roles',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+        
+
+
+class GetRolesYPermisosUsuario(generics.GenericAPIView):
+
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios]
+
+    def get(self, request):
+        usuario = request.user  # Usuario autenticado
+        id_persona = usuario.persona.id_persona  # ID de la persona asociada al usuario
+        nombre_completo = f"{usuario.persona.primer_nombre} {usuario.persona.primer_apellido}".strip()
+
+        roles_usuario = UsuariosRol.objects.filter(id_usuario=usuario).select_related('id_rol')
+
+        if not roles_usuario.exists():
+            return Response({
+                'success': False,
+                'detail': 'El usuario no tiene roles asignados',
+                'data': [],
+                'id_persona': id_persona,
+                'nombre_completo': nombre_completo
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        roles_data = []
+        for usuario_rol in roles_usuario:
+            rol = usuario_rol.id_rol
+            permisos = PermisosModuloRol.objects.filter(id_rol=rol).select_related('id_permiso_modulo')
+
+            # Serializar los roles y permisos
+            rol_serializer = RolesSerializer(rol)
+            permisos_serializer = PermisosModuloRolSerializer(permisos, many=True)
+
+            roles_data.append({
+                'rol': rol_serializer.data,
+                'permisos': permisos_serializer.data
+            })
+
+        return Response({
+            'success': True,
+            'detail': 'Roles y permisos obtenidos exitosamente',
+            'id_persona': id_persona,
+            'nombre_completo': nombre_completo,
+            'data': roles_data
+        }, status=status.HTTP_200_OK)
+    
+
+
+
+class GetRolesByPersona(generics.GenericAPIView):
+
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios]
+
+    def get(self, request, id_persona):
+        # Buscar el usuario por id_persona
+        usuario = User.objects.filter(persona__id_persona=id_persona).first()
+        if not usuario:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró un usuario con este ID de persona',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener los roles relacionados con la persona
+        roles_usuario = UsuariosRol.objects.filter(id_usuario=usuario).select_related("id_rol")
+        
+        if not roles_usuario.exists():
+            return Response({
+                'success': False,
+                'detail': 'El usuario no tiene roles asignados',
+                'id_usuario': usuario.id_usuario,
+                'id_persona': usuario.persona.id_persona,
+                'roles': [],
+                'permisos': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        roles_data = []
+        permisos_data = {}
+
+        for usuario_rol in roles_usuario:
+            rol = usuario_rol.id_rol
+            permisos = PermisosModuloRol.objects.filter(id_rol=rol).select_related("id_permiso_modulo__cod_permiso")
+
+            # Serializar los datos del rol
+            roles_data.append({
+                "id_rol": rol.id_rol,
+                "nombre_rol": rol.nombre_rol,
+                "descripcion_rol": rol.descripcion_rol,
+                "rol_sistema": rol.Rol_sistema
+            })
+
+            # Obtener IDs, nombres y códigos de permisos
+            for permiso in permisos:
+                permiso_obj = permiso.id_permiso_modulo
+                cod_permiso_obj = permiso_obj.cod_permiso
+                permisos_data[permiso_obj.id_permisos_modulo] = {
+                    "id_permisos_modulo": permiso_obj.id_permisos_modulo,
+                    "codigo": cod_permiso_obj.cod_permiso,
+                    "nombre": cod_permiso_obj.nombre_permiso 
+                }
+
+        return Response({
+            'success': True,
+            'detail': 'Roles y permisos obtenidos exitosamente',
+            'id_usuario': usuario.id_usuario,
+            'id_persona': usuario.persona.id_persona,
+            'roles': roles_data, 
+            'permisos': list(permisos_data.values()) 
+        }, status=status.HTTP_200_OK)
+
+class UpdateRolesByPersona(generics.GenericAPIView):
+
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios] 
+
+    def put(self, request, id_persona):
+        try:
+            usuario = User.objects.filter(persona__id_persona=id_persona).first()
+            if not usuario:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró un usuario con este ID de persona'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Obtener la nueva lista de roles desde la solicitud
+            nuevos_roles_ids = request.data.get('roles', [])
+
+            if not isinstance(nuevos_roles_ids, list) or not nuevos_roles_ids:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe proporcionar una lista de IDs de roles válida.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Validar que los roles existan en la base de datos
+            roles_validos = set(Roles.objects.filter(id_rol__in=nuevos_roles_ids).values_list('id_rol', flat=True))
+            if len(nuevos_roles_ids) != len(roles_validos):
+                return Response({
+                    'success': False,
+                    'detail': 'Uno o más roles no existen en el sistema.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Iniciar una transacción para actualizar los roles
+            with transaction.atomic():
+                # Eliminar los roles actuales del usuario
+                UsuariosRol.objects.filter(id_usuario=usuario).delete()
+
+                # Asignar los nuevos roles
+                nuevos_roles = [UsuariosRol(id_usuario=usuario, id_rol_id=rol_id) for rol_id in roles_validos]
+                UsuariosRol.objects.bulk_create(nuevos_roles)
+
+            # Obtener los detalles de los roles asignados
+            roles_asignados = Roles.objects.filter(id_rol__in=roles_validos)
+            roles_data = [
+                {
+                    "id_rol": rol.id_rol,
+                    "nombre_rol": rol.nombre_rol,
+                    "descripcion_rol": rol.descripcion_rol,
+                    "rol_sistema": rol.Rol_sistema
+                }
+                for rol in roles_asignados
+            ]
+
+            return Response({
+                'success': True,
+                'detail': 'Roles actualizados exitosamente',
+                'id_usuario': usuario.id_usuario,
+                'id_persona': usuario.persona.id_persona,
+                'roles_asignados': roles_data
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'detail': f'Error al actualizar roles: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

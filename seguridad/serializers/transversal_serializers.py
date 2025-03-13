@@ -103,10 +103,43 @@ class PersonasSerializer(serializers.ModelSerializer):
     segundo_nombre = serializers.SerializerMethodField()
     primer_apellido = serializers.SerializerMethodField()
     segundo_apellido = serializers.SerializerMethodField()
-    cod_departamento_expedicion = serializers.ReadOnlyField(source='cod_municipio_expedicion_id.cod_departamento.cod_departamento',default=None)
+    cod_departamento_expedicion = serializers.ReadOnlyField(source='cod_municipio_expedicion_id.cod_departamento.cod_departamento', default=None)
     cod_departamento_residencia = serializers.SerializerMethodField()
     cod_departamento_notificacion = serializers.SerializerMethodField()
     cod_departamento_laboral = serializers.SerializerMethodField()
+
+    # 🔹 Agregamos métodos para obtener los nombres
+    nombre_pais = serializers.SerializerMethodField()
+    nombre_departamento_residencia = serializers.SerializerMethodField()
+    nombre_municipio_residencia = serializers.SerializerMethodField()
+    
+    nombre_departamento_notificacion = serializers.SerializerMethodField()
+    nombre_municipio_notificacion = serializers.SerializerMethodField()
+    
+    nombre_departamento_laboral = serializers.SerializerMethodField()
+    nombre_municipio_laboral = serializers.SerializerMethodField()
+
+    # 🔹 Métodos para devolver nombres en lugar de códigos
+    def get_nombre_pais(self, obj):
+        return obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None
+
+    def get_nombre_departamento_residencia(self, obj):
+        return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None
+
+    def get_nombre_municipio_residencia(self, obj):
+        return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+
+    def get_nombre_departamento_notificacion(self, obj):
+        return obj.cod_municipio_notificacion_nal.cod_departamento.nombre if obj.cod_municipio_notificacion_nal and obj.cod_municipio_notificacion_nal.cod_departamento else None
+
+    def get_nombre_municipio_notificacion(self, obj):
+        return obj.cod_municipio_notificacion_nal.nombre if obj.cod_municipio_notificacion_nal else None
+
+    def get_nombre_departamento_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.cod_departamento.nombre if obj.cod_municipio_laboral_nal and obj.cod_municipio_laboral_nal.cod_departamento else None
+
+    def get_nombre_municipio_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.nombre if obj.cod_municipio_laboral_nal else None
 
     def get_cod_departamento_residencia(self, obj):
         cod_departamento_residencia = None
@@ -130,34 +163,24 @@ class PersonasSerializer(serializers.ModelSerializer):
         return cod_departamento_laboral
 
     def get_tiene_usuario(self, obj):
-        usuario = User.objects.filter(persona=obj.id_persona).exists()
-        return usuario
+        return User.objects.filter(persona=obj.id_persona).exists()
 
     def get_primer_nombre(self, obj):
-        primer_nombre2 = obj.primer_nombre
-        primer_nombre2 = primer_nombre2.upper() if primer_nombre2 else primer_nombre2
-        return primer_nombre2
+        return obj.primer_nombre.upper() if obj.primer_nombre else None
 
     def get_segundo_nombre(self, obj):
-        segundo_nombre2 = obj.segundo_nombre
-        segundo_nombre2 = segundo_nombre2.upper() if segundo_nombre2 else segundo_nombre2
-        return segundo_nombre2
+        return obj.segundo_nombre.upper() if obj.segundo_nombre else None
 
     def get_primer_apellido(self, obj):
-        primer_apellido2 = obj.primer_apellido
-        primer_apellido2 = primer_apellido2.upper() if primer_apellido2 else primer_apellido2
-        return primer_apellido2
+        return obj.primer_apellido.upper() if obj.primer_apellido else None
 
     def get_segundo_apellido(self, obj):
-        segundo_apellido2 = obj.segundo_apellido
-        segundo_apellido2 = segundo_apellido2.upper() if segundo_apellido2 else segundo_apellido2
-        return segundo_apellido2
-
-    #MOSTRAR EL NOMBRE EN MAYUSCULA
+        return obj.segundo_apellido.upper() if obj.segundo_apellido else None
 
     class Meta:
         model = Personas
         fields = '__all__'
+
 
 class PersonaNaturalSerializer(serializers.ModelSerializer):
     tipo_documento = TipoDocumentoSerializer(read_only=True)

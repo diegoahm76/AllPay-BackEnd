@@ -18,7 +18,8 @@ from seguridad.models.transversal_models import (
     Departamento,
     Municipio,
     Paises,
-    Sexo
+    Sexo,
+    Verificacion_2FA
 )
 
 class PaisesSerializer(serializers.ModelSerializer):
@@ -910,10 +911,20 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
     tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
     descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
+    codigo_verificacion = serializers.SerializerMethodField()  # Agregar campo
 
     class Meta:
         model = SegundoFAPersona
         fields = '__all__'
+
+    def get_codigo_verificacion(self, obj):
+        """Obtiene el código de verificación más reciente."""
+        verificacion = Verificacion_2FA.objects.filter(
+            id_2fa_persona=obj
+        ).order_by('-fecha_verificacion').first()
+
+        return verificacion.codigo_verificacion if verificacion else None
+
 
 
 

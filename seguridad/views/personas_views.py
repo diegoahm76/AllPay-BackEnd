@@ -98,11 +98,13 @@ max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
 ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
 
-def validate_file(file, allowed_extensions):
+def validate_file(file, allowed_extensions):    
 
     # Validar tamaño
     if file.size > max_file_size:
-        raise ValidationError(f"El archivo {file.name} es demasiado grande. Tamaño máximo permitido: {max_file_size / (1024 * 1024)}MB.")
+        tamaño_total = {max_file_size / (1024 * 1024)}
+        raise ValidationError(f"El archivo {file.name} es demasiado grande. Tamaño máximo permitido: {tamaño_total}MB.")
+
 
     # Validar extensión
     extension = file.name.split('.')[-1].lower()
@@ -381,7 +383,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         """
         Servicio para actualizar información de una persona natural y adjuntar documentos e imagen de perfil.
         """
-        data = request.data.copy()
+        data = request.data
         persona = request.user.persona
         archivos = {}
 
@@ -607,7 +609,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         Servicio para actualizar parcialmente la información de una persona natural
         por un administrador, incluyendo la imagen de perfil y documentos adjuntos.
         """
-        data = request.data.copy()
+        data = request.data
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -888,8 +890,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     lookup_field = "id_persona"
 
     def patch(self, request, id_persona):
-  
-        data = request.data.copy()
+        print("ENTRO AQUI")
+        data = request.data
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -900,14 +902,16 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
         if persona.tipo_persona != "J":
             raise PermissionDenied("No se puede actualizar una persona natural con este servicio")
-
+        
         persona_previous = copy.copy(persona)
 
         # Manejo de archivos adjuntos
         archivos = {}
         for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
             if file_key in request.FILES:
+                print(file_key)
                 archivo = request.FILES[file_key]
+                print(archivo)
                 validate_file(archivo, ALLOWED_DOCUMENT_EXTENSIONS)
                 extension = archivo.name.split('.')[-1]
                 archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
@@ -1398,7 +1402,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         """
         Servicio para actualizar información de una persona jurídica y adjuntar documentos.
         """
-        data = request.data.copy()
+        data = request.data
         persona = request.user.persona
         archivos = {}
 

@@ -2,11 +2,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
-from seguridad.models.seguridad_models import PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
+from seguridad.models.seguridad_models import Auditorias, Modulos, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
-from seguridad.serializers.roles_serializers import RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
+from seguridad.serializers.roles_serializers import AuditoriaSerializer, RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
 from seguridad.serializers.user_serializers import UsuarioRolesLookSerializers
 from django.db.models import Q
 from rest_framework.permissions import IsAuthenticated
@@ -17,6 +17,9 @@ from seguridad.utils import Util
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from django.db.models import Count, Prefetch
 from django.db import transaction
+from django.utils.timezone import now
+import copy    
+
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 
 class GetRolesByUser(ListAPIView):
@@ -381,7 +384,7 @@ class GetRolesByPersona(generics.GenericAPIView):
 
 class UpdateRolesByPersona(generics.GenericAPIView):
 
-    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios] 
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios, PermisoConsultarAdministracionUsuarios] 
 
     def put(self, request, id_persona):
         try:
@@ -443,3 +446,189 @@ class UpdateRolesByPersona(generics.GenericAPIView):
                 'success': False,
                 'detail': f'Error al actualizar roles: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+
+class GetAuditoriasByPersona(generics.GenericAPIView):
+    """
+    Endpoint para obtener auditorías de actualización ('AC') de un usuario según su ID de persona,
+    filtrando únicamente las auditorías relacionadas con el módulo 2 y verificando coincidencias con 'IDPersona' en valores actualizados.
+    """
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios]
+
+    def get(self, request, id_persona):
+        # Buscar la persona en la base de datos
+        persona = Personas.objects.filter(id_persona=id_persona).first()
+        if not persona:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró una persona con este ID',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Filtrar auditorías donde valores_actualizados contenga el ID de la persona
+        auditorias = Auditorias.objects.filter(
+            id_cod_permiso_accion__cod_permiso="AC", 
+            id_modulo=2,  
+            valores_actualizados__icontains=f'"id_persona": {id_persona}'
+        ).order_by('-fecha_accion')
+
+        # Si no hay auditorías, devolver mensaje claro
+        if not auditorias.exists():
+            return Response({
+                'success': False,
+                'detail': 'No hay auditorías registradas para esta persona en el módulo 2',
+                'id_persona': persona.id_persona,
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Convertir auditorías a JSON válido
+        auditorias_data = []
+        for auditoria in auditorias:
+            try:
+                valores_actualizados = json.loads(auditoria.valores_actualizados) if auditoria.valores_actualizados else {}
+
+                # Verificar que "update" contiene "id_persona" y coincide con el id_persona solicitado
+                if "update" in valores_actualizados and valores_actualizados["update"].get("id_persona") == id_persona:
+                    auditorias_data.append({
+                        "id_auditoria": auditoria.id_auditoria,
+                        "fecha_accion": auditoria.fecha_accion,
+                        "subsistema": auditoria.subsistema,
+                        "dirip": auditoria.dirip,
+                        "descripcion": auditoria.descripcion,
+                        "valores_actualizados": valores_actualizados
+                    })
+            except json.JSONDecodeError as e:
+                print(f"Error procesando auditoría {auditoria.id_auditoria}: {str(e)}")
+
+        # Si después del filtrado no quedan auditorías, responder con mensaje adecuado
+        if not auditorias_data:
+            return Response({
+                'success': False,
+                'detail': 'No hay auditorías donde id_persona en valores_actualizados coincida',
+                'id_persona': persona.id_persona,
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({
+            'success': True,
+            'detail': 'Auditorías de actualización obtenidas exitosamente',
+            'id_persona': persona.id_persona,
+            'data': auditorias_data
+        }, status=status.HTTP_200_OK)
+
+
+
+class UpdateUserStatusByPersona(generics.GenericAPIView):
+    """
+    Endpoint para actualizar 'is_active' y 'is_blocked' de un usuario por su ID de persona.
+    """
+    permission_classes = [
+        IsAuthenticated,
+        PermisoEliminarAdministracionUsuarios,
+        PermisoActualizarAdministracionUsuarios,
+        PermisoConsultarAdministracionUsuarios
+    ]
+
+    def patch(self, request, id_persona):
+        persona_logueada = request.user.persona.id_persona
+        usuario_id = request.user.id_usuario
+        direccion = Util.get_client_ip(request)
+
+        # Buscar la persona en la base de datos
+        persona = Personas.objects.filter(id_persona=id_persona).first()
+        if not persona:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró una persona con este ID'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Buscar el usuario asociado a la persona
+        usuario = User.objects.filter(persona=persona).first()
+        if not usuario:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró un usuario asociado a esta persona',
+                'id_persona': persona.id_persona
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Guardar estado previo del usuario
+        usuario_previous = copy.copy(usuario)
+
+        # Obtener los datos a actualizar
+        is_active = request.data.get("is_active")
+        is_blocked = request.data.get("is_blocked")
+
+        # Validaciones
+        if is_active is None and is_blocked is None:
+            return Response({
+                'success': False,
+                'detail': "Debe proporcionar al menos 'is_active' o 'is_blocked' para actualizar."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Comparar cambios antes y después
+        nuevo, anterior = {}, {}
+        cambios_realizados = []
+        campos_a_actualizar = []
+
+        if is_active is not None and usuario.is_active != is_active:
+            nuevo["is_active"] = is_active
+            anterior["is_active"] = usuario.is_active
+            usuario.is_active = is_active
+            cambios_realizados.append(f"is_active: {usuario_previous.is_active} → {is_active}")
+            campos_a_actualizar.append("is_active")
+        
+        if is_blocked is not None and usuario.is_blocked != is_blocked:
+            nuevo["is_blocked"] = is_blocked
+            anterior["is_blocked"] = usuario.is_blocked
+            usuario.is_blocked = is_blocked
+            cambios_realizados.append(f"is_blocked: {usuario_previous.is_blocked} → {is_blocked}")
+            campos_a_actualizar.append("is_blocked")
+
+        # Si no hubo cambios, no guardar ni auditar
+        if not cambios_realizados:
+            return Response({
+                'success': False,
+                'detail': 'No se realizó ninguna actualización, los valores son los mismos.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Guardar cambios en la base de datos
+        usuario.save(update_fields=campos_a_actualizar)
+
+        # Auditoría de actualización de estado de usuario
+        descripcion = {
+            "Mensaje": "Se actualizaron los siguientes datos del usuario asociado a la persona:",
+            "IDPersona": str(persona.id_persona),
+            "IDUsuario": str(usuario.id_usuario),
+            "NombreUsuario": usuario.nombre_de_usuario,
+            "Cambios": cambios_realizados
+        }
+
+        # **Incluir la ID de la persona en valores actualizados**
+        valores_actualizados = {
+            "update": {
+                "id_persona": persona.id_persona,
+                "Nuevo": nuevo,
+                "Anterior": anterior
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": usuario_id,
+            "id_modulo": 2,  # Ajustar con el módulo correspondiente
+            "cod_permiso": "AC",
+            "subsistema": 'SEGU',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion, default=str),
+            "valores_actualizados": json.dumps(valores_actualizados, default=str)
+        }
+        Util.save_auditoria(auditoria_data)
+
+        # Construcción de respuesta con solo los datos actualizados
+        respuesta_data = {"id_usuario": usuario.id_usuario, "id_persona": persona.id_persona}
+        respuesta_data.update(nuevo)
+
+        return Response({
+            'success': True,
+            'detail': 'Estado del usuario actualizado correctamente',
+            'data': respuesta_data
+        }, status=status.HTTP_200_OK)

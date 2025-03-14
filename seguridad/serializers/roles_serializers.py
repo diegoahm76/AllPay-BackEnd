@@ -1,6 +1,6 @@
 
 from rest_framework import serializers
-from seguridad.models.seguridad_models import Roles,UsuariosRol
+from seguridad.models.seguridad_models import Auditorias, Roles,UsuariosRol
 
 
 class RolesByIdUsuarioSerializer(serializers.ModelSerializer):
@@ -27,3 +27,9 @@ class UsuarioRolesSerializers(serializers.ModelSerializer):
     class Meta:
         model=UsuariosRol
         fields='__all__'
+
+
+class AuditoriaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Auditorias
+        fields = ['id_auditoria', 'fecha_accion', 'subsistema', 'dirip', 'descripcion', 'valores_actualizados']

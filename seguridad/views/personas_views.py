@@ -85,8 +85,34 @@ from django.db import transaction
 from rest_framework.pagination import PageNumberPagination
 import math
 from django.db.models import Q
+from django.conf import settings
 
 
+
+#Tamaño de archivos
+
+# Definir tamaño máximo de archivos (10MB)
+max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
+
+# Definir extensiones permitidas
+ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
+ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
+
+def validate_file(file, allowed_extensions):    
+
+    # Validar tamaño
+    if file.size > max_file_size:
+        tamaño_total = {max_file_size / (1024 * 1024)}
+        raise ValidationError(f"El archivo {file.name} es demasiado grande. Tamaño máximo permitido: {tamaño_total}MB.")
+
+
+    # Validar extensión
+    extension = file.name.split('.')[-1].lower()
+    if extension not in allowed_extensions:
+        raise ValidationError(f"Formato de archivo no permitido para {file.name}. Extensiones permitidas: {', '.join(allowed_extensions)}")
+
+
+        
 
 # Views for Sexo
 class GetSexo(generics.GenericAPIView):
@@ -357,7 +383,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         """
         Servicio para actualizar información de una persona natural y adjuntar documentos e imagen de perfil.
         """
-        data = request.data.copy()
+        data = request.data
         persona = request.user.persona
         archivos = {}
 
@@ -368,12 +394,21 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         persona_previous = copy.copy(persona)
 
         # Manejo de archivos adjuntos (archivo_rut, camaraComercio, documentoRepresentante, image_profile)
-        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
             if file_key in request.FILES:
                 archivo = request.FILES[file_key]
+                validate_file(archivo, ALLOWED_DOCUMENT_EXTENSIONS)
                 extension = archivo.name.split('.')[-1]
                 archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
                 archivos[file_key] = archivo
+
+        # Validación especial para la imagen de perfil
+        if "image_profile" in request.FILES:
+            archivo = request.FILES["image_profile"]
+            validate_file(archivo, ALLOWED_IMAGE_EXTENSIONS)  # 🔹 Validar imagen
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
         # Validar si se requiere registrar fecha de última actualización diferente al creador
         if persona.id_persona_crea and persona.id_persona != persona.id_persona_crea.id_persona:
@@ -411,6 +446,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         try:
             usuario = User.objects.get(persona=persona_actualizada)
             if "image_profile" in archivos:
+                validate_file(archivo, ALLOWED_IMAGE_EXTENSIONS)
                 if usuario.image_profile:
                     usuario.image_profile.delete(save=False)  # Eliminar imagen anterior de S3/local
                 usuario.image_profile = archivos["image_profile"]
@@ -566,14 +602,14 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaNaturalUpdateAdminSerializer
     permission_classes = [IsAuthenticated]
     queryset = Personas.objects.all()
-    lookup_field = "id_persona"  # Configurar para buscar por id_persona
+    lookup_field = "id_persona" 
 
     def patch(self, request, id_persona):
         """
         Servicio para actualizar parcialmente la información de una persona natural
         por un administrador, incluyendo la imagen de perfil y documentos adjuntos.
         """
-        data = request.data.copy()
+        data = request.data
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -589,12 +625,21 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
 
         # Manejo de archivos adjuntos
         archivos = {}
-        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
             if file_key in request.FILES:
                 archivo = request.FILES[file_key]
+                validate_file(archivo, ALLOWED_DOCUMENT_EXTENSIONS)
                 extension = archivo.name.split('.')[-1]
                 archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
                 archivos[file_key] = archivo
+
+        # Validación especial para la imagen de perfil
+        if "image_profile" in request.FILES:
+            archivo = request.FILES["image_profile"]
+            validate_file(archivo, ALLOWED_IMAGE_EXTENSIONS)
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
         # ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
@@ -845,11 +890,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     lookup_field = "id_persona"
 
     def patch(self, request, id_persona):
-        """
-        Servicio para actualizar parcialmente la información de una persona jurídica
-        por un administrador, incluyendo la imagen de perfil y documentos adjuntos.
-        """
-        data = request.data.copy()
+        print("ENTRO AQUI")
+        data = request.data
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -860,17 +902,28 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
         if persona.tipo_persona != "J":
             raise PermissionDenied("No se puede actualizar una persona natural con este servicio")
-
+        
         persona_previous = copy.copy(persona)
 
         # Manejo de archivos adjuntos
         archivos = {}
-        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
             if file_key in request.FILES:
+                print(file_key)
                 archivo = request.FILES[file_key]
+                print(archivo)
+                validate_file(archivo, ALLOWED_DOCUMENT_EXTENSIONS)
                 extension = archivo.name.split('.')[-1]
-                archivo.name = f"{uuid.uuid4()}.{extension}"
+                archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
                 archivos[file_key] = archivo
+
+        # Validación especial para la imagen de perfil
+        if "image_profile" in request.FILES:
+            archivo = request.FILES["image_profile"]
+            validate_file(archivo, ALLOWED_IMAGE_EXTENSIONS)
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
         # ACTUALIZAR CAMPOS SIN VALIDACIÓN PREVIA
         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
@@ -985,18 +1038,21 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
 
             if request.FILES.get('archivo_rut'):
                 archivo_rut = request.FILES.get('archivo_rut')
+                validate_file(archivo_rut, ALLOWED_DOCUMENT_EXTENSIONS)
                 archivo_rut.name = f"{uuid.uuid4()}.{archivo_rut.name.split('.')[-1]}"
             else:
                 return Response({'success': False, 'detail': 'Para creación de persona jurídica es obligatorio anexar RUT'}, status=status.HTTP_400_BAD_REQUEST)
 
             if request.FILES.get('camaraComercio'):
                 camaraComercio = request.FILES.get('camaraComercio')
+                validate_file(camaraComercio, ALLOWED_DOCUMENT_EXTENSIONS)
                 camaraComercio.name = f"{uuid.uuid4()}.{camaraComercio.name.split('.')[-1]}"
             else:
                 return Response({'success': False, 'detail': 'Para creación de persona jurídica es obligatorio anexar cámara de comercio'}, status=status.HTTP_400_BAD_REQUEST)
 
             if request.FILES.get('documentoRepresentante'):
                 documentoRepresentante = request.FILES.get('documentoRepresentante')
+                validate_file(documentoRepresentante, ALLOWED_DOCUMENT_EXTENSIONS)
                 documentoRepresentante.name = f"{uuid.uuid4()}.{documentoRepresentante.name.split('.')[-1]}"
             else:
                 return Response({'success': False, 'detail': 'Para creación de persona jurídica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1065,6 +1121,11 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             }
             Util.save_auditoria(auditoria_data)
 
+            #NOTIFICACIÓN POR CORREO
+            subject = "Registro exitoso Fedecaco"
+            template = "email-register-persona-juridica.html"
+            Util.notificacion(serializador, subject, template,  nombre_de_usuario=serializador.razon_social)
+        
             # Serializar la respuesta con la persona creada y archivos
             persona_creada = self.serializer_class(serializador).data
             persona_creada['archivo_rut'] = request.build_absolute_uri(serializador.archivo_rut.url) if serializador.archivo_rut else None
@@ -1095,14 +1156,17 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
 
             if request.FILES.get('archivo_rut'):
                 archivo_rut = request.FILES.get('archivo_rut')
+                validate_file(archivo_rut, ALLOWED_DOCUMENT_EXTENSIONS)
                 archivo_rut.name = f"{uuid.uuid4()}.{archivo_rut.name.split('.')[-1]}"
 
             if request.FILES.get('camaraComercio'):
                 camara_comercio = request.FILES.get('camaraComercio')
+                validate_file(camara_comercio, ALLOWED_DOCUMENT_EXTENSIONS)
                 camara_comercio.name = f"{uuid.uuid4()}.{camara_comercio.name.split('.')[-1]}"
 
             if request.FILES.get('documentoRepresentante'):
                 documento_representante = request.FILES.get('documentoRepresentante')
+                validate_file(documento_representante, ALLOWED_DOCUMENT_EXTENSIONS)
                 documento_representante.name = f"{uuid.uuid4()}.{documento_representante.name.split('.')[-1]}"
 
             persona['id_persona_crea'] = persona_logueada
@@ -1338,7 +1402,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         """
         Servicio para actualizar información de una persona jurídica y adjuntar documentos.
         """
-        data = request.data.copy()
+        data = request.data
         persona = request.user.persona
         archivos = {}
 
@@ -1352,12 +1416,21 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         persona_previous = copy.copy(persona)
 
         # Manejo de archivos adjuntos**
-        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante", "image_profile"]:
+        for file_key in ["archivo_rut", "camaraComercio", "documentoRepresentante"]:
             if file_key in request.FILES:
                 archivo = request.FILES[file_key]
+                validate_file(archivo, ALLOWED_DOCUMENT_EXTENSIONS)
                 extension = archivo.name.split('.')[-1]
                 archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
                 archivos[file_key] = archivo
+
+        # Validación especial para la imagen de perfil
+        if "image_profile" in request.FILES:
+            archivo = request.FILES["image_profile"]
+            validate_file(archivo, ALLOWED_IMAGE_EXTENSIONS)
+            extension = archivo.name.split('.')[-1]
+            archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
+            archivos["image_profile"] = archivo
 
         # Serialización y validación de datos**
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -1554,6 +1627,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         if request.FILES.get('archivo_rut'):
             # data['archivo_rut'] = request.FILES.get('archivo_rut')
             archivo_rut = request.FILES.get('archivo_rut')
+            validate_file(archivo_rut, ALLOWED_DOCUMENT_EXTENSIONS)
             nameFile = archivo_rut.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
@@ -1565,6 +1639,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         if request.FILES.get('camaraComercio'):
             # data['camaraComercio']= request.FILES.get('camaraComercio')
             camaraComercio= request.FILES.get('camaraComercio')
+            validate_file(camaraComercio, ALLOWED_DOCUMENT_EXTENSIONS)
             nameFile = camaraComercio.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
@@ -1575,8 +1650,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if request.FILES.get('documentoRepresentante'):
             # data['documentoRepresentante']= request.FILES.get('documentoRepresentante')
-            print("aaaaaaaaaaaaaaaaaaaaa")
             documentoRepresentante= request.FILES.get('documentoRepresentante')
+            validate_file(documentoRepresentante, ALLOWED_DOCUMENT_EXTENSIONS)
             nameFile = documentoRepresentante.name  # Obtengo nombre del archivo
             arreglo = nameFile.split(".")  # separo por .
             lenArr = len(arreglo)  # arreglo del string del nombre del archivo
@@ -1703,133 +1778,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         return Response({'success':True, 'detail':'Se creo la persona jurídica y el usuario correctamente'},status=status.HTTP_200_OK)
 
 
-# class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
-    serializer_class = PersonaNaturalPostSerializer
-    serializer_class_usuario = RegisterExternoSerializer
-    queryset = Personas.objects.all()
-
-    def post(self,request):
-        try:
-            data = request.data
-            fecha_nacimiento_str = data['fecha_nacimiento']
-
-            try:
-                fecha_nacimiento = datetime.strptime(fecha_nacimiento_str, '%Y-%m-%d').date()
-            except ValueError:
-                raise ValidationError('Formato de fecha de nacimiento inválido')
-
-            if fecha_nacimiento >= datetime.now().date():
-                raise ValidationError('La fecha de nacimiento es incorrecta')
-
-            #CREACION DE PERSONA
-
-            serializer_persona = self.serializer_class(data=data)
-            serializer_persona.is_valid(raise_exception=True)
-
-            validaciones_persona = Util.guardar_persona(data)
-
-            if not validaciones_persona['success']:
-                return Response({'success':validaciones_persona['success'], 'detail':validaciones_persona['detail']}, status=validaciones_persona['status'])       
-
-            #CREACION DE USUARIO
-
-            if not request.data.get('nombre_de_usuario'):
-                return Response({'success': False, 'detail': 'Nombre de usuario es requerido'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if " " in data['nombre_de_usuario']:
-                raise PermissionDenied('No puede contener espacios en el nombre de usuario')
-
-            #GUARDAR PERSONA
-            serializador = serializer_persona.save()
-            serializador.id_persona_crea = serializador
-            serializador.save()
-
-            data['creado_por_portal'] = True
-            data['is_active'] = False
-            data['persona'] = serializador.id_persona
-
-            serializer = self.serializer_class_usuario(data=data)
-            serializer.is_valid(raise_exception=True)
-
-            nombre_de_usuario = str(serializer.validated_data.get('nombre_de_usuario', '')).lower()
-
-
-            serializer_response = serializer.save()
-            serializer_response.id_usuario_creador = serializer_response
-            serializer_response.save()
-
-            #ASIGNARLE ROL USUARIO EXTERNO POR DEFECTO
-            rol = Roles.objects.get(id_rol=2)
-            usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
-            UsuariosRol.objects.create(
-                id_rol = rol,
-                id_usuario = usuario_por_asignar
-            )
-
-            # Historico de direcciónes
-            historico_direcciones_validacion(request.data, serializador, True)
-
-            # AUDITORIA AL REGISTRAR USUARIO
-            dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje": "Se crea usuario", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
-            valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
-
-            auditoria_data = {
-                "id_usuario": serializer_response.pk,
-                "id_modulo": 1,
-                "cod_permiso": 'CR',
-                "subsistema": 'SEGU',
-                "dirip": dirip,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
-            }
-            Util.save_auditoria(auditoria_data)
-
-            #AUDITORIA AL ASIGNARLE ROL DE USUARIO EXTERNO POR DEFECTO
-            dirip = Util.get_client_ip(request)
-            descripcion = {"Mensaje":"Se asigna rol", "NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}
-            valores_actualizados = {"create": {"Nuevo": {"NombreUsuario": str(request.data["nombre_de_usuario"]).lower()}}}
-            auditoria_data = {
-                "id_usuario": serializer_response.pk,
-                "id_modulo": 2,
-                "cod_permiso": 'CR',
-                "subsistema": 'SEGU',
-                "dirip": dirip,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
-            }
-            Util.save_auditoria(auditoria_data)
-
-            # AUDITORIA CREAR PESONA
-            descripcion = {"Mensaje":"Se crea persona","TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}
-            direccion=Util.get_client_ip(request)
-
-            valores_actualizados = {"create": {"Nuevo": {"TipodeDocumentoID": str(serializador.tipo_documento), "NumeroDocumentoID": str(serializador.numero_documento), "PrimerNombre": str(serializador.primer_nombre), "PrimerApellido": str(serializador.primer_apellido)}}}
-
-            auditoria_data = {
-                "id_usuario" : serializer_response.pk,
-                "id_modulo" : 1,
-                "cod_permiso": "CR",
-                "subsistema": 'SEGU',
-                "dirip": direccion,
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
-            }
-            Util.save_auditoria(auditoria_data)
-
-
-            #NOTIFICACIÓN POR CORREO
-            subject = "Registro exitoso Fedecaco"
-            template = "email-register-persona-natural.html"
-            Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
-
-
-            return Response({'success':True, 'detail':'Se creo la persona natural y el usuario correctamente'},status=status.HTTP_200_OK)
-
-        except ValidationError  as e:
-            #error_message = {'error': }
-            raise ValidationError(e.detail)
 
 class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
     serializer_class = PersonaNaturalPostSerializer
@@ -1861,14 +1810,17 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             if request.FILES.get('archivo_rut'):
                 archivo_rut = request.FILES.get('archivo_rut')
+                validate_file(archivo_rut, ALLOWED_DOCUMENT_EXTENSIONS)
                 archivo_rut.name = f"{uuid.uuid4()}.{archivo_rut.name.split('.')[-1]}"
 
             if request.FILES.get('camaraComercio'):
                 camara_comercio = request.FILES.get('camaraComercio')
+                validate_file(camara_comercio, ALLOWED_DOCUMENT_EXTENSIONS)
                 camara_comercio.name = f"{uuid.uuid4()}.{camara_comercio.name.split('.')[-1]}"
 
             if request.FILES.get('documentoRepresentante'):
                 documento_representante = request.FILES.get('documentoRepresentante')
+                validate_file(documento_representante, ALLOWED_DOCUMENT_EXTENSIONS)
                 documento_representante.name = f"{uuid.uuid4()}.{documento_representante.name.split('.')[-1]}"
 
             # Validaciones de persona

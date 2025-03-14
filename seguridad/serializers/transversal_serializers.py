@@ -911,19 +911,23 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
     tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
     descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
-    codigo_verificacion = serializers.SerializerMethodField()  # Agregar campo
+    codigo_verificacion = serializers.SerializerMethodField()
+    id_verificacion_2fa = serializers.SerializerMethodField()
 
     class Meta:
         model = SegundoFAPersona
         fields = '__all__'
 
+    def get_id_verificacion_2fa(self, obj):
+        """Obtiene el ID de la última verificación 2FA asociada a esta persona."""
+        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+        return ultima_verificacion.id_verificacion_2fa if ultima_verificacion else None
+
     def get_codigo_verificacion(self, obj):
         """Obtiene el código de verificación más reciente."""
-        verificacion = Verificacion_2FA.objects.filter(
-            id_2fa_persona=obj
-        ).order_by('-fecha_verificacion').first()
+        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+        return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
 
-        return verificacion.codigo_verificacion if verificacion else None
 
 
 
@@ -932,4 +936,34 @@ class DocumentosPersonaSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentosPersona
         fields = '__all__'
+
+
+class RepresentanteLegalSerializer(serializers.ModelSerializer):
+    """ Serializador para la creación de un Representante Legal """
+    
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona', 'tipo_documento', 'numero_documento', 
+            'primer_nombre', 'segundo_nombre', 'primer_apellido', 
+            'segundo_apellido', 'email', 'telefono_celular', 
+            'direccion_residencia', 'representante_legal'
+        ]
+        extra_kwargs = {
+            'id_persona': {'read_only': True},  # ID autogenerado, no se envía en el request
+            'representante_legal': {'read_only': True},  # Se asigna automáticamente en la vista
+        }
+
+    def validate_email(self, value):
+        """ Validación: El email no debe estar registrado previamente """
+        if Personas.objects.filter(email=value).exists():
+            raise serializers.ValidationError("El correo electrónico ya está en uso.")
+        return value
+
+    def validate_numero_documento(self, value):
+        """ Validación: El documento no debe estar registrado previamente """
+        if Personas.objects.filter(numero_documento=value).exists():
+            raise serializers.ValidationError("El número de documento ya existe.")
+        return value
+
 

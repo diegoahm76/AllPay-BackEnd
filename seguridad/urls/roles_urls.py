@@ -15,6 +15,8 @@ urlpatterns = [
     path('get-roles-by-id-usuario/<str:id_usuario>/', views.GetRolesByIdPersona.as_view(), name='get-roles-by-id-usuario'),
     path('get-roles-y-permisos-usuario/', views.GetRolesYPermisosUsuario.as_view(), name='get-roles-y-permisos-usuario'),
     path('get-roles-by-persona/<int:id_persona>/', views.GetRolesByPersona.as_view(), name='get-roles-by-persona'),
-    path('update-role-by-persona/<int:id_persona>/', views.UpdateRolesByPersona.as_view(), name='update-role-by-persona')
+    path('update-role-by-persona/<int:id_persona>/', views.UpdateRolesByPersona.as_view(), name='update-role-by-persona'),
+    path('auditorias/actualizaciones/<int:id_persona>/', views.GetAuditoriasByPersona.as_view(),name='auditorias-actualizaciones'),
+    path('usuarios/actualizar-estado/<int:id_persona>/', views.UpdateUserStatusByPersona.as_view(),name='actualizar-estado-usuario'),
 
 ]

@@ -60,6 +60,7 @@ from seguridad.serializers.transversal_serializers import (
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
+    RepresentanteLegalSerializer,
     TipoDocumentoSerializer,
     TipoDocumentoPostSerializer,
     TipoDocumentoPutSerializer,
@@ -2064,3 +2065,78 @@ class DocumentosPersonaView(APIView):
         # serializer.is_valid(raise_exception=True)
         # serializer.save()
         return Response({'success':True, 'detail':'Se ha creado el documento'}, status=status.HTTP_201_CREATED)
+    
+
+
+
+class RepresentanteLegalCreateView(generics.CreateAPIView):
+    serializer_class = RepresentanteLegalSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        """ Servicio para registrar un representante legal """
+        data = request.data.copy()
+        user = request.user
+
+        # Validar si el usuario tiene permiso
+        if not hasattr(user, 'persona') or user.persona is None:
+            return Response({'success': False, 'detail': 'El usuario no tiene una persona asociada'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Extraer datos
+        tipo_documento = data.get("tipo_documento")
+        numero_documento = data.get("numero_documento")
+        primer_nombre = data.get("primer_nombre")
+        segundo_nombre = data.get("segundo_nombre", "")
+        primer_apellido = data.get("primer_apellido")
+        segundo_apellido = data.get("segundo_apellido", "")
+        email = data.get("email")
+        telefono_celular = data.get("telefono_celular")
+        direccion_residencia = data.get("direccion_residencia")
+
+        # Validar campos obligatorios
+        required_fields = [tipo_documento, numero_documento, primer_nombre, primer_apellido, email, telefono_celular, direccion_residencia]
+        if not all(required_fields):
+            return Response({'success': False, 'detail': 'Todos los campos obligatorios deben estar llenos.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si el número de documento ya existe
+        if Personas.objects.filter(numero_documento=numero_documento).exists():
+            return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si el correo ya está registrado
+        if Personas.objects.filter(email=email).exists():
+            return Response({'success': False, 'detail': 'El correo electrónico ya está registrado.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Crear representante legal
+        representante = Personas.objects.create(
+            tipo_documento_id=tipo_documento,
+            numero_documento=numero_documento,
+            primer_nombre=primer_nombre,
+            segundo_nombre=segundo_nombre,
+            primer_apellido=primer_apellido,
+            segundo_apellido=segundo_apellido,
+            email=email,
+            telefono_celular=telefono_celular,
+            direccion_residencia=direccion_residencia,
+            representante_legal=user.persona
+        )
+
+        # Registrar auditoría
+        descripcion = {
+            "Mensaje": "Se registró un nuevo representante legal",
+            "Documento": numero_documento,
+            "Nombre": f"{primer_nombre} {primer_apellido}"
+        }
+        Util.save_auditoria({
+            "id_usuario": user.id_usuario,
+            "id_modulo": 3,  # Asigna el módulo correcto
+            "cod_permiso": "CR",
+            "subsistema": 'LEGAL',
+            "dirip": Util.get_client_ip(request),
+            "descripcion": descripcion,
+        })
+
+        return Response({
+            "success": True,
+            "detail": "Representante legal creado correctamente.",
+            "data": RepresentanteLegalSerializer(representante).data
+        }, status=status.HTTP_201_CREATED)

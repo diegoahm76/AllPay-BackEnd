@@ -387,7 +387,6 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
         data = request.data
         persona = request.user.persona
         archivos = {}
-
         if persona.tipo_persona != "N":
             raise PermissionDenied('No se puede actualizar una persona jurídica con este servicio')
 
@@ -610,7 +609,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         Servicio para actualizar parcialmente la información de una persona natural
         por un administrador, incluyendo la imagen de perfil y documentos adjuntos.
         """
-        data = request.data
+        data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -621,7 +620,7 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
 
         if persona.tipo_persona != "N":
             raise PermissionDenied("No se puede actualizar una persona jurídica con este servicio")
-
+        
         persona_previous = copy.copy(persona)
 
         # Manejo de archivos adjuntos
@@ -891,8 +890,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
     lookup_field = "id_persona"
 
     def patch(self, request, id_persona):
-        print("ENTRO AQUI")
-        data = request.data
+        
+        data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
 
         # Obtener la persona asegurando que existe
@@ -1407,8 +1406,6 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
         persona = request.user.persona
         archivos = {}
 
-        # Forzar `tipo_persona = J` ya que este servicio es para personas jurídicas**
-        data['tipo_persona'] = "J"
 
         if persona.tipo_persona != "J":
             raise PermissionDenied('No se puede actualizar una persona natural con este servicio')
@@ -1432,6 +1429,7 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             extension = archivo.name.split('.')[-1]
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
+            
 
         # Serialización y validación de datos**
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -1581,17 +1579,19 @@ class GetPersonasByFilters(generics.ListAPIView):
     pagination_class = CustomPagination
 
     def get(self, request):
-        filter = {}
-        for key, value in request.query_params.items():
-            if value: 
-                if key in ['numero_documento', 'tipo_documento', 'tipo_persona']:
-                    filter[key] = value 
-                elif key in ['primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
-                    filter[f"{key}__icontains"] = value
-                elif key == 'nombre_de_usuario':  # Corrección del filtro
-                    filter["user__nombre_de_usuario__iexact"] = value  
+        filter_conditions = {}
 
-        personas = self.queryset.filter(**filter).distinct()
+        for key, value in request.query_params.items():
+            if value:  
+                if key in ['numero_documento', 'tipo_documento', 'tipo_persona']:
+                    filter_conditions[key] = value  
+                elif key in ['primer_nombre', 'primer_apellido', 'razon_social', 'nombre_comercial']:
+                    filter_conditions[f"{key}__icontains"] = value
+                elif key == 'nombre_de_usuario':  
+                    filter_conditions["user__nombre_de_usuario__iexact"] = value  
+
+        # Filtrar personas y asegurarse de que tengan un usuario existente
+        personas = self.queryset.filter(**filter_conditions, user__isnull=False).distinct()
 
         # Aplicar paginación correctamente
         page = self.paginate_queryset(personas)
@@ -1603,7 +1603,7 @@ class GetPersonasByFilters(generics.ListAPIView):
         serializer = self.get_serializer(personas, many=True)
         return Response({
             'success': True,
-            'detail': 'Se encontraron las siguientes personas que coinciden con los criterios de búsqueda',
+            'detail': 'Se encontraron las siguientes personas con usuario existente que coinciden con los criterios de búsqueda.',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
 
@@ -2128,9 +2128,9 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         }
         Util.save_auditoria({
             "id_usuario": user.id_usuario,
-            "id_modulo": 3,  # Asigna el módulo correcto
-            "cod_permiso": "CR",
-            "subsistema": 'LEGAL',
+            'id_modulo': 1,
+            'cod_permiso': 'CR',
+            'subsistema': 'SEGU',
             "dirip": Util.get_client_ip(request),
             "descripcion": descripcion,
         })

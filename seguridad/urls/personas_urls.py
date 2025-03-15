@@ -62,8 +62,6 @@ urlpatterns = [
     # VALIDACION
     path('validacion-token/', views.ValidacionTokenView.as_view(), name='validacion_token'),
 
-
-
     # Documentos
     path('documentos/api/', views.DocumentosPersonaView.as_view(), name="documentos-get"),
 

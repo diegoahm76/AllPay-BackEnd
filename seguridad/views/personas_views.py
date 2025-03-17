@@ -2153,7 +2153,6 @@ class DocumentosPersonaView(APIView):
 
 class RepresentanteLegalCreateView(generics.CreateAPIView):
     serializer_class = RepresentanteLegalSerializer
-    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         """ Servicio para registrar un representante legal """

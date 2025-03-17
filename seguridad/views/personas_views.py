@@ -2201,20 +2201,20 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
             id_persona_crea=persona_logueada  # Asigna la persona logueada o None
         )
 
-        # Registrar auditoría
-        descripcion = {
-            "Mensaje": "Se registró un nuevo representante legal",
-            "Documento": numero_documento,
-            "Nombre": f"{primer_nombre} {primer_apellido}"
-        }
-        Util.save_auditoria({
-            "id_usuario": user.id_usuario,
-            'id_modulo': 1,
-            'cod_permiso': 'CR',
-            'subsistema': 'SEGU',
-            "dirip": Util.get_client_ip(request),
-            "descripcion": descripcion,
-        })
+        # # Registrar auditoría
+        # descripcion = {
+        #     "Mensaje": "Se registró un nuevo representante legal",
+        #     "Documento": numero_documento,
+        #     "Nombre": f"{primer_nombre} {primer_apellido}"
+        # }
+        # Util.save_auditoria({
+        #     "id_usuario": user.id_usuario,
+        #     'id_modulo': 1,
+        #     'cod_permiso': 'CR',
+        #     'subsistema': 'SEGU',
+        #     "dirip": Util.get_client_ip(request),
+        #     "descripcion": descripcion,
+        # })
 
         return Response({
             "success": True,

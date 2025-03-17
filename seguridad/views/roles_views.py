@@ -623,6 +623,9 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
+        # Envío de notificación por correo
+        Util.notificacion(persona, "Bloqueo de Usuario", "bloqueo-de-usuario.html", nombre_de_usuario=usuario.nombre_de_usuario)
+
         # Construcción de respuesta con solo los datos actualizados
         respuesta_data = {"id_usuario": usuario.id_usuario, "id_persona": persona.id_persona}
         respuesta_data.update(nuevo)

@@ -65,5 +65,9 @@ urlpatterns = [
     # Documentos
     path('documentos/api/', views.DocumentosPersonaView.as_view(), name="documentos-get"),
 
+    # Representante Legal
+    path('crear-representante-legal/', views.RepresentanteLegalCreateView.as_view(), name='crear-representante-legal'),
+    path('get-representantes-legales/', views.GetRepresentantesLegalesView.as_view(), name='get-representantes-legales'),
+
 
 ]

@@ -1179,6 +1179,7 @@ class LoginApiView(generics.CreateAPIView):
                     # return Response({'success': True, 'detail':'Login correcto', 'data': serializer_data, 'permisos':permisos_list }, status=status.HTTP_200_OK)
 
                     sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+
                     try:
                         if user.persona.email:
                             subject = "Login exitoso"
@@ -1189,6 +1190,9 @@ class LoginApiView(generics.CreateAPIView):
                     except:
                         if user.persona.telefono_celular:
                             Util.send_sms(user.persona.telefono_celular, sms)
+
+                    return Response({'success': True, 'detail': 'Login correcto', 'data': serializer_data, 'permisos': permisos_list}, status=status.HTTP_200_OK)
+
                 except:
                     login_error = LoginErroneo.objects.filter(id_usuario=user.id_usuario).first()
                     if login_error:

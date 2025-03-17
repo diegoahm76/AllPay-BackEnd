@@ -2160,9 +2160,8 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         data = request.data.copy()
         user = request.user
 
-        # Validar si el usuario tiene una persona asociada
-        if not hasattr(user, 'persona') or user.persona is None:
-            return Response({'success': False, 'detail': 'El usuario no tiene una persona asociada'}, status=status.HTTP_400_BAD_REQUEST)
+        # Obtener la persona logueada (si existe)
+        persona_logueada = user.persona if hasattr(user, 'persona') and user.persona else None
 
         # Extraer datos
         tipo_documento = data.get("tipo_documento")
@@ -2188,7 +2187,7 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         if Personas.objects.filter(email=email).exists():
             return Response({'success': False, 'detail': 'El correo electrónico ya está registrado.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Crear representante legal con id_persona_crea = usuario logueado
+        # Crear representante legal con id_persona_crea = persona logueada (o None si no hay persona asociada)
         representante = Personas.objects.create(
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
@@ -2200,7 +2199,7 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
             telefono_celular=telefono_celular,
             direccion_residencia=direccion_residencia,
             tipo_persona="N",  
-            id_persona_crea=user.persona  
+            id_persona_crea=persona_logueada  # Asigna la persona logueada o None
         )
 
         # Registrar auditoría
@@ -2223,6 +2222,7 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
             "detail": "Representante legal creado correctamente.",
             "data": RepresentanteLegalSerializer(representante).data
         }, status=status.HTTP_201_CREATED)
+
     
 
 

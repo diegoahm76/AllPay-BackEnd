@@ -950,8 +950,8 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
             'direccion_residencia', 'representante_legal'
         ]
         extra_kwargs = {
-            'id_persona': {'read_only': True},  # ID autogenerado, no se envía en el request
-            'representante_legal': {'read_only': True},  # Se asigna automáticamente en la vista
+            'id_persona': {'read_only': True},
+            'representante_legal': {'read_only': True},
         }
 
     def validate_email(self, value):

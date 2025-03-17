@@ -57,4 +57,8 @@ urlpatterns = [
     path('enviar-codigo-segundo-facto-autenticacion/<str:pk>/', views.CrearCodigoVerificacion.as_view(), name='enviar-codigo-segundo-facto-autenticacion'),
     path('verificar-codigo-segundo-facto-autenticacion/', views.VerificarCodigoVerificacion.as_view(), name='verificar-codigo-segundo-facto-autenticacion'),
 
+    #Super Usuario
+    path('get-superusers/', views.GetSuperUserList.as_view(), name='get_super_users'),
+    path('change-superuser/<int:id_persona>/', views.ChangeSuperUserView.as_view(), name='change_superuser'),
+
 ]

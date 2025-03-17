@@ -658,3 +658,19 @@ class ChangePasswordSerializer(Serializer):
             raise ValidationError({"new_password": "La nueva contraseña debe contener al menos un número."})
 
         return data
+    
+class PersonaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Personas
+        fields = '__all__' 
+
+class SuperUserSerializer(serializers.ModelSerializer):
+    persona = PersonaSerializer() 
+    class Meta:
+        model = User
+        fields = '__all__' 
+
+class ChangeSuperUserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['is_superuser']

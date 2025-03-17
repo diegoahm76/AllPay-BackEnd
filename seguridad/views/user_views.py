@@ -25,7 +25,7 @@ from django.contrib.auth.hashers import make_password
 from rest_framework import status
 import jwt, os
 from django.conf import settings
-from seguridad.serializers.user_serializers import ChangePasswordSerializer, EmailVerificationSerializer, RecuperarUsuarioSerializer, ResetPasswordEmailRequestSerializer, SetNewPasswordSerializer, UserPutAdminSerializer,  UserPutSerializer, UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer  ,LoginSerializer, DesbloquearUserSerializer, SetNewPasswordUnblockUserSerializer, HistoricoActivacionSerializers, UsuarioBasicoSerializer, UsuarioFullSerializer, UsuarioInternoAExternoSerializers
+from seguridad.serializers.user_serializers import ChangePasswordSerializer, ChangeSuperUserSerializer, EmailVerificationSerializer, RecuperarUsuarioSerializer, ResetPasswordEmailRequestSerializer, SetNewPasswordSerializer, SuperUserSerializer, UserPutAdminSerializer,  UserPutSerializer, UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer  ,LoginSerializer, DesbloquearUserSerializer, SetNewPasswordUnblockUserSerializer, HistoricoActivacionSerializers, UsuarioBasicoSerializer, UsuarioFullSerializer, UsuarioInternoAExternoSerializers
 from rest_framework.generics import RetrieveUpdateAPIView
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -40,8 +40,9 @@ import copy, re, pytz
 from django.http import HttpResponsePermanentRedirect
 from django.contrib.sessions.models import Session
 from rest_framework.exceptions import NotFound,ValidationError, PermissionDenied
-
+from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from seguridad.models.transversal_models import Personas, SegundoFAPersona, SegundoFactorAutenticacion, Verificacion_2FA
+from django.db import transaction
 
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -1882,5 +1883,69 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
                 'codigo_verificacion': doble_verificacion.codigo_verificacion,
                 'verificacion_exitosa': doble_verificacion.verificacion_exitosa,
                 'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")
+            }
+        }, status=status.HTTP_200_OK)
+    
+
+class GetSuperUserList(generics.ListAPIView):
+    serializer_class = SuperUserSerializer
+
+    def get(self, request):
+        super_users = User.objects.filter(is_superuser=True).order_by('id_usuario') 
+        
+        if super_users.exists():
+            serializador = self.serializer_class(super_users, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Se encontraro la siguiente informacion del super usuario:',
+                'data': serializador.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró ningún superusuario'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+
+class ChangeSuperUserView(generics.UpdateAPIView):
+    serializer_class = ChangeSuperUserSerializer
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios]
+
+    def put(self, request, id_persona):
+        try:
+            user = User.objects.get(persona_id=id_persona)  # Busca el usuario por ID de persona
+        except User.DoesNotExist:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró un usuario con este ID de persona'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validación: Si el usuario ya es superusuario, no hacer cambios
+        if user.is_superuser:
+            return Response({
+                'success': False,
+                'detail': f'El usuario {user.nombre_de_usuario} ya es superusuario y no puede ser cambiado'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Transacción atómica para mantener consistencia
+        with transaction.atomic():
+            # Desactivar el superusuario actual (si existe)
+            previous_superuser = User.objects.filter(is_superuser=True).exclude(id_usuario=user.id_usuario).first()
+            if previous_superuser:
+                previous_superuser.is_superuser = False
+                previous_superuser.save()
+
+            # Promover al nuevo usuario a superusuario
+            user.is_superuser = True
+            user.save()
+
+        return Response({
+            'success': True,
+            'detail': f'El usuario {user.nombre_de_usuario} ahora es superusuario. '
+                      f'El usuario {previous_superuser.nombre_de_usuario} ya no es superusuario' if previous_superuser else '',
+            'data': {
+                'id_usuario': user.id_usuario,
+                'nombre_de_usuario': user.nombre_de_usuario,
+                'is_superuser': user.is_superuser
             }
         }, status=status.HTTP_200_OK)

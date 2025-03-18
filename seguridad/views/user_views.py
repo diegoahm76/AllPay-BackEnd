@@ -1099,7 +1099,7 @@ class ActivateUsers(generics.ListAPIView):
 
 class DeactivateUsers(generics.ListAPIView):
     serializer_class= LoginSerializers
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, id_persona):
         usuario = User.objects.filter(persona__id_persona = id_persona).first()

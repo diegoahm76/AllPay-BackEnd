@@ -1098,23 +1098,35 @@ class ActivateUsers(generics.ListAPIView):
 
 
 class DeactivateUsers(generics.ListAPIView):
-    serializer_class= LoginSerializers
+    serializer_class = LoginSerializers
     permission_classes = [IsAuthenticated]
 
     def post(self, request, id_persona):
-        usuario = User.objects.filter(persona__id_persona = id_persona).first()
-        # sesiones = Session.objects.all()
+        usuario = User.objects.filter(persona__id_persona=id_persona).first()
 
         if usuario:
-            # for sesion in sesiones:
-            #     if sesion.get_decoded().get('_auth_user_id') == usuario.id_usuario:
-            #         sesion.delete()
+            # Validación si el usuario ya está desactivado
+            if not usuario.is_active:
+                return Response({
+                    'success': False,
+                    'detail': 'El usuario ya está desactivado'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Desactivar el usuario
             usuario.is_active = False
             usuario.save()
 
-            return Response({'success':True, 'detail':'Se eliminó la sesión y se desactivo el usuario'}, status=status.HTTP_200_OK)
+            return Response({
+                'success': True,
+                'detail': 'Se desactivó el usuario correctamente'
+            }, status=status.HTTP_200_OK)
+
         else:
-            raise ValidationError({'success':False, 'detail':'No se encontró el usuario para la persona ingresada'})
+            raise ValidationError({
+                'success': False,
+                'detail': 'No se encontró el usuario para la persona ingresada'
+            })
+
 
 #__________________LoginErroneo
 

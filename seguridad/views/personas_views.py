@@ -441,9 +441,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
-        #Omitir validación del email principal y email empresarial
-        data.pop("email", None)
-        data.pop("email_empresarial", None)
+
 
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -663,17 +661,6 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
             archivo.name = f"{uuid.uuid4()}.{extension}"
             archivos["image_profile"] = archivo
 
-        #  Manejo del Representante Legal (solo si el campo es enviado en la petición)
-        if "representante_legal" in data:
-            representante_legal_id = data.get("representante_legal")
-            if representante_legal_id is not None and representante_legal_id != "":
-                representante_legal = Personas.objects.filter(id_persona=representante_legal_id, tipo_persona="N").first()
-                if not representante_legal:
-                    return Response({
-                        "success": False,
-                        "detail": "El representante legal debe ser una persona natural válida."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                persona.representante_legal = representante_legal  # Se actualiza el representante legal
 
         #  Registro de última actualización
         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
@@ -682,12 +669,6 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         #  Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
-
-        #  Validación de emails si están en la petición
-        if "email" in data or "email_empresarial" in data:
-            validaciones_persona = Util.guardar_persona(data)
-            if not validaciones_persona['success']:
-                return Response({'success': validaciones_persona['success'], 'detail': validaciones_persona['detail']}, status=validaciones_persona['status'])
 
         #  Guardar la información actualizada de la persona
         persona_actualizada = persona_serializada.save()
@@ -760,7 +741,6 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
         #  Construcción de respuesta con solo los datos actualizados
         respuesta_data = {
             "id_persona": persona_actualizada.id_persona,
-            "representante_legal": persona_actualizada.representante_legal.id_persona if persona_actualizada.representante_legal else None,
             "archivo_rut": request.build_absolute_uri(persona_actualizada.archivo_rut.url) if persona_actualizada.archivo_rut else None,
             "camaraComercio": request.build_absolute_uri(persona_actualizada.camaraComercio.url) if persona_actualizada.camaraComercio else None,
             "documentoRepresentante": request.build_absolute_uri(persona_actualizada.documentoRepresentante.url) if persona_actualizada.documentoRepresentante else None,
@@ -1194,16 +1174,6 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
 
-            #  Validación y asignación de Representante Legal
-            representante_legal_id = persona.get("representante_legal")
-            if representante_legal_id:
-                representante_legal = Personas.objects.filter(id_persona=representante_legal_id, tipo_persona="N").first()
-                if not representante_legal:
-                    return Response({
-                        "success": False,
-                        "detail": "El representante legal debe ser una persona natural válida."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
             # Manejo de archivos
             archivo_rut = None
             camara_comercio = None
@@ -1243,13 +1213,7 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             serializador.archivo_rut = archivo_rut
             serializador.documentoRepresentante = documento_representante
             serializador.camaraComercio = camara_comercio
-            serializador.representante_legal_id = representante_legal_id if representante_legal_id else None
             serializador.save()
-
-            # ACTUALIZAR `id_persona_crea` DEL REPRESENTANTE LEGAL
-            if representante_legal_id:
-                representante_legal.id_persona_crea = serializador
-                representante_legal.save()
             
             # Actualización de estado en cargos y documentos
             if id_cargo:
@@ -1868,16 +1832,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             if fecha_nacimiento >= datetime.now().date():
                 raise ValidationError('La fecha de nacimiento es incorrecta')
-            
-            # Validación y asignación de Representante Legal (MISMO MANEJO QUE EN PERSONA JURÍDICA)
-            representante_legal_id = data.get("representante_legal")
-            if representante_legal_id:
-                if not Personas.objects.filter(id_persona=representante_legal_id, tipo_persona="N").exists():
-                    return Response({
-                        "success": False,
-                        "detail": "El representante legal debe ser una persona natural válida."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-            
+                        
             # Manejo de archivos
             archivo_rut = None
             camara_comercio = None
@@ -1919,15 +1874,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             persona.archivo_rut = archivo_rut
             persona.camaraComercio = camara_comercio
             persona.documentoRepresentante = documento_representante
-            persona.representante_legal_id = representante_legal_id if representante_legal_id else None
             
             persona.save()
-            # ACTUALIZAR `id_persona_crea` DEL REPRESENTANTE LEGAL
-            if representante_legal_id:
-                representante_legal = Personas.objects.filter(id_persona=representante_legal_id, tipo_persona="N").first()
-                if representante_legal:
-                    representante_legal.id_persona_crea = persona
-                    representante_legal.save()
 
             # Creación de usuario
             data['creado_por_portal'] = True

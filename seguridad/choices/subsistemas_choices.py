@@ -1,4 +1,7 @@
 subsistemas_CHOICES = (
-    ('RECA', 'Recaudo'),
-    ('SEGU', 'Seguridad'),
+    ('SEGU', 'Seguridad y auditoría'),
+    ('RECA', 'Recaudadores'),
+    ('GERE', 'Gestor de recaudo'),
+    ('GEDE', 'Gestor recaudadores'),
+    ('REPO', 'Reportes'),
 )

@@ -43,6 +43,7 @@ from rest_framework.exceptions import NotFound,ValidationError, PermissionDenied
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from seguridad.models.transversal_models import Personas, SegundoFAPersona, SegundoFactorAutenticacion, Verificacion_2FA
 from django.db import transaction
+from django.utils import timezone
 
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -1757,7 +1758,6 @@ class SegundoFAPersonaDelete(generics.DestroyAPIView):
         
 #         return Response({'success':True, 'detail':'Se ha realizado el envío del código de verificación'}, status=status.HTTP_200_OK)
     
-from django.utils import timezone  # ✅ Importación correcta
 
 class CrearCodigoVerificacion(generics.CreateAPIView):
     
@@ -1771,14 +1771,14 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
         verification_code = secrets.randbelow(10**6)
         verification_code_str = f'{verification_code:06}'
         
-        current_time = timezone.now()  # ✅ Ahora usa django.utils.timezone.now()
+        current_time = timezone.now() 
 
         doble_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=doble_verificacion_persona).first()
 
         if doble_verificacion:
-            segundos = (current_time - doble_verificacion.fecha_verificacion).total_seconds()
-            if segundos < 60:
-                raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
+            # segundos = (current_time - doble_verificacion.fecha_verificacion).total_seconds()
+            # if segundos < 60:
+            #     raise ValidationError('Debe esperar un minuto antes de solicitar otro código')
 
             # Actualizar código de verificación existente
             doble_verificacion.codigo_verificacion = verification_code_str
@@ -1813,7 +1813,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
                 'id_verificacion_2fa': doble_verificacion.id_verificacion_2fa,
                 'id_2fa_persona': doble_verificacion.id_2fa_persona.id_2fa_persona,
                 'codigo_verificacion': doble_verificacion.codigo_verificacion,
-                'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")  # ✅ Formato compatible con JSON
+                'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")
             }
         }, status=status.HTTP_201_CREATED)
 

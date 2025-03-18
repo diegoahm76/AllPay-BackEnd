@@ -14,6 +14,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 import pytz
 
 from seguridad.utils import Util
+from seguridad.views.personas_views import CustomPagination
 
 # @api_view(['GET'])
 # @permission_classes([IsAuthenticated])
@@ -187,15 +188,58 @@ from seguridad.utils import Util
 
 class ListApiViews(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
-    serializer_class=AuditoriasSerializers
+    serializer_class = AuditoriasSerializers
+    pagination_class = CustomPagination 
 
     def get(self, request):
-        auditorias = Auditorias.objects.all()
-        if auditorias:
-            serializer = self.serializer_class(auditorias, many=True)
-            return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
-        else:
-            return Response({'success':False, 'detail':'No se encontraron datos'}, status=status.HTTP_404_NOT_FOUND)
+        # Filtros iniciales
+        filter_conditions = {}
+
+        # Filtro por id_modulo
+        id_modulo = request.query_params.get('id_modulo', None)
+        if id_modulo:
+            filter_conditions['id_modulo'] = id_modulo
+
+        # Filtro por id_usuario
+        id_usuario = request.query_params.get('id_usuario', None)
+        if id_usuario:
+            filter_conditions['id_usuario'] = id_usuario
+
+        # Filtro por cod_permiso
+        cod_permiso = request.query_params.get('cod_permiso', None)
+        if cod_permiso:
+            filter_conditions['id_cod_permiso_accion'] = cod_permiso
+
+        # Filtro por rango de fechas en fecha_accion
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        if fecha_inicio and fecha_fin:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio, "%Y-%m-%d")
+                fecha_fin = datetime.strptime(fecha_fin, "%Y-%m-%d")
+                filter_conditions['fecha_accion__range'] = [fecha_inicio, fecha_fin]
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': 'Formato de fecha inválido. Usa el formato YYYY-MM-DD.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Filtrar auditorías con los parámetros obtenidos
+        auditorias = Auditorias.objects.filter(**filter_conditions)
+
+        # Aplicar paginación correctamente
+        page = self.paginate_queryset(auditorias)
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serializer = self.serializer_class(auditorias, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Se encontraron los siguientes datos',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
 
 
 

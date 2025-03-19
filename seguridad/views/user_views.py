@@ -1234,6 +1234,8 @@ class LoginApiView(generics.CreateAPIView):
                                     usuario_operador = user,
                                 )
 
+                                # Envío de notificación por correo
+                                Util.notificacion(user.persona, "Bloqueo de Usuario", "bloqueo-usuario-login.html", nombre_de_usuario=user.nombre_de_usuario)
 
                                 # raise PermissionDenied('Su usuario ha sido bloqueado')
                                 return Response({'success':False, 'detail':'Su usuario ha sido bloqueado'}, status=status.HTTP_403_FORBIDDEN)

@@ -952,7 +952,8 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
             'id_persona', 'tipo_documento', 'numero_documento', 
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 
             'segundo_apellido', 'email', 'telefono_celular', 
-            'direccion_residencia', 'representante_legal'
+            'direccion_residencia', 'representante_legal', 'coordenada_x',
+            'coordenada_y'
         ]
         extra_kwargs = {
             'id_persona': {'read_only': True},

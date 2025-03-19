@@ -2120,6 +2120,8 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         email = data.get("email")
         telefono_celular = data.get("telefono_celular")
         direccion_residencia = data.get("direccion_residencia")
+        coordenada_x = data.get("coordenada_x")
+        coordenada_y = data.get("coordenada_y")
 
         # Validar campos obligatorios
         required_fields = [tipo_documento, numero_documento, primer_nombre, primer_apellido, email, telefono_celular, direccion_residencia]
@@ -2146,7 +2148,9 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
             telefono_celular=telefono_celular,
             direccion_residencia=direccion_residencia,
             tipo_persona="N",  
-            id_persona_crea=persona_logueada  # Asigna la persona logueada o None
+            id_persona_crea=persona_logueada,
+            coordenada_x=coordenada_x, 
+            coordenada_y=coordenada_y 
         )
 
         # # Registrar auditoría

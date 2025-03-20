@@ -1690,19 +1690,40 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
     
     def post(self, request):
         data = request.data
-        usuario = request.user  #
-        data['id_persona'] = usuario.persona.id_persona
+        usuario = request.user  
+        persona = usuario.persona  
 
+        # Asignar id_persona al request
+        data['id_persona'] = persona.id_persona
+
+        #Verificar si el usuario ya tiene un registro con este 2FA
+        existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=data['id_2fa']).select_related('id_2fa').first()
+        if existente:
+            return Response({
+                "success": False,
+                "detail": f"El usuario ya tiene un método de autenticación registrado",
+                "id_2fa": existente.id_2fa.id_2fa,
+                "tipo_2fa": existente.id_2fa.tipo_2fa,
+                "descripcion": existente.id_2fa.descripcion
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener el segundo factor de autenticación
         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
         if not segundo_factor:
             raise ValidationError('El tipo de 2FA proporcionado no es válido')
 
-        # Validaciones según el tipo de 2FA
-        if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
-            raise ValidationError('Debe ingresar un correo electrónico')
-        
-        if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
-            raise ValidationError('Debe ingresar un número de teléfono celular')
+        # Validaciones según el tipo de 2FA**
+        if segundo_factor.tipo_2fa == 'VEMAIL':
+            if not data.get('email_verificacion'):
+                if not persona.email:
+                    raise ValidationError('La persona no tiene email registrado')
+                data['email_verificacion'] = persona.email
+
+        elif segundo_factor.tipo_2fa == 'VSMS':
+            if not data.get('tel_verificacion'):
+                if not persona.telefono_celular:
+                    raise ValidationError('La persona no tiene teléfono registrado')
+                data['tel_verificacion'] = persona.telefono_celular
 
         # Guardar el segundo factor de autenticación
         serializador = self.serializer_class(data=data)

@@ -296,7 +296,9 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'id_persona_crea',
             'id_cargo',
             'fecha_inicio_cargo_actual',
-            'fecha_a_finalizar_cargo_actual'
+            'fecha_a_finalizar_cargo_actual',
+            'coordenada_x',
+            'coordenada_y',
         ]
 
         validators = [
@@ -357,7 +359,9 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             "primer_nombre",
             "segundo_nombre",
             "primer_apellido",
-            "segundo_apellido"
+            "segundo_apellido",
+            "coordenada_x",
+            "coordenada_y",
         ]
 
         extra_kwargs = {
@@ -423,6 +427,8 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             "id_persona_crea",
             "cod_naturaleza_empresa",
             'proveedor',
+            'coordenada_x',
+            'coordenada_y'
             
         ]
         validators = [
@@ -475,6 +481,8 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'archivo_rut',
             'camaraComercio',
             'documentoRepresentante'
+            'coordenada_x',
+            'coordenada_y'
         ]
 
         extra_kwargs = {

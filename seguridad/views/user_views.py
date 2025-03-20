@@ -1097,11 +1097,11 @@ class ActivateUsers(generics.ListAPIView):
             raise ValidationError({'success':False, 'detail':'No se encontró el usuario para la persona ingresada'})
 
 
-class DeactivateUsers(generics.ListAPIView):
+class DeactivateUsers(generics.RetrieveUpdateAPIView):
     serializer_class = LoginSerializers
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, id_persona):
+    def patch(self, request, id_persona):
         usuario = User.objects.filter(persona__id_persona=id_persona).first()
 
         if usuario:

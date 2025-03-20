@@ -25,6 +25,7 @@ from seguridad.serializers.permisos_serializers import (
 )
 from rest_framework.generics import ListAPIView, RetrieveAPIView, RetrieveUpdateAPIView
 from rest_framework import generics
+from seguridad.serializers.roles_serializers import RolesSerializer
 from seguridad.utils import Util
 from datetime import datetime
 from django.template.loader import render_to_string
@@ -59,16 +60,48 @@ class ListarPermisos(generics.GenericAPIView):
 #----------------------------------------------------> Asignar un permiso de módulo a un rol
 class PermisosModuloRolViewSet(viewsets.ModelViewSet):
     queryset = PermisosModuloRol.objects.all()
+    queryset_rol=Roles.objects.all()
     serializer_class = PermisosModuloRolPostSerializer
+    serializer_class_rol=RolesSerializer
     permission_classes = [IsAuthenticated]
 
     def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data, many=isinstance(request.data,list))
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
+        data_rol = {
+            'nombre_rol': request.data['nombre_rol'],
+            'descripcion_rol': request.data['descripcion_rol']
+        }
+        serializer_rol = self.serializer_class_rol(data=data_rol)
+        serializer_rol.is_valid(raise_exception=True)
+        serializer_rol.save()
 
-        headers = self.get_success_headers(serializer.data)
-        return Response({'success':True, 'detail':'Se crearon los siguientes datos', 'data': serializer.data}, status=status.HTTP_201_CREATED, headers=headers)
+
+        data = []
+        for permiso_modulo in request.data['permisos_modulo']:
+            permiso_modulo_instance = PermisosModulo.objects.filter(id_permisos_modulo=permiso_modulo["id_permiso_modulo"]).first()
+            if permiso_modulo_instance:
+                permiso_modulo = PermisosModuloRol.objects.create(
+                    id_rol = serializer_rol.instance,
+                    id_permiso_modulo = permiso_modulo_instance
+                )
+                data.append(permiso_modulo)
+            else:
+                raise ValidationError('No existe uno de los permisos, verifique')
+
+        serializer = PermisosModuloRolSerializer(data, many=True)
+        return Response({'success':True, 'detail':'Se crearon los siguientes datos', 'data': serializer.data}, status=status.HTTP_201_CREATED)
+
+class RegisterRol(generics.CreateAPIView):
+    serializer_class=RolesSerializer
+    permission_classes = [IsAuthenticated]
+    queryset=Roles.objects.all()
+
+    def post(self, request):
+        data = request.data
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({'success':True, 'detail':'Se creo el tipo de documento correctamente', 'data':serializer.data}, status=status.HTTP_201_CREATED)
+
 
 class UpdatePermisoModulo(RetrieveUpdateAPIView):
     serializer_class = PermisosModuloPostSerializer

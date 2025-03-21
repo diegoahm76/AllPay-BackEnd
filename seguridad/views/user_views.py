@@ -1087,10 +1087,19 @@ class ActivateUsers(generics.ListAPIView):
 
     def post(self, request, id_persona):
         usuario = User.objects.filter(persona__id_persona = id_persona).first()
+        justificacion_activacion = request.data.get('justificacion_activacion', 'Activación de usuario')
 
         if usuario:
             usuario.is_active = True
             usuario.save()
+
+            HistoricoActivacion.objects.create(
+                id_usuario_afectado = usuario,
+                cod_operacion = OperacionesSobreUsuario.objects.get(cod_operacion='A'),
+                fecha_operacion = datetime.now(),
+                justificacion = justificacion_activacion,
+                usuario_operador = request.user,
+            )
 
             return Response({'success':True, 'detail':'Se activo el usuario'}, status=status.HTTP_200_OK)
         else:
@@ -1103,6 +1112,7 @@ class DeactivateUsers(generics.RetrieveUpdateAPIView):
 
     def patch(self, request, id_persona):
         usuario = User.objects.filter(persona__id_persona=id_persona).first()
+        justificacion_activacion = request.data.get('justificacion_activacion', 'Activación de usuario')
 
         if usuario:
             # Validación si el usuario ya está desactivado
@@ -1115,6 +1125,13 @@ class DeactivateUsers(generics.RetrieveUpdateAPIView):
             # Desactivar el usuario
             usuario.is_active = False
             usuario.save()
+            HistoricoActivacion.objects.create(
+                id_usuario_afectado = usuario,
+                cod_operacion = OperacionesSobreUsuario.objects.get(cod_operacion='I'),
+                fecha_operacion = datetime.now(),
+                justificacion = justificacion_activacion,
+                usuario_operador = request.user,
+            )
 
             return Response({
                 'success': True,

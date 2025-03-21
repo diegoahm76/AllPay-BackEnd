@@ -3,6 +3,7 @@ from wsgiref.validate import validator
 from rest_framework import serializers
 from rest_framework.validators import  UniqueTogetherValidator
 from seguridad.models.seguridad_models import (
+    HistoricoActivacion,
     User
 )
 from seguridad.models.transversal_models import (
@@ -798,16 +799,23 @@ class UsuarioAdminSerializer(serializers.ModelSerializer):
 
 class PersonasFilterAdminUserSerializer(PersonasFilterSerializer):
     usuarios = serializers.SerializerMethodField()
+    justificacion_cambio = serializers.SerializerMethodField()
 
     def get_usuarios(self, obj):
         usuarios = User.objects.filter(persona=obj.id_persona)
         usuarios_serializer = UsuarioAdminSerializer(usuarios, many=True)
         usuarios_data = usuarios_serializer.data if usuarios_serializer else []
         return usuarios_data
+    
+    def get_justificacion_cambio(self, obj):
+        usuario = User.objects.filter(persona=obj.id_persona).first()
+        cod_operacion = 'A' if usuario.is_active else 'I'
+        justificacion = HistoricoActivacion.objects.filter(id_usuario_afectado=usuario, cod_operacion = cod_operacion).last()
+        return justificacion.justificacion if justificacion else None
 
     class Meta:
         model = Personas
-        fields = PersonasFilterSerializer.Meta.fields + ['usuarios']
+        fields = PersonasFilterSerializer.Meta.fields + ['usuarios', 'justificacion_cambio']
 
 
 class UpdatePersonasNaturalesSerializer(serializers.ModelSerializer):

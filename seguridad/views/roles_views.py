@@ -20,6 +20,7 @@ from django.db.models import Count, Prefetch
 from django.db import transaction
 from django.utils.timezone import now
 import copy    
+from rest_framework.permissions import BasePermission ,IsAdminUser
 
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 
@@ -527,7 +528,8 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
         IsAuthenticated,
         PermisoEliminarAdministracionUsuarios,
         PermisoActualizarAdministracionUsuarios,
-        PermisoConsultarAdministracionUsuarios
+        PermisoConsultarAdministracionUsuarios,
+        
     ]
 
     def patch(self, request, id_persona):

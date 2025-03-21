@@ -1649,6 +1649,25 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         archivo_rut = None
 
+        # Validaciones de coordenadas X y Y
+        coordenada_x = data.get('coordenada_x')
+        coordenada_y = data.get('coordenada_y')
+
+        if coordenada_x is not None and coordenada_y is not None:
+            try:
+                coordenada_x = float(coordenada_x)
+                coordenada_y = float(coordenada_y)
+            except ValueError:
+                raise ValidationError('Las coordenadas deben ser números válidos')
+
+            if coordenada_x < -180 or coordenada_x > 180:
+                raise ValidationError('La coordenada X debe estar entre -180 y 180')
+            if coordenada_y < -90 or coordenada_y > 90:
+                raise ValidationError('La coordenada Y debe estar entre -90 y 90')
+
+            # Asignar las coordenadas al objeto `data`
+            data['coordenada_x'] = coordenada_x
+            data['coordenada_y'] = coordenada_y
 
         if request.FILES.get('archivo_rut'):
             # data['archivo_rut'] = request.FILES.get('archivo_rut')
@@ -1832,6 +1851,41 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             if fecha_nacimiento >= datetime.now().date():
                 raise ValidationError('La fecha de nacimiento es incorrecta')
+            
+            # Validaciones de Municipio y País
+            if not data.get('municipio_residencia'):
+                raise ValidationError("El campo municipio_residencia es requerido")
+            if not Municipio.objects.filter(cod_municipio=data['municipio_residencia']).exists():
+                raise ValidationError("El municipio de residencia no es válido")
+
+            if not data.get('pais_nacimiento'):
+                raise ValidationError("El campo pais_nacimiento es requerido")
+            if not Paises.objects.filter(cod_pais=data['pais_nacimiento']).exists():
+                raise ValidationError("El país de nacimiento no es válido")
+
+            if data.get('cod_municipio_notificacion_nal'):
+                if not Municipio.objects.filter(cod_municipio=data['cod_municipio_notificacion_nal']).exists():
+                    raise ValidationError("El municipio de notificación no es válido")
+
+            # Validaciones de coordenadas X y Y
+            coordenada_x = data.get('coordenada_x')
+            coordenada_y = data.get('coordenada_y')
+
+            if coordenada_x is not None and coordenada_y is not None:
+                try:
+                    coordenada_x = float(coordenada_x)
+                    coordenada_y = float(coordenada_y)
+                except ValueError:
+                    raise ValidationError('Las coordenadas deben ser números válidos')
+
+                if coordenada_x < -180 or coordenada_x > 180:
+                    raise ValidationError('La coordenada X debe estar entre -180 y 180')
+                if coordenada_y < -90 or coordenada_y > 90:
+                    raise ValidationError('La coordenada Y debe estar entre -90 y 90')
+
+                # Asignar las coordenadas al objeto `data`
+                data['coordenada_x'] = coordenada_x
+                data['coordenada_y'] = coordenada_y
                         
             # Manejo de archivos
             archivo_rut = None
@@ -2136,6 +2190,21 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         if Personas.objects.filter(email=email).exists():
             return Response({'success': False, 'detail': 'El correo electrónico ya está registrado.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar coordenadas X y Y (debe ser un número válido y dentro de los límites)
+        try:
+            if coordenada_x is not None:
+                coordenada_x = float(coordenada_x)
+            if coordenada_y is not None:
+                coordenada_y = float(coordenada_y)
+        except ValueError:
+            return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not (-180 <= coordenada_x <= 180):
+            return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not (-90 <= coordenada_y <= 90):
+            return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+
         # Crear representante legal con id_persona_crea = persona logueada (o None si no hay persona asociada)
         representante = Personas.objects.create(
             tipo_documento_id=tipo_documento,
@@ -2147,13 +2216,13 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
             email=email,
             telefono_celular=telefono_celular,
             direccion_residencia=direccion_residencia,
-            tipo_persona="N",  
-            id_persona_crea=persona_logueada,
+            tipo_persona="N", 
+            id_persona_crea=persona_logueada,  
             coordenada_x=coordenada_x, 
-            coordenada_y=coordenada_y 
+            coordenada_y=coordenada_y
         )
 
-        # # Registrar auditoría
+        # Registrar auditoría (opcional, puedes descomentar esta parte si lo necesitas)
         # descripcion = {
         #     "Mensaje": "Se registró un nuevo representante legal",
         #     "Documento": numero_documento,
@@ -2168,13 +2237,13 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         #     "descripcion": descripcion,
         # })
 
+        # Devuelve el representante legal creado con la serialización
         return Response({
             "success": True,
             "detail": "Representante legal creado correctamente.",
             "data": RepresentanteLegalSerializer(representante).data
         }, status=status.HTTP_201_CREATED)
 
-    
 
 
     

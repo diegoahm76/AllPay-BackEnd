@@ -1,8 +1,9 @@
+from datetime import datetime
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
-from seguridad.models.seguridad_models import Auditorias, Modulos, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
+from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
@@ -556,10 +557,9 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
 
         # Obtener los datos a actualizar
         is_active = request.data.get("is_active")
-        is_blocked = request.data.get("is_blocked")
 
         # Validaciones
-        if is_active is None and is_blocked is None:
+        if is_active is None:
             return Response({
                 'success': False,
                 'detail': "Debe proporcionar al menos 'is_active' o 'is_blocked' para actualizar."
@@ -574,15 +574,26 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
             nuevo["is_active"] = is_active
             anterior["is_active"] = usuario.is_active
             usuario.is_active = is_active
+            cod_operacion = 'A' if is_active else 'I'
+
+            justificacion_activacion = request.data.get('justificacion_activacion', 'Activación de usuario')
+            if not justificacion_activacion:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe proporcionar una justificación para la activación o desactivación del usuario.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            HistoricoActivacion.objects.create(
+                id_usuario_afectado = usuario,
+                cod_operacion = cod_operacion,
+                fecha_operacion = datetime.now(),
+                justificacion = justificacion_activacion,
+                usuario_operador = request.user,
+            )
+
             cambios_realizados.append(f"is_active: {usuario_previous.is_active} → {is_active}")
             campos_a_actualizar.append("is_active")
         
-        if is_blocked is not None and usuario.is_blocked != is_blocked:
-            nuevo["is_blocked"] = is_blocked
-            anterior["is_blocked"] = usuario.is_blocked
-            usuario.is_blocked = is_blocked
-            cambios_realizados.append(f"is_blocked: {usuario_previous.is_blocked} → {is_blocked}")
-            campos_a_actualizar.append("is_blocked")
 
         # Si no hubo cambios, no guardar ni auditar
         if not cambios_realizados:

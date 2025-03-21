@@ -62,6 +62,7 @@ from seguridad.serializers.transversal_serializers import (
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
+    PersonasFilterRepresentanteSerializer,
     RepresentanteLegalSerializer,
     TipoDocumentoSerializer,
     TipoDocumentoPostSerializer,
@@ -266,7 +267,7 @@ class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
 # Views for Personas
 
 class GetPersonasByTipoDocumentoAndNumeroDocumento(generics.GenericAPIView):
-    serializer_class = PersonasFilterSerializer
+    serializer_class = PersonasFilterRepresentanteSerializer
     queryset = Personas.objects.all()
 
     def get(self, request, tipodocumento, numerodocumento):

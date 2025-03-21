@@ -264,6 +264,12 @@ class PersonaJuridicaSerializer(serializers.ModelSerializer):
 
 #CREACION DE PERSONA NATURAL
 class PersonaNaturalPostSerializer(serializers.ModelSerializer):
+
+    nombre_pais_nacimiento = serializers.SerializerMethodField()
+    nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
+    nombre_municipio_residencia = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+
     class Meta:
         model = Personas
         fields = [
@@ -281,19 +287,22 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'telefono_empresa_2',
             'sexo',
             'pais_nacimiento',
+            'nombre_pais_nacimiento',
+            'cod_municipio_notificacion_nal',
+            'nombre_municipio_notificacion_nal',
+            'municipio_residencia',
+            'nombre_municipio_residencia',
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
             'email_empresarial',
             'telefono_fijo_residencial',
-            'municipio_residencia',
             'direccion_residencia',
             'direccion_laboral',
             'direccion_notificaciones',
             'direccion_notificacion_referencia',
-            'cod_municipio_laboral_nal',
-            'cod_municipio_notificacion_nal',
             'acepta_notificacion_sms',
             'acepta_notificacion_email',
             'acepta_tratamiento_datos',
-            'cod_municipio_expedicion_id',
             'id_persona_crea',
             'id_cargo',
             'fecha_inicio_cargo_actual',
@@ -329,9 +338,26 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'acepta_notificacion_email': {'required': True,'allow_null':False},
             'acepta_tratamiento_datos': {'required': True,'allow_null':False},
         }
+    def get_nombre_pais_nacimiento(self, obj):
+        return obj.pais_nacimiento.nombre if obj.pais_nacimiento else None
+
+    def get_nombre_municipio_notificacion_nal(self, obj):
+        return obj.cod_municipio_notificacion_nal.nombre if obj.cod_municipio_notificacion_nal else None
+
+    def get_nombre_municipio_residencia(self, obj):
+        return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
 
 #ACTUALIZACION PERSONA NATURAL
 class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
+
+    nombre_pais_nacimiento = serializers.SerializerMethodField()
+    nombre_municipio_residencia = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+    nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
+
     class Meta:
         model = Personas
         fields = [
@@ -342,10 +368,11 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'direccion_residencia',
             'direccion_notificacion_referencia',
             'municipio_residencia',
+            'nombre_municipio_residencia',
             'direccion_laboral',
-            'cod_municipio_laboral_nal',
             'direccion_notificaciones',
             'cod_municipio_notificacion_nal',
+            'nombre_municipio_notificacion_nal',
             'email',
             'email_empresarial',
             'telefono_fijo_residencial',
@@ -353,16 +380,18 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'telefono_empresa_2',
             'fecha_nacimiento',
             'pais_nacimiento',
+            'nombre_pais_nacimiento',
             'sexo',
-            "cod_municipio_expedicion_id",
-            "fecha_ultim_actualiz_diferente_crea",
-            "id_persona_ultim_actualiz_diferente_crea",
-            "primer_nombre",
-            "segundo_nombre",
-            "primer_apellido",
-            "segundo_apellido",
-            "coordenada_x",
-            "coordenada_y",
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
+            'fecha_ultim_actualiz_diferente_crea',
+            'id_persona_ultim_actualiz_diferente_crea',
+            'primer_nombre',
+            'segundo_nombre',
+            'primer_apellido',
+            'segundo_apellido',
+            'coordenada_x',
+            'coordenada_y',
         ]
 
         extra_kwargs = {
@@ -383,6 +412,20 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
             'direccion_residencia': {'required': True,'allow_null':False, 'allow_blank':False},
             }
+    # Métodos para mostrar los nombres legibles
+    def get_nombre_pais_nacimiento(self, obj):
+        return obj.pais_nacimiento.nombre if obj.pais_nacimiento else None
+
+    def get_nombre_municipio_residencia(self, obj):
+        return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+
+    def get_nombre_municipio_notificacion_nal(self, obj):
+        return obj.cod_municipio_notificacion_nal.nombre if obj.cod_municipio_notificacion_nal else None
+    
+    
 
 class PersonaNaturalUpdateAdminSerializer(PersonaNaturalUpdateSerializer):
 
@@ -403,6 +446,13 @@ class PersonaNaturalPostAdminSerializer(PersonaNaturalPostSerializer):
 
 #CREACION DE PERSONA JURIDICA
 class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
+
+    nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+    nombre_municipio_laboral = serializers.SerializerMethodField()
+    nombre_pais_nacionalidad_empresa = serializers.SerializerMethodField()
+    nombre_naturaleza_empresa = serializers.CharField(source='get_cod_naturaleza_empresa_display', read_only=True)
+
     class Meta:
         model = Personas
         fields = [
@@ -417,7 +467,13 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'direccion_notificaciones',
             'direccion_notificacion_referencia',
             'cod_municipio_notificacion_nal',
+            'nombre_municipio_notificacion_nal',
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
+            'cod_municipio_laboral_nal',
+            'nombre_municipio_laboral',
             'cod_pais_nacionalidad_empresa',
+            'nombre_pais_nacionalidad_empresa',
             'telefono_celular_empresa',
             'telefono_empresa_2',
             'telefono_empresa',
@@ -427,6 +483,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'fecha_inicio_cargo_rep_legal',
             "id_persona_crea",
             "cod_naturaleza_empresa",
+            'nombre_naturaleza_empresa',
             'proveedor',
             'coordenada_x',
             'coordenada_y'
@@ -457,31 +514,67 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'proveedor': {'required':True,'allow_null': True},
         }
 
+    def get_nombre_municipio_notificacion_nal(self, obj):
+        if obj.cod_municipio_notificacion_nal:
+            return obj.cod_municipio_notificacion_nal.nombre
+        return None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id:
+            return obj.cod_municipio_expedicion_id.nombre
+        return None
+
+    def get_nombre_municipio_laboral(self, obj):
+        if obj.cod_municipio_laboral_nal:
+            return obj.cod_municipio_laboral_nal.nombre
+        return None
+
+    def get_nombre_pais_nacionalidad_empresa(self, obj):
+        if obj.cod_pais_nacionalidad_empresa:
+            return obj.cod_pais_nacionalidad_empresa.nombre
+        return None
+
 #ACTUALIZACION DE PERSONA JURIDICA
 class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
+
+    nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+    nombre_municipio_laboral = serializers.SerializerMethodField()
+    nombre_pais_nacionalidad_empresa = serializers.SerializerMethodField()
+    nombre_naturaleza_empresa = serializers.CharField(source='get_cod_naturaleza_empresa_display', read_only=True)
+
     class Meta:
         model = Personas
         fields = [
+            'tipo_persona',
+            'tipo_documento',
+            'numero_documento',
+            'digito_verificacion',
+            'nombre_comercial',
+            'razon_social',
+            'email',
+            'email_empresarial',
             'direccion_notificaciones',
             'direccion_notificacion_referencia',
             'cod_municipio_notificacion_nal',
-            'email',
-            'nombre_comercial',
-            'razon_social',
-            'email_empresarial',
-            'telefono_empresa',
+            'nombre_municipio_notificacion_nal',
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
+            'cod_municipio_laboral_nal',
+            'nombre_municipio_laboral',
+            'cod_pais_nacionalidad_empresa',
+            'nombre_pais_nacionalidad_empresa',
             'telefono_celular_empresa',
             'telefono_empresa_2',
-            'cod_pais_nacionalidad_empresa',
-            "representante_legal",
-            "fecha_inicio_cargo_rep_legal",
-            "fecha_ultim_actualiz_diferente_crea",
-            "id_persona_ultim_actualiz_diferente_crea",
-            "fecha_cambio_representante_legal",
+            'telefono_empresa',
+            'representante_legal',
+            'acepta_notificacion_sms',
+            'acepta_notificacion_email',
+            'fecha_inicio_cargo_rep_legal',
+            "id_persona_crea",
+            "cod_naturaleza_empresa",
+            'nombre_naturaleza_empresa',
             'proveedor',
-            'archivo_rut',
-            'camaraComercio',
-            'documentoRepresentante'
             'coordenada_x',
             'coordenada_y'
         ]
@@ -503,6 +596,26 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'camaraComercio': {'required':False,'allow_null':True},
             'documentoRepresentante': {'required':False,'allow_null':True},
         }
+    # Métodos para mostrar nombres legibles
+    def get_nombre_municipio_notificacion_nal(self, obj):
+        if obj.cod_municipio_notificacion_nal:
+            return obj.cod_municipio_notificacion_nal.nombre
+        return None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id:
+            return obj.cod_municipio_expedicion_id.nombre
+        return None
+
+    def get_nombre_municipio_laboral(self, obj):
+        if obj.cod_municipio_laboral_nal:
+            return obj.cod_municipio_laboral_nal.nombre
+        return None
+
+    def get_nombre_pais_nacionalidad_empresa(self, obj):
+        if obj.cod_pais_nacionalidad_empresa:
+            return obj.cod_pais_nacionalidad_empresa.nombre
+        return None
 
 
 class GetPersonaJuridicaByRepresentanteLegalSerializer(serializers.ModelSerializer):

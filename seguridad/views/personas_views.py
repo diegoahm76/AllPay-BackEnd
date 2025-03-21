@@ -28,6 +28,7 @@ from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.http import Http404
 from django.db.models.fields.files import FieldFile
 from datetime import datetime
+from django.core.exceptions import ObjectDoesNotExist
 
 #from dateutil.parser import parse
 # from seguridad.permissions.permissions_transversal import (
@@ -441,8 +442,6 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
-
-
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
@@ -498,12 +497,31 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             "documentoRepresentante": request.build_absolute_uri(persona_actualizada.documentoRepresentante.url) if persona_actualizada.documentoRepresentante else None,
             "image_profile": request.build_absolute_uri(usuario.image_profile.url) if usuario.image_profile else None
         }
+        #Agregar código + nombre si se actualizaron esos campos
+        if data.get("pais_nacimiento") and persona_actualizada.pais_nacimiento:
+            respuesta_data["pais_nacimiento"] = persona_actualizada.pais_nacimiento.cod_pais
+            respuesta_data["pais_nacimiento_nombre"] = persona_actualizada.pais_nacimiento.nombre
+
+        if data.get("municipio_residencia") and persona_actualizada.municipio_residencia:
+            respuesta_data["municipio_residencia"] = persona_actualizada.municipio_residencia.cod_municipio
+            respuesta_data["municipio_residencia_nombre"] = persona_actualizada.municipio_residencia.nombre
+
+        if data.get("cod_municipio_notificacion_nal") and persona_actualizada.cod_municipio_notificacion_nal:
+            respuesta_data["cod_municipio_notificacion_nal"] = persona_actualizada.cod_municipio_notificacion_nal.cod_municipio
+            respuesta_data["cod_municipio_notificacion_nombre"] = persona_actualizada.cod_municipio_notificacion_nal.nombre
+
+        if data.get("cod_municipio_expedicion_id") and persona_actualizada.cod_municipio_expedicion_id:
+            respuesta_data["cod_municipio_expedicion_id"] = persona_actualizada.cod_municipio_expedicion_id.cod_municipio
+            respuesta_data["municipio_expedicion_nombre"] = persona_actualizada.cod_municipio_expedicion_id.nombre
 
         return Response({
             'success': True,
             'detail': 'Persona actualizada correctamente',
             'data': respuesta_data
         }, status=status.HTTP_200_OK)
+
+    
+        
 
 
 # class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
@@ -719,6 +737,17 @@ class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
                         nuevo[clave] = getattr(persona_actualizada, clave).url if getattr(persona_actualizada, clave) else None
                 else:
                     nuevo[clave] = valor
+
+                # ✅ Mostrar display solo si fue actualizado
+                if clave == "pais_nacimiento" and persona_actualizada.pais_nacimiento:
+                    nuevo["nombre_pais_nacimiento"] = persona_actualizada.pais_nacimiento.nombre
+                elif clave == "municipio_residencia" and persona_actualizada.municipio_residencia:
+                    nuevo["nombre_municipio_residencia"] = persona_actualizada.municipio_residencia.nombre
+                elif clave == "cod_municipio_notificacion_nal" and persona_actualizada.cod_municipio_notificacion_nal:
+                    nuevo["nombre_municipio_notificacion_nal"] = persona_actualizada.cod_municipio_notificacion_nal.nombre
+                elif clave == "cod_municipio_expedicion_id" and persona_actualizada.cod_municipio_expedicion_id:
+                    nuevo["nombre_municipio_expedicion"] = persona_actualizada.cod_municipio_expedicion_id.nombre
+
                 anterior[clave] = info
 
         #  Agregar imagen si fue actualizada
@@ -1048,6 +1077,61 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
 
+            # Validación de coordenadas
+            coordenada_x = persona.get('coordenada_x')
+            coordenada_y = persona.get('coordenada_y')
+
+            if coordenada_x is not None and coordenada_y is not None:
+                try:
+                    coordenada_x = float(coordenada_x)
+                    coordenada_y = float(coordenada_y)
+                except ValueError:
+                    raise ValidationError('Las coordenadas deben ser números válidos')
+
+                if coordenada_x < -180 or coordenada_x > 180:
+                    raise ValidationError('La coordenada X debe estar entre -180 y 180')
+                if coordenada_y < -90 or coordenada_y > 90:
+                    raise ValidationError('La coordenada Y debe estar entre -90 y 90')
+
+                persona['coordenada_x'] = coordenada_x
+                persona['coordenada_y'] = coordenada_y
+
+            # Validación: cod_municipio_expedicion_id
+            cod_municipio_expedicion_id = persona.get('cod_municipio_expedicion_id')
+            if not cod_municipio_expedicion_id:
+                raise ValidationError('El campo "Municipio de expedición" es obligatorio')
+            try:
+                Municipio.objects.get(pk=cod_municipio_expedicion_id)
+            except ObjectDoesNotExist:
+                raise ValidationError('El municipio de expedición no es válido')
+
+            # Validación: cod_municipio_laboral_nal
+            cod_municipio_laboral_nal = persona.get('cod_municipio_laboral_nal')
+            if not cod_municipio_laboral_nal:
+                raise ValidationError('El campo "Municipio laboral" es obligatorio')
+            try:
+                Municipio.objects.get(pk=cod_municipio_laboral_nal)
+            except ObjectDoesNotExist:
+                raise ValidationError('El municipio laboral no es válido')
+
+            # Validación: cod_municipio_notificacion_nal
+            cod_municipio_notificacion_nal = persona.get('cod_municipio_notificacion_nal')
+            if not cod_municipio_notificacion_nal:
+                raise ValidationError('El campo "Municipio de notificación" es obligatorio')
+            try:
+                Municipio.objects.get(pk=cod_municipio_notificacion_nal)
+            except ObjectDoesNotExist:
+                raise ValidationError('El municipio de notificación no es válido')
+
+            # Validación: cod_pais_nacionalidad_empresa
+            cod_pais_nacionalidad_empresa = persona.get('cod_pais_nacionalidad_empresa')
+            if not cod_pais_nacionalidad_empresa:
+                raise ValidationError('El campo "País de nacionalidad de la empresa" es obligatorio')
+            try:
+                Paises.objects.get(pk=cod_pais_nacionalidad_empresa)
+            except ObjectDoesNotExist:
+                raise ValidationError('El país de nacionalidad no es válido')
+
             # Manejo de archivos
             archivo_rut = None
             camaraComercio = None
@@ -1173,6 +1257,47 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             persona = request.data
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
+
+            # Validaciones de coordenadas
+            coordenada_x = persona.get('coordenada_x')
+            coordenada_y = persona.get('coordenada_y')
+
+            if coordenada_x is not None and coordenada_y is not None:
+                try:
+                    coordenada_x = float(coordenada_x)
+                    coordenada_y = float(coordenada_y)
+                except ValueError:
+                    raise ValidationError('Las coordenadas deben ser números válidos')
+
+                if coordenada_x < -180 or coordenada_x > 180:
+                    raise ValidationError('La coordenada X debe estar entre -180 y 180')
+                if coordenada_y < -90 or coordenada_y > 90:
+                    raise ValidationError('La coordenada Y debe estar entre -90 y 90')
+
+                persona['coordenada_x'] = coordenada_x
+                persona['coordenada_y'] = coordenada_y
+
+            # Validaciones de Municipio y País
+            if not persona.get('municipio_residencia'):
+                raise ValidationError("El campo 'municipio_residencia' es requerido")
+            if not Municipio.objects.filter(cod_municipio=persona['municipio_residencia']).exists():
+                raise ValidationError("El municipio de residencia no es válido")
+
+            if not persona.get('cod_municipio_expedicion_id'):
+                raise ValidationError("El campo 'cod_municipio_expedicion_id' es requerido")
+            if not Municipio.objects.filter(cod_municipio=persona['cod_municipio_expedicion_id']).exists():
+                raise ValidationError("El municipio de expedición no es válido")
+
+            if not persona.get('cod_municipio_notificacion_nal'):
+                raise ValidationError("El campo 'cod_municipio_notificacion_nal' es requerido")
+            if not Municipio.objects.filter(cod_municipio=persona['cod_municipio_notificacion_nal']).exists():
+                raise ValidationError("El municipio de notificación no es válido")
+
+            if not persona.get('pais_nacimiento'):
+                raise ValidationError("El campo 'pais_nacimiento' es requerido")
+            if not Paises.objects.filter(cod_pais=persona['pais_nacimiento']).exists():
+                raise ValidationError("El país de nacimiento no es válido")
+
 
             # Manejo de archivos
             archivo_rut = None
@@ -1669,6 +1794,42 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             data['coordenada_x'] = coordenada_x
             data['coordenada_y'] = coordenada_y
 
+        # Validar cod_municipio_expedicion_id
+        cod_municipio_expedicion_id = data.get('cod_municipio_expedicion_id')
+        if not cod_municipio_expedicion_id:
+            raise ValidationError('El campo "Municipio de expedición" es obligatorio')
+        try:
+            Municipio.objects.get(pk=cod_municipio_expedicion_id)
+        except ObjectDoesNotExist:
+            raise ValidationError('El municipio de expedición no es válido')
+
+        # Validar cod_municipio_laboral_nal
+        cod_municipio_laboral_nal = data.get('cod_municipio_laboral_nal')
+        if not cod_municipio_laboral_nal:
+            raise ValidationError('El campo "Municipio laboral" es obligatorio')
+        try:
+            Municipio.objects.get(pk=cod_municipio_laboral_nal)
+        except ObjectDoesNotExist:
+            raise ValidationError('El municipio laboral no es válido')
+
+        # Validar cod_municipio_notificacion_nal
+        cod_municipio_notificacion_nal = data.get('cod_municipio_notificacion_nal')
+        if not cod_municipio_notificacion_nal:
+            raise ValidationError('El campo "Municipio de notificación" es obligatorio')
+        try:
+            Municipio.objects.get(pk=cod_municipio_notificacion_nal)
+        except ObjectDoesNotExist:
+            raise ValidationError('El municipio de notificación no es válido')
+
+        # Validar cod_pais_nacionalidad_empresa
+        cod_pais_nacionalidad_empresa = data.get('cod_pais_nacionalidad_empresa')
+        if not cod_pais_nacionalidad_empresa:
+            raise ValidationError('El campo "País de nacionalidad de la empresa" es obligatorio')
+        try:
+            Paises.objects.get(pk=cod_pais_nacionalidad_empresa)
+        except ObjectDoesNotExist:
+            raise ValidationError('El país de nacionalidad no es válido')
+
         if request.FILES.get('archivo_rut'):
             # data['archivo_rut'] = request.FILES.get('archivo_rut')
             archivo_rut = request.FILES.get('archivo_rut')
@@ -1823,8 +1984,15 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         template = "email-register-persona-juridica.html"
         Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
 
+        # SERIALIZAR RESPUESTA DE LA PERSONA CREADA
+        persona_response_data = self.serializer_class(serializador).data
 
-        return Response({'success':True, 'detail':'Se creo la persona jurídica y el usuario correctamente'},status=status.HTTP_200_OK)
+        return Response({
+            'success': True,
+            'detail': 'Se creó la persona jurídica y el usuario correctamente',
+            'persona': persona_response_data
+        }, status=status.HTTP_200_OK)
+
 
 
 
@@ -1854,18 +2022,24 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             
             # Validaciones de Municipio y País
             if not data.get('municipio_residencia'):
-                raise ValidationError("El campo municipio_residencia es requerido")
+                raise ValidationError("El campo 'municipio_residencia' es requerido")
             if not Municipio.objects.filter(cod_municipio=data['municipio_residencia']).exists():
                 raise ValidationError("El municipio de residencia no es válido")
 
             if not data.get('pais_nacimiento'):
-                raise ValidationError("El campo pais_nacimiento es requerido")
+                raise ValidationError("El campo 'pais_nacimiento' es requerido")
             if not Paises.objects.filter(cod_pais=data['pais_nacimiento']).exists():
                 raise ValidationError("El país de nacimiento no es válido")
 
-            if data.get('cod_municipio_notificacion_nal'):
-                if not Municipio.objects.filter(cod_municipio=data['cod_municipio_notificacion_nal']).exists():
-                    raise ValidationError("El municipio de notificación no es válido")
+            if not data.get('cod_municipio_notificacion_nal'):
+                raise ValidationError("El campo 'cod_municipio_notificacion_nal' es requerido")
+            if not Municipio.objects.filter(cod_municipio=data['cod_municipio_notificacion_nal']).exists():
+                raise ValidationError("El municipio de notificación no es válido")
+
+            if not data.get('cod_municipio_expedicion_id'):
+                raise ValidationError("El campo 'cod_municipio_expedicion_id' es requerido")
+            if not Municipio.objects.filter(cod_municipio=data['cod_municipio_expedicion_id']).exists():
+                raise ValidationError("El municipio de expedición no es válido")
 
             # Validaciones de coordenadas X y Y
             coordenada_x = data.get('coordenada_x')

@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta,date
 import secrets
+import boto3
+from django.conf import settings
 import requests
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 from django.core.mail import EmailMultiAlternatives
@@ -316,6 +318,25 @@ class Util:
                 if value != valor_previous:
                     return True
         return False
+    
+    @staticmethod
+    def obtener_archivos(url):
+        s3_client = boto3.client(
+            's3',
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            region_name=settings.AWS_S3_REGION_NAME
+        )
+        
+        presigned_url = s3_client.generate_presigned_url(
+            'get_object',
+            Params={
+                'Bucket': settings.AWS_STORAGE_BUCKET_NAME,
+                'Key': url
+            },
+            ExpiresIn=3600
+        )
+        return presigned_url
 
 def convertir_valores_a_string(data):
     if isinstance(data, dict):
@@ -440,3 +461,4 @@ def historico_representante_validacion(request, model):
                     return True
         else:
             return False
+        

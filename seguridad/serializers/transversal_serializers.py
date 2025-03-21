@@ -2,6 +2,7 @@ from unittest.util import _MAX_LENGTH
 from wsgiref.validate import validator
 from rest_framework import serializers
 from rest_framework.validators import  UniqueTogetherValidator
+from seguridad.utils import Util
 from seguridad.models.seguridad_models import (
     HistoricoActivacion,
     User
@@ -742,23 +743,23 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
 
     # Obtener URLs de archivos
     def get_archivo_rut(self, obj):
-        return self._get_file_url(obj.archivo_rut)
+        return Util.obtener_archivos(obj.archivo_rut.name)
 
     def get_camaraComercio(self, obj):
-        return self._get_file_url(obj.camaraComercio)
+        return Util.obtener_archivos(obj.camaraComercio.name)
 
     def get_documentoRepresentante(self, obj):
-        return self._get_file_url(obj.documentoRepresentante)
+        return Util.obtener_archivos(obj.documentoRepresentante.name)
 
     def get_image_profile(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
-        return self._get_file_url(usuario.image_profile) if usuario else None
+        return Util.obtener_archivos(usuario.image_profile.name) if usuario else None
 
-    def _get_file_url(self, file_field):
-        request = self.context.get('request')
-        if file_field and hasattr(file_field, 'url'):
-            return request.build_absolute_uri(file_field.url) if request else file_field.url
-        return None
+    # def _get_file_url(self, file_field):
+    #     request = self.context.get('request')
+    #     if file_field and hasattr(file_field, 'url'):
+    #         return request.build_absolute_uri(file_field.url) if request else file_field.url
+    #     return None
 
     class Meta:
         model = Personas

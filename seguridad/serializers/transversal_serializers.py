@@ -101,6 +101,7 @@ class PersonasBasicSerializer(serializers.ModelSerializer):
 
 
 class PersonasSerializer(serializers.ModelSerializer):
+    representante_legal_data = serializers.SerializerMethodField()
     tiene_usuario = serializers.SerializerMethodField()
     primer_nombre = serializers.SerializerMethodField()
     segundo_nombre = serializers.SerializerMethodField()
@@ -112,6 +113,7 @@ class PersonasSerializer(serializers.ModelSerializer):
     cod_departamento_laboral = serializers.SerializerMethodField()
 
     # 🔹 Agregamos métodos para obtener los nombres
+
     nombre_pais = serializers.SerializerMethodField()
     nombre_departamento_residencia = serializers.SerializerMethodField()
     nombre_municipio_residencia = serializers.SerializerMethodField()
@@ -122,9 +124,18 @@ class PersonasSerializer(serializers.ModelSerializer):
     nombre_departamento_laboral = serializers.SerializerMethodField()
     nombre_municipio_laboral = serializers.SerializerMethodField()
 
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+
+    nombre_naturaleza_empresa = serializers.SerializerMethodField()
+
+    def get_representante_legal_data(self, obj):
+        if obj.representante_legal:
+            return PersonasSerializer(obj.representante_legal, context=self.context).data
+        return None
+    
     # 🔹 Métodos para devolver nombres en lugar de códigos
     def get_nombre_pais(self, obj):
-        return obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None
+        return obj.pais_nacimiento.nombre if obj.pais_nacimiento else (obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None)
 
     def get_nombre_departamento_residencia(self, obj):
         return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None
@@ -164,6 +175,12 @@ class PersonasSerializer(serializers.ModelSerializer):
         if departamento:
             cod_departamento_laboral = departamento.cod_departamento
         return cod_departamento_laboral
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+
+    def get_nombre_naturaleza_empresa(self, obj):
+        return obj.get_cod_naturaleza_empresa_display() if obj.cod_naturaleza_empresa else None
 
     def get_tiene_usuario(self, obj):
         return User.objects.filter(persona=obj.id_persona).exists()
@@ -1066,7 +1083,80 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
         return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
 
 
+class PersonasFilterRepresentanteSerializer(serializers.ModelSerializer):
+    nombre_completo = serializers.SerializerMethodField()
+    tiene_usuario = serializers.SerializerMethodField()
+    primer_nombre = serializers.SerializerMethodField()
+    segundo_nombre = serializers.SerializerMethodField()
+    primer_apellido = serializers.SerializerMethodField()
+    segundo_apellido = serializers.SerializerMethodField()
+    razon_social = serializers.SerializerMethodField()
+    tipo_persona_desc = serializers.CharField(source='get_tipo_persona_display')
+    tipo_usuario = serializers.SerializerMethodField()
+    is_active = serializers.SerializerMethodField()
 
+
+    def get_is_active(self, obj):
+        usuario = User.objects.filter(persona=obj.id_persona).first()
+        return usuario.is_active if usuario else None
+
+    def get_tiene_usuario(self, obj):
+        return User.objects.filter(persona=obj.id_persona).exists()
+
+    def get_nombre_completo(self, obj):
+        if obj.tipo_persona == 'J':
+            return obj.razon_social.upper() if obj.razon_social else None
+        else:
+            nombre_list = [obj.primer_nombre, obj.segundo_nombre, obj.primer_apellido, obj.segundo_apellido]
+            nombre_completo = ' '.join(item for item in nombre_list if item is not None)
+            return nombre_completo.upper() if nombre_completo else None
+
+    def get_primer_nombre(self, obj):
+        return obj.primer_nombre.upper() if obj.primer_nombre else None
+
+    def get_segundo_nombre(self, obj):
+        return obj.segundo_nombre.upper() if obj.segundo_nombre else None
+
+    def get_primer_apellido(self, obj):
+        return obj.primer_apellido.upper() if obj.primer_apellido else None
+
+    def get_segundo_apellido(self, obj):
+        return obj.segundo_apellido.upper() if obj.segundo_apellido else None
+
+    def get_razon_social(self, obj):
+        return obj.razon_social.upper() if obj.razon_social else None
+
+    def get_tipo_usuario(self, obj):
+        usuario = User.objects.filter(persona=obj.id_persona).first()
+        return 'Interno' if usuario and usuario.tipo_usuario == 'I' else 'Externo' if usuario else None
+
+
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona',
+            'tipo_persona',
+            'tipo_persona_desc',
+            'tipo_documento',
+            'numero_documento',
+            'primer_nombre',
+            'segundo_nombre',
+            'primer_apellido',
+            'segundo_apellido',
+            'nombre_completo',
+            'email',
+            'email_empresarial',
+            'telefono_celular',
+            'telefono_empresa', 
+            'telefono_fijo_residencial',
+            'razon_social',
+            'nombre_comercial',
+            'digito_verificacion',
+            'cod_naturaleza_empresa',
+            'tiene_usuario',
+            'tipo_usuario',
+            'is_active',
+        ]
 
 
 class DocumentosPersonaSerializer(serializers.ModelSerializer):

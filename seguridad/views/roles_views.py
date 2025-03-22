@@ -259,6 +259,7 @@ class GetAllUsersByRoles(generics.GenericAPIView):
             data.append({
                 "id_rol": rol.id_rol,
                 "nombre_rol": rol.nombre_rol,
+                "descripcion_rol": rol.descripcion_rol,
                 "cantidad_usuarios": rol.cantidad_usuarios,
                 "usuarios": usuarios
             })

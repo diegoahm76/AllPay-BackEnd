@@ -873,23 +873,25 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
 
     # Obtener URLs de archivos
     def get_archivo_rut(self, obj):
-        return Util.obtener_archivos(obj.archivo_rut.name)
+        if obj.tipo_persona == 'J':
+            return Util.obtener_archivos(obj.archivo_rut.name) if len(obj.archivo_rut.name) > 0 else None
+        return None 
 
     def get_camaraComercio(self, obj):
-        return Util.obtener_archivos(obj.camaraComercio.name)
+        if obj.tipo_persona == 'J':
+            return Util.obtener_archivos(obj.camaraComercio.name) if len(obj.camaraComercio.name) > 0 else None
+        return None
 
     def get_documentoRepresentante(self, obj):
-        return Util.obtener_archivos(obj.documentoRepresentante.name)
+        if obj.tipo_persona == 'J': 
+            return Util.obtener_archivos(obj.documentoRepresentante.name) if len(obj.documentoRepresentante.name) > 0 else None
+        return None
 
     def get_image_profile(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
-        return Util.obtener_archivos(usuario.image_profile.name) if usuario else None
+        if usuario and usuario.image_profile:
+            return Util.obtener_archivos(usuario.image_profile.name) if len(usuario.image_profile.name) > 0 else None
 
-    # def _get_file_url(self, file_field):
-    #     request = self.context.get('request')
-    #     if file_field and hasattr(file_field, 'url'):
-    #         return request.build_absolute_uri(file_field.url) if request else file_field.url
-    #     return None
 
     class Meta:
         model = Personas

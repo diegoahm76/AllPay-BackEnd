@@ -148,7 +148,12 @@ class UpdatePermisoModuloRol(RetrieveUpdateAPIView):
 
     def put(self, request, pk):
         rol = Roles.objects.filter(id_rol=pk).first()
-        permisos_modulo = request.data
+        rol.nombre_rol = request.data.get('nombre_rol', rol.nombre_rol)
+        rol.descripcion_rol = request.data.get('descripcion_rol', rol.descripcion_rol)
+        rol.save()
+
+        permisos_modulo = request.data.get('permisos_modulo_rol', [])
+        permiso_modulo_rol = []
         if rol:
             permisos_modulo_eliminar = PermisosModuloRol.objects.filter(id_rol=pk)
             permisos_modulo_eliminar.delete()
@@ -156,14 +161,16 @@ class UpdatePermisoModuloRol(RetrieveUpdateAPIView):
             for permiso_modulo in permisos_modulo:
                 permiso_modulo_instance = PermisosModulo.objects.filter(id_permisos_modulo=permiso_modulo["id_permiso_modulo"]).first()
                 if permiso_modulo_instance:
-                    PermisosModuloRol.objects.create(
+                    permiso_modulo_rol_instance = PermisosModuloRol.objects.create(
                         id_rol = rol,
                         id_permiso_modulo = permiso_modulo_instance
                     )
+                    permiso_modulo_rol.append(permiso_modulo_rol_instance)
                 else:
                     raise ValidationError('No existe uno de los permisos, verifique')
 
-            return Response({'success':True, 'detail':'Se actualizaron los permisos del rol'}, status=status.HTTP_200_OK)     
+            serializer = PermisosModuloRolSerializer(permiso_modulo_rol, many=True)
+            return Response({'success':True, 'detail':'Se actualizaron los permisos del rol', 'data': serializer.data}, status=status.HTTP_200_OK)     
         else:
             raise NotFound('No se encontró el rol')
 

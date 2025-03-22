@@ -101,6 +101,7 @@ class PersonasBasicSerializer(serializers.ModelSerializer):
 
 
 class PersonasSerializer(serializers.ModelSerializer):
+    representante_legal_data = serializers.SerializerMethodField()
     tiene_usuario = serializers.SerializerMethodField()
     primer_nombre = serializers.SerializerMethodField()
     segundo_nombre = serializers.SerializerMethodField()
@@ -112,6 +113,7 @@ class PersonasSerializer(serializers.ModelSerializer):
     cod_departamento_laboral = serializers.SerializerMethodField()
 
     # 🔹 Agregamos métodos para obtener los nombres
+
     nombre_pais = serializers.SerializerMethodField()
     nombre_departamento_residencia = serializers.SerializerMethodField()
     nombre_municipio_residencia = serializers.SerializerMethodField()
@@ -126,7 +128,11 @@ class PersonasSerializer(serializers.ModelSerializer):
 
     nombre_naturaleza_empresa = serializers.SerializerMethodField()
 
-
+    def get_representante_legal_data(self, obj):
+        if obj.representante_legal:
+            return PersonasSerializer(obj.representante_legal, context=self.context).data
+        return None
+    
     # 🔹 Métodos para devolver nombres en lugar de códigos
     def get_nombre_pais(self, obj):
         return obj.pais_nacimiento.nombre if obj.pais_nacimiento else (obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None)

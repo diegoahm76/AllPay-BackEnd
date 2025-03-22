@@ -122,9 +122,14 @@ class PersonasSerializer(serializers.ModelSerializer):
     nombre_departamento_laboral = serializers.SerializerMethodField()
     nombre_municipio_laboral = serializers.SerializerMethodField()
 
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+
+    nombre_naturaleza_empresa = serializers.SerializerMethodField()
+
+
     # 🔹 Métodos para devolver nombres en lugar de códigos
     def get_nombre_pais(self, obj):
-        return obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None
+        return obj.pais_nacimiento.nombre if obj.pais_nacimiento else (obj.cod_pais_nacionalidad_empresa.nombre if obj.cod_pais_nacionalidad_empresa else None)
 
     def get_nombre_departamento_residencia(self, obj):
         return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None
@@ -164,6 +169,12 @@ class PersonasSerializer(serializers.ModelSerializer):
         if departamento:
             cod_departamento_laboral = departamento.cod_departamento
         return cod_departamento_laboral
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+
+    def get_nombre_naturaleza_empresa(self, obj):
+        return obj.get_cod_naturaleza_empresa_display() if obj.cod_naturaleza_empresa else None
 
     def get_tiene_usuario(self, obj):
         return User.objects.filter(persona=obj.id_persona).exists()

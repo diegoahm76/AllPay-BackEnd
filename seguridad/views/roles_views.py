@@ -3,7 +3,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
-from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
+from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, OperacionesSobreUsuario, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Personas
 from rest_framework import status
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
@@ -577,7 +577,7 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
             nuevo["is_active"] = is_active
             anterior["is_active"] = usuario.is_active
             usuario.is_active = is_active
-            cod_operacion = 'A' if is_active else 'I'
+            cod_operacion = OperacionesSobreUsuario.objects.get(cod_operacion='A') if is_active else OperacionesSobreUsuario.objects.get(cod_operacion='I')
 
             justificacion_activacion = request.data.get('justificacion_activacion', 'Activación de usuario')
             if not justificacion_activacion:

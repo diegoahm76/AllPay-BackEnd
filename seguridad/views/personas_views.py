@@ -1745,10 +1745,11 @@ class GetPersonasByFilters(generics.ListAPIView):
         personas = self.queryset.filter(**filter_conditions, user__isnull=False).distinct()
 
         # Aplicar paginación correctamente
-        page = self.paginate_queryset(personas)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+        if request.query_params.get('page'):
+            page = self.paginate_queryset(personas)
+            if page is not None:
+                serializer = self.get_serializer(page, many=True)
+                return self.get_paginated_response(serializer.data)
 
         # Si no hay paginación, devolver datos sin paginar
         serializer = self.get_serializer(personas, many=True)

@@ -228,10 +228,11 @@ class ListApiViews(generics.GenericAPIView):
         auditorias = Auditorias.objects.filter(**filter_conditions)
 
         # Aplicar paginación correctamente
-        page = self.paginate_queryset(auditorias)
-        if page is not None:
-            serializer = self.serializer_class(page, many=True)
-            return self.get_paginated_response(serializer.data)
+        if request.query_params.get('page'):
+            page = self.paginate_queryset(auditorias)
+            if page is not None:
+                serializer = self.serializer_class(page, many=True)
+                return self.get_paginated_response(serializer.data)
 
         # Si no hay paginación, devolver datos sin paginar
         serializer = self.serializer_class(auditorias, many=True)

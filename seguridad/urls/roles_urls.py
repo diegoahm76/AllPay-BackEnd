@@ -18,5 +18,6 @@ urlpatterns = [
     path('update-role-by-persona/<int:id_persona>/', views.UpdateRolesByPersona.as_view(), name='update-role-by-persona'),
     path('auditorias/actualizaciones/<int:id_persona>/', views.GetAuditoriasByPersona.as_view(),name='auditorias-actualizaciones'),
     path('usuarios/actualizar-estado/<int:id_persona>/', views.UpdateUserStatusByPersona.as_view(),name='actualizar-estado-usuario'),
+    path('usuarios/actualizar-tipo-usuario/<int:id_persona>/', views.UpdateUserTipoUsuario.as_view(),name='actualizar-tipo-usuario'),
 
 ]

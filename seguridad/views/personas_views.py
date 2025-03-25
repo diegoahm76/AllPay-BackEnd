@@ -1882,6 +1882,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if " " in data['nombre_de_usuario']:
             raise PermissionDenied('No puede contener espacios en el nombre de usuario')
+        
         #GUARDAR PERSONA
         serializador = serializer.save()
         serializador.id_persona_crea = serializador
@@ -1904,6 +1905,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         data['creado_por_portal'] = True
         data['is_active'] = False
         data['persona'] = serializador.id_persona
+        data['tipo_usuario'] = "E"
 
         request.POST._mutable = False
 
@@ -2004,13 +2006,18 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
     serializer_class_usuario = RegisterExternoSerializer
     queryset = Personas.objects.all()
 
+    @transaction.atomic
     def post(self, request):
         try:
+            
             data = request.data
             request.POST._mutable = True
+            
 
             # Asignación de tipo_persona "N"
             data['tipo_persona'] = "N"
+            serializer = self.serializer_class(data=data)
+            serializer.is_valid(raise_exception=True)
 
             # Validación de fecha de nacimiento
             fecha_nacimiento_str = data.get('fecha_nacimiento')
@@ -2111,7 +2118,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             data['creado_por_portal'] = True
             data['is_active'] = False
             data['persona'] = persona.id_persona
-            data['tipo_usuario'] = "E"  # Usuario externo
+            data['tipo_usuario'] = "E"  
 
             request.POST._mutable = False
 

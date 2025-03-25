@@ -649,3 +649,98 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
             'detail': 'Estado del usuario actualizado correctamente',
             'data': respuesta_data
         }, status=status.HTTP_200_OK)
+    
+
+class UpdateUserTipoUsuario(generics.GenericAPIView):
+    """
+    Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual'
+    de un usuario por su ID de persona.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, id_persona):
+        # Buscar la persona en la base de datos
+        persona = Personas.objects.filter(id_persona=id_persona).first()
+        if not persona:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró una persona con este ID'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener el nuevo tipo de usuario y las fechas
+        tipo_usuario = request.data.get("tipo_usuario")
+        fecha_inicio_cargo_actual = request.data.get("fecha_inicio_cargo_actual")
+        fecha_a_finalizar_cargo_actual = request.data.get("fecha_a_finalizar_cargo_actual")
+
+        # Validación del tipo de usuario
+        if tipo_usuario not in ['I', 'E']:
+            return Response({
+                'success': False,
+                'detail': "El valor de 'tipo_usuario' debe ser 'I' para Interno o 'E' para Externo."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si el tipo es "I" (Interno), actualizar las fechas
+        if tipo_usuario == 'I':
+            if not fecha_inicio_cargo_actual or not fecha_a_finalizar_cargo_actual:
+                return Response({
+                    'success': False,
+                    'detail': "'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual' son requeridas para usuarios internos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            persona.fecha_inicio_cargo_actual = fecha_inicio_cargo_actual
+            persona.fecha_a_finalizar_cargo_actual = fecha_a_finalizar_cargo_actual
+
+        # Si el tipo es "E" (Externo), dejar las fechas en null
+        elif tipo_usuario == 'E':
+            persona.fecha_inicio_cargo_actual = None
+            persona.fecha_a_finalizar_cargo_actual = None
+
+        # Asignar el nuevo tipo de usuario
+        usuario = User.objects.filter(persona=persona).first()
+        if not usuario:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró un usuario asociado a esta persona'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        usuario.tipo_usuario = tipo_usuario
+
+        # Guardar los cambios
+        persona.save()
+        usuario.save()
+
+        # Auditoría de actualización
+        descripcion = {
+            "Mensaje": "Se actualizaron los siguientes datos del usuario asociado a la persona:",
+            "IDPersona": str(persona.id_persona),
+            "IDUsuario": str(usuario.id_usuario),
+            "NombreUsuario": usuario.nombre_de_usuario,
+            "Cambios": [
+                f"tipo_usuario: {usuario.tipo_usuario}",
+                f"fecha_inicio_cargo_actual: {persona.fecha_inicio_cargo_actual}",
+                f"fecha_a_finalizar_cargo_actual: {persona.fecha_a_finalizar_cargo_actual}"
+            ]
+        }
+
+        # Guardar auditoría
+        auditoria_data = {
+            "id_usuario": usuario.id_usuario,
+            "id_modulo": 2,  # Ajustar con el módulo correspondiente
+            "cod_permiso": "AC",
+            "subsistema": 'SEGU',
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion, default=str),
+        }
+        Util.save_auditoria(auditoria_data)
+
+        return Response({
+            'success': True,
+            'detail': 'Estado del usuario y datos de persona actualizados correctamente',
+            'data': {
+                "id_usuario": usuario.id_usuario,
+                "id_persona": persona.id_persona,
+                "tipo_usuario": usuario.tipo_usuario,
+                "fecha_inicio_cargo_actual": persona.fecha_inicio_cargo_actual,
+                "fecha_a_finalizar_cargo_actual": persona.fecha_a_finalizar_cargo_actual
+            }
+        }, status=status.HTTP_200_OK)

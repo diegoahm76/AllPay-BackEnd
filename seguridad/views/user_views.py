@@ -1943,13 +1943,21 @@ class GetSuperUserList(generics.ListAPIView):
     serializer_class = SuperUserSerializer
 
     def get(self, request):
+        # Verificar si la persona logueada no es un superusuario
+        if not request.user.is_superuser:
+            return Response({
+                'success': False,
+                'detail': 'El usuario logueado no es un superusuario y no puede acceder a esta información.'
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        # Obtener lista de superusuarios
         super_users = User.objects.filter(is_superuser=True).order_by('id_usuario') 
         
         if super_users.exists():
             serializador = self.serializer_class(super_users, many=True)
             return Response({
                 'success': True,
-                'detail': 'Se encontraro la siguiente informacion del super usuario:',
+                'detail': 'Se encontró la siguiente información del superusuario:',
                 'data': serializador.data
             }, status=status.HTTP_200_OK)
         else:
@@ -1957,6 +1965,7 @@ class GetSuperUserList(generics.ListAPIView):
                 'success': False,
                 'detail': 'No se encontró ningún superusuario'
             }, status=status.HTTP_404_NOT_FOUND)
+
         
 
 class ChangeSuperUserView(generics.UpdateAPIView):

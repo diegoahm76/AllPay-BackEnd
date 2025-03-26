@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
 from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, OperacionesSobreUsuario, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
-from seguridad.models.transversal_models import Personas
+from seguridad.models.transversal_models import Cargos, Personas
 from rest_framework import status
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 from seguridad.serializers.roles_serializers import AuditoriaSerializer, RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
@@ -669,8 +669,8 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
 
 class UpdateUserTipoUsuario(generics.GenericAPIView):
     """
-    Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual'
-    de un usuario por su ID de persona.
+    Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual', 'fecha_a_finalizar_cargo_actual',
+    y 'id_cargo' de un usuario por su ID de persona.
     """
     permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios]
 
@@ -687,6 +687,7 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
         tipo_usuario = request.data.get("tipo_usuario")
         fecha_inicio_cargo_actual = request.data.get("fecha_inicio_cargo_actual")
         fecha_a_finalizar_cargo_actual = request.data.get("fecha_a_finalizar_cargo_actual")
+        id_cargo = request.data.get("id_cargo")
 
         # Validación del tipo de usuario
         if tipo_usuario not in ['I', 'E']:
@@ -710,14 +711,14 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 'detail': "El usuario ya es un 'Externo'. No se requiere realizar cambios."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Si el tipo es "I" (Interno), actualizar las fechas
+        # Si el tipo es "I" (Interno), actualizar las fechas y el cargo
         if tipo_usuario == 'I':
             if not fecha_inicio_cargo_actual or not fecha_a_finalizar_cargo_actual:
                 return Response({
                     'success': False,
                     'detail': "'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual' son requeridas para usuarios internos."
                 }, status=status.HTTP_400_BAD_REQUEST)
-            
+
             # Validar que 'fecha_inicio_cargo_actual' sea menor que 'fecha_a_finalizar_cargo_actual'
             if fecha_inicio_cargo_actual >= fecha_a_finalizar_cargo_actual:
                 return Response({
@@ -728,10 +729,22 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
             persona.fecha_inicio_cargo_actual = fecha_inicio_cargo_actual
             persona.fecha_a_finalizar_cargo_actual = fecha_a_finalizar_cargo_actual
 
-        # Si el tipo es "E" (Externo), dejar las fechas en null
+            # Si se proporciona un nuevo id_cargo, actualizarlo
+            if id_cargo:
+                try:
+                    cargo = Cargos.objects.get(id_cargo=id_cargo)
+                    persona.id_cargo = cargo
+                except Cargos.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'detail': "El ID de cargo proporcionado no existe."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si el tipo es "E" (Externo), dejar las fechas en null y no actualizar el cargo
         elif tipo_usuario == 'E':
             persona.fecha_inicio_cargo_actual = None
             persona.fecha_a_finalizar_cargo_actual = None
+            persona.id_cargo = None
 
         # Asignar el nuevo tipo de usuario
         usuario.tipo_usuario = tipo_usuario
@@ -749,14 +762,15 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
             "Cambios": [
                 f"tipo_usuario: {usuario.tipo_usuario}",
                 f"fecha_inicio_cargo_actual: {persona.fecha_inicio_cargo_actual}",
-                f"fecha_a_finalizar_cargo_actual: {persona.fecha_a_finalizar_cargo_actual}"
+                f"fecha_a_finalizar_cargo_actual: {persona.fecha_a_finalizar_cargo_actual}",
+                f"id_cargo: {persona.id_cargo.nombre if persona.id_cargo else 'None'}"
             ]
         }
 
         # Guardar auditoría
         auditoria_data = {
             "id_usuario": usuario.id_usuario,
-            "id_modulo": 2,  # Ajustar con el módulo correspondiente
+            "id_modulo": 2, 
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": Util.get_client_ip(request),
@@ -772,7 +786,9 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 "id_persona": persona.id_persona,
                 "tipo_usuario": usuario.tipo_usuario,
                 "fecha_inicio_cargo_actual": persona.fecha_inicio_cargo_actual,
-                "fecha_a_finalizar_cargo_actual": persona.fecha_a_finalizar_cargo_actual
+                "fecha_a_finalizar_cargo_actual": persona.fecha_a_finalizar_cargo_actual,
+                "id_cargo": persona.id_cargo.id_cargo if persona.id_cargo else None,
+                "nombre_cargo": persona.id_cargo.nombre if persona.id_cargo else None
             }
         }, status=status.HTTP_200_OK)
 
@@ -821,12 +837,20 @@ class GetUserDetailsByPersona(generics.GenericAPIView):
         fecha_inicio_cargo_actual = persona.fecha_inicio_cargo_actual
         fecha_a_finalizar_cargo_actual = persona.fecha_a_finalizar_cargo_actual
 
+        # Verificar si id_cargo está presente
+        if persona.id_cargo:
+            nombre_cargo = persona.id_cargo.nombre
+        else:
+            nombre_cargo = None
+
         # Construir la respuesta
         response_data = {
             "nombre_completo": nombre_completo,
             "razon_social": razon_social,
             "nombre_comercial": nombre_comercial,
             "tipo_usuario": tipo_usuario,
+            'id_cargo': persona.id_cargo.id_cargo if persona.id_cargo else None,
+            'nombre_cargo': nombre_cargo,
             "fecha_inicio_cargo_actual": fecha_inicio_cargo_actual,
             "fecha_a_finalizar_cargo_actual": fecha_a_finalizar_cargo_actual
         }
@@ -836,4 +860,5 @@ class GetUserDetailsByPersona(generics.GenericAPIView):
             'detail': 'Detalles del usuario obtenidos exitosamente',
             'data': response_data
         }, status=status.HTTP_200_OK)
+
 

@@ -686,6 +686,13 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                     'success': False,
                     'detail': "'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual' son requeridas para usuarios internos."
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar que 'fecha_inicio_cargo_actual' sea menor que 'fecha_a_finalizar_cargo_actual'
+            if fecha_inicio_cargo_actual >= fecha_a_finalizar_cargo_actual:
+                return Response({
+                    'success': False,
+                    'detail': "'fecha_inicio_cargo_actual' debe ser menor que 'fecha_a_finalizar_cargo_actual'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             persona.fecha_inicio_cargo_actual = fecha_inicio_cargo_actual
             persona.fecha_a_finalizar_cargo_actual = fecha_a_finalizar_cargo_actual

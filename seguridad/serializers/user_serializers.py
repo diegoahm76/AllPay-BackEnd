@@ -281,6 +281,7 @@ class LoginSerializer(serializers.ModelSerializer):
             'nombre':nombre,
             'tokens': tokens,
             'persona_2fa': data_2fa,
+            'is_superuser': user.is_superuser,
         }
 
 class LoginPostSerializers(serializers.ModelSerializer):

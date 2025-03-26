@@ -398,7 +398,7 @@ class ProveedoresListView(generics.ListAPIView):
             )
 
         if tipo_documento:
-            queryset = queryset.filter(tipo_documento__cod_pais__icontains=tipo_documento)
+            queryset = queryset.filter(tipo_documento=tipo_documento)
 
         if numero_documento:
             queryset = queryset.filter(numero_documento__icontains=numero_documento)
@@ -458,7 +458,7 @@ class RecaudadoresListView(generics.ListAPIView):
             )
 
         if tipo_documento:
-            queryset = queryset.filter(tipo_documento__cod_pais__icontains=tipo_documento)
+            queryset = queryset.filter(tipo_documento=tipo_documento)
 
         if numero_documento:
             queryset = queryset.filter(numero_documento__icontains=numero_documento)
@@ -478,16 +478,37 @@ class RecaudadoresListView(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Aplicar paginación
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.serializer_class(page, many=True)
-            return self.get_paginated_response(serializer.data)
+        # Añadir lógica para determinar si es persona jurídica o natural
+        data = []
+        for recaudador in queryset:
+            recaudador_data = self.serializer_class(recaudador).data
 
-        # Si no hay paginación, devolver datos sin paginar
-        serializer = self.serializer_class(queryset, many=True)
+            if recaudador.tipo_persona == 'N':  # Persona Natural
+                recaudador_data.update({
+                    'pais_nacimiento': recaudador.pais_nacimiento.nombre if recaudador.pais_nacimiento else None,
+                    'municipio_residencia': recaudador.municipio_residencia.nombre if recaudador.municipio_residencia else None,
+                    'departamento_residencia': recaudador.municipio_residencia.cod_departamento.nombre if recaudador.municipio_residencia and recaudador.municipio_residencia.cod_departamento else None,
+                    'celular_persona': recaudador.telefono_celular if recaudador.telefono_celular and recaudador.telefono_celular else None,
+
+                })
+            else:  # Persona Jurídica
+                recaudador_data.update({
+                    'cod_pais_nacionalidad_empresa': recaudador.cod_pais_nacionalidad_empresa.nombre if recaudador.cod_pais_nacionalidad_empresa else None,
+                    'cod_municipio_laboral_nal': recaudador.cod_municipio_laboral_nal.nombre if recaudador.cod_municipio_laboral_nal else None,
+                    'departamento_laboral': recaudador.cod_municipio_laboral_nal.cod_departamento.nombre if recaudador.cod_municipio_laboral_nal and recaudador.cod_municipio_laboral_nal.cod_departamento else None,
+                    'celular_empresa': recaudador.telefono_empresa if recaudador.telefono_empresa and recaudador.telefono_empresa else None,
+
+                })
+
+            data.append(recaudador_data)
+
+        # Aplicar paginación
+        page = self.paginate_queryset(data)
+        if page is not None:
+            return self.get_paginated_response(page)
+
         return Response({
             'success': True,
             'detail': 'Lista de recaudadores encontrados',
-            'data': serializer.data
+            'data': data
         }, status=status.HTTP_200_OK)

@@ -57,6 +57,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'razon_social',
             'tipo_persona',
             'email',
+            'direccion_notificaciones',
             'proveedor'
         ]
 

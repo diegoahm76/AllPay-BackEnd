@@ -111,6 +111,9 @@ class PersonasSerializer(serializers.ModelSerializer):
     cod_departamento_residencia = serializers.SerializerMethodField()
     cod_departamento_notificacion = serializers.SerializerMethodField()
     cod_departamento_laboral = serializers.SerializerMethodField()
+    archivo_rut = serializers.SerializerMethodField()
+    camaraComercio = serializers.SerializerMethodField()
+    documentoRepresentante = serializers.SerializerMethodField()
 
     # 🔹 Agregamos métodos para obtener los nombres
 
@@ -196,6 +199,24 @@ class PersonasSerializer(serializers.ModelSerializer):
 
     def get_segundo_apellido(self, obj):
         return obj.segundo_apellido.upper() if obj.segundo_apellido else None
+    
+    # Obtener URLs de archivos
+    def get_archivo_rut(self, obj):
+        if obj.tipo_persona == 'J':
+            return Util.obtener_archivos(obj.archivo_rut.name) if len(obj.archivo_rut.name) > 0 else None
+        return None 
+
+    def get_camaraComercio(self, obj):
+        if obj.tipo_persona == 'J':
+            return Util.obtener_archivos(obj.camaraComercio.name) if len(obj.camaraComercio.name) > 0 else None
+        return None
+
+    def get_documentoRepresentante(self, obj):
+        if obj.tipo_persona == 'J': 
+            return Util.obtener_archivos(obj.documentoRepresentante.name) if len(obj.documentoRepresentante.name) > 0 else None
+        return None
+
+
 
     class Meta:
         model = Personas

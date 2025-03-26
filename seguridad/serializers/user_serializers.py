@@ -69,6 +69,7 @@ class UserSerializer(serializers.ModelSerializer):
     id_usuario_creador = UsuarioCreadorSerializer(read_only=True)
     persona = PersonasSerializer(read_only=True)
     usuario_rol = UserRolesSerializer(read_only=True)
+    image_profile = serializers.SerializerMethodField(read_only=True)
     
 
     class Meta:
@@ -97,6 +98,11 @@ class UserSerializer(serializers.ModelSerializer):
         for user in usuario_creador:
             User.objects.create(user=user_instance,**user)
         return user_instance
+
+    def get_image_profile(self, obj):
+        if obj.image_profile:
+            return Util.obtener_archivos(obj.image_profile.name) if len(obj.image_profile.name) > 0 else None    
+        
 
 class UserPutSerializer(serializers.ModelSerializer):
     password = serializers.CharField(required=False)
@@ -281,6 +287,7 @@ class LoginSerializer(serializers.ModelSerializer):
             'nombre':nombre,
             'tokens': tokens,
             'persona_2fa': data_2fa,
+            'is_superuser': user.is_superuser,
         }
 
 class LoginPostSerializers(serializers.ModelSerializer):

@@ -808,6 +808,8 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
         usuario = obj.user_set.all()
         if usuario:
             usuario = usuario.exclude(id_usuario=1).first()
+            if not usuario:
+                return None
             id_usuario = usuario.id_usuario
 
         return id_usuario

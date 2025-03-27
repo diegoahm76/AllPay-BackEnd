@@ -1,8 +1,9 @@
+from datetime import datetime
 from rest_framework import generics
 from rest_framework import status
 from rest_framework.response import Response
 from recaudos.models.documento_models import PlantillasDoc
-from recaudos.serializers.documentos_serializers import PlantillasDocSerializerGet, AccesoUndsOrg_PlantillaDocCreateSerializer, AccesoUndsOrg_PlantillaDocGetSerializer, OtrasTipologiasSerializerGetSerializer, PlantillasDocBusquedaAvanzadaDetalleSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer, TipologiasDocSerializerGetSerializer
+from recaudos.serializers.documentos_serializers import PlantillasDocSerializerGet, PlantillasDocBusquedaAvanzadaDetalleSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from rest_framework.permissions import IsAuthenticated
@@ -18,15 +19,17 @@ class PlantillasDocCreate(generics.CreateAPIView):
         return extension
 
     def post(self,request):
-        
         usuario = request.user.persona.id_persona
         data_in = request.data.copy()
+        print(data_in)
         data_in['id_persona_crea_plantilla'] = usuario
+        data_in['fecha_creacion'] = datetime.now()
+        extensiones = ['docx','doc']
        
 
-        if not 'archivo' in data_in:
+        if not 'doc_plantilla' in data_in:
             raise ValidationError("No se ha proporcionado ningún archivo.")
-        archivo = request.data.get('archivo')
+        archivo = request.data.get('doc_plantilla')
                 
         if not archivo:
             raise ValidationError("No se ha proporcionado ningún archivo.")
@@ -36,16 +39,13 @@ class PlantillasDocCreate(generics.CreateAPIView):
             
         nombre_sin_extension, extension = os.path.splitext(nombre)
         extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-        if not extension_sin_punto:
+        if not extension_sin_punto and extension_sin_punto not in extensiones:
             raise ValidationError("No fue posible registrar el archivo")
             
         try:
             serializer = self.serializer_class(data=data_in)
             serializer.is_valid(raise_exception=True)
             instance=serializer.save()
-
-            instance.doc_plantilla = archivo
-            instance.save()
 
 
             return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
@@ -128,10 +128,7 @@ class PlantillasDocUpdateUpdate(generics.UpdateAPIView):
                 if not 'archivo' in data_in:
                     raise ValidationError("No se ha proporcionado ningún archivo.")
                 archivo = request.data.get('archivo')
-                data_archivo={
-                    'es_Doc_elec_archivo':False,
-                    'ruta':ruta
-                }
+    
                 nombre=archivo.name
                 nombre_sin_extension, extension = os.path.splitext(nombre)
                 extension_sin_punto = extension[1:] if extension.startswith('.') else extension
@@ -259,19 +256,6 @@ class BusquedaAvanzadaPlantillas(generics.ListAPIView):
                 
         filter['activa']=True
 
-
-        
-       
-        if 'RT' in request.query_params.getlist('disponibilidad'):
-            unidad_organizacional=usuario.id_unidad_organizacional_actual
-            if not unidad_organizacional:
-                raise NotFound("No se encuentra vinculado a ninguna unidad organizacional.")
-            
-            plantilla_ids = AccesoUndsOrg_PlantillaDoc.objects.filter(id_unidad_organizacional=unidad_organizacional.id_unidad_organizacional).values_list('id_plantilla_doc', flat=True)
-            #print(plantilla_ids)
-            filter['id_plantilla_doc__in'] = plantilla_ids
-        else:
-            filter['cod_tipo_acceso__icontains']='TC'
         plantilla = self.queryset.all().filter(**filter)
 
 
@@ -312,7 +296,6 @@ class BusquedaAvanzadaPlantillasAdmin(generics.ListAPIView):
         ids_de_plantillas = list(plantilla.values_list('id_archivo_digital', flat=True))
         #print(ids_de_plantillas)
         
-        archivos_digitales=ArchivosDigitales.objects.filter(id_archivo_digital__in=ids_de_plantillas)
         # for a in archivos_digitales:
         #     print (a)
         #raise ValidationError(ids_de_plantillas)
@@ -353,13 +336,10 @@ class PlantillasDocGetDetalleById(generics.ListAPIView):
         if not plantilla:
             raise NotFound("No existe registro.")
         
-        accesos=AccesoUndsOrg_PlantillaDoc.objects.filter(id_plantilla_doc=pk)
         
         
-        data_acceso = AccesoUndsOrg_PlantillaDocGetSerializer(accesos, many=True)
         serializador = self.serializer_class(plantilla).data
         
-        serializador['acceso_unidades']=data_acceso.data
         
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador},status=status.HTTP_200_OK)
         

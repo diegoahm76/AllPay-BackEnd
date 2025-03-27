@@ -928,9 +928,13 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             return Util.obtener_archivos(usuario.image_profile.name) if len(usuario.image_profile.name) > 0 else None
         
     def get_representante_legal(self, obj):
+        if not obj.representante_legal:
+            return None
+        
         representante_legal = Personas.objects.filter(id_persona=obj.representante_legal.id_persona).first()
-        if representante_legal:
-            return RepresentanteLegalGetSerializer(representante_legal).data
+        if not representante_legal:
+            return None
+        return RepresentanteLegalGetSerializer(representante_legal).data
 
 
 

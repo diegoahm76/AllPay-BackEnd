@@ -1892,6 +1892,16 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         
         serializador.save()
 
+        # Obtener el tipo de documento desde el ID recibido en el POST
+        tipo_doc = TipoDocumento.objects.select_for_update().get(
+            cod_tipo_documento=data.get("tipo_documento")
+        )
+
+        # Actualizar solo si es necesario
+        if not tipo_doc.item_ya_usado:
+            tipo_doc.item_ya_usado = True
+            tipo_doc.save(update_fields=["item_ya_usado"])
+
         # ACTUALIZAR `id_persona_crea` DEL REPRESENTANTE LEGAL
         representante_legal_id = data.get("representante_legal")
         if representante_legal_id:
@@ -2113,6 +2123,17 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             persona.documentoRepresentante = documento_representante
             
             persona.save()
+
+            # Obtener el tipo de documento desde el ID recibido en el POST
+            tipo_doc = TipoDocumento.objects.select_for_update().get(
+                cod_tipo_documento=data.get("tipo_documento")
+            )
+
+            # Actualizar solo si es necesario
+            if not tipo_doc.item_ya_usado:
+                tipo_doc.item_ya_usado = True
+                tipo_doc.save(update_fields=["item_ya_usado"])
+
 
             # Creación de usuario
             data['creado_por_portal'] = True

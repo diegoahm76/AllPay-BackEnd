@@ -32,6 +32,9 @@ urlpatterns = [
     path('api/choices/', include('recaudos.urls.choices_urls')),
     path('api/recaudos/', include('recaudos.urls.recaudos_urls')),
 
+    #DOCUMENTOS
+    path('api/documentos/', include('recaudos.urls.documentos_urls')),
+
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

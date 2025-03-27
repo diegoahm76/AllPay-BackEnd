@@ -3,12 +3,19 @@ from docxtpl import DocxTemplate
 from recaudos.models.documento_models import PlantillasDoc
 import os
 
+from seguridad.utils import Util
+
 
 
 class  PlantillasDocCreateSerializer(serializers.ModelSerializer):
+    # doc_plantilla = serializers.SerializerMethodField()
+
     class Meta:
         model =  PlantillasDoc
         fields = '__all__'
+
+    # def get_doc_plantilla(self, obj):
+    #      return Util.obtener_archivos(obj.doc_plantilla.name) if len(obj.doc_plantilla.name) > 0 else None
 
 class PlantillasDocBusquedaAvanzadaSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()

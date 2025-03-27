@@ -732,8 +732,14 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
             # Si se proporciona un nuevo id_cargo, actualizarlo
             if id_cargo:
                 try:
-                    cargo = Cargos.objects.get(id_cargo=id_cargo)
+                    cargo = Cargos.objects.select_for_update().get(id_cargo=id_cargo)
                     persona.id_cargo = cargo
+
+                    # Marcar item_ya_usado=True si aún no está marcado
+                    if not cargo.item_ya_usado:
+                        cargo.item_ya_usado = True
+                        cargo.save(update_fields=["item_ya_usado"])
+
                 except Cargos.DoesNotExist:
                     return Response({
                         'success': False,

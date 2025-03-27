@@ -795,6 +795,9 @@ class PersonaJuridicaUpdateUserPermissionsSerializer(serializers.ModelSerializer
 class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
     tipo_documento = serializers.ReadOnlyField(source='tipo_documento.cod_tipo_documento', default=None)
     cod_relacion_con_el_titular = serializers.SerializerMethodField()
+    municipio = serializers.CharField(source='municipio_residencia.nombre', read_only=True)
+    departamento = serializers.CharField(source='municipio_residencia.cod_departamento.nombre', read_only=True)
+    pais = serializers.CharField(source='municipio_residencia.cod_departamento.cod_pais.nombre', read_only=True)
     id_usuario = serializers.SerializerMethodField()
 
     def get_cod_relacion_con_el_titular(self, obj):
@@ -817,9 +820,13 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
             'tipo_documento',
             'numero_documento',
             'direccion_laboral',
+            'direccion_notificaciones',
             'email',
             'cod_relacion_con_el_titular',
-            'id_usuario'
+            'id_usuario',
+            'municipio',
+            'departamento',
+            'pais'
         ]
 
 
@@ -861,6 +868,9 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     documentoRepresentante = serializers.SerializerMethodField()
     image_profile = serializers.SerializerMethodField()
     representante_legal = serializers.SerializerMethodField()
+    municipio = serializers.CharField(source='municipio_residencia.nombre', read_only=True)
+    departamento = serializers.CharField(source='municipio_residencia.cod_departamento.nombre', read_only=True)
+    pais = serializers.CharField(source='municipio_residencia.cod_departamento.cod_pais.nombre', read_only=True)
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -918,7 +928,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             return Util.obtener_archivos(usuario.image_profile.name) if len(usuario.image_profile.name) > 0 else None
         
     def get_representante_legal(self, obj):
-        representante_legal = Personas.objects.filter(id_persona=obj.representante_legal).first()
+        representante_legal = Personas.objects.filter(id_persona=obj.representante_legal.id_persona).first()
         if representante_legal:
             return RepresentanteLegalGetSerializer(representante_legal).data
 
@@ -956,6 +966,9 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'documentoRepresentante',
             'image_profile',
             'representante_legal',
+            'municipio',
+            'departamento',
+            'pais'
         ]
 
 

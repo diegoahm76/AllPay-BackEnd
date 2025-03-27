@@ -4,7 +4,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
 from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, OperacionesSobreUsuario, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
-from seguridad.models.transversal_models import Personas
+from seguridad.models.transversal_models import Cargos, Personas
 from rest_framework import status
 from seguridad.serializers.permisos_serializers import PermisosModuloRolSerializer
 from seguridad.serializers.roles_serializers import AuditoriaSerializer, RolesSerializer, UsuarioRolesSerializers,RolesByIdUsuarioSerializer
@@ -493,13 +493,23 @@ class GetAuditoriasByPersona(generics.GenericAPIView):
 
                 # Verificar que "update" contiene "id_persona" y coincide con el id_persona solicitado
                 if "update" in valores_actualizados and valores_actualizados["update"].get("id_persona") == id_persona:
+                    # Obtener el tipo de usuario y las fechas de la persona
+                    # Acceder al tipo de usuario a través del modelo 'User' que está relacionado con la persona
+                    usuario = User.objects.filter(persona=persona).first()  # Buscar el usuario asociado a la persona
+                    tipo_usuario = usuario.tipo_usuario if usuario else None
+                    fecha_inicio_cargo_actual = persona.fecha_inicio_cargo_actual
+                    fecha_a_finalizar_cargo_actual = persona.fecha_a_finalizar_cargo_actual
+
                     auditorias_data.append({
                         "id_auditoria": auditoria.id_auditoria,
                         "fecha_accion": auditoria.fecha_accion,
                         "subsistema": auditoria.subsistema,
                         "dirip": auditoria.dirip,
                         "descripcion": auditoria.descripcion,
-                        "valores_actualizados": valores_actualizados
+                        "valores_actualizados": valores_actualizados,
+                        "tipo_usuario": tipo_usuario,
+                        "fecha_inicio_cargo_actual": fecha_inicio_cargo_actual,
+                        "fecha_a_finalizar_cargo_actual": fecha_a_finalizar_cargo_actual
                     })
             except json.JSONDecodeError as e:
                 print(f"Error procesando auditoría {auditoria.id_auditoria}: {str(e)}")
@@ -517,8 +527,14 @@ class GetAuditoriasByPersona(generics.GenericAPIView):
             'success': True,
             'detail': 'Auditorías de actualización obtenidas exitosamente',
             'id_persona': persona.id_persona,
+            'tipo_usuario': usuario.tipo_usuario,
+            'fecha_inicio_cargo_actual': persona.fecha_inicio_cargo_actual,
+            'fecha_a_finalizar_cargo_actual': persona.fecha_a_finalizar_cargo_actual,
+            'nombre_completo': f"{persona.primer_nombre} {persona.primer_apellido}".strip(),
             'data': auditorias_data
         }, status=status.HTTP_200_OK)
+    
+
 
 
 
@@ -629,7 +645,7 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
 
         auditoria_data = {
             "id_usuario": usuario_id,
-            "id_modulo": 2,  # Ajustar con el módulo correspondiente
+            "id_modulo": 2, 
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": direccion,
@@ -654,10 +670,10 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
 
 class UpdateUserTipoUsuario(generics.GenericAPIView):
     """
-    Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual'
-    de un usuario por su ID de persona.
+    Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual', 'fecha_a_finalizar_cargo_actual',
+    y 'id_cargo' de un usuario por su ID de persona.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios]
 
     def patch(self, request, id_persona):
         # Buscar la persona en la base de datos
@@ -672,6 +688,7 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
         tipo_usuario = request.data.get("tipo_usuario")
         fecha_inicio_cargo_actual = request.data.get("fecha_inicio_cargo_actual")
         fecha_a_finalizar_cargo_actual = request.data.get("fecha_a_finalizar_cargo_actual")
+        id_cargo = request.data.get("id_cargo")
 
         # Validación del tipo de usuario
         if tipo_usuario not in ['I', 'E']:
@@ -680,23 +697,7 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 'detail': "El valor de 'tipo_usuario' debe ser 'I' para Interno o 'E' para Externo."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Si el tipo es "I" (Interno), actualizar las fechas
-        if tipo_usuario == 'I':
-            if not fecha_inicio_cargo_actual or not fecha_a_finalizar_cargo_actual:
-                return Response({
-                    'success': False,
-                    'detail': "'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual' son requeridas para usuarios internos."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            persona.fecha_inicio_cargo_actual = fecha_inicio_cargo_actual
-            persona.fecha_a_finalizar_cargo_actual = fecha_a_finalizar_cargo_actual
-
-        # Si el tipo es "E" (Externo), dejar las fechas en null
-        elif tipo_usuario == 'E':
-            persona.fecha_inicio_cargo_actual = None
-            persona.fecha_a_finalizar_cargo_actual = None
-
-        # Asignar el nuevo tipo de usuario
+        # Buscar el usuario asociado a la persona
         usuario = User.objects.filter(persona=persona).first()
         if not usuario:
             return Response({
@@ -704,6 +705,55 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 'detail': 'No se encontró un usuario asociado a esta persona'
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Si el tipo de usuario es 'E' y ya es 'E', no hacer cambios
+        if tipo_usuario == 'E' and usuario.tipo_usuario == 'E':
+            return Response({
+                'success': False,
+                'detail': "El usuario ya es un 'Externo'. No se requiere realizar cambios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si el tipo es "I" (Interno), actualizar las fechas y el cargo
+        if tipo_usuario == 'I':
+            if not fecha_inicio_cargo_actual or not fecha_a_finalizar_cargo_actual:
+                return Response({
+                    'success': False,
+                    'detail': "'fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual' son requeridas para usuarios internos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Validar que 'fecha_inicio_cargo_actual' sea menor que 'fecha_a_finalizar_cargo_actual'
+            if fecha_inicio_cargo_actual >= fecha_a_finalizar_cargo_actual:
+                return Response({
+                    'success': False,
+                    'detail': "'fecha_inicio_cargo_actual' debe ser menor que 'fecha_a_finalizar_cargo_actual'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            persona.fecha_inicio_cargo_actual = fecha_inicio_cargo_actual
+            persona.fecha_a_finalizar_cargo_actual = fecha_a_finalizar_cargo_actual
+
+            # Si se proporciona un nuevo id_cargo, actualizarlo
+            if id_cargo:
+                try:
+                    cargo = Cargos.objects.select_for_update().get(id_cargo=id_cargo)
+                    persona.id_cargo = cargo
+
+                    # Marcar item_ya_usado=True si aún no está marcado
+                    if not cargo.item_ya_usado:
+                        cargo.item_ya_usado = True
+                        cargo.save(update_fields=["item_ya_usado"])
+
+                except Cargos.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'detail': "El ID de cargo proporcionado no existe."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si el tipo es "E" (Externo), dejar las fechas en null y no actualizar el cargo
+        elif tipo_usuario == 'E':
+            persona.fecha_inicio_cargo_actual = None
+            persona.fecha_a_finalizar_cargo_actual = None
+            persona.id_cargo = None
+
+        # Asignar el nuevo tipo de usuario
         usuario.tipo_usuario = tipo_usuario
 
         # Guardar los cambios
@@ -719,14 +769,15 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
             "Cambios": [
                 f"tipo_usuario: {usuario.tipo_usuario}",
                 f"fecha_inicio_cargo_actual: {persona.fecha_inicio_cargo_actual}",
-                f"fecha_a_finalizar_cargo_actual: {persona.fecha_a_finalizar_cargo_actual}"
+                f"fecha_a_finalizar_cargo_actual: {persona.fecha_a_finalizar_cargo_actual}",
+                f"id_cargo: {persona.id_cargo.nombre if persona.id_cargo else 'None'}"
             ]
         }
 
         # Guardar auditoría
         auditoria_data = {
             "id_usuario": usuario.id_usuario,
-            "id_modulo": 2,  # Ajustar con el módulo correspondiente
+            "id_modulo": 2, 
             "cod_permiso": "AC",
             "subsistema": 'SEGU',
             "dirip": Util.get_client_ip(request),
@@ -742,6 +793,79 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 "id_persona": persona.id_persona,
                 "tipo_usuario": usuario.tipo_usuario,
                 "fecha_inicio_cargo_actual": persona.fecha_inicio_cargo_actual,
-                "fecha_a_finalizar_cargo_actual": persona.fecha_a_finalizar_cargo_actual
+                "fecha_a_finalizar_cargo_actual": persona.fecha_a_finalizar_cargo_actual,
+                "id_cargo": persona.id_cargo.id_cargo if persona.id_cargo else None,
+                "nombre_cargo": persona.id_cargo.nombre if persona.id_cargo else None
             }
         }, status=status.HTTP_200_OK)
+
+
+class GetUserDetailsByPersona(generics.GenericAPIView):
+    """
+    Endpoint para obtener el nombre completo (para personas naturales) o la razón social
+    y nombre comercial (para personas jurídicas), el tipo de usuario y las fechas
+    ('fecha_inicio_cargo_actual' y 'fecha_a_finalizar_cargo_actual') de un usuario
+    por su ID de persona.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, id_persona):
+        # Buscar la persona en la base de datos
+        persona = Personas.objects.filter(id_persona=id_persona).first()
+        if not persona:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró una persona con este ID'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si es persona natural o jurídica
+        if persona.tipo_persona == 'N':  # Persona natural
+            nombre_completo = f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            razon_social = None
+            nombre_comercial = None
+        elif persona.tipo_persona == 'J':  # Persona jurídica
+            nombre_completo = None
+            razon_social = persona.razon_social
+            nombre_comercial = persona.nombre_comercial
+        else:
+            return Response({
+                'success': False,
+                'detail': 'Tipo de persona no válido'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener el tipo de usuario del User asociado a la Persona
+        usuario = User.objects.filter(persona=persona).first()
+        if usuario:
+            tipo_usuario = usuario.tipo_usuario
+        else:
+            tipo_usuario = None
+
+        # Obtener las fechas de la Persona
+        fecha_inicio_cargo_actual = persona.fecha_inicio_cargo_actual
+        fecha_a_finalizar_cargo_actual = persona.fecha_a_finalizar_cargo_actual
+
+        # Verificar si id_cargo está presente
+        if persona.id_cargo:
+            nombre_cargo = persona.id_cargo.nombre
+        else:
+            nombre_cargo = None
+
+        # Construir la respuesta
+        response_data = {
+            "nombre_completo": nombre_completo,
+            "razon_social": razon_social,
+            "nombre_comercial": nombre_comercial,
+            "tipo_usuario": tipo_usuario,
+            'id_cargo': persona.id_cargo.id_cargo if persona.id_cargo else None,
+            'nombre_cargo': nombre_cargo,
+            "fecha_inicio_cargo_actual": fecha_inicio_cargo_actual,
+            "fecha_a_finalizar_cargo_actual": fecha_a_finalizar_cargo_actual
+        }
+
+        return Response({
+            'success': True,
+            'detail': 'Detalles del usuario obtenidos exitosamente',
+            'data': response_data
+        }, status=status.HTTP_200_OK)
+
+

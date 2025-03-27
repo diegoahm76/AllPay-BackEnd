@@ -260,6 +260,7 @@ class GetAllUsersByRoles(generics.GenericAPIView):
                 "id_rol": rol.id_rol,
                 "nombre_rol": rol.nombre_rol,
                 "descripcion_rol": rol.descripcion_rol,
+                "rol_sistema": rol.Rol_sistema,
                 "cantidad_usuarios": rol.cantidad_usuarios,
                 "usuarios": usuarios
             })

@@ -816,6 +816,8 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
             'razon_social',
             'tipo_documento',
             'numero_documento',
+            'direccion_laboral',
+            'email',
             'cod_relacion_con_el_titular',
             'id_usuario'
         ]
@@ -851,12 +853,14 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     segundo_apellido = serializers.SerializerMethodField()
     razon_social = serializers.SerializerMethodField()
     tipo_persona_desc = serializers.CharField(source='get_tipo_persona_display')
+    nombre_naturaleza_empresa = serializers.CharField(source='get_cod_naturaleza_empresa_display')
     tipo_usuario = serializers.SerializerMethodField()
     is_active = serializers.SerializerMethodField()
     archivo_rut = serializers.SerializerMethodField()
     camaraComercio = serializers.SerializerMethodField()
     documentoRepresentante = serializers.SerializerMethodField()
     image_profile = serializers.SerializerMethodField()
+    representante_legal = serializers.SerializerMethodField()
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -912,6 +916,12 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
         usuario = User.objects.filter(persona=obj.id_persona).first()
         if usuario and usuario.image_profile:
             return Util.obtener_archivos(usuario.image_profile.name) if len(usuario.image_profile.name) > 0 else None
+        
+    def get_representante_legal(self, obj):
+        representante_legal = Personas.objects.filter(id_persona=obj.representante_legal).first()
+        if representante_legal:
+            return RepresentanteLegalGetSerializer(representante_legal).data
+
 
 
     class Meta:
@@ -932,10 +942,12 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'telefono_celular',
             'telefono_empresa', 
             'telefono_fijo_residencial',
+            'direccion_residencia',
             'razon_social',
             'nombre_comercial',
             'digito_verificacion',
             'cod_naturaleza_empresa',
+            'nombre_naturaleza_empresa',
             'tiene_usuario',
             'tipo_usuario',
             'is_active',
@@ -943,6 +955,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'camaraComercio',
             'documentoRepresentante',
             'image_profile',
+            'representante_legal',
         ]
 
 

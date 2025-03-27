@@ -10,6 +10,7 @@ from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
 from django.utils.timezone import now
+from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 
 
 #Tipos de cacao
@@ -446,6 +447,8 @@ class RecaudadoresListView(generics.ListAPIView):
         tipo_documento = self.request.query_params.get('tipo_documento', None)
         numero_documento = self.request.query_params.get('numero_documento', None)
         razon_social = self.request.query_params.get('razon_social', None)
+        municipio = self.request.query_params.get('municipio', None)
+        departamento = self.request.query_params.get('departamento', None)
 
         if nombre:
             queryset = queryset.filter(
@@ -465,6 +468,15 @@ class RecaudadoresListView(generics.ListAPIView):
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
+
+        # Filtro por código de municipio
+        if municipio:
+            queryset = queryset.filter(municipio_residencia__cod_municipio__icontains=municipio)
+
+        # Filtro por código de departamento
+        if departamento:
+            queryset = queryset.filter(municipio_residencia__cod_departamento__cod_departamento__icontains=departamento)
+
 
         return queryset
 

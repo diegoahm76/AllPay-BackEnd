@@ -8,6 +8,7 @@ class PlantillasDoc(models.Model):
     activa = models.BooleanField(default=True, db_column='activa')
     fecha_creacion = models.DateTimeField(auto_now=True, db_column='fechaCreacion')
     id_persona_crea_plantilla = models.ForeignKey('seguridad.Personas', on_delete=models.CASCADE, db_column='Id_PersonaCreaPlantilla')
+    id_config_consecutivo = models.ForeignKey('recaudos.ConfiguracionConsecutivo', on_delete=models.SET_NULL, db_column='Id_ConfigConsecutivo', null=True,blank=True)
     doc_plantilla = models.FileField(upload_to='plantillas/', db_column='docPlantilla')
     class Meta:
         db_table = 'PlantillasDoc'

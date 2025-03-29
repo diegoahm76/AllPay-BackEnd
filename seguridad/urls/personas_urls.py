@@ -24,6 +24,9 @@ urlpatterns = [
     path('get-by-id/<str:pk>/', views.GetPersonasByID.as_view(), name='persona-id-get'),
     path('get-personas-by-document/<str:tipodocumento>/<str:numerodocumento>/', views.GetPersonasByTipoDocumentoAndNumeroDocumento.as_view(), name='persona-by-document-and-tipo-documento-get'),
     path('get-personas-filters/', views.GetPersonasByFilters.as_view(), name='get-personas-filters'),
+    path('verificar-persona/', views.VerificarPersonaPorDocumentoView.as_view(), name='verificar-persona'),
+
+    
 
     # - Consultas Admin Usuarios
     path('get-personas-by-document-admin-user/<str:tipodocumento>/<str:numerodocumento>/', views.GetPersonasByTipoDocumentoAndNumeroDocumentoAdminUser.as_view(), name='persona-by-document-and-tipo-documento-get-admin-user'),

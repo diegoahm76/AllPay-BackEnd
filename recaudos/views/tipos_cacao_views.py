@@ -1,17 +1,40 @@
 import json
 import uuid
+from django.conf import settings
+from django.forms import ValidationError
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import FacturaUnica, PorcentajesCobro, TiposCacao
-from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
 from django.utils.timezone import now
+from django.db import transaction
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
+from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
+# Definir tamaño máximo de archivos (10MB)
+max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 
+# Definir extensiones permitidas
+ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
+ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
+
+def validate_file(file, allowed_extensions):    
+
+    # Validar tamaño
+    if file.size > max_file_size:
+        tamaño_total = {max_file_size / (1024 * 1024)}
+        raise ValidationError(f"El archivo {file.name} es demasiado grande. Tamaño máximo permitido: {tamaño_total}MB.")
+
+
+    # Validar extensión
+    extension = file.name.split('.')[-1].lower()
+    if extension not in allowed_extensions:
+        raise ValidationError(f"Formato de archivo no permitido para {file.name}. Extensiones permitidas: {', '.join(allowed_extensions)}")
+    
 
 #Tipos de cacao
 
@@ -281,97 +304,145 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 
 
 #Registro de compras de cacao
-
-class CreateFacturaUnicaUserExternoView(generics.CreateAPIView):
+class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
-    permission_classes = [IsAuthenticated]
+    queryset = FacturaUnica.objects.all()
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
-        """
-        Servicio para crear una Factura Única sin necesidad de enviar `nro_factura_unica`.
-        """
-        data = request.data.copy()
-        archivos = {}
-
-        ultimo_nro = FacturaUnica.objects.order_by('-nro_factura_unica').first()
-        nuevo_nro_factura = (ultimo_nro.nro_factura_unica + 1) if ultimo_nro else 1
-        data["nro_factura_unica"] = nuevo_nro_factura
-
-        # Validar que los campos requeridos existan en la solicitud
-        required_fields = [
-            "id_persona_recaudador", "cod_tipo_comprador", "total_kilos",
-            "valor_bruto", "cuota_fomento", "valor_neto", "id_persona_proveedor",
-            "id_municipio_cacao", "id_departamento_cacao", "id_porcentaje_cobro"
-        ]
-        missing_fields = [field for field in required_fields if field not in data or data[field] == ""]
-        if missing_fields:
-            return Response({
-                'success': False,
-                'detail': f'Campos requeridos faltantes: {", ".join(missing_fields)}',
-                'data': None
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Validar existencia de relaciones en la BD
         try:
-            persona_recaudador = Personas.objects.get(id_persona=data.get("id_persona_recaudador"))
-            persona_proveedor = Personas.objects.get(id_persona=data.get("id_persona_proveedor"))
-            municipio_cacao = Municipio.objects.get(cod_municipio=data.get("id_municipio_cacao"))
-            departamento_cacao = Departamento.objects.get(cod_departamento=data.get("id_departamento_cacao"))
-            porcentaje_cobro = PorcentajesCobro.objects.get(id_porcentaje_cobro=data.get("id_porcentaje_cobro"))
-        except Personas.DoesNotExist:
-            return Response({'success': False, 'detail': 'La persona recaudador o proveedor no existe.', 'data': None},
-                            status=status.HTTP_400_BAD_REQUEST)
-        except Municipio.DoesNotExist:
-            return Response({'success': False, 'detail': 'El municipio seleccionado no existe.', 'data': None},
-                            status=status.HTTP_400_BAD_REQUEST)
-        except Departamento.DoesNotExist:
-            return Response({'success': False, 'detail': 'El departamento seleccionado no existe.', 'data': None},
-                            status=status.HTTP_400_BAD_REQUEST)
-        except PorcentajesCobro.DoesNotExist:
-            return Response({'success': False, 'detail': 'El porcentaje de cobro seleccionado no existe.', 'data': None},
-                            status=status.HTTP_400_BAD_REQUEST)
+            data = request.data
 
-        # Manejo de archivos (Renombrado antes de guardar)
-        if request.FILES.get('doc_soporte'):
-            archivo = request.FILES['doc_soporte']
-            extension = archivo.name.split('.')[-1]
-            archivo.name = f"{uuid.uuid4()}.{extension}" 
-            archivos["doc_soporte"] = archivo
-        else:
-            return Response({'success': False, 'detail': 'El documento de soporte es obligatorio.', 'data': None},
-                            status=status.HTTP_400_BAD_REQUEST)
+            # Validación de los campos antes de crear la factura
+            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            id_persona_proveedor = data.get('id_persona_proveedor')
+            id_municipio_cacao = data.get('id_municipio_cacao')
+            id_departamento_cacao = data.get('id_departamento_cacao')
+            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
 
-        # Crear la factura única con el número de factura asignado correctamente
-        factura = FacturaUnica.objects.create(
-            nro_factura_unica=nuevo_nro_factura,
-            id_persona_recaudador=persona_recaudador,
-            cod_tipo_comprador=data.get("cod_tipo_comprador"),
-            total_kilos=data.get("total_kilos"),
-            valor_bruto=data.get("valor_bruto"),
-            cuota_fomento=data.get("cuota_fomento"),
-            valor_neto=data.get("valor_neto"),
-            id_persona_proveedor=persona_proveedor,
-            id_municipio_cacao=municipio_cacao,
-            id_departamento_cacao=departamento_cacao,
-            id_porcentaje_cobro=porcentaje_cobro,
-            id_persona_crea=request.user.persona
-        )
+            # Validación de 'cod_tipo_comprador'
+            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
+                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
 
-        # Asignar archivos después de crear la factura
-        factura.doc_soporte = archivos["doc_soporte"]
-        factura.save()
+            # Validación de 'id_persona_proveedor'
+            if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+                raise ValidationError("El 'id_persona_proveedor' no es válido.")
 
-        # Serializar la respuesta con los datos de la factura creada
-        factura_serializada = FacturaUnicaSerializer(factura)
+            # Validación de 'id_municipio_cacao'
+            if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
+                raise ValidationError("El 'id_municipio_cacao' no es válido.")
 
-        return Response({
-            'success': True,
-            'detail': 'Factura creada exitosamente',
-            'data': factura_serializada.data
-        }, status=status.HTTP_201_CREATED)
+            # Validación de 'id_departamento_cacao'
+            if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
+                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+
+            # Validación de 'id_porcentaje_cobro'
+            if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+
+            # Cálculo de los detalles de la factura
+            detalles_data = data.pop('detalles_factura', [])
+
+            # Verificación y creación de los detalles de la factura
+            detalles_factura = []
+            total_kilos = 0
+            valor_bruto = 0
+
+            for detalle in detalles_data:
+                nro_kilos = detalle.get('nro_kilos')
+                valor_kilo = detalle.get('valor_kilo')
+                id_tipo_cacao = detalle.get('id_tipo_cacao')
+
+                # Validación de que el 'id_tipo_cacao' existe
+                if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
+                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+
+                if not nro_kilos or not valor_kilo:
+                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+
+                # Cálculo de los totales
+                total_kilos += nro_kilos
+                valor_bruto += nro_kilos * valor_kilo
+
+                # Crear el detalle de factura
+                detalle_factura = DetallesFacturaUnica(
+                    nro_kilos=nro_kilos,
+                    valor_kilo=valor_kilo,
+                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao)  # Asignar el tipo de cacao
+                )
+                detalles_factura.append(detalle_factura)
+
+            # Cálculo de la cuota de fomento
+            cuota_fomento_percentage = PorcentajesCobro.objects.filter(cod_tipo_cobro="CF").first()
+            if not cuota_fomento_percentage:
+                raise ValidationError("No se encontró un porcentaje de cobro para 'CF'.")
+
+            cuota_fomento = valor_bruto * (cuota_fomento_percentage.valor / 100)
+            valor_neto = valor_bruto - cuota_fomento
+
+            # Crear FacturaUnica
+            nro_factura_unica = FacturaUnica.objects.all().order_by('nro_factura_unica').last()
+            if nro_factura_unica:
+                nro_factura_unica = nro_factura_unica.nro_factura_unica + 1
+            else:
+                nro_factura_unica = 1
+
+            factura = FacturaUnica(
+                nro_factura_unica=nro_factura_unica,
+                total_kilos=total_kilos,
+                valor_bruto=valor_bruto,
+                cuota_fomento=cuota_fomento,
+                valor_neto=valor_neto,
+                cod_tipo_comprador=cod_tipo_comprador,
+                id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
+                id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
+                id_departamento_cacao=Departamento.objects.get(cod_departamento=id_departamento_cacao),
+                id_porcentaje_cobro=PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro),
+                id_persona_crea=request.user.persona  # Persona logueada
+            )
+
+            # Manejo de archivos
+            doc_soporte = None
+
+            # Validación del archivo de soporte (obligatorio)
+            if request.FILES.get('doc_soporte'):
+                doc_soporte = request.FILES.get('doc_soporte')
+                validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
+                doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
+
+            if not doc_soporte:
+                raise ValidationError("El archivo de soporte (doc_soporte) es obligatorio.")
+            
+            # Asignar archivos a la factura
+            factura.doc_soporte = doc_soporte
+
+            # Guardar factura
+            factura.save()
+
+            # Asignar los detalles a la factura
+            for detalle_factura in detalles_factura:
+                detalle_factura.id_factura_unica = factura
+                detalle_factura.save()
+
+            # Respuesta exitosa
+            factura_data = FacturaUnicaSerializer(factura).data
+            for detalle in factura.detallesfacturaunica_set.all():
+                factura_data['detalles'].append(DetallesFacturaUnicaSerializer(detalle).data)
+
+            return Response({
+                'success': True,
+                'detail': 'Factura y detalles creados correctamente',
+                'data': factura_data
+            }, status=status.HTTP_201_CREATED)
+
+        except ValidationError as e:
+            return Response({'success': False, 'detail': e.detail}, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-    
+
 
 
 class ProveedoresListView(generics.ListAPIView):

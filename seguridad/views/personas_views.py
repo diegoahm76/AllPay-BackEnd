@@ -1078,6 +1078,16 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
 
+            # Validación: documento ya registrado
+            tipo_documento = persona.get('tipo_documento')
+            numero_documento = persona.get('numero_documento')
+
+            if Personas.objects.filter(tipo_documento=tipo_documento, numero_documento=numero_documento).exists():
+                return Response({
+                    'success': False,
+                    'detail': 'Ya existe una persona registrada con este tipo y número de documento'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             # Validación de coordenadas
             coordenada_x = persona.get('coordenada_x')
             coordenada_y = persona.get('coordenada_y')
@@ -1258,6 +1268,25 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             persona = request.data
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
+
+            # Validación: documento ya registrado
+            tipo_documento = persona.get('tipo_documento')
+            numero_documento = persona.get('numero_documento')
+
+            if Personas.objects.filter(tipo_documento=tipo_documento, numero_documento=numero_documento).exists():
+                return Response({
+                    'success': False,
+                    'detail': 'Ya existe una persona registrada con este tipo y número de documento'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validación: nombre de usuario ya registrado
+            nombre_usuario = persona.get('nombre_de_usuario', '').strip().lower()
+            if User.objects.filter(nombre_de_usuario__iexact=nombre_usuario).exists():
+                return Response({
+                    'success': False,
+                    'detail': 'Ya existe un usuario registrado con este nombre de usuario'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
 
             # Validaciones de coordenadas
             coordenada_x = persona.get('coordenada_x')
@@ -1771,6 +1800,18 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         data = request.data
         request.POST._mutable = True
+        # Validación: número de documento ya registrado
+        tipo_documento = data.get('tipo_documento')
+        numero_documento = data.get('numero_documento')
+
+        if Personas.objects.filter(tipo_documento=tipo_documento, numero_documento=numero_documento).exists():
+            return Response({'success': False, 'detail': 'Ya existe una persona registrada con este tipo y número de documento'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Validación: nombre de usuario ya existe
+        nombre_usuario = data.get('nombre_de_usuario', '').lower().strip()
+        if User.objects.filter(nombre_de_usuario__iexact=nombre_usuario).exists():
+            return Response({'success': False, 'detail': 'Ya existe un usuario registrado con este nombre'}, status=status.HTTP_400_BAD_REQUEST)
+        
         #CREACION DE PERSONA JURIDICA
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
@@ -2023,12 +2064,23 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             data = request.data
             request.POST._mutable = True
             
+            # Validación: número de documento ya registrado
+            tipo_documento = data.get('tipo_documento')
+            numero_documento = data.get('numero_documento')
+
+            if Personas.objects.filter(tipo_documento=tipo_documento, numero_documento=numero_documento).exists():
+                return Response({'success': False, 'detail': 'Ya existe una persona registrada con este tipo y número de documento'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validación: nombre de usuario ya existe
+            nombre_usuario = data.get('nombre_de_usuario', '').lower().strip()
+            if User.objects.filter(nombre_de_usuario__iexact=nombre_usuario).exists():
+                return Response({'success': False, 'detail': 'Ya existe un usuario registrado con este nombre'}, status=status.HTTP_400_BAD_REQUEST)
 
             # Asignación de tipo_persona "N"
             data['tipo_persona'] = "N"
             serializer = self.serializer_class(data=data)
             serializer.is_valid(raise_exception=True)
-
+             
             # Validación de fecha de nacimiento
             fecha_nacimiento_str = data.get('fecha_nacimiento')
             try:
@@ -2491,3 +2543,45 @@ class GetRepresentantesLegalesView(generics.ListAPIView):
             "detail": "Lista de representantes legales creados por la persona logueada.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
+    
+
+class VerificarPersonaPorDocumentoView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        tipo_documento = request.query_params.get('tipo_documento')
+        numero_documento = request.query_params.get('numero_documento')
+
+        # Validación: campos requeridos
+        if not tipo_documento or not numero_documento:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar 'tipo_documento' y 'numero_documento'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si el tipo_documento existe
+        if not TipoDocumento.objects.filter(cod_tipo_documento=tipo_documento).exists():
+            return Response({
+                "success": False,
+                "detail": f"El tipo de documento '{tipo_documento}' no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar existencia de la persona
+        existe = Personas.objects.filter(
+            tipo_documento=tipo_documento,
+            numero_documento=numero_documento
+        ).exists()
+
+        if existe:
+            return Response({
+                "success": True,
+                "existe": True,
+                "detail": "Ya existe una persona registrada con este tipo y número de documento."
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                "success": True,
+                "existe": False,
+                "detail": "No existe una persona registrada con este tipo y número de documento."
+            }, status=status.HTTP_200_OK)
+

@@ -799,6 +799,7 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
     departamento = serializers.CharField(source='municipio_residencia.cod_departamento.nombre', read_only=True)
     pais = serializers.CharField(source='municipio_residencia.cod_departamento.cod_pais.nombre', read_only=True)
     id_usuario = serializers.SerializerMethodField()
+    nombre_completo = serializers.SerializerMethodField()
 
     def get_cod_relacion_con_el_titular(self, obj):
         return 'RL'
@@ -813,6 +814,11 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
             id_usuario = usuario.id_usuario
 
         return id_usuario
+    
+    def get_nombre_completo(self, obj):
+        nombre_list = [obj.primer_nombre, obj.segundo_nombre, obj.primer_apellido, obj.segundo_apellido]
+        nombre_completo = ' '.join(item for item in nombre_list if item is not None)
+        return nombre_completo.upper() if nombre_completo else None
 
     class Meta:
         model = Personas
@@ -828,7 +834,8 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
             'id_usuario',
             'municipio',
             'departamento',
-            'pais'
+            'pais',
+            'nombre_completo'
         ]
 
 

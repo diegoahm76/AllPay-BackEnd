@@ -3,6 +3,10 @@ from django.urls import path
 from recaudos.views import documentos_views as views
 
 urlpatterns = [
+    #Configuracion Consecutivo
+    path('configuracion_consecutivo/', views.ConfiguracionConsecutivoView.as_view(), name='configuracion-y-obtener-consecutivo'),
+    path('configuracion_consecutivo/<str:pk>/', views.ConfiguracionConsecutivoView.as_view(), name='actualiza-y-eliminar-configuracion-consecutivo'),
+
     path('plantilla_documento/', views.PlantillasDocView.as_view(),name='crear-plantilla'),
     path('plantilla_documento/<str:pk>/', views.PlantillasDocView.as_view(),name='eliminar-plantilla'),
     #path('plantilla_documento/update/<str:pk>/', views.PlantillasDocUpdateUpdate.as_view(),name='actualizar-plantilla'),

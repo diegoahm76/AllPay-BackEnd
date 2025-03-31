@@ -941,6 +941,8 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
         data = request.data.copy()
         persona_logueada = request.user.persona.id_persona
 
+        data['tipo_persona'] = "J"
+
         # Obtener la persona asegurando que existe
         try:
             persona = self.get_object()

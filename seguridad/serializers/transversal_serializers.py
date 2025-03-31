@@ -350,13 +350,7 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'coordenada_y',
         ]
 
-        validators = [
-            UniqueTogetherValidator(
-                queryset = Personas.objects.all(),
-                fields = ['tipo_documento', 'numero_documento'],
-                message = 'Ya existe un registro con el tipo de documento y el número de documento ingresado'
-            )
-        ]
+
         extra_kwargs = {
             'fecha_a_finalizar_cargo_actual': {'required': False},
             'fecha_inicio_cargo_actual': {'required': False},
@@ -479,7 +473,7 @@ class PersonaNaturalPostAdminSerializer(PersonaNaturalPostSerializer):
     class Meta:
         model =  Personas
         fields = PersonaNaturalPostSerializer.Meta.fields
-        validators = PersonaNaturalPostSerializer.Meta.validators
+        # validators = PersonaNaturalPostSerializer.Meta.validators
         extra_kwargs = PersonaNaturalPostSerializer.Meta.extra_kwargs | {'direccion_notificaciones': {'required': False,'allow_null':True, 'allow_blank':True}}
 
 

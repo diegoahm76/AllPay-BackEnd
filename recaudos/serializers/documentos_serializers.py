@@ -1,5 +1,4 @@
 from rest_framework import serializers
-from docxtpl import DocxTemplate
 from recaudos.models.documento_models import PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 import os

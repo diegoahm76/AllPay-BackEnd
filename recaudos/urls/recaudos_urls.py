@@ -17,6 +17,6 @@ urlpatterns = [
     #Registro de compras de usuarios externos
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
     path('get-recaudadores/', views.RecaudadoresListView.as_view(), name='recaudadores-list'),
-    path('factura-unica-user-externo/create/', views.CreateFacturaUnicaUserExternoView.as_view(), name='crear-factura-unica'),
+    path('factura-unica-user-externo/create/', views.CreateFacturaUnicaAndDetalles.as_view(), name='crear-factura-unica'),
 
 ]

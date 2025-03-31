@@ -1,10 +1,16 @@
 from rest_framework import serializers
 from recaudos.models.documento_models import PlantillasDoc
+from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 import os
 
 from seguridad.utils import Util
 
 
+
+class ConfiguracionConsecutivoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConfiguracionConsecutivo
+        fields = '__all__'
 
 class  PlantillasDocCreateSerializer(serializers.ModelSerializer):
     ruta_documento = serializers.SerializerMethodField()

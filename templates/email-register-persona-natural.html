@@ -31,21 +31,33 @@
                                 <tr>
                                     <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
                                         Te informamos que has sido registrado como <strong>Persona {{tipo_persona}}</strong> en el portal Fedecacao - Fondo Nacional del cacao. <br/><br/>
-    
+
                                         A partir de ahora, podrás acceder a los servicios y funcionalidades del portal, donde podrás gestionar trámites, 
                                         realizar solicitudes y obtener información relevante de manera rápida y segura. <br/><br/>
-
-                                        Usuario registrado: <strong>{{ nombre_de_usuario }}</strong><br>
-                                        Fecha de registro: <strong>{{ fecha_actual }}</strong><br>
                                     </td>
                                 </tr>
-                               
+
+                                <!-- Recuadro centrado con datos de registro -->
+                                <tr>
+                                    <td align="center">
+                                        <table width="100%" cellpadding="15" cellspacing="0" style="background-color: #562707; border-radius: 10px;">
+                                            <tr>
+                                                <td style="color: #ffffff; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: center;">
+                                                    Usuario registrado: <strong>{{ nombre_de_usuario }}</strong><br>
+                                                    Fecha de registro: <strong>{{ fecha_actual }}</strong>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+
                                 <tr>
                                     <td style="color: #562707; font-family: sans-serif; font-size: 14px; text-align: center; padding-top: 20px;">
                                         Este correo electrónico fue generado de forma automática, este no dará respuesta a solicitudes futuras.
                                     </td>
                                 </tr>
                             </table>
+
 
                             <!-- Pie de Página -->
                             <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#EFE8E0" style="padding: 30px;">

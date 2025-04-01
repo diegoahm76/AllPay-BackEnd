@@ -15,3 +15,19 @@ class PlantillasDoc(models.Model):
         
     def __str__(self):
         return self.nombre
+    
+class DocumentosGenerados(models.Model):
+    id_documento_generado = models.AutoField(primary_key=True, db_column='IdDocumentoGenerado')
+    id_plantilla_doc = models.ForeignKey(PlantillasDoc, on_delete=models.SET_NULL, db_column='Id_PlantillaDoc', blank=True, null=True)
+    consecutivo = models.CharField(max_length=50, db_column='consecutivo', blank=True, null=True)
+    fecha_consecutivo = models.DateTimeField(db_column='fechaConsecutivo', null=True, blank=True)
+    id_persona_genera = models.ForeignKey('seguridad.Personas', on_delete=models.CASCADE, db_column='Id_PersonaGenera')
+    finalizado = models.BooleanField(db_column='finalizado', default=False)
+    variables  = models.JSONField(db_column='variables', blank=True, null=True)
+    cargado = models.BooleanField(db_column='cargado', default=False)
+    documento_generado = models.FileField(upload_to='documentos_generados/', db_column='documentoGenerado', null=True, blank=True)
+    documento_generado_copia = models.FileField(upload_to='documentos_generados_copia/', db_column='documentoGeneradoCopia', null=True, blank=True)
+    
+    class Meta:
+        db_table = 'DocumentosGenerados'
+        

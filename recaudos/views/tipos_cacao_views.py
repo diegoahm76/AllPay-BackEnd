@@ -307,7 +307,7 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 #Registro de compras de cacao
 from datetime import datetime
 
-class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
+class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()

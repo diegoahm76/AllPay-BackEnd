@@ -704,30 +704,26 @@ class UnblockUser(generics.CreateAPIView):
 
     def post(self, request):
 
-        if (not request.data.get('nombre_de_usuario')):
+        if not request.data.get('nombre_de_usuario'):
             raise ValidationError('Debe ingresar nombre de usurio')
-        if (not request.data.get('tipo_documento')):
+        if not request.data.get('tipo_documento'):
             raise ValidationError('Debe ingresar tipo de documento')
-        if (not request.data.get('numero_documento')):
+        if not request.data.get('numero_documento'):
             raise ValidationError('Debe ingresar numero de documento')
-        if (not request.data.get('telefono_celular')):
+        if not request.data.get('telefono_celular'):
             raise ValidationError('Debe ingresar telefono celular')
-        if (not request.data.get('email')):
+        if not request.data.get('email'):
             raise ValidationError('Debe ingresar email')
-        if (not request.data.get('fecha_nacimiento')):
-            raise ValidationError('Debe ingresar fecha de nacimiento')
 
         nombre_de_usuario = request.data['nombre_de_usuario']
         tipo_documento = request.data['tipo_documento']
         numero_documento = request.data['numero_documento']
         telefono_celular = request.data['telefono_celular']
         email = request.data['email']
-        fecha_nacimiento = request.data['fecha_nacimiento']
+        fecha_nacimiento = request.data.get('fecha_nacimiento')  # ya no es obligatorio aquí
 
         try:
             usuario_bloqueado = User.objects.get(nombre_de_usuario=str(nombre_de_usuario).lower())
-            usuario_bloqueado
-            pass
         except:
             raise ValidationError('Los datos ingresados de usuario son incorrectos, intenta nuevamente')
 
@@ -738,51 +734,55 @@ class UnblockUser(generics.CreateAPIView):
         relative_link = reverse('password-reset-confirm', kwargs={'uidb64': uidb64, 'token': token})
 
         redirect_url = request.data.get('redirect_url', '')
-        redirect_url=quote_plus(redirect_url)
+        redirect_url = quote_plus(redirect_url)
         absurl = 'http://' + current_site + relative_link
 
         try:
-            persona_usuario_bloqueado = Personas.objects.get( Q(id_persona=usuario_bloqueado.persona.id_persona))
-            pass
+            persona_usuario_bloqueado = Personas.objects.get(Q(id_persona=usuario_bloqueado.persona.id_persona))
         except:
             raise ValidationError('Los datos ingresados de usuario-persona son incorrectos, intenta nuevamente')
-        
+
         tipo_persona = persona_usuario_bloqueado.tipo_persona
-        if tipo_persona == 'N':    
+
+        if tipo_persona == 'N':
+            if not fecha_nacimiento:
+                raise ValidationError('Debe ingresar fecha de nacimiento para persona natural')
             try:
-                persona_usuario_bloqueado = Personas.objects.get( Q(id_persona=usuario_bloqueado.persona.id_persona)
-                                                                & Q(tipo_documento=tipo_documento) 
-                                                                & Q(numero_documento=numero_documento) 
-                                                                & Q(telefono_celular=telefono_celular) 
-                                                                & Q(email=email) 
-                                                                & Q(fecha_nacimiento=fecha_nacimiento)
-                                                                )
-                pass
+                persona_usuario_bloqueado = Personas.objects.get(
+                    Q(id_persona=usuario_bloqueado.persona.id_persona)
+                    & Q(tipo_documento=tipo_documento)
+                    & Q(numero_documento=numero_documento)
+                    & Q(telefono_celular=telefono_celular)
+                    & Q(email=email)
+                    & Q(fecha_nacimiento=fecha_nacimiento)
+                )
             except:
                 raise ValidationError('Los datos ingresados de persona natural son incorrectos, intenta nuevamente')
-            
+
             subject = "Desbloquea tu usuario"
             template = "desbloqueo-de-usuario.html"
-
-            Util.notificacion(persona_usuario_bloqueado,subject,template,absurl=absurl+'?redirect-url='+ redirect_url)
+            Util.notificacion(persona_usuario_bloqueado, subject, template, absurl=absurl + '?redirect-url=' + redirect_url)
 
         else:
+            if fecha_nacimiento:
+                raise ValidationError('No debe enviar la fecha de nacimiento para persona jurídica')
             try:
-                persona_usuario_bloqueado = Personas.objects.get( Q(id_persona=usuario_bloqueado.persona.id_persona)
-                                                                & Q(tipo_documento=tipo_documento) 
-                                                                & Q(numero_documento=numero_documento) 
-                                                                & Q(telefono_celular_empresa=telefono_celular) 
-                                                                & Q(email=email) 
-                                                                )
-                pass
+                persona_usuario_bloqueado = Personas.objects.get(
+                    Q(id_persona=usuario_bloqueado.persona.id_persona)
+                    & Q(tipo_documento=tipo_documento)
+                    & Q(numero_documento=numero_documento)
+                    & Q(telefono_celular_empresa=telefono_celular)
+                    & Q(email=email)
+                )
             except:
-                raise ValidationError('Los datos ingresados de persona juridica son incorrectos, intenta nuevamente')                                 
+                raise ValidationError('Los datos ingresados de persona juridica son incorrectos, intenta nuevamente')
+
             subject = "Desbloquea tu usuario"
             template = "desbloqueo-de-usuario.html"
+            Util.notificacion(persona_usuario_bloqueado, subject, template, absurl=absurl + '?redirect-url=' + redirect_url)
 
-            Util.notificacion(persona_usuario_bloqueado,subject,template,absurl=absurl+'?redirect-url='+ redirect_url)
+        return Response({'success': True, 'detail': 'Email y sms enviado para desbloquear usuario'}, status=status.HTTP_200_OK)
 
-        return Response({'success':True, 'detail':'Email y sms enviado para desbloquear usuario'}, status=status.HTTP_200_OK)
 
 
 class UnBlockUserPassword(generics.GenericAPIView):

@@ -1,5 +1,6 @@
 from urllib.parse import quote_plus
 from django.http import Http404
+import pytz
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from datetime import datetime, date
 from rest_framework.decorators import APIView
@@ -2444,9 +2445,9 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         if Personas.objects.filter(numero_documento=numero_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si el correo ya está registrado
-        if Personas.objects.filter(email=email).exists():
-            return Response({'success': False, 'detail': 'El correo electrónico ya está registrado.'}, status=status.HTTP_400_BAD_REQUEST)
+        # # Validar si el correo ya está registrado
+        # if Personas.objects.filter(email=email).exists():
+        #     return Response({'success': False, 'detail': 'El correo electrónico ya está registrado.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar coordenadas X y Y (debe ser un número válido y dentro de los límites)
         try:
@@ -2493,7 +2494,21 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         #     'subsistema': 'SEGU',
         #     "dirip": Util.get_client_ip(request),
         #     "descripcion": descripcion,
-        # })
+        # })    
+
+        # **Enviar el correo de notificación**
+        try:
+            subject = "Representante Legal Registrado"
+            template = "email-representante-legal.html"
+            
+            # Se pasan el primer nombre y el primer apellido de la persona al template
+            Util.notificacion(representante, subject, template, 
+                            primer_nombre=representante.primer_nombre, 
+                            primer_apellido=representante.primer_apellido)
+        except Exception as e:
+            return Response({'success': False, 'detail': 'Error al enviar el correo: ' + str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 
         # Devuelve el representante legal creado con la serialización
         return Response({

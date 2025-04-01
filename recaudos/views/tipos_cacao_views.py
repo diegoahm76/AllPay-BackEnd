@@ -1,3 +1,4 @@
+import datetime
 import json
 import uuid
 from django.conf import settings
@@ -304,8 +305,11 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 
 
 #Registro de compras de cacao
-class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
+from datetime import datetime
+
+class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
+    serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
 
     @transaction.atomic
@@ -316,6 +320,7 @@ class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
             # Validación de los campos antes de crear la factura
             cod_tipo_comprador = data.get('cod_tipo_comprador')
             id_persona_proveedor = data.get('id_persona_proveedor')
+            id_persona_recaudador = data.get('id_persona_recaudador')
             id_municipio_cacao = data.get('id_municipio_cacao')
             id_departamento_cacao = data.get('id_departamento_cacao')
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
@@ -340,13 +345,22 @@ class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
             if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
                 raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
 
-            # Cálculo de los detalles de la factura
-            detalles_data = data.pop('detalles_factura', [])
+            # Validación de 'id_recaudador' (Nuevo campo)
+            if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
+                raise ValidationError("El 'id_recaudador' no es válido.")
 
-            # Verificación y creación de los detalles de la factura
-            detalles_factura = []
+            # Cálculo de los detalles de la factura
+            detalles_data =  json.loads(data.get('detalles_factura', []))
+
+            if not isinstance(detalles_data, list):
+                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+
+            detalles_factura = [] 
+
             total_kilos = 0
-            valor_bruto = 0
+            total_valor_bruto = 0
+            total_cuota_fomento = 0
+            total_valor_neto = 0
 
             for detalle in detalles_data:
                 nro_kilos = detalle.get('nro_kilos')
@@ -360,51 +374,59 @@ class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
                 if not nro_kilos or not valor_kilo:
                     raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
 
-                # Cálculo de los totales
+                valor_bruto = detalle.get('valor_bruto')
+                cuota_fomento = detalle.get('cuota_fomento')
+                valor_neto = detalle.get('valor_neto')
+
+                # Verificar que los valores no sean nulos
+                if valor_bruto is None or cuota_fomento is None or valor_neto is None:
+                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Acumulación de los totales
                 total_kilos += nro_kilos
-                valor_bruto += nro_kilos * valor_kilo
+                total_valor_bruto += valor_bruto
+                total_cuota_fomento += cuota_fomento
+                total_valor_neto += valor_neto
 
                 # Crear el detalle de factura
                 detalle_factura = DetallesFacturaUnica(
                     nro_kilos=nro_kilos,
                     valor_kilo=valor_kilo,
-                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao)  # Asignar el tipo de cacao
+                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
                 )
-                detalles_factura.append(detalle_factura)
+                detalles_factura.append(detalle_factura)  
 
-            # Cálculo de la cuota de fomento
-            cuota_fomento_percentage = PorcentajesCobro.objects.filter(cod_tipo_cobro="CF").first()
-            if not cuota_fomento_percentage:
-                raise ValidationError("No se encontró un porcentaje de cobro para 'CF'.")
-
-            cuota_fomento = valor_bruto * (cuota_fomento_percentage.valor / 100)
-            valor_neto = valor_bruto - cuota_fomento
-
-            # Crear FacturaUnica
+            # Crear FacturaUnica con los valores proporcionados
             nro_factura_unica = FacturaUnica.objects.all().order_by('nro_factura_unica').last()
             if nro_factura_unica:
                 nro_factura_unica = nro_factura_unica.nro_factura_unica + 1
             else:
                 nro_factura_unica = 1
 
+            # Asignación de los campos de fecha
+            fecha_compra = data.get('fecha_compra', datetime.now())
+            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
+
+            # Crear factura
             factura = FacturaUnica(
                 nro_factura_unica=nro_factura_unica,
                 total_kilos=total_kilos,
-                valor_bruto=valor_bruto,
-                cuota_fomento=cuota_fomento,
-                valor_neto=valor_neto,
                 cod_tipo_comprador=cod_tipo_comprador,
                 id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
+                id_persona_recaudador=Personas.objects.get(id_persona=id_persona_recaudador),
                 id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
                 id_departamento_cacao=Departamento.objects.get(cod_departamento=id_departamento_cacao),
                 id_porcentaje_cobro=PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro),
-                id_persona_crea=request.user.persona  # Persona logueada
+                id_persona_crea=request.user.persona,
+                fecha_compra=fecha_compra,
+                fecha_doc_soporte=fecha_doc_soporte,
+                valor_bruto=total_valor_bruto,
+                cuota_fomento=total_cuota_fomento,
+                valor_neto=total_valor_neto
             )
 
             # Manejo de archivos
             doc_soporte = None
-
-            # Validación del archivo de soporte (obligatorio)
             if request.FILES.get('doc_soporte'):
                 doc_soporte = request.FILES.get('doc_soporte')
                 validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
@@ -419,15 +441,14 @@ class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
             # Guardar factura
             factura.save()
 
-            # Asignar los detalles a la factura
+            # Guardar los detalles de la factura
             for detalle_factura in detalles_factura:
-                detalle_factura.id_factura_unica = factura
+                detalle_factura.id_factura_unica = factura 
                 detalle_factura.save()
 
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
-            for detalle in factura.detallesfacturaunica_set.all():
-                factura_data['detalles'].append(DetallesFacturaUnicaSerializer(detalle).data)
+            factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
             return Response({
                 'success': True,
@@ -436,11 +457,10 @@ class CreateFacturaUnicaAndDetalles(generics.CreateAPIView):
             }, status=status.HTTP_201_CREATED)
 
         except ValidationError as e:
-            return Response({'success': False, 'detail': e.detail}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
 
 
 

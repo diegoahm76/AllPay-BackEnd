@@ -93,7 +93,7 @@ class TiposCacao(models.Model):
 
 class DetallesFacturaUnica(models.Model):
     id_detalle_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdDetalle_FacturaUnica')
-    id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
+    id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_FacturaUnica')
     id_tipo_cacao = models.ForeignKey(TiposCacao, on_delete=models.CASCADE, db_column='Id_TipoCacao')
     nro_kilos = models.SmallIntegerField(db_column='nroKilos')
     valor_kilo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorKilo')

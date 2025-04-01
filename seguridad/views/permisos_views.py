@@ -2,6 +2,7 @@ from calendar import c
 from email import message
 from django.shortcuts import render
 from collections import defaultdict
+import pytz
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
@@ -268,9 +269,17 @@ def util_prueba(id_usuario,tipo_entorno):
                 subject = "Intento de ingreso a entorno laboral"
                 template = "ingreso-de-entorno.html"
 
-                context = {'primer_nombre': usuario_instance.persona.primer_nombre}
+                # Pasa el primer nombre y el primer apellido del usuario
+                context = {
+                    'primer_nombre': usuario_instance.persona.primer_nombre,
+                    'primer_apellido': usuario_instance.persona.primer_apellido
+                }
 
-                Util.notificacion(supersusuario.persona,subject,template,nombre_de_usuario=usuario_instance.nombre_de_usuario)
+                # Enviar correo al superusuario
+                Util.notificacion(supersusuario.persona, subject, template, 
+                                  primer_nombre=usuario_instance.persona.primer_nombre,
+                                  primer_apellido=usuario_instance.persona.primer_apellido,
+                                  nombre_de_usuario=usuario_instance.nombre_de_usuario)
 
                 raise PermissionDenied('NO SE LE PERMITIRÁ TRABAJAR EN ENTORNO LABORAL, dado que la persona no está actualmente vinculada o la fecha final del cargo ha vencido')
 
@@ -426,10 +435,19 @@ class GetPermisosRolByEntorno(ListAPIView):
                 roles_list = roles_list.filter(id_rol=2)
             elif tipo_entorno == 'L':
                 if usuario_instance.persona.id_cargo is None or (usuario_instance.persona.fecha_a_finalizar_cargo_actual and usuario_instance.persona.fecha_a_finalizar_cargo_actual <= datetime.now().date()):
+                    
                     subject = "Intento de ingreso a entorno laboral"
                     template = "ingreso-de-entorno.html"
+
+                    # Formatear la fecha actual
+                    fecha_actual = datetime.now(pytz.timezone('America/Bogota')).strftime('%Y-%m-%d %H:%M:%S')
                     
-                    context = {'primer_nombre': usuario_instance.persona.primer_nombre}
+                    context = {
+                            'primer_nombre': usuario_instance.persona.primer_nombre,
+                            'primer_apellido': usuario_instance.persona.primer_apellido,
+                            'nombre_de_usuario': usuario_instance.nombre_de_usuario,
+                            'fecha_actual': fecha_actual
+                        }
                     template = render_to_string((template), context)
                     email_data = {'template': template, 'email_subject': subject, 'to_email': supersusuario.persona.email}
                     Util.send_email(email_data)

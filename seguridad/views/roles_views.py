@@ -402,6 +402,18 @@ class UpdateRolesByPersona(generics.GenericAPIView):
             # Obtener la nueva lista de roles desde la solicitud
             nuevos_roles_ids = request.data.get('roles', [])
 
+            if 1 in nuevos_roles_ids:
+                return Response({
+                    'success': False,
+                    'detail': 'No se puede asignar el rol de super usuario a un usuario normal.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if 2 in nuevos_roles_ids:
+                return Response({
+                    'success': False,
+                    'detail': 'No se puede asignar el rol de usuario web.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             if not isinstance(nuevos_roles_ids, list) or not nuevos_roles_ids:
                 return Response({
                     'success': False,

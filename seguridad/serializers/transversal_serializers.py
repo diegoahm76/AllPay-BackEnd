@@ -791,7 +791,7 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
     cod_relacion_con_el_titular = serializers.SerializerMethodField()
     municipio = serializers.CharField(source='municipio_residencia.nombre', read_only=True)
     departamento = serializers.CharField(source='municipio_residencia.cod_departamento.nombre', read_only=True)
-    pais = serializers.CharField(source='municipio_residencia.cod_departamento.cod_pais.nombre', read_only=True)
+    pais = serializers.CharField(source='municipio_residencia.cod_departamento.pais.nombre', read_only=True)
     id_usuario = serializers.SerializerMethodField()
 
     def get_cod_relacion_con_el_titular(self, obj):
@@ -870,9 +870,9 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     documentoRepresentante = serializers.SerializerMethodField()
     image_profile = serializers.SerializerMethodField()
     representante_legal = serializers.SerializerMethodField()
-    municipio = serializers.CharField(source='municipio_residencia.nombre', read_only=True)
-    departamento = serializers.CharField(source='municipio_residencia.cod_departamento.nombre', read_only=True)
-    pais = serializers.CharField(source='municipio_residencia.cod_departamento.cod_pais.nombre', read_only=True)
+    municipio = serializers.SerializerMethodField()
+    departamento = serializers.SerializerMethodField()
+    pais = serializers.SerializerMethodField()
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -910,17 +910,17 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
 
     # Obtener URLs de archivos
     def get_archivo_rut(self, obj):
-        if obj.tipo_persona == 'J':
+        if obj.archivo_rut:
             return Util.obtener_archivos(obj.archivo_rut.name) if len(obj.archivo_rut.name) > 0 else None
         return None 
 
     def get_camaraComercio(self, obj):
-        if obj.tipo_persona == 'J':
+        if obj.camaraComercio:
             return Util.obtener_archivos(obj.camaraComercio.name) if len(obj.camaraComercio.name) > 0 else None
         return None
 
     def get_documentoRepresentante(self, obj):
-        if obj.tipo_persona == 'J': 
+        if obj.documentoRepresentante: 
             return Util.obtener_archivos(obj.documentoRepresentante.name) if len(obj.documentoRepresentante.name) > 0 else None
         return None
 
@@ -937,6 +937,23 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
         if not representante_legal:
             return None
         return RepresentanteLegalGetSerializer(representante_legal).data
+    
+    def get_municipio(self, obj):
+        if obj.tipo_persona == 'N':
+            return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+        return obj.cod_municipio_notificacion_nal.nombre if obj.cod_municipio_notificacion_nal else None
+    
+    def get_departamento(self, obj):
+        if obj.tipo_persona == 'N':
+            return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia else None
+        return obj.cod_municipio_notificacion_nal.cod_departamento.nombre if obj.cod_municipio_notificacion_nal else None
+    
+    def get_pais(self, obj):
+        if obj.tipo_persona == 'N':
+            return obj.municipio_residencia.cod_departamento.pais.nombre if obj.municipio_residencia else None
+        return obj.cod_municipio_notificacion_nal.cod_departamento.pais.nombre if obj.cod_municipio_notificacion_nal else None
+        
+    
 
 
 

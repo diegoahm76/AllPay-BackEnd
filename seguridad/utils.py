@@ -248,9 +248,10 @@ class Util:
                 if fecha_formateada > fecha_ahora:
                     return {'success':False,'detail':'La fecha de inicio del cargo del representante no debe ser superior a la del sistema', 'status':status.HTTP_403_FORBIDDEN}
 
-            representante_legal = Personas.objects.filter(id_persona = data.get("representante_legal")).first()
-            if representante_legal.tipo_persona == "J":
-                return {'success':False,'detail':'El representante legal debe ser una persona natural', 'status':status.HTTP_403_FORBIDDEN}
+            if data.get("representante_legal"):
+                representante_legal = Personas.objects.filter(id_persona = data.get("representante_legal")).first()
+                if representante_legal.tipo_persona == "J":
+                    return {'success':False,'detail':'El representante legal debe ser una persona natural', 'status':status.HTTP_403_FORBIDDEN}
 
             #Validación de tipo documento
             tipo_documento = data.get('tipo_documento')

@@ -18,5 +18,11 @@ urlpatterns = [
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
     path('get-recaudadores/', views.RecaudadoresListView.as_view(), name='recaudadores-list'),
     path('factura-unica-user-interno/create/', views.CreateFacturaUnicaAndDetallesInterno.as_view(), name='crear-factura-unica-interno'),
+    path('factura-unica-user-externo/create/', views.CreateFacturaUnicaAndDetallesExterno.as_view(), name='crear-factura-unica-externo'),
+
+
+    #Consulta de compras
+    path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),
+
 
 ]

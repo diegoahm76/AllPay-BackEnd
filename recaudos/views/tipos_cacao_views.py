@@ -12,6 +12,7 @@ from seguridad.models.transversal_models import Departamento, Municipio, Persona
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
+from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
@@ -304,18 +305,22 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
 
 
-#Registro de compras de cacao
-from datetime import datetime
-
+#Registro de compras de cacao Interno
 class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         try:
             data = request.data
+
+            usuario = request.user
+            if usuario.tipo_usuario != 'I':  # 'I' es el tipo de usuario interno
+                raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
             cod_tipo_comprador = data.get('cod_tipo_comprador')

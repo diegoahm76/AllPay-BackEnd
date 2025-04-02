@@ -291,4 +291,23 @@ class PlantillasDocGet(generics.ListAPIView):
     
 
 
-    
+
+
+class GeneradorDocumentosView(APIView):
+    serializer_class = PlantillasDocSerializerGet
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user.persona
+
+        plantillas = PlantillasDoc.objects.filter(activa=True)
+        if not plantillas:
+            raise NotFound("No existen registros.")
+        serializador = self.serializer_class(plantillas, many=True, context={'usuario': usuario})
+
+        data = [unidad for unidad in serializador.data if unidad['accesos_unidades_organizacionales'] and unidad['variables'] != None]
+
+        return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': data}, status=status.HTTP_200_OK)
+
+
+

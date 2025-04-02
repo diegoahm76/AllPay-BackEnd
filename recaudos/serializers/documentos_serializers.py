@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from recaudos.models.documento_models import PlantillasDoc
+from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 import os
 

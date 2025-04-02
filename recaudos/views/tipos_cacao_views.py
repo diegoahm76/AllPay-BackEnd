@@ -808,3 +808,43 @@ class GetFacturasByRecaudador(generics.ListAPIView):
             'detail': 'Facturas encontradas correctamente.',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+    
+
+
+class GetFacturaDetalles(generics.RetrieveAPIView):
+    serializer_class = DetallesFacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all() 
+
+    # Definir el parámetro 'id_factura_unica' en la URL
+    lookup_field = 'id_factura_unica'
+
+    def get(self, request, *args, **kwargs):
+        factura_id = kwargs.get('id_factura_unica')
+        
+        # Buscar la factura con el ID proporcionado
+        factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
+        
+        if not factura:
+            return Response({
+                'success': False,
+                'detail': 'Factura no encontrada.'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener los detalles asociados a esa factura
+        detalles_factura = factura.detallesfacturaunica_set.all()
+        
+        if not detalles_factura:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron detalles para la factura proporcionada.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Serializar los detalles
+        detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
+
+        return Response({
+            'success': True,
+            'detail': 'Detalles de la factura encontrados correctamente.',
+            'data': detalles_serializer.data
+        }, status=status.HTTP_200_OK)

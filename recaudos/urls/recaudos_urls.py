@@ -23,6 +23,7 @@ urlpatterns = [
 
     #Consulta de compras
     path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),
+    path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
 
 
 ]

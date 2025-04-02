@@ -88,13 +88,34 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     
 
 
-class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
-    id_tipo_cacao_nombre = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
+from decimal import Decimal
 
+class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
+    nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
+    valor_bruto = serializers.SerializerMethodField() 
+    cuota_fomento = serializers.SerializerMethodField()
+    valor_neto = serializers.SerializerMethodField()
     class Meta:
         model = DetallesFacturaUnica
         fields = '__all__'
         read_only_fields = ['id_detalle_factura_unica']
+
+    def get_valor_bruto(self, obj):
+        # Calculamos el valor bruto (nro_kilos * valor_kilo)
+        return obj.nro_kilos * obj.valor_kilo
+
+    def get_cuota_fomento(self, obj):
+        # Calculamos la cuota de fomento (valor_bruto * 0.03)
+        valor_bruto = obj.nro_kilos * obj.valor_kilo
+        cuota_fomento = valor_bruto * Decimal('0.03')  # Convertimos 0.03 a Decimal
+        return cuota_fomento
+
+    def get_valor_neto(self, obj):
+        # Calculamos el valor neto (valor_bruto - cuota_fomento)
+        valor_bruto = obj.nro_kilos * obj.valor_kilo
+        cuota_fomento = valor_bruto * Decimal('0.03')  # Convertimos 0.03 a Decimal
+        return valor_bruto - cuota_fomento
+
 
 class PersonaProveedorSerializer(serializers.ModelSerializer):
     class Meta:

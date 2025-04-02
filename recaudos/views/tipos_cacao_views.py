@@ -12,10 +12,13 @@ from seguridad.models.transversal_models import Departamento, Municipio, Persona
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
+from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
+from django.core.exceptions import ObjectDoesNotExist
+
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 
@@ -304,18 +307,22 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
 
 
-#Registro de compras de cacao
-from datetime import datetime
-
+#Registro de compras de cacao Interno
 class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         try:
             data = request.data
+
+            usuario = request.user
+            if usuario.tipo_usuario != 'I':  # 'I' es el tipo de usuario interno
+                raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
             cod_tipo_comprador = data.get('cod_tipo_comprador')
@@ -461,6 +468,162 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+#Registro de factura Externo
+class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        try:
+            data = request.data
+
+            usuario = request.user
+            if usuario.tipo_usuario != 'E':  
+                raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
+
+            # Validación de los campos antes de crear la factura
+            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            id_persona_proveedor = data.get('id_persona_proveedor')
+            id_municipio_cacao = data.get('id_municipio_cacao')
+            id_departamento_cacao = data.get('id_departamento_cacao')
+            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+
+            # Validación de 'cod_tipo_comprador'
+            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
+                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+
+            # Validación de 'id_persona_proveedor'
+            if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+                raise ValidationError("El 'id_persona_proveedor' no es válido.")
+
+            # Validación de 'id_municipio_cacao'
+            if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
+                raise ValidationError("El 'id_municipio_cacao' no es válido.")
+
+            # Validación de 'id_departamento_cacao'
+            if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
+                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+
+            # Validación de 'id_porcentaje_cobro'
+            if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+
+            # Cálculo de los detalles de la factura
+            detalles_data = json.loads(data.get('detalles_factura', []))
+
+            if not isinstance(detalles_data, list):
+                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+
+            detalles_factura = [] 
+
+            total_kilos = 0
+            total_valor_bruto = 0
+            total_cuota_fomento = 0
+            total_valor_neto = 0
+
+            for detalle in detalles_data:
+                nro_kilos = detalle.get('nro_kilos')
+                valor_kilo = detalle.get('valor_kilo')
+                id_tipo_cacao = detalle.get('id_tipo_cacao')
+
+                # Validación de que el 'id_tipo_cacao' existe
+                if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
+                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+
+                if not nro_kilos or not valor_kilo:
+                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+
+                valor_bruto = detalle.get('valor_bruto')
+                cuota_fomento = detalle.get('cuota_fomento')
+                valor_neto = detalle.get('valor_neto')
+
+                # Verificar que los valores no sean nulos
+                if valor_bruto is None or cuota_fomento is None or valor_neto is None:
+                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Acumulación de los totales
+                total_kilos += nro_kilos
+                total_valor_bruto += valor_bruto
+                total_cuota_fomento += cuota_fomento
+                total_valor_neto += valor_neto
+
+                # Crear el detalle de factura
+                detalle_factura = DetallesFacturaUnica(
+                    nro_kilos=nro_kilos,
+                    valor_kilo=valor_kilo,
+                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
+                )
+                detalles_factura.append(detalle_factura)  
+
+            # Crear FacturaUnica con los valores proporcionados
+            nro_factura_unica = FacturaUnica.objects.all().order_by('nro_factura_unica').last()
+            if nro_factura_unica:
+                nro_factura_unica = nro_factura_unica.nro_factura_unica + 1
+            else:
+                nro_factura_unica = 1
+
+            # Asignación de los campos de fecha
+            fecha_compra = data.get('fecha_compra', datetime.now())
+            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
+
+            # Crear factura
+            factura = FacturaUnica(
+                nro_factura_unica=nro_factura_unica,
+                total_kilos=total_kilos,
+                cod_tipo_comprador=cod_tipo_comprador,
+                id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
+                id_persona_recaudador=usuario.persona,
+                id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
+                id_departamento_cacao=Departamento.objects.get(cod_departamento=id_departamento_cacao),
+                id_porcentaje_cobro=PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro),
+                id_persona_crea=request.user.persona,
+                fecha_compra=fecha_compra,
+                fecha_doc_soporte=fecha_doc_soporte,
+                valor_bruto=total_valor_bruto,
+                cuota_fomento=total_cuota_fomento,
+                valor_neto=total_valor_neto
+            )
+
+            # Manejo de archivos
+            doc_soporte = None
+            if request.FILES.get('doc_soporte'):
+                doc_soporte = request.FILES.get('doc_soporte')
+                validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
+                doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
+
+            if not doc_soporte:
+                raise ValidationError("El archivo de soporte (doc_soporte) es obligatorio.")
+            
+            # Asignar archivos a la factura
+            factura.doc_soporte = doc_soporte
+
+            # Guardar factura
+            factura.save()
+
+            # Guardar los detalles de la factura
+            for detalle_factura in detalles_factura:
+                detalle_factura.id_factura_unica = factura 
+                detalle_factura.save()
+
+            # Respuesta exitosa
+            factura_data = FacturaUnicaSerializer(factura).data
+            factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
+
+            return Response({
+                'success': True,
+                'detail': 'Factura y detalles creados correctamente',
+                'data': factura_data
+            }, status=status.HTTP_201_CREATED)
+
+        except ValidationError as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 
 
@@ -614,4 +777,34 @@ class RecaudadoresListView(generics.ListAPIView):
             'success': True,
             'detail': 'Lista de recaudadores encontrados',
             'data': data
+        }, status=status.HTTP_200_OK)
+
+
+class GetFacturasByRecaudador(generics.ListAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk, *args, **kwargs):
+        # 'pk' será el ID de la persona recaudadora que recibimos en la URL
+        recaudador_id = pk
+
+        # Filtrar las facturas por 'id_persona_recaudador'
+        facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+
+        # Si no se encuentran facturas
+        if not facturas:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para el recaudador especificado.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Serializar los datos de las facturas
+        serializer = self.get_serializer(facturas, many=True)
+        
+        return Response({
+            'success': True,
+            'detail': 'Facturas encontradas correctamente.',
+            'data': serializer.data
         }, status=status.HTTP_200_OK)

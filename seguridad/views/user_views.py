@@ -720,7 +720,7 @@ class UnblockUser(generics.CreateAPIView):
         numero_documento = request.data['numero_documento']
         telefono_celular = request.data['telefono_celular']
         email = request.data['email']
-        fecha_nacimiento = request.data.get('fecha_nacimiento')  # ya no es obligatorio aquí
+        fecha_nacimiento = request.data.get('fecha_nacimiento')
 
         try:
             usuario_bloqueado = User.objects.get(nombre_de_usuario=str(nombre_de_usuario).lower())
@@ -1251,8 +1251,18 @@ class LoginApiView(generics.CreateAPIView):
                                     usuario_operador = user,
                                 )
 
+                                uidb64 = signing.dumps({'user': str(user.id_usuario)})
+                                token = PasswordResetTokenGenerator().make_token(user)
+                                current_site = get_current_site(request=request).domain
+
+                                relative_link = reverse('password-reset-confirm', kwargs={'uidb64': uidb64, 'token': token})
+
+                                redirect_url = 'http://18.228.220.141/auth/unlocked/'
+                                redirect_url = quote_plus(redirect_url)
+                                absurl = 'http://' + current_site + relative_link
+                                
                                 # Envío de notificación por correo
-                                Util.notificacion(user.persona, "Bloqueo de Usuario", "bloqueo-usuario-login.html", nombre_de_usuario=user.nombre_de_usuario)
+                                Util.notificacion(user.persona, "Bloqueo de Usuario", "bloqueo-usuario-login.html", nombre_de_usuario=user.nombre_de_usuario, absurl=absurl + '?redirect-url=' + redirect_url)
 
                                 # raise PermissionDenied('Su usuario ha sido bloqueado')
                                 return Response({'success':False, 'detail':'Su usuario ha sido bloqueado'}, status=status.HTTP_403_FORBIDDEN)

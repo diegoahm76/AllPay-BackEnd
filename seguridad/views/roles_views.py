@@ -431,7 +431,7 @@ class UpdateRolesByPersona(generics.GenericAPIView):
             # Iniciar una transacción para actualizar los roles
             with transaction.atomic():
                 # Eliminar los roles actuales del usuario
-                UsuariosRol.objects.filter(id_usuario=usuario).delete()
+                UsuariosRol.objects.filter(id_usuario=usuario).exclude(id_rol__in=[1,2]).delete()
 
                 # Asignar los nuevos roles
                 nuevos_roles = [UsuariosRol(id_usuario=usuario, id_rol_id=rol_id) for rol_id in roles_validos]

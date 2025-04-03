@@ -104,34 +104,30 @@ class Util:
 
         telefono = phone
         mensaje = sms
-        telefono = telefono.replace("+","")
+        
+        # Asegurarse de que el número tiene el indicativo adecuado (por ejemplo, 57 para Colombia)
+        if not telefono.startswith("57"):  # Verificar si el número tiene el indicativo de Colombia
+            telefono = "57" + telefono  # Agregar el indicativo 57 para Colombia si no está presente
+        
+        telefono = telefono.replace("+", "")  # Eliminar cualquier símbolo "+" si está presente
         print("SMS: ", mensaje)
         print(telefono)
         print(len(sms))
+
+        # Ahora, en el payload, ya tenemos el número con el indicativo correcto
         payload = "{ \"to\": [\"" + telefono + "\"], \"from\": \"TEST\", \"message\": \"" + mensaje + "\" }"
-        print("PAYLOAD",payload)
+        print("PAYLOAD", payload)
+
         headers = {
-        'Content-Type': 'application/json', 
-        'Authorization': 'Basic ' + AUTHENTICATION_360_NRS
+            'Content-Type': 'application/json',
+            'Authorization': 'Basic ' + AUTHENTICATION_360_NRS  # Asegúrate de que el token esté correctamente configurado
         }
 
-        # account_sid = os.environ['TWILIO_ACCOUNT_SID']
-        # auth_token = os.environ['TWILIO_AUTH_TOKEN']    
-        # client = Client(account_sid, auth_token)
-        # # this is the Twilio sandbox testing number
-        # from_whatsapp_number='whatsapp:+14155238886'
-        # # replace this number with your own WhatsApp Messaging number
-        # to_whatsapp_number='whatsapp:+' + telefono
-
-        # client.messages.create(body='Ingresó en Cormacarena-bia',
-        #                     from_=from_whatsapp_number,
-        #                     to=to_whatsapp_number)
-
-        # SE COMENTA PARA NO CONSUMIR SALDO EN AMBIENTES DE PRUEBAS
+        # Realiza la solicitud para enviar el SMS
         response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
         print(response.text)
 
-        #client.messages.create(messaging_service_sid=TWILIO_MESSAGING_SERVICE_SID, body=sms, from_=PHONE_NUMBER, to=phone)
+
 
     @staticmethod
     def get_client_ip(request):

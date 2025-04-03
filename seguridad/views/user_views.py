@@ -1200,8 +1200,8 @@ class LoginApiView(generics.CreateAPIView):
                     permisos_list = permisos_list[0] if permisos_list else []
                     serializer_data = serializer.data
                     
-                    # sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                     # if user.persona.telefono_celular:
+                    #     sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                     #     Util.send_sms(user.persona.telefono_celular, sms)
                     # else:
                     #     subject = "Login exitoso"
@@ -1209,7 +1209,7 @@ class LoginApiView(generics.CreateAPIView):
                     #     Util.notificacion(user.persona,subject,template,nombre_de_usuario=user.nombre_de_usuario)
                     # return Response({'success': True, 'detail':'Login correcto', 'data': serializer_data, 'permisos':permisos_list }, status=status.HTTP_200_OK)
 
-                    sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                    
 
                     try:
                         if user.persona.email:
@@ -1220,6 +1220,7 @@ class LoginApiView(generics.CreateAPIView):
                             raise Exception("El usuario no tiene correo registrado")
                     except:
                         if user.persona.telefono_celular:
+                            sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                             Util.send_sms(user.persona.telefono_celular, sms)
 
                     return Response({'success': True, 'detail': 'Login correcto', 'data': serializer_data, 'permisos': permisos_list}, status=status.HTTP_200_OK)
@@ -1250,7 +1251,10 @@ class LoginApiView(generics.CreateAPIView):
                                     justificacion = 'Usuario bloqueado por exceder los intentos incorrectos en el login',
                                     usuario_operador = user,
                                 )
-
+                                # #Envio de notificacion por sms
+                                # sms = "Fedecacao te informa el usuario " + user.nombre_de_usuario + " ha sido bloqueado en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                                # Util.send_sms(user.persona.telefono_celular, sms)
+                                
                                 uidb64 = signing.dumps({'user': str(user.id_usuario)})
                                 token = PasswordResetTokenGenerator().make_token(user)
                                 current_site = get_current_site(request=request).domain
@@ -1260,6 +1264,7 @@ class LoginApiView(generics.CreateAPIView):
                                 redirect_url = 'http://18.228.220.141/auth/unlocked/'
                                 redirect_url = quote_plus(redirect_url)
                                 absurl = 'http://' + current_site + relative_link
+                                
                                 
                                 # Envío de notificación por correo
                                 Util.notificacion(user.persona, "Bloqueo de Usuario", "bloqueo-usuario-login.html", nombre_de_usuario=user.nombre_de_usuario, absurl=absurl + '?redirect-url=' + redirect_url)
@@ -1857,9 +1862,18 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
         # ENVIAR SMS Y/O EMAIL
         match (doble_verificacion_persona.id_2fa.tipo_2fa):
             case 'VSMS':
+                # Prioriza el teléfono celular de la persona, si no está disponible usa el de la empresa
                 if persona.telefono_celular:
-                    sms = f'Ingrese el siguiente código para continuar con el cierre del índice electrónico: {verification_code_str}'
-                    Util.send_sms(persona.telefono_celular, sms)
+                    telefono_a_usar = persona.telefono_celular
+                elif persona.telefono_empresa:
+                    telefono_a_usar = persona.telefono_empresa
+                else:
+                    # Si no hay ninguno, puedes manejar el error o enviar un mensaje de error.
+                    return Response({'success': False, 'detail': 'No se encontró un teléfono válido para enviar el SMS'}, status=status.HTTP_400_BAD_REQUEST)
+
+                # Si el teléfono está disponible, genera y envía el SMS
+                sms = f'Fedecacao - Fondo Nacional del cacao le informa que debe ingresar el siguiente codigo para continuar con el cierre del indice electronico: {verification_code_str}'
+                Util.send_sms(telefono_a_usar, sms)
 
             case 'VEMAIL':
                 if persona.email:

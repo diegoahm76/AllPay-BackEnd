@@ -1244,6 +1244,17 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             }
             Util.save_auditoria(auditoria_data)
 
+            # Enviar notificación por SMS
+            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
+            if serializador.telefono_empresa:
+                telefono_a_usar = serializador.telefono_empresa  
+
+            # Enviar SMS si se encontró un teléfono válido
+            if telefono_a_usar:
+                Util.send_sms(telefono_a_usar, sms)
+            else:
+                print("No se encontró teléfono válido para enviar el SMS.")
+
             #NOTIFICACIÓN POR CORREO
             subject = "Registro exitoso Fedecaco"
             template = "email-register-persona-juridica.html"
@@ -1429,6 +1440,18 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             # Buscar usuario relacionado con la persona recién creada
             usuario_relacionado = User.objects.filter(persona=serializador).first()
             nombre_usuario = usuario_relacionado.nombre_de_usuario if usuario_relacionado else "Usuario Desconocido"
+
+            # Enviar notificación por SMS
+            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona natural con el documento {serializador.numero_documento} y el nombre {serializador.primer_nombre} {serializador.primer_apellido}."
+            if serializador.telefono_celular:
+                telefono_a_usar = serializador.telefono_celular  
+
+            # Enviar SMS si se encontró un teléfono válido
+            if telefono_a_usar:
+                Util.send_sms(telefono_a_usar, sms)
+            else:
+                print("No se encontró teléfono válido para enviar el SMS.")
+
 
             # Enviar notificación por correo
             Util.notificacion(serializador, "Registro exitoso Fedecacao", "email-register-persona-natural.html", nombre_de_usuario=nombre_usuario)
@@ -2037,6 +2060,17 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
+        # Enviar SMS si se tiene un teléfono válido
+        sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
+
+        if serializador.telefono_empresa:
+            telefono_a_usar = serializador.telefono_empresa  
+
+        if telefono_a_usar:
+            Util.send_sms(telefono_a_usar, sms)
+        else:
+            print("No se encontró teléfono válido para enviar el SMS.")
+
         #NOTIFICACIÓN POR CORREO
         subject = "Registro exitoso Fedecaco"
         template = "email-register-persona-juridica.html"
@@ -2261,6 +2295,17 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 })
             }
             Util.save_auditoria(auditoria_data_persona)
+
+            # Enviar SMS si se tiene un teléfono válido
+            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona natural con el documento {persona.numero_documento} y el nombre {persona.primer_nombre} {persona.primer_apellido}."
+
+            if persona.telefono_celular:
+                telefono_a_usar = persona.telefono_celular  
+
+            if telefono_a_usar:
+                Util.send_sms(telefono_a_usar, sms)
+            else:
+                print("No se encontró teléfono válido para enviar el SMS.")
 
             # Envío de notificación por correo
             Util.notificacion(persona, "Registro exitoso Fedecaco", "email-register-persona-natural.html", nombre_de_usuario=nombre_de_usuario)
@@ -2496,19 +2541,30 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         #     "descripcion": descripcion,
         # })    
 
-        # **Enviar el correo de notificación**
-        try:
-            subject = "Representante Legal Registrado"
-            template = "email-representante-legal.html"
-            
-            # Se pasan el primer nombre y el primer apellido de la persona al template
-            Util.notificacion(representante, subject, template, 
-                            primer_nombre=representante.primer_nombre, 
-                            primer_apellido=representante.primer_apellido)
-        except Exception as e:
-            return Response({'success': False, 'detail': 'Error al enviar el correo: ' + str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        # Enviar el correo de notificación**
+        
+        subject = "Representante Legal Registrado"
+        template = "email-representante-legal.html"
+        
+        # Se pasan el primer nombre y el primer apellido de la persona al template
+        Util.notificacion(representante, subject, template, 
+                        primer_nombre=representante.primer_nombre, 
+                        primer_apellido=representante.primer_apellido)
+       
 
+        # Enviar notificación por SMS**
+        sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado un nuevo representante legal con el documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
 
+        # Verificar si tiene teléfono celular 
+        if representante.telefono_celular:
+            telefono_a_usar = representante.telefono_celular 
+
+        # Enviar SMS si se encontró un teléfono válido
+        if telefono_a_usar:
+            Util.send_sms(telefono_a_usar, sms)
+        else:
+            print("No se encontró teléfono válido para enviar el SMS.")
+        
 
         # Devuelve el representante legal creado con la serialización
         return Response({

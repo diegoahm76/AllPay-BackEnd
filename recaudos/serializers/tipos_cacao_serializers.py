@@ -60,7 +60,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     def get_nombre_persona_proveedor(self, obj):
         proveedor = obj.id_persona_proveedor
         if proveedor.tipo_persona == 'N':  # Persona natural
-            return f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+            return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido}"
         else:  # Persona jurídica
             return proveedor.razon_social if proveedor.razon_social else proveedor.nombre_comercial
     

@@ -321,7 +321,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             data = request.data
 
             usuario = request.user
-            if usuario.tipo_usuario != 'I':  # 'I' es el tipo de usuario interno
+            if usuario.tipo_usuario != 'I':
                 raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
@@ -786,28 +786,45 @@ class GetFacturasByRecaudador(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk, *args, **kwargs):
-        # 'pk' será el ID de la persona recaudadora que recibimos en la URL
         recaudador_id = pk
+
+        nombre_proveedor = request.query_params.get('nombre_proveedor', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+        tipo_documento = request.query_params.get('tipo_documento', None)
 
         # Filtrar las facturas por 'id_persona_recaudador'
         facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
 
-        # Si no se encuentran facturas
+        if nombre_proveedor:
+            facturas = facturas.filter(
+                id_persona_proveedor__primer_nombre__icontains=nombre_proveedor) | \
+                       facturas.filter(id_persona_proveedor__segundo_nombre__icontains=nombre_proveedor) | \
+                       facturas.filter(id_persona_proveedor__primer_apellido__icontains=nombre_proveedor) | \
+                       facturas.filter(id_persona_proveedor__segundo_apellido__icontains=nombre_proveedor) | \
+                       facturas.filter(id_persona_proveedor__razon_social__icontains=nombre_proveedor) | \
+                       facturas.filter(id_persona_proveedor__nombre_comercial__icontains=nombre_proveedor)
+
+        if numero_documento:
+            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento)
+
+        if tipo_documento:
+            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento)
+
         if not facturas:
             return Response({
                 'success': False,
-                'detail': 'No se encontraron facturas para el recaudador especificado.',
+                'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Serializar los datos de las facturas
         serializer = self.get_serializer(facturas, many=True)
-        
+
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+
     
 
 

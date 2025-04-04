@@ -16,5 +16,7 @@ urlpatterns = [
     #
     path('plantilla_documento/get/busqueda_avanzada_admin/', views.BusquedaAvanzadaPlantillasAdmin.as_view(),name='busqueda-plantilla-admin'),
     path('plantillas_documentos/get/', views.PlantillasDocGet.as_view(),name='plantillas-documentos'),
+
+    path('generador_documentos/', views.GeneradorDocumentosView.as_view(),name='crear-documento'),
     
 ]

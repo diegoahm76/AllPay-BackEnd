@@ -1,15 +1,25 @@
 from datetime import datetime
+import hashlib
+from io import BytesIO
+import uuid
+from django.conf import settings
+from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
 from recaudos.models.documento_models import PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
-from recaudos.serializers.documentos_serializers import PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
+from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
+from django.core.files.uploadedfile import InMemoryUploadedFile
+from docxtpl import DocxTemplate
+from jinja2 import Environment
 from rest_framework.permissions import IsAuthenticated
 import json
+
+from recaudos.utils import Utils
 
 
 class ConfiguracionConsecutivoView(APIView):
@@ -17,22 +27,20 @@ class ConfiguracionConsecutivoView(APIView):
     serializer_class = ConfiguracionConsecutivoSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        configuracion_consecutivo = self.queryset.all()
-        if not configuracion_consecutivo:
-            raise NotFound("No existen registros.")
-        serializador = self.serializer_class(configuracion_consecutivo, many=True)
+    def get(self, request, pk=None):
+        if not pk:
+            configuracion_consecutivo = self.queryset.all()
+            if not configuracion_consecutivo:
+                raise NotFound("No existen registros.")
+            serializador = self.serializer_class(configuracion_consecutivo, many=True)
+        else:
+            configuracion_consecutivo = self.queryset.filter(id_config_consecutivo=pk).first()
+            if not configuracion_consecutivo:
+                raise NotFound("No existe la configuración de consecutivo.")
+            serializador = self.serializer_class(configuracion_consecutivo)
 
         return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
-    
-    def get(self, request, pk):
-        configuracion_consecutivo = self.queryset.filter(id_config_consecutivo=pk).first()
-        if not configuracion_consecutivo:
-            raise NotFound("No existe la configuración de consecutivo.")
-        serializador = self.serializer_class(configuracion_consecutivo)
-
-        return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
-    
+   
     def post(self, request):
         usuario = request.user.persona.id_persona
         data_in = request.data
@@ -283,10 +291,8 @@ class PlantillasDocGet(generics.ListAPIView):
         if not plantillas:
             raise NotFound("No existen registros.")
         serializador = self.serializer_class(plantillas,many=True, context={'usuario':usuario})
-
-        data = [unidad for unidad in serializador.data if unidad['accesos_unidades_organizacionales'] and unidad['variables'] != None]
         
-        return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':data},status=status.HTTP_200_OK)
+        return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
     
     
 
@@ -294,20 +300,98 @@ class PlantillasDocGet(generics.ListAPIView):
 
 
 class GeneradorDocumentosView(APIView):
-    serializer_class = PlantillasDocSerializerGet
+    serializer_class = DocumentosGeneradosSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        usuario = request.user.persona
+    def post(self, request):
+        content_type = request.content_type
+        if content_type == 'application/json':
+            variable = request.data.get('variable')
+            match variable:
+                case 'B':
+                    serializer = self.borrador(request)
+                    return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
+                case 'C':
+                    pass
 
-        plantillas = PlantillasDoc.objects.filter(activa=True)
-        if not plantillas:
-            raise NotFound("No existen registros.")
-        serializador = self.serializer_class(plantillas, many=True, context={'usuario': usuario})
 
-        data = [unidad for unidad in serializador.data if unidad['accesos_unidades_organizacionales'] and unidad['variables'] != None]
+        elif content_type.startswith('multipart/form-data'):
+            pass
+        else:
+            return Response(
+                {'error': 'Tipo de contenido no soportado.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
-        return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': data}, status=status.HTTP_200_OK)
 
+
+    def document_to_inmemory_uploadedfile(self,doc, new_filename):
+        # Guardar el documento en un búfer de memoria
+        buffer = BytesIO()
+        doc.save(buffer)
+        
+        # Crear un objeto InMemoryUploadedFile
+        file = InMemoryUploadedFile(
+            buffer,  # El búfer de memoria que contiene los datos
+            None,    # El campo de archivo (no es relevante en este contexto)
+            new_filename,  # El nombre del archivo
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',  # El tipo MIME del archivo
+            buffer.tell(),  # El tamaño del archivo en bytes
+            None     # El conjunto de caracteres (no es relevante en este contexto)
+        )
+        
+        return file
+    
+    @staticmethod
+    def keep_variable(value):
+        """
+        Si el valor no está definido en el payload, devuelve la variable original.
+        """
+        return value if value else "{{ " + value + " }}"
+
+    def generar_documento(self, plantilla, payload):
+        try:
+            plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=plantilla)
+            if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):               
+                doc = DocxTemplate(plantilla.doc_plantilla)
+                #doc.pre_processing()
+
+                env = Environment()
+                env.filters['keep_variable'] = self.keep_variable
+                doc.jinja_env = env
+
+                doc.render(payload)
+
+                file_uuid = uuid.uuid4()
+
+                extension = os.path.splitext(plantilla.doc_plantilla.name)[1]
+                new_filename = f"{file_uuid}{extension}"
+                archivo = self.document_to_inmemory_uploadedfile(doc, new_filename)
+                return archivo
+            else:
+                raise ValidationError('La plantilla no tiene un archivo digital asociado.')
+        except ValidationError as e:
+            error_message = {'error': e.detail}
+            print(error_message)
+            raise ValidationError(e.detail)
+
+    def borrador(self, request):
+        usuario = request.user.persona.id_persona
+        data_in = request.data.copy()
+        data_in['id_persona_genera'] = usuario
+
+        documento = self.generar_documento(data_in['id_plantilla_doc'], data_in['variables'])
+        print(documento)
+        print(type(documento))
+        data_in['documento_generado'] = documento
+        
+        try:
+            serializer = self.serializer_class(data=data_in)
+            serializer.is_valid(raise_exception=True)
+            instance=serializer.save()
+
+            return serializer
+        except ValidationError as e:
+            raise ValidationError(e.detail)
 
 

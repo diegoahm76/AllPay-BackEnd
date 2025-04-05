@@ -784,10 +784,12 @@ class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination  # Definimos la clase de paginación
 
     def get(self, request, pk, *args, **kwargs):
         recaudador_id = pk
 
+        # Recuperamos los parámetros de filtro
         nombre_proveedor = request.query_params.get('nombre_proveedor', None)
         numero_documento = request.query_params.get('numero_documento', None)
         tipo_documento = request.query_params.get('tipo_documento', None)
@@ -810,6 +812,7 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         if tipo_documento:
             facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento)
 
+        # Si no se encuentran facturas, retornar error
         if not facturas:
             return Response({
                 'success': False,
@@ -817,14 +820,19 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.get_serializer(facturas, many=True)
+        # Aplicar la paginación
+        page = self.paginate_queryset(facturas)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
 
+        # Si no se aplica paginación, devolver todos los resultados
+        serializer = self.get_serializer(facturas, many=True)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
-
     
 
 

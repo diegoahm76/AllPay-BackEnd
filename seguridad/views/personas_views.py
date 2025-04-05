@@ -2790,8 +2790,6 @@ class ProovedorCreateView(generics.CreateAPIView):
 
             Util.send_sms(telefono_a_usar, mensaje_sms)
 
-
-
         return Response({
             "success": True,
             "detail": "Proveedor creado correctamente.",

@@ -75,5 +75,4 @@ urlpatterns = [
     #Proveedores
     path('proveedores/create/', views.ProovedorCreateView.as_view(), name='proveedores-register'),
 
-
 ]

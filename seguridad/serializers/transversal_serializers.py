@@ -1265,4 +1265,31 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("El número de documento ya existe.")
         return value
 
+class ProveedorSerializer(serializers.ModelSerializer):
+    """ Serializador para la creación de un Proveedor """
+    
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona', 'tipo_persona','tipo_documento', 'numero_documento', 
+            'primer_nombre', 'segundo_nombre', 'primer_apellido', 
+            'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
+            'razon_social', 'nombre_comercial',
+            'direccion_residencia', 'coordenada_x','proveedor',
+            'coordenada_y'
+        ]
+        extra_kwargs = {
+            'id_persona': {'read_only': True},
+        }
 
+    def validate_email(self, value):
+        """ Validación: El email no debe estar registrado previamente """
+        if Personas.objects.filter(email=value).exists():
+            raise serializers.ValidationError("El correo electrónico ya está en uso.")
+        return value
+
+    def validate_numero_documento(self, value):
+        """ Validación: El documento no debe estar registrado previamente """
+        if Personas.objects.filter(numero_documento=value).exists():
+            raise serializers.ValidationError("El número de documento ya existe.")
+        return value

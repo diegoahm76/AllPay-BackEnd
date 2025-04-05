@@ -64,6 +64,7 @@ from seguridad.serializers.transversal_serializers import (
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
     PersonasFilterRepresentanteSerializer,
+    ProveedorSerializer,
     RepresentanteLegalSerializer,
     TipoDocumentoSerializer,
     TipoDocumentoPostSerializer,
@@ -2656,5 +2657,143 @@ class VerificarPersonaPorDocumentoView(generics.GenericAPIView):
                 "success": True,
                 "existe": False,
                 "detail": "No existe una persona registrada con este tipo y número de documento."
+
             }, status=status.HTTP_200_OK)
 
+class ProovedorCreateView(generics.CreateAPIView):
+    serializer_class = ProveedorSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        data = request.data.copy()
+        user = request.user
+
+        persona_logueada = getattr(user, 'persona', None)
+
+        tipo_persona = data.get("tipo_persona")
+        tipo_documento = data.get("tipo_documento")
+        numero_documento = data.get("numero_documento")
+        email = data.get("email")
+        direccion_notificaciones = data.get("direccion_notificaciones")
+        coordenada_x = data.get("coordenada_x")
+        coordenada_y = data.get("coordenada_y")
+
+        if not tipo_persona:
+            return Response({'success': False, 'detail': 'Debe enviar el tipo de persona (N o J).'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not all([tipo_documento, numero_documento, email, direccion_notificaciones]):
+            return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if Personas.objects.filter(numero_documento=numero_documento).exists():
+            return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validaciones para persona natural
+        if tipo_persona == "N":
+
+            if tipo_documento == "NT":
+                return Response({'success': False, 'detail': 'El tipo de documento NIT no es válido para persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            primer_nombre = data.get("primer_nombre")
+            primer_apellido = data.get("primer_apellido")
+            telefono_celular = data.get("telefono_celular")
+
+            if not all([primer_nombre, primer_apellido, telefono_celular]):
+                return Response({'success': False, 'detail': 'Faltan datos de persona natural: nombre, apellido o teléfono celular.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if data.get("nombre_comercial") or data.get("razon_social") or data.get("telefono_celular_empresa"):
+                return Response({'success': False, 'detail': 'No debe enviar nombre_comercial, razon_social ni teléfono empresa en persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validaciones para persona jurídica
+        elif tipo_persona == "J":
+            nombre_comercial = data.get("nombre_comercial")
+            razon_social = data.get("razon_social")
+            telefono_celular_empresa = data.get("telefono_celular_empresa")
+
+            if tipo_documento != "NT":
+                return Response({'success': False, 'detail': 'El tipo de documento para persona jurídica debe ser NT.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if not all([nombre_comercial, razon_social, telefono_celular_empresa]):
+                return Response({'success': False, 'detail': 'Debe enviar nombre comercial, razón social y teléfono empresa para persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if data.get("primer_nombre") or data.get("primer_apellido") or data.get("telefono_celular"):
+                return Response({'success': False, 'detail': 'No debe enviar nombres o teléfono personal en persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        else:
+            return Response({'success': False, 'detail': 'Tipo de persona inválido. Use "N" o "J".'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar coordenadas
+        try:
+            if coordenada_x is not None:
+                coordenada_x = float(coordenada_x)
+            if coordenada_y is not None:
+                coordenada_y = float(coordenada_y)
+        except ValueError:
+            return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not (-180 <= coordenada_x <= 180):
+            return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (-90 <= coordenada_y <= 90):
+            return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Crear proveedor
+        proveedor = Personas.objects.create(
+            tipo_documento_id=tipo_documento,
+            numero_documento=numero_documento,
+            tipo_persona=tipo_persona,
+            id_persona_crea=persona_logueada,
+            direccion_notificaciones=direccion_notificaciones,
+            coordenada_x=coordenada_x,
+            coordenada_y=coordenada_y,
+            email=email,
+            proveedor=True,
+            primer_nombre=data.get("primer_nombre") if tipo_persona == "N" else None,
+            segundo_nombre=data.get("segundo_nombre") if tipo_persona == "N" else None,
+            primer_apellido=data.get("primer_apellido") if tipo_persona == "N" else None,
+            segundo_apellido=data.get("segundo_apellido") if tipo_persona == "N" else None,
+            telefono_celular=data.get("telefono_celular") if tipo_persona == "N" else None,
+            nombre_comercial=data.get("nombre_comercial") if tipo_persona == "J" else None,
+            razon_social=data.get("razon_social") if tipo_persona == "J" else None,
+            telefono_celular_empresa=data.get("telefono_celular_empresa") if tipo_persona == "J" else None
+        )
+        
+        # Notificación email
+        subject = "Proveedor Registrado"
+        template = "email-proovedor.html"
+
+        # Obtener el nombre de usuario de la persona logueada
+        nombre_de_usuario = request.user.nombre_de_usuario  
+
+        Util.notificacion(
+            proveedor,
+            subject,
+            template,
+            primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
+            primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
+            nombre_de_usuario=nombre_de_usuario 
+        )
+
+        # Notificación SMS
+        telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
+
+        if telefono_a_usar:
+            # Si es persona jurídica, utilizar la razón social como nombre identificativo
+            if proveedor.tipo_persona == 'J':
+                nombre_identificacion = proveedor.nombre_comercial
+            else:
+                # Si es persona natural, utilizar el nombre completo
+                nombre_identificacion = f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+
+            mensaje_sms = (
+                f"Fedecacao - Fondo Nacional del cacao - le informa que se ha registrado un nuevo proveedor "
+                f"con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
+            )
+
+            Util.send_sms(telefono_a_usar, mensaje_sms)
+
+
+
+        return Response({
+            "success": True,
+            "detail": "Proveedor creado correctamente.",
+            "data": ProveedorSerializer(proveedor).data
+        }, status=status.HTTP_201_CREATED)

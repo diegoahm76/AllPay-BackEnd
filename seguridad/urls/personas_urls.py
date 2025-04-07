@@ -72,5 +72,7 @@ urlpatterns = [
     path('crear-representante-legal/', views.RepresentanteLegalCreateView.as_view(), name='crear-representante-legal'),
     path('get-representantes-legales/', views.GetRepresentantesLegalesView.as_view(), name='get-representantes-legales'),
 
+    #Proveedores
+    path('proveedores/create/', views.ProovedorCreateView.as_view(), name='proveedores-register'),
 
 ]

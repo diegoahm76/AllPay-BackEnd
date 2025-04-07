@@ -2677,11 +2677,18 @@ class ProovedorCreateView(generics.CreateAPIView):
         direccion_notificaciones = data.get("direccion_notificaciones")
         coordenada_x = data.get("coordenada_x")
         coordenada_y = data.get("coordenada_y")
+        cod_municipio_expedicion_id = data.get("cod_municipio_expedicion_id")
+
+        # Validar existencia de municipio
+        try:
+            municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
+        except Municipio.DoesNotExist:
+            return Response({'success': False, 'detail': 'El municipio de expedición no existe.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if not tipo_persona:
             return Response({'success': False, 'detail': 'Debe enviar el tipo de persona (N o J).'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not all([tipo_documento, numero_documento, email, direccion_notificaciones]):
+        if not all([tipo_documento, numero_documento, email, direccion_notificaciones, cod_municipio_expedicion_id]):
             return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if Personas.objects.filter(numero_documento=numero_documento).exists():
@@ -2689,7 +2696,6 @@ class ProovedorCreateView(generics.CreateAPIView):
 
         # Validaciones para persona natural
         if tipo_persona == "N":
-
             if tipo_documento == "NT":
                 return Response({'success': False, 'detail': 'El tipo de documento NIT no es válido para persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2739,6 +2745,7 @@ class ProovedorCreateView(generics.CreateAPIView):
         proveedor = Personas.objects.create(
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
+            cod_municipio_expedicion_id=municipio_expedicion,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
             direccion_notificaciones=direccion_notificaciones,
@@ -2755,13 +2762,11 @@ class ProovedorCreateView(generics.CreateAPIView):
             razon_social=data.get("razon_social") if tipo_persona == "J" else None,
             telefono_celular_empresa=data.get("telefono_celular_empresa") if tipo_persona == "J" else None
         )
-        
+
         # Notificación email
         subject = "Proveedor Registrado"
         template = "email-proovedor.html"
-
-        # Obtener el nombre de usuario de la persona logueada
-        nombre_de_usuario = request.user.nombre_de_usuario  
+        nombre_de_usuario = request.user.nombre_de_usuario
 
         Util.notificacion(
             proveedor,
@@ -2769,19 +2774,16 @@ class ProovedorCreateView(generics.CreateAPIView):
             template,
             primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
             primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
-            nombre_de_usuario=nombre_de_usuario 
+            nombre_de_usuario=nombre_de_usuario
         )
 
         # Notificación SMS
         telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
-
         if telefono_a_usar:
-            # Si es persona jurídica, utilizar la razón social como nombre identificativo
-            if proveedor.tipo_persona == 'J':
-                nombre_identificacion = proveedor.nombre_comercial
-            else:
-                # Si es persona natural, utilizar el nombre completo
-                nombre_identificacion = f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+            nombre_identificacion = (
+                proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
+                else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+            )
 
             mensaje_sms = (
                 f"Fedecacao - Fondo Nacional del cacao - le informa que se ha registrado un nuevo proveedor "

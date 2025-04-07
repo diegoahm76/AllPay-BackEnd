@@ -1274,7 +1274,7 @@ class ProveedorSerializer(serializers.ModelSerializer):
             'id_persona', 'tipo_persona','tipo_documento', 'numero_documento', 
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 
             'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
-            'razon_social', 'nombre_comercial',
+            'razon_social', 'nombre_comercial', 'cod_municipio_expedicion_id',
             'direccion_residencia', 'coordenada_x','proveedor',
             'coordenada_y'
         ]

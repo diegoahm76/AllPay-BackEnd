@@ -113,10 +113,13 @@ class ConfiguracionConsecutivo(models.Model):
     cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro' )
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
     anio_consecutivo = models.SmallIntegerField(db_column='anioConsecutivo')
+    cantidad_digitos = models.SmallIntegerField(db_column='cantidadDigitos')
     prefijo_consecutivo = models.CharField(max_length=20, db_column='prefijoConsecutivo')
     consecutivo_actual = models.SmallIntegerField(db_column='consecutivoActual')
+    fecha_consecutivo_actual = models.DateTimeField( null=True, blank=True, db_column='fechaConsecutivoActual')
     fecha_configuracion = models.DateTimeField(auto_now_add=True, db_column='fechaConfiguracion')
     id_persona_configura = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaConfigura')
+
 
     def __str__(self):
         return f"{self.cod_tipo_cobro} - {self.anio_consecutivo} ({self.prefijo_consecutivo})"

@@ -405,15 +405,14 @@ class GetPermisosRolByEntorno(ListAPIView):
 
     def get(self, request):
         id_usuario = self.request.user.id_usuario
-        tipo_entorno = request.query_params.get('tipo_entorno')
 
-        if not id_usuario and not tipo_entorno:
+        if not id_usuario:
             raise ValidationError('Debe enviar los parámetros de búsqueda')
 
         usuario_instance = User.objects.filter(id_usuario=id_usuario).first()
+        tipo_usuario = usuario_instance.tipo_usuario if usuario_instance else None
         supersusuario = User.objects.filter(id_usuario=1).first()
 
-        tipos_entorno = ['L','C']
 
         roles_list = UsuariosRol.objects.filter(id_usuario=id_usuario)
 
@@ -422,18 +421,16 @@ class GetPermisosRolByEntorno(ListAPIView):
         else:
             if usuario_instance.is_superuser:
                 roles_list = roles_list.filter(id_rol=1)
-                tipo_entorno = None
+                tipo_usuario = None
             else:
-                if not tipo_entorno or tipo_entorno == '':
+                if not tipo_usuario or tipo_usuario == '':
                     raise ValidationError('Debe indicar el tipo de entorno')
 
-        if tipo_entorno:
-            if tipo_entorno not in tipos_entorno:
-                raise ValidationError('Debe ingresar un tipo de entorno valido')
+        if tipo_usuario:
 
-            if tipo_entorno == 'C':
+            if tipo_usuario == 'E':
                 roles_list = roles_list.filter(id_rol=2)
-            elif tipo_entorno == 'L':
+            elif tipo_usuario == 'I':
                 if usuario_instance.persona.id_cargo is None or (usuario_instance.persona.fecha_a_finalizar_cargo_actual and usuario_instance.persona.fecha_a_finalizar_cargo_actual <= datetime.now().date()):
                     
                     subject = "Intento de ingreso a entorno laboral"
@@ -454,9 +451,9 @@ class GetPermisosRolByEntorno(ListAPIView):
                     
                     raise PermissionDenied('NO SE LE PERMITIRÁ TRABAJAR EN ENTORNO LABORAL, dado que la persona no está actualmente vinculada o la fecha final del cargo ha vencido')
                 
-                roles_list = roles_list.exclude(id_rol=2)
         
         roles_list = [rol.id_rol for rol in roles_list]
+
         
         permisos_modulo_rol = self.queryset.all().filter(id_rol__in=roles_list)
         modulos_list = [permiso_modulo_rol.id_permiso_modulo.id_modulo.id_modulo for permiso_modulo_rol in permisos_modulo_rol]

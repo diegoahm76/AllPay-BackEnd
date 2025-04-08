@@ -8,7 +8,7 @@ from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
-from recaudos.models.documento_models import PlantillasDoc
+from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
@@ -63,6 +63,7 @@ class ConfiguracionConsecutivoView(APIView):
             raise ValidationError(e.detail)
         
     def patch(self, request, pk):
+        data = request.data.copy()
         instance = self.queryset.filter(id_config_consecutivo=pk).first()
         if not instance:
             raise NotFound("No existe la configuración de consecutivo.")
@@ -70,7 +71,11 @@ class ConfiguracionConsecutivoView(APIView):
         if not instance.consecutivo_actual +1 == instance.consecutivo_inicial:
             raise PermissionDenied("No se puede modificar la configuración de consecutivo porque ya se ha utilizado.")
         
-        serializer = self.serializer_class(instance, data=request.data, partial=True)
+        if 'consecutivo_inicial' in data:
+            data['consecutivo_actual'] = data['consecutivo_inicial'] - 1
+            
+        
+        serializer = self.serializer_class(instance, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
@@ -296,9 +301,6 @@ class PlantillasDocGet(generics.ListAPIView):
     
     
 
-
-
-
 class GeneradorDocumentosView(APIView):
     serializer_class = DocumentosGeneradosSerializer
     permission_classes = [IsAuthenticated]
@@ -311,12 +313,16 @@ class GeneradorDocumentosView(APIView):
                 case 'B':
                     serializer = self.borrador(request)
                     return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
+                case 'A':
+                    serializer = self.actualizar_documento(request)
+                    return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
                 case 'C':
                     pass
 
 
         elif content_type.startswith('multipart/form-data'):
-            pass
+            serializer = self.cargar_documento(request)
+            return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
         else:
             return Response(
                 {'error': 'Tipo de contenido no soportado.'},
@@ -342,24 +348,22 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
-    @staticmethod
-    def keep_variable(value):
-        """
-        Si el valor no está definido en el payload, devuelve la variable original.
-        """
-        return value if value else "{{ " + value + " }}"
+    def get_consecutivo(self, configuracion_consecutivo):
+        if configuracion_consecutivo:
+            configuracion_consecutivo.consecutivo_actual += 1
+            configuracion_consecutivo.fecha_consecutivo_actual = datetime.now()
+            configuracion_consecutivo.save()
+            consecutivo = configuracion_consecutivo.prefijo_consecutivo + configuracion_consecutivo.anio_consecutivo + str(configuracion_consecutivo.consecutivo_actual).zfill(configuracion_consecutivo.cantidad_digitos)
+            return consecutivo, configuracion_consecutivo.fecha_consecutivo_actual
+        else:
+            raise ValidationError("No existe la configuración de consecutivo.")
 
     def generar_documento(self, plantilla, payload):
         try:
             plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=plantilla)
             if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):               
                 doc = DocxTemplate(plantilla.doc_plantilla)
-                #doc.pre_processing()
-
-                env = Environment()
-                env.filters['keep_variable'] = self.keep_variable
-                doc.jinja_env = env
-
+                doc.pre_processing()
                 doc.render(payload)
 
                 file_uuid = uuid.uuid4()
@@ -381,9 +385,64 @@ class GeneradorDocumentosView(APIView):
         data_in['id_persona_genera'] = usuario
 
         documento = self.generar_documento(data_in['id_plantilla_doc'], data_in['variables'])
-        print(documento)
-        print(type(documento))
         data_in['documento_generado'] = documento
+        
+        try:
+            serializer = self.serializer_class(data=data_in)
+            serializer.is_valid(raise_exception=True)
+            instance=serializer.save()
+
+            return serializer
+        except ValidationError as e:
+            raise ValidationError(e.detail)
+        
+
+    def actualizar_documento(self, request):
+        usuario = request.user.persona.id_persona
+        data_in = request.data.copy()
+
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
+        data_in['documento_generado'] = documento
+
+        if 'consecutivo' in data_in:    
+            if documento.id_plantilla_doc.id_config_consecutivo:
+                consecutivo, fecha_consecutivo = self.get_consecutivo(documento.id_plantilla_doc.id_config_consecutivo)
+                data_in['variables']['consecutivo'] = consecutivo
+                data_in['variables']['fecha_consecutivo'] = fecha_consecutivo
+            else:
+                raise ValidationError("No existe la configuración de consecutivo.")
+        
+        try:
+            if Utils.archivo_existe_en_s3(documento.documento_generado.name):               
+                doc = DocxTemplate(documento.documento_generado)
+                doc.pre_processing()
+
+                if data_in['variables']:
+                    if documento.variables:
+                        documento.variables.update(data_in['variables'])
+                    else:
+                        documento.variables = data_in['variables']
+
+                    doc.render(data_in['variables'])
+                    archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
+                    documento.documento_generado = archivo
+                    documento.save()
+
+                serializer = self.serializer_class(documento)
+                return serializer
+            else:
+                raise ValidationError('La plantilla no tiene un archivo digital asociado.')
+
+        except ValidationError as e:
+            raise ValidationError(e.detail)
+        
+    def cargar_documento(self, request):
+        usuario = request.user.persona.id_persona
+        data_in = request.data.copy()
+        documento = request.FILES.get('documento_generado')
+        data_in['id_persona_genera'] = usuario
+        data_in['documento_generado'] = documento
+        data_in['cargado'] = True
         
         try:
             serializer = self.serializer_class(data=data_in)

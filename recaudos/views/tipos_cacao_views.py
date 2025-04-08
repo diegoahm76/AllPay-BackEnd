@@ -838,17 +838,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
 
 class GetFacturaDetalles(generics.RetrieveAPIView):
     serializer_class = DetallesFacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all() 
+    queryset = FacturaUnica.objects.all()
 
     # Definir el parámetro 'id_factura_unica' en la URL
     lookup_field = 'id_factura_unica'
 
     def get(self, request, *args, **kwargs):
         factura_id = kwargs.get('id_factura_unica')
-        
+
         # Buscar la factura con el ID proporcionado
         factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
-        
+
         if not factura:
             return Response({
                 'success': False,
@@ -857,7 +857,7 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
 
         # Obtener los detalles asociados a esa factura
         detalles_factura = factura.detallesfacturaunica_set.all()
-        
+
         if not detalles_factura:
             return Response({
                 'success': False,

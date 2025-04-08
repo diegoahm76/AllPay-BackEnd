@@ -90,14 +90,31 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
 
 from decimal import Decimal
 
+from decimal import Decimal
+
 class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
-    valor_bruto = serializers.SerializerMethodField() 
+    valor_bruto = serializers.SerializerMethodField()
     cuota_fomento = serializers.SerializerMethodField()
     valor_neto = serializers.SerializerMethodField()
+    proveedor_info = serializers.SerializerMethodField()
+    recaudador_info = serializers.SerializerMethodField()  # Nueva propiedad para recaudador
+
     class Meta:
         model = DetallesFacturaUnica
-        fields = '__all__'
+        fields = [
+            'id_detalle_factura_unica',
+            'id_factura_unica',
+            'id_tipo_cacao',
+            'nro_kilos',
+            'valor_kilo',
+            'nombre_tipo_cacao',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            'proveedor_info',
+            'recaudador_info',  # Añadido aquí
+        ]
         read_only_fields = ['id_detalle_factura_unica']
 
     def get_valor_bruto(self, obj):
@@ -107,14 +124,66 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     def get_cuota_fomento(self, obj):
         # Calculamos la cuota de fomento (valor_bruto * 0.03)
         valor_bruto = obj.nro_kilos * obj.valor_kilo
-        cuota_fomento = valor_bruto * Decimal('0.03')  # Convertimos 0.03 a Decimal
+        cuota_fomento = valor_bruto * Decimal('0.03') 
         return cuota_fomento
 
     def get_valor_neto(self, obj):
         # Calculamos el valor neto (valor_bruto - cuota_fomento)
         valor_bruto = obj.nro_kilos * obj.valor_kilo
-        cuota_fomento = valor_bruto * Decimal('0.03')  # Convertimos 0.03 a Decimal
+        cuota_fomento = valor_bruto * Decimal('0.03') 
         return valor_bruto - cuota_fomento
+
+    def get_proveedor_info(self, obj):
+        # Obtener información del proveedor desde la factura relacionada
+        proveedor = obj.id_factura_unica.id_persona_proveedor
+
+        # Crear un diccionario con la información que deseas retornar
+        proveedor_data = {
+            "id_proveedor": proveedor.id_persona if proveedor else None,
+            'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(proveedor),
+            'tipo_documento': self.get_tipo_documento(proveedor),
+            'numero_documento': proveedor.numero_documento if proveedor else None,
+            'municipio': proveedor.cod_municipio_expedicion_id.nombre if proveedor.cod_municipio_expedicion_id else None,
+            'departamento': proveedor.cod_municipio_expedicion_id.cod_departamento.nombre if proveedor.cod_municipio_expedicion_id and proveedor.cod_municipio_expedicion_id.cod_departamento else None
+        }
+
+        return proveedor_data  
+
+    def get_nombre_completo_o_comercial(self, proveedor):
+        # Retornar nombre completo si es persona natural, o nombre comercial si es jurídica
+        if proveedor.tipo_persona == 'N':  # Persona natural
+            return f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+        else:  # Persona jurídica
+            return proveedor.nombre_comercial if proveedor.nombre_comercial else proveedor.razon_social
+
+    def get_tipo_documento(self, proveedor):
+        # Obtener el tipo de documento del proveedor (solo el nombre)
+        return proveedor.tipo_documento.nombre if proveedor and proveedor.tipo_documento else None
+
+    def get_recaudador_info(self, obj):
+        # Obtener información del recaudador desde la factura relacionada
+        recaudador = obj.id_factura_unica.id_persona_recaudador
+
+        # Crear un diccionario con la información que deseas retornar para el recaudador
+        recaudador_data = {
+            "id_recaudador": recaudador.id_persona if recaudador else None,
+            "fecha_compra": obj.id_factura_unica.fecha_compra,
+            'fecha_registro': obj.id_factura_unica.fecha_creacion,
+            'tipo_documento': self.get_tipo_documento(recaudador),
+            'numero_documento': recaudador.numero_documento if recaudador else None,
+            'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(recaudador),
+            'telefono': recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_celular_empresa if recaudador.telefono_celular_empresa else None,
+            'email': recaudador.email if recaudador.email else None,
+            'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
+            'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
+            'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
+            'tipo_comprador': obj.id_factura_unica.get_cod_tipo_comprador_display(),
+            'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
+        }
+
+        return recaudador_data
+
+
 
 
 class PersonaProveedorSerializer(serializers.ModelSerializer):

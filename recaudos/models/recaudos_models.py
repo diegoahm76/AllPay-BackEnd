@@ -5,6 +5,7 @@ from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from django.utils.timezone import now
+import openpyxl
 
 
 class PorcentajesCobro(models.Model):
@@ -61,8 +62,8 @@ class FacturaUnica(models.Model):
     id_municipio_cacao = models.ForeignKey(Municipio, on_delete=models.CASCADE, db_column='Id_MunicipioCacao')
     id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
     id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
-    doc_soporte = models.FileField( upload_to='doc_soporte/', db_column='docSoporte')
-    fecha_doc_soporte = models.DateTimeField(auto_now_add=True, db_column='fechaDocSoporte')
+    doc_soporte = models.FileField( upload_to='doc_soporte/', null=True, blank=True, db_column='docSoporte')
+    fecha_doc_soporte = models.DateTimeField(auto_now_add=True,null=True, blank=True, db_column='fechaDocSoporte')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')
 

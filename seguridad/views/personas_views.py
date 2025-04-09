@@ -50,7 +50,8 @@ from seguridad.models.transversal_models import (
     Municipio,
     Personas,
     Paises,
-    Sexo
+    Sexo,
+    IdentificacionTemporal
 )
 from seguridad.models.seguridad_models import (
     User,
@@ -82,7 +83,8 @@ from seguridad.serializers.transversal_serializers import (
     DepartamentosSerializer,
     MunicipiosSerializer,
     PaisesSerializer,
-    SexoSerializer
+    SexoSerializer,
+    IdentificacionTemporalSerializer
 )
 
 from django.conf import settings
@@ -2797,3 +2799,69 @@ class ProovedorCreateView(generics.CreateAPIView):
             "detail": "Proveedor creado correctamente.",
             "data": ProveedorSerializer(proveedor).data
         }, status=status.HTTP_201_CREATED)
+    
+
+class IdentificacionTemporalView(generics.GenericAPIView):
+    serializer_class = IdentificacionTemporalSerializer
+    # permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        #Obtener parametros de la peticion numero documento y tipo documento
+        tipo_documento = request.query_params.get('tipo_documento')
+        numero_documento = request.query_params.get('numero_documento')
+
+        # Obtener la identificación temporal de la persona logueada
+        identificacion_temporal = IdentificacionTemporal.objects.filter(
+            tipo_documento=tipo_documento,
+            numero_documento=numero_documento
+        ).first()
+
+        if identificacion_temporal:
+            serializer = self.serializer_class(identificacion_temporal)
+            return Response({
+                "success": True,
+                "detail": "Identificación temporal obtenida correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                "success": False,
+                "detail": "No se encontró una identificación temporal para el usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+    def post(self, request, *args, **kwargs):
+        data = request.data
+
+        # Validar si la persona ya esta registrado
+        
+        if Personas.objects.filter(numero_documento=data.get('numero_documento')).exists():
+            return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if IdentificacionTemporal.objects.filter(numero_documento=data.get('numero_documento')).exists():
+            return Response({'success': False, 'detail': 'Ya existe una identificación temporal registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Agregar codigo de recuperacion
+        data['cod_recuperacion'] = "sdfghjkl"
+
+        # Agregar persona que crea
+        user_crea = request.user
+        print(user_crea)
+        data['id_persona_crea'] = 0
+
+        # Crear la identificación temporal
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        identificacion_temporal = serializer.save()
+
+        return Response({
+            "success": True,
+            "detail": "Identificación temporal creada correctamente.",
+            "data": self.serializer_class(identificacion_temporal).data
+        }, status=status.HTTP_201_CREATED)
+    
+
+
+
+
+
+

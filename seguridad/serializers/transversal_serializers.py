@@ -21,7 +21,8 @@ from seguridad.models.transversal_models import (
     Municipio,
     Paises,
     Sexo,
-    Verificacion_2FA
+    Verificacion_2FA,
+    IdentificacionTemporal
 )
 
 class PaisesSerializer(serializers.ModelSerializer):
@@ -1293,3 +1294,10 @@ class ProveedorSerializer(serializers.ModelSerializer):
         if Personas.objects.filter(numero_documento=value).exists():
             raise serializers.ValidationError("El número de documento ya existe.")
         return value
+    
+
+class IdentificacionTemporalSerializer(serializers.ModelSerializer):
+    
+    class Meta:
+        model = IdentificacionTemporal
+        fields = '__all__'

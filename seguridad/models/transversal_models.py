@@ -253,7 +253,6 @@ class Verificacion_2FA(models.Model):
         verbose_name_plural = 'Verificaciones 2FA'
 
 
-
 class DocumentosPersona(models.Model):
     id_documento_persona = models.AutoField(primary_key=True, editable=False, db_column='IdDocumentoPersona')
     archivo_rut = models.FileField(max_length=500, upload_to='archivos_rut/', null=True, blank=True, db_column='archivoRUT')
@@ -265,3 +264,30 @@ class DocumentosPersona(models.Model):
         db_table = 'DocumentosPersona'
         verbose_name = 'Documento de persona'
         verbose_name_plural = 'Documentos de personas'
+
+
+class IdentificacionTemporal(models.Model):
+    id_identificacion_temporal = models.AutoField(primary_key=True, editable=False, db_column='IdIdentificacion')
+    cod_recuperacion = models.CharField(max_length=50, null=True, blank=True, db_column='codRecuperacion')
+    cod_tipo_documento = models.ForeignKey(TipoDocumento, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_TipoDocumentoID')
+    numero_documento = models.CharField(max_length=20, null=True, blank=True, db_column='nroDocumentoID')
+    nombre = models.CharField(max_length=100, null=True, blank=True, db_column='nombre')
+    direccion = models.CharField(max_length=255, null=True, blank=True, db_column='direccion')
+    cod_municipio = models.ForeignKey(Municipio, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_Municipio')
+    cod_departamento = models.ForeignKey(Departamento, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_Departamento')
+    email = models.EmailField(max_length=100, null=True, blank=True, db_column='email')
+    tel_fijo= models.CharField(max_length=15, null=True, blank=True, db_column='telFijo')
+    tel_celular = models.CharField(max_length=15, null=True, blank=True, db_column='telCelular')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, null=True, blank=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea', related_name='persona_crea_temp')
+
+    
+    def __str__(self):
+        return str(self.id_identificacion_temporal)
+    
+    class Meta:
+        db_table = 'IdentificacionesTMP'
+        verbose_name = 'Identificación temporal'
+        verbose_name_plural = 'Identificaciones temporales'
+        unique_together = ['cod_tipo_documento', 'numero_documento']
+

@@ -1248,7 +1248,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             Util.save_auditoria(auditoria_data)
 
             # Enviar notificación por SMS
-            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
+            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
             if serializador.telefono_empresa:
                 telefono_a_usar = serializador.telefono_empresa  
 
@@ -1445,7 +1445,7 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             nombre_usuario = usuario_relacionado.nombre_de_usuario if usuario_relacionado else "Usuario Desconocido"
 
             # Enviar notificación por SMS
-            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona natural con el documento {serializador.numero_documento} y el nombre {serializador.primer_nombre} {serializador.primer_apellido}."
+            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona natural con el documento {serializador.numero_documento} y el nombre {serializador.primer_nombre} {serializador.primer_apellido}."
             if serializador.telefono_celular:
                 telefono_a_usar = serializador.telefono_celular  
 
@@ -2064,7 +2064,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         Util.save_auditoria(auditoria_data)
 
         # Enviar SMS si se tiene un teléfono válido
-        sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
+        sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacaoo te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
 
         if serializador.telefono_empresa:
             telefono_a_usar = serializador.telefono_empresa  
@@ -2300,7 +2300,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             Util.save_auditoria(auditoria_data_persona)
 
             # Enviar SMS si se tiene un teléfono válido
-            sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado una nueva persona natural con el documento {persona.numero_documento} y el nombre {persona.primer_nombre} {persona.primer_apellido}."
+            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona natural con el documento {persona.numero_documento} y el nombre {persona.primer_nombre} {persona.primer_apellido}."
 
             if persona.telefono_celular:
                 telefono_a_usar = persona.telefono_celular  
@@ -2556,7 +2556,7 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
        
 
         # Enviar notificación por SMS**
-        sms = f"Fedecacao - Fondo Nacional del cacao te informa que se ha registrado un nuevo representante legal con el documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
+        sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado un nuevo representante legal con el documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
 
         # Verificar si tiene teléfono celular 
         if representante.telefono_celular:
@@ -2788,7 +2788,7 @@ class ProovedorCreateView(generics.CreateAPIView):
             )
 
             mensaje_sms = (
-                f"Fedecacao - Fondo Nacional del cacao - le informa que se ha registrado un nuevo proveedor "
+                f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao le informa que se ha registrado un nuevo proveedor "
                 f"con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
             )
 

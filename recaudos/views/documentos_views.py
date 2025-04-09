@@ -143,7 +143,7 @@ class PlantillasDocView(APIView):
         nombre_sin_extension, extension = os.path.splitext(nombre)
         extension_sin_punto = extension[1:] if extension.startswith('.') else extension
         if not extension_sin_punto and extension_sin_punto not in extensiones:
-            raise ValidationError("No fue posible registrar el archivo")
+            raise ValidationError("Solo se pueden agregar archivos word con extensión .docx o .doc")
             
         try:
             serializer = self.serializer_class(data=data_in)
@@ -295,7 +295,7 @@ class PlantillasDocGet(generics.ListAPIView):
         plantillas =  PlantillasDoc.objects.filter(activa=True)
         if not plantillas:
             raise NotFound("No existen registros.")
-        serializador = self.serializer_class(plantillas,many=True, context={'usuario':usuario})
+        serializador = self.serializer_class(plantillas,many=True)
         
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
     

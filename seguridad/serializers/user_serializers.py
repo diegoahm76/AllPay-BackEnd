@@ -238,6 +238,7 @@ class LoginSerializer(serializers.ModelSerializer):
 
     password= serializers.CharField(max_length=68, min_length=6, write_only=True)
     nombre_de_usuario = serializers.CharField(max_length=68, min_length=6)
+    tipo_usuario = serializers.CharField(read_only=True)
     nombre = serializers.CharField(read_only=True)
     tokens = serializers.DictField(read_only=True)
     persona_2fa = serializers.ListField(read_only=True)
@@ -245,7 +246,7 @@ class LoginSerializer(serializers.ModelSerializer):
 
     class Meta:
         model=Login
-        fields= ['password', 'nombre_de_usuario', 'nombre', 'tokens', 'persona_2fa', 'permisos',]
+        fields= ['password', 'nombre_de_usuario', 'tipo_usuario', 'nombre', 'tokens', 'persona_2fa', 'permisos',]
 
     def validate(self, attrs):
         nombre_de_usuario = attrs.get('nombre_de_usuario', '').lower()
@@ -284,6 +285,7 @@ class LoginSerializer(serializers.ModelSerializer):
 
         return {
             'nombre_de_usuario': user.nombre_de_usuario,
+            'tipo_usuario': user.tipo_usuario,
             'nombre':nombre,
             'tokens': tokens,
             'persona_2fa': data_2fa,

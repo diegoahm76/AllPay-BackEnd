@@ -30,4 +30,19 @@ class DocumentosGenerados(models.Model):
     
     class Meta:
         db_table = 'DocumentosGenerados'
+
+class AsignacionDocs(models.Model):
+    id_asignacion_doc = models.AutoField(primary_key=True,db_column='IdAsignacionDoc')
+    id_documento_generado = models.ForeignKey('DocumentosGenerados',on_delete=models.CASCADE,db_column='Id_Consecutivo')
+    firma = models.BooleanField(db_column='firma')
+    puede_reasignar = models.BooleanField(default=False, db_column='puedeReasignar')
+    fecha_asignacion = models.DateTimeField(db_column='fechaAsignacion')
+    id_persona_asigna = models.ForeignKey('seguridad.Personas',on_delete=models.CASCADE,db_column='Id_PersonaAsigna',related_name='persona_asigna_docs')
+    id_persona_asignada = models.ForeignKey('seguridad.Personas',on_delete=models.CASCADE,db_column='Id_PersonaAsignada',related_name='persona_asignada_docs')
+    cod_estado_asignacion = models.CharField(max_length=2, choices=[('Ac', 'Aceptado'),('Re', 'Rechazado'),('Fi', 'Firmado')], db_column='codEstadoAsignacion',null=True,blank=True)
+    fecha_eleccion_estado = models.DateTimeField(db_column='fechaEleccionEstado',null=True,blank=True)
+    justificacion_rechazo = models.CharField(max_length=250,null=True,blank=True,db_column='justificacionRechazo')
+
+    class Meta:
+        db_table = 'AsignacionDocs'
         

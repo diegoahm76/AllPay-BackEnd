@@ -20,9 +20,13 @@ urlpatterns = [
     path('factura-unica-user-interno/create/', views.CreateFacturaUnicaAndDetallesInterno.as_view(), name='crear-factura-unica-interno'),
     path('factura-unica-user-externo/create/', views.CreateFacturaUnicaAndDetallesExterno.as_view(), name='crear-factura-unica-externo'),
 
+    #Editar factura unica
+    path('factura-unica-user-interno/update/<int:pk>/', views.UpdateFacturaUnicaAndDetallesInterno.as_view(), name='update-factura-unica-interno'),
 
     #Consulta de compras
-    path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),
+    path('facturas-recaudadores/all/', views.GetAllFacturasView.as_view()),
+    path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),#interno
+    path('facturas-recaudador-externo/', views.GetFacturasByRecaudadorExterno.as_view(), name='get-facturas-externo-recaudador'),#externo
     path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
 
 

@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 import json
 import uuid
 from django.conf import settings
@@ -18,6 +19,13 @@ from django.db import transaction
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
 from django.core.exceptions import ObjectDoesNotExist
+from django.core.files.storage import default_storage
+import pandas as pd
+import openpyxl
+from rest_framework.views import APIView
+from rest_framework.exceptions import PermissionDenied
+from django.utils.dateparse import parse_date
+
 
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
@@ -321,7 +329,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             data = request.data
 
             usuario = request.user
-            if usuario.tipo_usuario != 'I':
+            if not usuario.is_superuser and usuario.tipo_usuario != 'I':
                 raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
@@ -481,7 +489,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             data = request.data
 
             usuario = request.user
-            if usuario.tipo_usuario != 'E':  
+            if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
                 raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
@@ -723,11 +731,9 @@ class RecaudadoresListView(generics.ListAPIView):
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
 
-        # Filtro por código de municipio
         if municipio:
             queryset = queryset.filter(municipio_residencia__cod_municipio__icontains=municipio)
 
-        # Filtro por código de departamento
         if departamento:
             queryset = queryset.filter(municipio_residencia__cod_departamento__cod_departamento__icontains=departamento)
 
@@ -780,13 +786,134 @@ class RecaudadoresListView(generics.ListAPIView):
         }, status=status.HTTP_200_OK)
 
 
+class GetAllFacturasView(generics.ListAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        usuario = request.user
+
+        if not usuario.is_superuser and usuario.tipo_usuario != 'I':
+            raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
+
+        facturas = self.queryset
+
+        # Filtros del proveedor
+        nombre_proveedor = request.query_params.get('nombre_proveedor')
+        numero_documento_proveedor = request.query_params.get('numero_documento_proveedor')
+        tipo_documento_proveedor = request.query_params.get('tipo_documento_proveedor')
+
+        if nombre_proveedor:
+            facturas = facturas.filter(
+                Q(id_persona_proveedor__primer_nombre__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__razon_social__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__nombre_comercial__icontains=nombre_proveedor)
+            )
+
+        if numero_documento_proveedor:
+            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento_proveedor)
+
+        if tipo_documento_proveedor:
+            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento_proveedor)
+
+        # Filtros del recaudador
+        recaudador_nombre = request.query_params.get('recaudador_nombre')
+        recaudador_apellido = request.query_params.get('recaudador_apellido')
+        recaudador_tipo_documento = request.query_params.get('recaudador_tipo_documento')
+        recaudador_numero_documento = request.query_params.get('recaudador_numero_documento')
+        recaudador_razon_social = request.query_params.get('recaudador_razon_social')
+
+        if recaudador_nombre:
+            facturas = facturas.filter(
+                Q(id_persona_recaudador__primer_nombre__icontains=recaudador_nombre) |
+                Q(id_persona_recaudador__segundo_nombre__icontains=recaudador_nombre)
+            )
+
+        if recaudador_apellido:
+            facturas = facturas.filter(
+                Q(id_persona_recaudador__primer_apellido__icontains=recaudador_apellido) |
+                Q(id_persona_recaudador__segundo_apellido__icontains=recaudador_apellido)
+            )
+
+        if recaudador_tipo_documento:
+            facturas = facturas.filter(id_persona_recaudador__tipo_documento=recaudador_tipo_documento)
+
+        if recaudador_numero_documento:
+            facturas = facturas.filter(id_persona_recaudador__numero_documento__icontains=recaudador_numero_documento)
+
+        if recaudador_razon_social:
+            facturas = facturas.filter(id_persona_recaudador__razon_social__icontains=recaudador_razon_social)
+
+        # Filtros de factura única
+        id_municipio_cacao = request.query_params.get('id_municipio_cacao')
+        id_departamento_cacao = request.query_params.get('id_departamento_cacao')
+        nro_factura_unica = request.query_params.get('nro_factura_unica')
+        fecha_desde = request.query_params.get('fecha_compra_desde')
+        fecha_hasta = request.query_params.get('fecha_compra_hasta')
+
+        if id_municipio_cacao:
+            facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
+
+        if id_departamento_cacao:
+            facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        if fecha_desde:
+            try:
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para los criterios de búsqueda.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        page = self.paginate_queryset(facturas)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(facturas, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Facturas encontradas correctamente.',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
-    pagination_class = CustomPagination  # Definimos la clase de paginación
+    pagination_class = CustomPagination  
 
     def get(self, request, pk, *args, **kwargs):
+
+        usuario = request.user
+
+        # Validar que el usuario sea interno o superusuario
+        if not usuario.is_superuser and usuario.tipo_usuario != 'I':
+            raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
+
+        
         recaudador_id = pk
 
         # Recuperamos los parámetros de filtro
@@ -873,3 +1000,386 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
             'detail': 'Detalles de la factura encontrados correctamente.',
             'data': detalles_serializer.data
         }, status=status.HTTP_200_OK)
+    
+class GetFacturasByRecaudadorExterno(generics.ListAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        usuario = request.user
+        persona_logueada = usuario.persona
+
+        if not usuario.is_superuser and usuario.tipo_usuario != 'E':
+            raise PermissionDenied("Solo los usuarios externos pueden acceder a este recurso.")
+
+        facturas = self.queryset.filter(id_persona_recaudador=persona_logueada)
+
+        # Filtros del proveedor
+        nombre_proveedor = request.query_params.get('nombre_proveedor')
+        numero_documento = request.query_params.get('numero_documento')
+        tipo_documento = request.query_params.get('tipo_documento')
+
+        if nombre_proveedor:
+            facturas = facturas.filter(
+                Q(id_persona_proveedor__primer_nombre__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__razon_social__icontains=nombre_proveedor) |
+                Q(id_persona_proveedor__nombre_comercial__icontains=nombre_proveedor)
+            )
+
+        if numero_documento:
+            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento)
+
+        if tipo_documento:
+            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento)
+
+        # Filtros adicionales
+        id_municipio_cacao = request.query_params.get('id_municipio_cacao')
+        id_departamento_cacao = request.query_params.get('id_departamento_cacao')
+        nro_factura_unica = request.query_params.get('nro_factura_unica')
+        fecha_desde = request.query_params.get('fecha_compra_desde')
+        fecha_hasta = request.query_params.get('fecha_compra_hasta')
+
+        if id_municipio_cacao:
+            facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
+
+        if id_departamento_cacao:
+            facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        if fecha_desde:
+            try:
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para los criterios de búsqueda.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        page = self.paginate_queryset(facturas)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = self.get_serializer(facturas, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Facturas encontradas correctamente.',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+
+
+# Mapeo tipo de comprador
+TIPO_COMPRADOR_MAP = {
+    'procesador': 'P',
+    'comerciante': 'C',
+    'exportador': 'E',
+}
+
+
+class CargueMasivoFacturaUnicaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        archivo = request.FILES.get("archivo")
+
+        if not archivo:
+            return Response({"success": False, "detail": "Debe adjuntar el archivo Excel."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            df = pd.read_excel(archivo, header=1)
+            encabezado_fila_2 = df.iloc[0]
+            df.columns = encabezado_fila_2
+            df = df.drop(index=0).reset_index(drop=True)
+        except Exception as e:
+            return Response({"success": False, "detail": f"Error al leer el Excel: {str(e)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # Renombrar columnas claves
+        df = df.rename(columns={
+            "NIT RECAUDADOR": "nit_recaudador",
+            "NIT PROVEEDOR": "nit_proveedor",
+            "No FACTURA UNICA": "nro_factura_unica",
+            "DEPARTAMENTO PROCEDENCIA": "departamento",
+            "MUNICIPIO PROCEDENCIA": "municipio",
+            "TIPO DE COMPRADOR": "tipo_comprador",
+            "FECHA DE COMPRA": "fecha_compra",
+            "KILOS COMPRADOS": "nro_kilos",
+            "VALOR UNITARIO": "valor_kilo",
+            "VALOR BRUTO": "valor_bruto",
+            "CUOTA DE FOMENTO": "cuota_fomento",
+            "VALOR NETO": "valor_neto",
+            "TIPO DE CACAO": "tipo_cacao"
+        })
+
+        df = df[df["nro_factura_unica"].notnull()]
+        df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+
+        errores = []
+        facturas_creadas = []
+        grupo_facturas = df.groupby("nro_factura_unica")
+
+        try:
+            cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+        except PorcentajesCobro.DoesNotExist:
+            return Response({"success": False, "detail": "No se encontró el porcentaje de cobro 'CF'."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        for nro_factura, grupo in grupo_facturas:
+            fila_referencia = grupo.iloc[0]
+            try:
+                # Recaudador
+                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
+                if not recaudador:
+                    raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
+
+                # Proveedor
+                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                if not proveedor:
+                    raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
+
+                # Departamento
+                departamento = Departamento.objects.filter(
+                    nombre__iexact=str(fila_referencia["departamento"]).strip()).first()
+                if not departamento:
+                    raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+
+                # Municipio
+                municipio = Municipio.objects.filter(
+                    nombre__iexact=str(fila_referencia["municipio"]).strip(),
+                    cod_departamento=departamento
+                ).first()
+                if not municipio:
+                    raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
+
+                # Tipo de comprador
+                tipo_comprador_nombre = str(fila_referencia["tipo_comprador"]).strip().lower()
+                cod_tipo_comprador = TIPO_COMPRADOR_MAP.get(tipo_comprador_nombre)
+                if not cod_tipo_comprador:
+                    raise ValueError(f"Tipo de comprador '{tipo_comprador_nombre}' no es válido.")
+
+                # Fecha de compra
+                fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+
+                # Inicializar totales
+                total_kilos = 0
+                total_valor_bruto = 0
+                total_cuota_fomento = 0
+                total_valor_neto = 0
+                detalles = []
+
+                for _, fila in grupo.iterrows():
+                    tipo_cacao = TiposCacao.objects.filter(nombre__iexact=str(fila["tipo_cacao"]).strip()).first()
+                    if not tipo_cacao:
+                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' no encontrado.")
+
+                    nro_kilos = float(fila["nro_kilos"])
+                    valor_kilo = float(fila["valor_kilo"])
+                    valor_bruto = float(fila["valor_bruto"])
+                    cuota_fomento = float(fila["cuota_fomento"])
+                    valor_neto = float(fila["valor_neto"])
+
+                    total_kilos += nro_kilos
+                    total_valor_bruto += valor_bruto
+                    total_cuota_fomento += cuota_fomento
+                    total_valor_neto += valor_neto
+
+                    detalle = DetallesFacturaUnica(
+                        nro_kilos=nro_kilos,
+                        valor_kilo=valor_kilo,
+                        valor_bruto=valor_bruto,
+                        cuota_fomento=cuota_fomento,
+                        valor_neto=valor_neto,
+                        id_tipo_cacao=tipo_cacao
+                    )
+                    detalles.append(detalle)
+
+                # Crear la factura
+                factura = FacturaUnica.objects.create(
+                    nro_factura_unica=nro_factura,
+                    total_kilos=total_kilos,
+                    valor_bruto=total_valor_bruto,
+                    cuota_fomento=total_cuota_fomento,
+                    valor_neto=total_valor_neto,
+                    cod_tipo_comprador=cod_tipo_comprador,
+                    id_persona_proveedor=proveedor,
+                    id_persona_recaudador=recaudador,
+                    id_departamento_cacao=departamento,
+                    id_municipio_cacao=municipio,
+                    id_porcentaje_cobro=cuota_fomento_obj,
+                    id_persona_crea=request.user.persona,
+                    fecha_compra=fecha_compra,
+                    fecha_doc_soporte=datetime.now()
+                )
+
+                for detalle in detalles:
+                    detalle.id_factura_unica = factura
+                    detalle.save()
+
+                facturas_creadas.append(factura.nro_factura_unica)
+
+            except Exception as e:
+                errores.append({"nro_factura_unica": nro_factura, "error": str(e)})
+
+        return Response({
+            "success": True,
+            "facturas_creadas": facturas_creadas,
+            "errores": errores
+        }, status=status.HTTP_201_CREATED if not errores else status.HTTP_207_MULTI_STATUS)
+
+
+
+class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def put(self, request, *args, **kwargs):
+        try:
+            data = request.data
+            factura_id = kwargs.get('id_factura_unica')
+
+            usuario = request.user
+            if not usuario.is_superuser and usuario.tipo_usuario != 'I':
+                raise ValidationError('El usuario no tiene permisos para editar una factura interna.')
+
+            # Buscar la factura por su ID
+            factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
+            if not factura:
+                raise ValidationError('Factura no encontrada.')
+
+            # Validación de los campos antes de editar la factura
+            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            id_persona_proveedor = data.get('id_persona_proveedor')
+            id_persona_recaudador = data.get('id_persona_recaudador')
+            id_municipio_cacao = data.get('id_municipio_cacao')
+            id_departamento_cacao = data.get('id_departamento_cacao')
+            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+
+            # Validación de 'cod_tipo_comprador'
+            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
+                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+
+            # Validación de 'id_persona_proveedor'
+            if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+                raise ValidationError("El 'id_persona_proveedor' no es válido.")
+
+            # Validación de 'id_municipio_cacao'
+            if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
+                raise ValidationError("El 'id_municipio_cacao' no es válido.")
+
+            # Validación de 'id_departamento_cacao'
+            if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
+                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+
+            # Validación de 'id_porcentaje_cobro'
+            if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+
+            # Validación de 'id_recaudador' (Nuevo campo)
+            if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
+                raise ValidationError("El 'id_recaudador' no es válido.")
+
+            # Cálculo de los detalles de la factura
+            detalles_data = json.loads(data.get('detalles_factura', []))
+
+            if not isinstance(detalles_data, list):
+                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+
+            detalles_factura = [] 
+
+            total_kilos = 0
+            total_valor_bruto = 0
+            total_cuota_fomento = 0
+            total_valor_neto = 0
+
+            for detalle in detalles_data:
+                nro_kilos = detalle.get('nro_kilos')
+                valor_kilo = detalle.get('valor_kilo')
+                id_tipo_cacao = detalle.get('id_tipo_cacao')
+
+                # Validación de que el 'id_tipo_cacao' existe
+                if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
+                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+
+                if not nro_kilos or not valor_kilo:
+                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+
+                valor_bruto = detalle.get('valor_bruto')
+                cuota_fomento = detalle.get('cuota_fomento')
+                valor_neto = detalle.get('valor_neto')
+
+                # Verificar que los valores no sean nulos
+                if valor_bruto is None or cuota_fomento is None or valor_neto is None:
+                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Acumulación de los totales
+                total_kilos += nro_kilos
+                total_valor_bruto += valor_bruto
+                total_cuota_fomento += cuota_fomento
+                total_valor_neto += valor_neto
+
+                # Crear el detalle de factura
+                detalle_factura_obj = DetallesFacturaUnica(
+                    nro_kilos=nro_kilos,
+                    valor_kilo=valor_kilo,
+                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
+                )
+                detalles_factura.append(detalle_factura_obj)
+
+            # Actualizar los datos de la factura existente
+            factura.total_kilos = total_kilos
+            factura.cod_tipo_comprador = cod_tipo_comprador
+            factura.id_persona_proveedor = Personas.objects.get(id_persona=id_persona_proveedor)
+            factura.id_persona_recaudador = Personas.objects.get(id_persona=id_persona_recaudador)
+            factura.id_municipio_cacao = Municipio.objects.get(cod_municipio=id_municipio_cacao)
+            factura.id_departamento_cacao = Departamento.objects.get(cod_departamento=id_departamento_cacao)
+            factura.id_porcentaje_cobro = PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro)
+            factura.valor_bruto = total_valor_bruto
+            factura.cuota_fomento = total_cuota_fomento
+            factura.valor_neto = total_valor_neto
+            factura.save()
+
+            # Actualizar o crear los detalles de la factura
+            for detalle_factura_obj in detalles_factura:
+                detalle_factura_obj.id_factura_unica = factura
+                detalle_factura_obj.save()
+
+            # Respuesta exitosa
+            factura_data = FacturaUnicaSerializer(factura).data
+            factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
+
+            return Response({
+                'success': True,
+                'detail': 'Factura y detalles editados correctamente.',
+                'data': factura_data
+            }, status=status.HTTP_200_OK)
+
+        except ValidationError as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

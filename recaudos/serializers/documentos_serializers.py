@@ -108,6 +108,10 @@ class PlantillasDocSerializerGet(serializers.ModelSerializer):
     
 
 class DocumentosGeneradosSerializer(serializers.ModelSerializer):
+    ruta_documento = serializers.SerializerMethodField()
     class Meta:
         model = DocumentosGenerados
         fields = '__all__'
+
+    def get_ruta_documento(self, obj):
+        return Util.obtener_archivos(obj.documento_generado.name) if len(obj.documento_generado.name) > 0 else None

@@ -75,4 +75,8 @@ urlpatterns = [
     #Proveedores
     path('proveedores/create/', views.ProovedorCreateView.as_view(), name='proveedores-register'),
 
+    # Identificacion temporal
+    path('identificacion-temporal/', views.IdentificacionTemporalView.as_view(), name='identificacion-temporal'),
+
+
 ]

@@ -1220,7 +1220,7 @@ class LoginApiView(generics.CreateAPIView):
                             raise Exception("El usuario no tiene correo registrado")
                     except:
                         if user.persona.telefono_celular:
-                            sms = "Fedecacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                            sms = "El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
                             Util.send_sms(user.persona.telefono_celular, sms)
 
                     return Response({'success': True, 'detail': 'Login correcto', 'data': serializer_data, 'permisos': permisos_list}, status=status.HTTP_200_OK)
@@ -1872,7 +1872,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
                     return Response({'success': False, 'detail': 'No se encontró un teléfono válido para enviar el SMS'}, status=status.HTTP_400_BAD_REQUEST)
 
                 # Si el teléfono está disponible, genera y envía el SMS
-                sms = f'Fedecacao - Fondo Nacional del cacao le informa que debe ingresar el siguiente codigo para continuar con el cierre del indice electronico: {verification_code_str}'
+                sms = f'El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que debes ingresar el siguiente codigo para continuar con el cierre del indice electronico: {verification_code_str}'
                 Util.send_sms(telefono_a_usar, sms)
 
             case 'VEMAIL':

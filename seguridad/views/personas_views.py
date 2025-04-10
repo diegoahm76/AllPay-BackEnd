@@ -13,7 +13,7 @@ from seguridad.utils import (
     historico_direcciones_validacion,
     historico_representante_validacion
 )
-
+from django.template.loader import render_to_string
 
 #from seguridad.permissions.permissions_seguridad import PermisoActualizarAutorizacionNotificacionesCuentaPropia
 #from seguridad.permissions.permissions_transversal import PermisoActualizarAdministracionPersonas, PermisoActualizarCargos, PermisoActualizarDatosPersonalesModificacionRestringida, PermisoBorrarCargos, PermisoCrearAdministracionPersonas, PermisoCrearCargos
@@ -2803,26 +2803,78 @@ class ProovedorCreateView(generics.CreateAPIView):
 
 class IdentificacionTemporalView(generics.GenericAPIView):
     serializer_class = IdentificacionTemporalSerializer
-    # permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated]
+
+    def get_cod_recuperacion(self):
+        # Generar un código de recuperación aleatorio
+        cod_recuperacion = str(uuid.uuid4())[:8]
+        while IdentificacionTemporal.objects.filter(cod_recuperacion=cod_recuperacion).exists():
+            cod_recuperacion = str(uuid.uuid4())[:8]
+        return cod_recuperacion
 
     def get(self, request, *args, **kwargs):
         #Obtener parametros de la peticion numero documento y tipo documento
-        tipo_documento = request.query_params.get('tipo_documento')
+        cod_tipo_documento = request.query_params.get('cod_tipo_documento')
         numero_documento = request.query_params.get('numero_documento')
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
 
         # Obtener la identificación temporal de la persona logueada
         identificacion_temporal = IdentificacionTemporal.objects.filter(
-            tipo_documento=tipo_documento,
+            cod_tipo_documento=cod_tipo_documento,
             numero_documento=numero_documento
         ).first()
 
-        if identificacion_temporal:
+        persona = Personas.objects.filter(
+            tipo_documento=cod_tipo_documento,
+            numero_documento=numero_documento
+        ).first()
+
+        if persona:
+            return Response({
+                "success": False,
+                "detail": "Ya existe una persona registrada con este documento."
+            }, status=status.HTTP_200_OK)
+        elif identificacion_temporal:
             serializer = self.serializer_class(identificacion_temporal)
             return Response({
                 "success": True,
                 "detail": "Identificación temporal obtenida correctamente.",
                 "data": serializer.data
             }, status=status.HTTP_200_OK)
+        elif fecha_inicio and fecha_fin:
+
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d')
+                fecha_fin = datetime.strptime(fecha_fin, '%Y-%m-%d')
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha inválido. Use 'YYYY-MM-DD'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if fecha_inicio > fecha_fin:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            identificaciones_temporales = IdentificacionTemporal.objects.filter(
+                fecha_creacion__gte=fecha_inicio,
+                fecha_creacion__lte=fecha_fin,
+            )
+            if identificaciones_temporales.exists():
+                serializer = self.serializer_class(identificaciones_temporales, many=True)
+                return Response({
+                    "success": True,
+                    "detail": "Identificaciones temporales obtenidas correctamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron identificaciones temporales en el rango de fechas especificado."
+                }, status=status.HTTP_404_NOT_FOUND)
         else:
             return Response({
                 "success": False,
@@ -2841,23 +2893,73 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             return Response({'success': False, 'detail': 'Ya existe una identificación temporal registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
         
         # Agregar codigo de recuperacion
-        data['cod_recuperacion'] = "sdfghjkl"
+        data['cod_recuperacion'] = self.get_cod_recuperacion()
 
         # Agregar persona que crea
-        user_crea = request.user
-        print(user_crea)
-        data['id_persona_crea'] = 0
+        data['id_persona_crea'] = request.user.id_usuario
 
         # Crear la identificación temporal
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
         identificacion_temporal = serializer.save()
 
+        
+        # Notificación SMS Identificacion
+        telefono_a_usar = identificacion_temporal.tel_celular
+
+        if telefono_a_usar:
+            mensaje_sms = (
+                f"FEDECACAO: Bienvenido {identificacion_temporal.nombre}. "
+                f"Regístrese para acceder a beneficios. Más info: www.fedecacao.com.co, PBX: +57(601)3273000 o visite la oficina más cercana."
+            )
+
+            Util.send_sms(telefono_a_usar, mensaje_sms)
+
+        email = identificacion_temporal.email
+        # Enviar correo de notificación
+        if email:
+            template_name = "email-identificacion-temporal.html"
+            context = {'nombre': identificacion_temporal.nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': email, 'codigo_recuperacion': identificacion_temporal.cod_recuperacion}
+            template = render_to_string((template_name), context)
+            subject = "FEDCACAO: Bienvenido a la plataforma de Fedecacao"
+            # Enviar el correo
+            email_data = {'template': template, 'email_subject': subject, 'to_email': email}
+            Util.send_email(email_data)
+
         return Response({
             "success": True,
             "detail": "Identificación temporal creada correctamente.",
             "data": self.serializer_class(identificacion_temporal).data
         }, status=status.HTTP_201_CREATED)
+    
+
+class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
+    serializer_class = IdentificacionTemporalSerializer
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, pk):
+        data = request.data
+        identificacion_temporal = IdentificacionTemporal.objects.filter(id_identificacion_temporal=pk).first()
+        if not identificacion_temporal:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la identificación temporal."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validar si la persona ya esta registrado
+        if Personas.objects.filter(numero_documento=data.get('numero_documento')).exists():
+            return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        #Actualizar los datos
+        serializer = self.serializer_class(identificacion_temporal, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        identificacion_temporal = serializer.save()
+
+        return Response({
+            "success": True,
+            "detail": "Identificación temporal actualizada correctamente.",
+            "data": self.serializer_class(identificacion_temporal).data
+        }, status=status.HTTP_200_OK)  
     
 
 

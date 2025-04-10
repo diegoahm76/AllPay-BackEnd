@@ -22,10 +22,13 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
 import pandas as pd
 import openpyxl
+from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.exceptions import PermissionDenied
 from django.utils.dateparse import parse_date
-
+from django.core.files.storage import default_storage
+from django.core.files import File
+from dateutil.relativedelta import relativedelta
 
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
@@ -1257,129 +1260,308 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     permission_classes = [IsAuthenticated]
 
     @transaction.atomic
-    def put(self, request, *args, **kwargs):
+    def patch(self, request, *args, **kwargs):
         try:
-            data = request.data
-            factura_id = kwargs.get('id_factura_unica')
 
+            
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'I':
                 raise ValidationError('El usuario no tiene permisos para editar una factura interna.')
+            
+            # Verificar si no se envió ningún dato
+            if not request.data:
+                return Response({
+                    'success': False,
+                    'detail': 'No se enviaron datos para actualizar.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Buscar la factura por su ID
-            factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
+            data = request.data
+            id_factura_unica = kwargs.get('id_factura_unica')
+            factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
             if not factura:
-                raise ValidationError('Factura no encontrada.')
+                raise ValidationError("Factura no encontrada.")
+            
+            # Validación de fecha límite para edición
+            fecha_creacion = factura.fecha_creacion
+            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
+            if timezone.now().date() > fecha_limite.date():
+                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
 
-            # Validación de los campos antes de editar la factura
+            # Copia del archivo anterior de soporte
+            doc_soporte_anterior = factura.doc_soporte
+
             cod_tipo_comprador = data.get('cod_tipo_comprador')
-            id_persona_proveedor = data.get('id_persona_proveedor')
-            id_persona_recaudador = data.get('id_persona_recaudador')
-            id_municipio_cacao = data.get('id_municipio_cacao')
-            id_departamento_cacao = data.get('id_departamento_cacao')
-            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+            if cod_tipo_comprador:
+                if isinstance(cod_tipo_comprador, list):
+                    cod_tipo_comprador = cod_tipo_comprador[0]
+                if not isinstance(cod_tipo_comprador, str):
+                    raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
+                cod_tipo_comprador = cod_tipo_comprador.strip().upper()
+                if cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
+                    raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+                factura.cod_tipo_comprador = cod_tipo_comprador
 
-            # Validación de 'cod_tipo_comprador'
-            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
-                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+            if data.get('id_persona_proveedor'):
+                id_persona_proveedor = int(data.get('id_persona_proveedor'))
+                if not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+                    raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                factura.id_persona_proveedor_id = id_persona_proveedor
 
-            # Validación de 'id_persona_proveedor'
-            if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                raise ValidationError("El 'id_persona_proveedor' no es válido.")
+            if data.get('id_persona_recaudador'):
+                id_persona_recaudador = int(data.get('id_persona_recaudador'))
+                if not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
+                    raise ValidationError("El 'id_persona_recaudador' no es válido.")
+                factura.id_persona_recaudador_id = id_persona_recaudador
 
-            # Validación de 'id_municipio_cacao'
-            if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
-                raise ValidationError("El 'id_municipio_cacao' no es válido.")
+            if data.get('id_municipio_cacao'):
+                cod_municipio = data.get('id_municipio_cacao')
+                if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
+                    raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                factura.id_municipio_cacao_id = cod_municipio
 
-            # Validación de 'id_departamento_cacao'
-            if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
-                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+            if data.get('id_departamento_cacao'):
+                cod_departamento = data.get('id_departamento_cacao')
+                if not Departamento.objects.filter(cod_departamento=cod_departamento).exists():
+                    raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                factura.id_departamento_cacao_id = cod_departamento
 
-            # Validación de 'id_porcentaje_cobro'
-            if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+            if data.get('id_porcentaje_cobro'):
+                id_porcentaje_cobro = int(data.get('id_porcentaje_cobro'))
+                if not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+                    raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                factura.id_porcentaje_cobro_id = id_porcentaje_cobro
 
-            # Validación de 'id_recaudador' (Nuevo campo)
-            if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
-                raise ValidationError("El 'id_recaudador' no es válido.")
+            if data.get('fecha_compra'):
+                factura.fecha_compra = data.get('fecha_compra')
+            if data.get('fecha_doc_soporte'):
+                factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
 
-            # Cálculo de los detalles de la factura
-            detalles_data = json.loads(data.get('detalles_factura', []))
+            # Si se sube un nuevo archivo de soporte, eliminar el anterior
+            doc_soporte = request.FILES.get('doc_soporte')
+            if doc_soporte:
+                validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
+                doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
+                # Eliminar archivo anterior si existe
+                if doc_soporte_anterior and default_storage.exists(doc_soporte_anterior.name):
+                    doc_soporte_anterior.delete(save=False)
+                factura.doc_soporte = doc_soporte
+                factura.fecha_doc_soporte = timezone.now()
 
-            if not isinstance(detalles_data, list):
-                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            # Detalles
+            detalles_raw = data.get('detalles_factura')
+            if detalles_raw:
+                try:
+                    detalles_data = json.loads(detalles_raw)
+                except json.JSONDecodeError:
+                    raise ValidationError("El campo 'detalles_factura' debe tener formato JSON válido.")
 
-            detalles_factura = [] 
+                if not isinstance(detalles_data, list):
+                    raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
 
-            total_kilos = 0
-            total_valor_bruto = 0
-            total_cuota_fomento = 0
-            total_valor_neto = 0
+                total_kilos = 0
+                for detalle in detalles_data:
+                    id_detalle = detalle.get('id_detalle_factura_unica')
+                    nro_kilos = detalle.get('nro_kilos')
+                    valor_kilo = detalle.get('valor_kilo')
+                    id_tipo_cacao = detalle.get('id_tipo_cacao')
 
-            for detalle in detalles_data:
-                nro_kilos = detalle.get('nro_kilos')
-                valor_kilo = detalle.get('valor_kilo')
-                id_tipo_cacao = detalle.get('id_tipo_cacao')
+                    if None in (nro_kilos, valor_kilo, id_tipo_cacao):
+                        raise ValidationError("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
 
-                # Validación de que el 'id_tipo_cacao' existe
-                if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+                    if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
+                        raise ValidationError(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
 
-                if not nro_kilos or not valor_kilo:
-                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+                    total_kilos += nro_kilos
 
-                valor_bruto = detalle.get('valor_bruto')
-                cuota_fomento = detalle.get('cuota_fomento')
-                valor_neto = detalle.get('valor_neto')
+                    if id_detalle:
+                        detalle_obj = DetallesFacturaUnica.objects.filter(
+                            id_detalle_factura_unica=id_detalle,
+                            id_factura_unica=factura
+                        ).first()
+                        if not detalle_obj:
+                            raise ValidationError(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
+                        detalle_obj.nro_kilos = nro_kilos
+                        detalle_obj.valor_kilo = valor_kilo
+                        detalle_obj.id_tipo_cacao_id = id_tipo_cacao
+                        detalle_obj.save()
+                    else:
+                        DetallesFacturaUnica.objects.create(
+                            nro_kilos=nro_kilos,
+                            valor_kilo=valor_kilo,
+                            id_tipo_cacao_id=id_tipo_cacao,
+                            id_factura_unica=factura
+                        )
 
-                # Verificar que los valores no sean nulos
-                if valor_bruto is None or cuota_fomento is None or valor_neto is None:
-                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+                factura.total_kilos = total_kilos
 
-                # Acumulación de los totales
-                total_kilos += nro_kilos
-                total_valor_bruto += valor_bruto
-                total_cuota_fomento += cuota_fomento
-                total_valor_neto += valor_neto
-
-                # Crear el detalle de factura
-                detalle_factura_obj = DetallesFacturaUnica(
-                    nro_kilos=nro_kilos,
-                    valor_kilo=valor_kilo,
-                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
-                )
-                detalles_factura.append(detalle_factura_obj)
-
-            # Actualizar los datos de la factura existente
-            factura.total_kilos = total_kilos
-            factura.cod_tipo_comprador = cod_tipo_comprador
-            factura.id_persona_proveedor = Personas.objects.get(id_persona=id_persona_proveedor)
-            factura.id_persona_recaudador = Personas.objects.get(id_persona=id_persona_recaudador)
-            factura.id_municipio_cacao = Municipio.objects.get(cod_municipio=id_municipio_cacao)
-            factura.id_departamento_cacao = Departamento.objects.get(cod_departamento=id_departamento_cacao)
-            factura.id_porcentaje_cobro = PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro)
-            factura.valor_bruto = total_valor_bruto
-            factura.cuota_fomento = total_cuota_fomento
-            factura.valor_neto = total_valor_neto
             factura.save()
 
-            # Actualizar o crear los detalles de la factura
-            for detalle_factura_obj in detalles_factura:
-                detalle_factura_obj.id_factura_unica = factura
-                detalle_factura_obj.save()
-
-            # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
-            factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
+            factura_data['detalles'] = DetallesFacturaUnicaSerializer(
+                factura.detallesfacturaunica_set.all(), many=True
+            ).data
 
             return Response({
                 'success': True,
-                'detail': 'Factura y detalles editados correctamente.',
+                'detail': 'Factura y detalles actualizados correctamente.',
                 'data': factura_data
             }, status=status.HTTP_200_OK)
 
         except ValidationError as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
 
+
+class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
+    serializer_class = FacturaUnicaSerializer
+    queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def patch(self, request, *args, **kwargs):
+        try:
+            usuario = request.user
+            if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
+                raise ValidationError('El usuario no tiene permisos para editar una factura externa.')
+
+            if not request.data:
+                return Response({
+                    'success': False,
+                    'detail': 'No se enviaron datos para actualizar.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data = request.data
+            id_factura_unica = kwargs.get('id_factura_unica')
+            factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
+            if not factura:
+                raise ValidationError("Factura no encontrada.")
+
+            # Validación de fecha límite
+            fecha_creacion = factura.fecha_creacion
+            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
+            if timezone.now().date() > fecha_limite.date():
+                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
+
+            # Backup archivo anterior
+            doc_soporte_anterior = factura.doc_soporte
+
+            # Campos editables
+            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            if cod_tipo_comprador:
+                if isinstance(cod_tipo_comprador, list):
+                    cod_tipo_comprador = cod_tipo_comprador[0]
+                if not isinstance(cod_tipo_comprador, str):
+                    raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
+                cod_tipo_comprador = cod_tipo_comprador.strip().upper()
+                if cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
+                    raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+                factura.cod_tipo_comprador = cod_tipo_comprador
+
+            if data.get('id_persona_recaudador') is not None:
+                raise ValidationError("No está permitido modificar el recaudador en esta operación.")
+
+            if data.get('id_persona_proveedor'):
+                id_persona_proveedor = int(data.get('id_persona_proveedor'))
+                if not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+                    raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                factura.id_persona_proveedor_id = id_persona_proveedor
+
+            if data.get('id_municipio_cacao'):
+                cod_municipio = data.get('id_municipio_cacao')
+                if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
+                    raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                factura.id_municipio_cacao_id = cod_municipio
+
+            if data.get('id_departamento_cacao'):
+                cod_departamento = data.get('id_departamento_cacao')
+                if not Departamento.objects.filter(cod_departamento=cod_departamento).exists():
+                    raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                factura.id_departamento_cacao_id = cod_departamento
+
+            if data.get('id_porcentaje_cobro'):
+                id_porcentaje_cobro = int(data.get('id_porcentaje_cobro'))
+                if not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+                    raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                factura.id_porcentaje_cobro_id = id_porcentaje_cobro
+
+            if data.get('fecha_compra'):
+                factura.fecha_compra = data.get('fecha_compra')
+            if data.get('fecha_doc_soporte'):
+                factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
+
+            # Archivo soporte
+            doc_soporte = request.FILES.get('doc_soporte')
+            if doc_soporte:
+                validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
+                doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
+                if doc_soporte_anterior and default_storage.exists(doc_soporte_anterior.name):
+                    doc_soporte_anterior.delete(save=False)
+                factura.doc_soporte = doc_soporte
+                factura.fecha_doc_soporte = timezone.now()
+
+            # Detalles (si vienen)
+            detalles_raw = data.get('detalles_factura')
+            if detalles_raw:
+                try:
+                    detalles_data = json.loads(detalles_raw)
+                except json.JSONDecodeError:
+                    raise ValidationError("El campo 'detalles_factura' debe tener formato JSON válido.")
+
+                if not isinstance(detalles_data, list):
+                    raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+
+                total_kilos = 0
+                for detalle in detalles_data:
+                    id_detalle = detalle.get('id_detalle_factura_unica')
+                    nro_kilos = detalle.get('nro_kilos')
+                    valor_kilo = detalle.get('valor_kilo')
+                    id_tipo_cacao = detalle.get('id_tipo_cacao')
+
+                    if None in (nro_kilos, valor_kilo, id_tipo_cacao):
+                        raise ValidationError("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+
+                    if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
+                        raise ValidationError(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
+
+                    total_kilos += nro_kilos
+
+                    if id_detalle:
+                        detalle_obj = DetallesFacturaUnica.objects.filter(
+                            id_detalle_factura_unica=id_detalle,
+                            id_factura_unica=factura
+                        ).first()
+                        if not detalle_obj:
+                            raise ValidationError(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
+                        detalle_obj.nro_kilos = nro_kilos
+                        detalle_obj.valor_kilo = valor_kilo
+                        detalle_obj.id_tipo_cacao_id = id_tipo_cacao
+                        detalle_obj.save()
+                    else:
+                        DetallesFacturaUnica.objects.create(
+                            nro_kilos=nro_kilos,
+                            valor_kilo=valor_kilo,
+                            id_tipo_cacao_id=id_tipo_cacao,
+                            id_factura_unica=factura
+                        )
+
+                factura.total_kilos = total_kilos
+
+            factura.save()
+
+            factura_data = FacturaUnicaSerializer(factura).data
+            factura_data['detalles'] = DetallesFacturaUnicaSerializer(
+                factura.detallesfacturaunica_set.all(), many=True
+            ).data
+
+            return Response({
+                'success': True,
+                'detail': 'Factura y detalles actualizados correctamente.',
+                'data': factura_data
+            }, status=status.HTTP_200_OK)
+
+        except ValidationError as e:
+            return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

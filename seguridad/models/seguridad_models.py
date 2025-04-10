@@ -133,6 +133,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     tiene_2FA = models.BooleanField(default=False, db_column='tiene2FA')
     last_login = models.DateTimeField(blank=True, null=True, db_column='fechaUltimoLogin')
     image_profile = models.FileField(upload_to='image_profile/', null=True, blank=True, db_column='image_profile')
+    firma_usuario = models.FileField(upload_to='firma_usuario/', null=True, blank=True, db_column='firma_usuario')
    # id_archivo_foto = models.ForeignKey('gestion_documental.ArchivosDigitales', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_ArchivoFoto')
 
     USERNAME_FIELD = 'nombre_de_usuario'

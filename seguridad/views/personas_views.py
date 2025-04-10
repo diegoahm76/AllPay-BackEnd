@@ -2803,26 +2803,71 @@ class ProovedorCreateView(generics.CreateAPIView):
 
 class IdentificacionTemporalView(generics.GenericAPIView):
     serializer_class = IdentificacionTemporalSerializer
-    # permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
         #Obtener parametros de la peticion numero documento y tipo documento
-        tipo_documento = request.query_params.get('tipo_documento')
+        cod_tipo_documento = request.query_params.get('cod_tipo_documento')
         numero_documento = request.query_params.get('numero_documento')
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
 
         # Obtener la identificación temporal de la persona logueada
         identificacion_temporal = IdentificacionTemporal.objects.filter(
-            tipo_documento=tipo_documento,
+            cod_tipo_documento=cod_tipo_documento,
             numero_documento=numero_documento
         ).first()
 
-        if identificacion_temporal:
+        persona = Personas.objects.filter(
+            tipo_documento=cod_tipo_documento,
+            numero_documento=numero_documento
+        ).first()
+
+        if persona:
+            return Response({
+                "success": False,
+                "detail": "Ya existe una persona registrada con este documento."
+            }, status=status.HTTP_200_OK)
+        elif identificacion_temporal:
             serializer = self.serializer_class(identificacion_temporal)
             return Response({
                 "success": True,
                 "detail": "Identificación temporal obtenida correctamente.",
                 "data": serializer.data
             }, status=status.HTTP_200_OK)
+        elif fecha_inicio and fecha_fin:
+
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d')
+                fecha_fin = datetime.strptime(fecha_fin, '%Y-%m-%d')
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha inválido. Use 'YYYY-MM-DD'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if fecha_inicio > fecha_fin:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            identificaciones_temporales = IdentificacionTemporal.objects.filter(
+                fecha_creacion__gte=fecha_inicio,
+                fecha_creacion__lte=fecha_fin,
+            )
+            if identificaciones_temporales.exists():
+                serializer = self.serializer_class(identificaciones_temporales, many=True)
+                return Response({
+                    "success": True,
+                    "detail": "Identificaciones temporales obtenidas correctamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron identificaciones temporales en el rango de fechas especificado."
+                }, status=status.HTTP_404_NOT_FOUND)
         else:
             return Response({
                 "success": False,

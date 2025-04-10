@@ -77,6 +77,7 @@ urlpatterns = [
 
     # Identificacion temporal
     path('identificacion-temporal/', views.IdentificacionTemporalView.as_view(), name='identificacion-temporal'),
+    path('identificacion-temporal/update/<str:pk>/', views.UpdateIdentificacionTemporalView.as_view(), name='identificacion-temporal-update'),
 
 
 ]

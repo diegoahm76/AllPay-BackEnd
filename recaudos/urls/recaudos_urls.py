@@ -13,8 +13,6 @@ urlpatterns = [
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
     
     #Registro de compras de cacao
-
-    #Registro de compras de usuarios externos
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
     path('get-recaudadores/', views.RecaudadoresListView.as_view(), name='recaudadores-list'),
     path('factura-unica-user-interno/create/', views.CreateFacturaUnicaAndDetallesInterno.as_view(), name='crear-factura-unica-interno'),
@@ -23,12 +21,16 @@ urlpatterns = [
     #Editar factura unica
     path('factura-unica-user-interno/update/<int:id_factura_unica>/', views.UpdateFacturaUnicaAndDetallesInterno.as_view(), name='update-factura-unica-interno'),
     path('factura-unica-user-externo/update/<int:id_factura_unica>/', views.UpdateFacturaUnicaAndDetallesExterno.as_view(), name='update-factura-unica-externo'),
+
     #Consulta de compras
-    path('facturas-recaudadores/all/', views.GetAllFacturasView.as_view()),
+    path('facturas-recaudadores/all/', views.GetAllFacturasView.as_view()),#interno
     path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),#interno
     path('facturas-recaudador-externo/', views.GetFacturasByRecaudadorExterno.as_view(), name='get-facturas-externo-recaudador'),#externo
     path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
 
+    #Registro masivo de compras
+    path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),
+    path('factura-unica-cargue-masivo-externo/create/', views.CargueMasivoFacturaUnicaExternoView.as_view(), name='bulk-create-factura-unica-externo'),
     
 
 

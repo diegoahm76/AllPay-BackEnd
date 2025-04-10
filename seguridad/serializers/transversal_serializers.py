@@ -1277,7 +1277,7 @@ class ProveedorSerializer(serializers.ModelSerializer):
             'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
             'razon_social', 'nombre_comercial', 'cod_municipio_expedicion_id',
             'direccion_residencia', 'coordenada_x','proveedor',
-            'coordenada_y'
+            'coordenada_y', 'municipio_residencia', 'cod_municipio_laboral_nal',
         ]
         extra_kwargs = {
             'id_persona': {'read_only': True},

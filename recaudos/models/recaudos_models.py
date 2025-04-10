@@ -62,7 +62,7 @@ class FacturaUnica(models.Model):
     id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
     id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
     doc_soporte = models.FileField( upload_to='doc_soporte/', null=True, blank=True, db_column='docSoporte')
-    fecha_doc_soporte = models.DateTimeField(auto_now_add=True,null=True, blank=True, db_column='fechaDocSoporte')
+    fecha_doc_soporte = models.DateTimeField(auto_now_add=False, null=True, blank=True, db_column='fechaDocSoporte')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')
 

@@ -2007,12 +2007,12 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
             encoded_img = base64.b64encode(img_data).decode('utf-8')
             
             # Determinar formato desde nombre archivo
-            img_format = firma_s3_path.split('.')[-1].lower()
-            img_base64 = f"data:image/{img_format};base64,{encoded_img}"
+            #img_format = firma_s3_path.split('.')[-1].lower()
+            #img_base64 = f"data:image/{img_format};base64,{encoded_img}"
             
-        
+        persona_firma = f'Firma_{request.user.persona.numero_documento}'
         context = {
-            f'Firma_{request.user.persona.numero_documento}': encoded_img
+            persona_firma: encoded_img
         }
 
         if documento_generado.variables:
@@ -2022,36 +2022,11 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
         actualizar_documento_class = GeneradorDocumentosView()
         request.data['id_documento_generado'] = documento_generado.id_documento_generado
         request.data['variables'] = variables_obj
-        documento = actualizar_documento_class.actualizar_documento(request, img_data)
+        documento = actualizar_documento_class.actualizar_documento(request, persona_firma)
+        documento_generado.variables = variables_obj
+        documento_generado.save()
         return documento
     
-
-    # def addInlineImgsSignatures(self, doc, payload):
-    #     firmas = [ k for k, v in payload.items() if k.startswith('Firma')]
-    #     newPayload = payload.copy()
-
-    #     for firma in firmas:
-    #         if payload[firma]:
-    #             imgDecoded = base64.b64decode(payload[firma])
-    #             image = BytesIO(imgDecoded)
-
-    #             newPayload[firma] = InlineImage(doc, image, width=Mm(20))
-
-    #             # Validar nombre firma
-    #             doc_firma = firma.split('_')[1]
-    #             persona = Personas.objects.filter(numero_documento=doc_firma).first()
-    #             if persona:
-    #                 nombre_completo_persona = None
-    #                 if persona.tipo_persona == 'J':
-    #                     nombre_completo_persona = persona.razon_social
-    #                 else:
-    #                     nombre_list = [persona.primer_nombre, persona.segundo_nombre,
-    #                                     persona.primer_apellido, persona.segundo_apellido]
-    #                     nombre_completo_persona = ' '.join(item for item in nombre_list if item is not None)
-    #                     nombre_completo_persona = nombre_completo_persona if nombre_completo_persona != "" else None
-    #                 newPayload[f"Nombre_{doc_firma}"] = nombre_completo_persona
-
-    #     return newPayload
 
 class GetSuperUserList(generics.ListAPIView):
     serializer_class = SuperUserSerializer

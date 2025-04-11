@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime
 from docx.shared import Mm
 import hashlib
@@ -24,6 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 import json
 
 from recaudos.utils import Utils
+from seguridad.models.transversal_models import Personas
 
 
 class ConfiguracionConsecutivoView(APIView):
@@ -464,6 +466,7 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
+    
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
             configuracion_consecutivo.consecutivo_actual += 1
@@ -513,7 +516,7 @@ class GeneradorDocumentosView(APIView):
             raise ValidationError(e.detail)
         
 
-    def actualizar_documento(self, request, firma=None):
+    def actualizar_documento(self, request, persona_firma=None):
         data_in = request.data.copy()
 
         documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
@@ -532,11 +535,14 @@ class GeneradorDocumentosView(APIView):
                 doc = DocxTemplate(documento.documento_generado)
                 doc.pre_processing()
 
-                # if firma:
-                #     data_in['variables'] = InlineImage(doc, firma, width=Mm(20))
+                if persona_firma:
+                    firma = data_in['variables'].get(persona_firma)
+                    img_decoded = base64.b64decode(firma)
+                    image = BytesIO(img_decoded)
+                    data_in['variables'][persona_firma] = InlineImage(doc, image, width=Mm(20))
 
                 if data_in['variables']:
-                    if not firma:
+                    if not persona_firma:
                         if documento.variables:
                             documento.variables.update(data_in['variables'])
                         else:

@@ -50,7 +50,7 @@ class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
     id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
-    cod_tipo_comprador = models.CharField(max_length=1, choices=cod_tipo_comprador_CHOICES, db_column='codTipoComprador')
+    cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
     fecha_compra = models.DateTimeField(auto_now_add=True, db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
     total_kilos = models.SmallIntegerField(db_column='totalKilos')
@@ -61,6 +61,7 @@ class FacturaUnica(models.Model):
     id_municipio_cacao = models.ForeignKey(Municipio, on_delete=models.CASCADE, db_column='Id_MunicipioCacao')
     id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
     id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
+    nro_documento_soporte = models.CharField(max_length=50, null=True, blank=True, db_column='nroDocumentoSoporte')
     doc_soporte = models.FileField( upload_to='doc_soporte/', null=True, blank=True, db_column='docSoporte')
     fecha_doc_soporte = models.DateTimeField(auto_now_add=False, null=True, blank=True, db_column='fechaDocSoporte')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
@@ -110,7 +111,6 @@ class DetallesFacturaUnica(models.Model):
     
 class ConfiguracionConsecutivo(models.Model):
     id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
-    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro' )
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
     anio_consecutivo = models.SmallIntegerField(db_column='anioConsecutivo')
     cantidad_digitos = models.SmallIntegerField(db_column='cantidadDigitos')
@@ -121,14 +121,14 @@ class ConfiguracionConsecutivo(models.Model):
     id_persona_configura = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaConfigura')
 
 
-    def __str__(self):
+    def _str_(self):
         return f"{self.cod_tipo_cobro} - {self.anio_consecutivo} ({self.prefijo_consecutivo})"
     
     class Meta:
         db_table = 'ConfigConsecutivo'
         verbose_name = 'Configuración de Consecutivo'
         verbose_name_plural = 'Configuraciones de Consecutivos'
-        unique_together = ('cod_tipo_cobro', 'anio_consecutivo', 'prefijo_consecutivo')
+        unique_together = ('anio_consecutivo', 'prefijo_consecutivo')
 
     
 

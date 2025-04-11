@@ -1,4 +1,6 @@
+import base64
 from datetime import datetime
+from docx.shared import Mm
 import hashlib
 from io import BytesIO
 import subprocess
@@ -17,12 +19,13 @@ from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSeri
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
-from docxtpl import DocxTemplate
+from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment
 from rest_framework.permissions import IsAuthenticated
 import json
 
 from recaudos.utils import Utils
+from seguridad.models.transversal_models import Personas
 
 
 class ConfiguracionConsecutivoView(APIView):
@@ -463,6 +466,7 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
+    
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
             configuracion_consecutivo.consecutivo_actual += 1
@@ -512,7 +516,7 @@ class GeneradorDocumentosView(APIView):
             raise ValidationError(e.detail)
         
 
-    def actualizar_documento(self, request):
+    def actualizar_documento(self, request, persona_firma=None):
         data_in = request.data.copy()
 
         documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
@@ -531,11 +535,18 @@ class GeneradorDocumentosView(APIView):
                 doc = DocxTemplate(documento.documento_generado)
                 doc.pre_processing()
 
+                if persona_firma:
+                    firma = data_in['variables'].get(persona_firma)
+                    img_decoded = base64.b64decode(firma)
+                    image = BytesIO(img_decoded)
+                    data_in['variables'][persona_firma] = InlineImage(doc, image, width=Mm(20))
+
                 if data_in['variables']:
-                    if documento.variables:
-                        documento.variables.update(data_in['variables'])
-                    else:
-                        documento.variables = data_in['variables']
+                    if not persona_firma:
+                        if documento.variables:
+                            documento.variables.update(data_in['variables'])
+                        else:
+                            documento.variables = data_in['variables']
 
                     doc.render(data_in['variables'])
                     archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)

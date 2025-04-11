@@ -1,16 +1,19 @@
 from datetime import datetime
 import hashlib
 from io import BytesIO
+import subprocess
+import tempfile
 import uuid
+import boto3
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
-from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
+from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
-from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
+from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
@@ -56,7 +59,7 @@ class ConfiguracionConsecutivoView(APIView):
         try:
             serializer = self.serializer_class(data=data_in)
             serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
+            serializer.save()
 
             return Response({'success': True, 'detail': 'Se crearon los registros correctamente', 'data': {**serializer.data}}, status=status.HTTP_201_CREATED)
         except ValidationError as e:
@@ -68,7 +71,7 @@ class ConfiguracionConsecutivoView(APIView):
         if not instance:
             raise NotFound("No existe la configuración de consecutivo.")
         
-        if not instance.consecutivo_actual +1 == instance.consecutivo_inicial:
+        if instance.consecutivo_actual +1 != instance.consecutivo_inicial:
             raise PermissionDenied("No se puede modificar la configuración de consecutivo porque ya se ha utilizado.")
         
         if 'consecutivo_inicial' in data:
@@ -91,7 +94,7 @@ class ConfiguracionConsecutivoView(APIView):
         if not instance:
             raise NotFound("No existe la configuración de consecutivo.")
         
-        if not instance.consecutivo_actual +1 == instance.consecutivo_inicial:
+        if instance.consecutivo_actual +1 != instance.consecutivo_inicial:
             raise PermissionDenied("No se puede eliminar la configuración de consecutivo porque ya se ha utilizado.")
         
         serializer = self.serializer_class(instance)
@@ -113,8 +116,6 @@ class PlantillasDocView(APIView):
         return extension
     
     def get(self,request):
-        usuario = request.user.persona
-
         plantillas =  PlantillasDoc.objects.filter(activa=True)
         if not plantillas:
             raise NotFound("No existen registros.")
@@ -130,7 +131,7 @@ class PlantillasDocView(APIView):
         extensiones = ['docx','doc']
        
 
-        if not 'doc_plantilla' in data_in:
+        if 'doc_plantilla' not in data_in:
             raise ValidationError("No se ha proporcionado ningún archivo.")
         archivo = request.data.get('doc_plantilla')
                 
@@ -140,7 +141,7 @@ class PlantillasDocView(APIView):
         #Validacion para tipos de archivo:
         nombre=archivo.name
             
-        nombre_sin_extension, extension = os.path.splitext(nombre)
+        _, extension = os.path.splitext(nombre)
         extension_sin_punto = extension[1:] if extension.startswith('.') else extension
         if not extension_sin_punto and extension_sin_punto not in extensiones:
             raise ValidationError("Solo se pueden agregar archivos word con extensión .docx o .doc")
@@ -148,7 +149,7 @@ class PlantillasDocView(APIView):
         try:
             serializer = self.serializer_class(data=data_in)
             serializer.is_valid(raise_exception=True)
-            instance=serializer.save()
+            serializer.save()
 
 
             return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
@@ -183,7 +184,7 @@ class PlantillasDocView(APIView):
                 raise ValidationError("No se ha proporcionado ningún archivo.")
             nombre=archivo.name
             
-            nombre_sin_extension, extension = os.path.splitext(nombre)
+            _, extension = os.path.splitext(nombre)
             extension_sin_punto = extension[1:] if extension.startswith('.') else extension
             extensiones = ['docx','doc']
             if not extension_sin_punto and extension_sin_punto not in extensiones:
@@ -208,45 +209,40 @@ class BusquedaAvanzadaPlantillas(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     
     def get(self,request):
-        filter={}
-        usuario = request.user.persona
+        filters={}
 
         for key, value in request.query_params.items():
-
-            if key == 'nombre':
-                if value !='':
-                    filter['nombre__icontains'] = value
-            if key =='descripcion':
-                if value != '':
-                    filter['descripcion__icontains'] = value                    
+            if value !='':
+                if key == 'nombre':
+                        filters['nombre__icontains'] = value
+                if key =='descripcion':
+                        filters['descripcion__icontains'] = value                    
                 
-        filter['activa']=True
+        filters['activa']=True
 
-        plantilla = self.queryset.all().filter(**filter)
+        plantilla = self.queryset.all().filter(**filters)
         serializador = self.serializer_class(plantilla,many=True)
         
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
         
 class BusquedaAvanzadaPlantillasAdmin(generics.ListAPIView):
-    #serializer_class = PlantillasDocBusquedaAvanzadaDetalleSerializer
     serializer_class = PlantillasDocBusquedaAvanzadaSerializer
     queryset = PlantillasDoc.objects.all()
     permission_classes = [IsAuthenticated]
     
     def get(self,request):
-        filter={}
+        filters={}
         
         for key, value in request.query_params.items():
 
-            if key == 'nombre':
-                if value !='':
-                    filter['nombre__icontains'] = value
-            if key =='descripcion':
-                if value != '':
-                    filter['descripcion__icontains'] = value               
+            if value !='':
+                if key == 'nombre':
+                        filters['nombre__icontains'] = value
+                if key =='descripcion':
+                        filters['descripcion__icontains'] = value               
                 
         
-        plantilla = self.queryset.all().filter(**filter)
+        plantilla = self.queryset.all().filter(**filters)
         serializador = self.serializer_class(plantilla,many=True)
         
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
@@ -290,8 +286,6 @@ class PlantillasDocGet(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     
     def get(self,request):
-        usuario = request.user.persona
-
         plantillas =  PlantillasDoc.objects.filter(activa=True)
         if not plantillas:
             raise NotFound("No existen registros.")
@@ -299,6 +293,70 @@ class PlantillasDocGet(generics.ListAPIView):
         
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
     
+
+
+class ConvertWordToPdfView(APIView):
+    def post(self, request):
+        documento_generado = request.data.get('documento_generado')
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+        s3_word_path = documento.documento_generado.name
+        # Command to convert Word to PDF using LibreOffice
+        #Para Windows
+        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
+
+        temp_dir = tempfile.mkdtemp()
+        local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
+        local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
+        
+        s3_client = boto3.client(
+            's3',
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            region_name=settings.AWS_S3_REGION_NAME
+        )
+        
+        try:
+            # 1. Descargar archivo de S3
+            s3_client.download_file(
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_word_path,
+                local_word_path
+            )
+            
+            # 2. Convertir a PDF
+            #command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            command = ['C:\Program Files\LibreOffice\program\soffice.bin', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            
+            if result.returncode != 0:
+                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
+            
+            # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
+            pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
+            local_pdf_path = os.path.join(temp_dir, pdf_filename)
+            
+            # 3. Subir PDF a S3
+            s3_pdf_path = f"documentos_pdf/{uuid.uuid4()}.pdf"
+            s3_client.upload_file(
+                local_pdf_path,
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_pdf_path
+            )
+            
+            # 4. Actualizar referencia en la base de datos
+            #documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+            documento.documento_generado = s3_pdf_path
+            documento.save()
+            
+            return s3_pdf_path
+        
+        except Exception as e:
+            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
+        
+        finally:
+            # Limpiar archivos temporales
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
     
 
 class GeneradorDocumentosView(APIView):
@@ -329,6 +387,63 @@ class GeneradorDocumentosView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+    def convert_word_to_pdf(self, s3_word_path, documento_generado):
+        # Command to convert Word to PDF using LibreOffice
+        #Para Windows
+        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
+
+        temp_dir = tempfile.mkdtemp()
+        local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
+        local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
+        
+        s3_client = boto3.client(
+            's3',
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            region_name=settings.AWS_S3_REGION_NAME
+        )
+        
+        try:
+            # 1. Descargar archivo de S3
+            s3_client.download_file(
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_word_path,
+                local_word_path
+            )
+            
+            # 2. Convertir a PDF
+            command = ['libreoffice', '--headless', '--convert-to', 'pdf', '--outdir', temp_dir, local_word_path]
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            
+            if result.returncode != 0:
+                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
+            
+            # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
+            pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
+            local_pdf_path = os.path.join(temp_dir, pdf_filename)
+            
+            # 3. Subir PDF a S3
+            s3_pdf_path = f"documentos_pdf/{uuid.uuid4()}.pdf"
+            s3_client.upload_file(
+                local_pdf_path,
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_pdf_path
+            )
+            
+            # 4. Actualizar referencia en la base de datos
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+            documento.documento_generado = s3_pdf_path
+            documento.save()
+            
+            return s3_pdf_path
+        
+        except Exception as e:
+            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
+        
+        finally:
+            # Limpiar archivos temporales
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
     def document_to_inmemory_uploadedfile(self,doc, new_filename):
@@ -353,7 +468,7 @@ class GeneradorDocumentosView(APIView):
             configuracion_consecutivo.consecutivo_actual += 1
             configuracion_consecutivo.fecha_consecutivo_actual = datetime.now()
             configuracion_consecutivo.save()
-            consecutivo = configuracion_consecutivo.prefijo_consecutivo + configuracion_consecutivo.anio_consecutivo + str(configuracion_consecutivo.consecutivo_actual).zfill(configuracion_consecutivo.cantidad_digitos)
+            consecutivo = configuracion_consecutivo.prefijo_consecutivo + str(configuracion_consecutivo.anio_consecutivo) + str(configuracion_consecutivo.consecutivo_actual).zfill(configuracion_consecutivo.cantidad_digitos)
             return consecutivo, configuracion_consecutivo.fecha_consecutivo_actual
         else:
             raise ValidationError("No existe la configuración de consecutivo.")
@@ -390,7 +505,7 @@ class GeneradorDocumentosView(APIView):
         try:
             serializer = self.serializer_class(data=data_in)
             serializer.is_valid(raise_exception=True)
-            instance=serializer.save()
+            serializer.save()
 
             return serializer
         except ValidationError as e:
@@ -398,7 +513,6 @@ class GeneradorDocumentosView(APIView):
         
 
     def actualizar_documento(self, request):
-        usuario = request.user.persona.id_persona
         data_in = request.data.copy()
 
         documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
@@ -408,7 +522,7 @@ class GeneradorDocumentosView(APIView):
             if documento.id_plantilla_doc.id_config_consecutivo:
                 consecutivo, fecha_consecutivo = self.get_consecutivo(documento.id_plantilla_doc.id_config_consecutivo)
                 data_in['variables']['consecutivo'] = consecutivo
-                data_in['variables']['fecha_consecutivo'] = fecha_consecutivo
+                data_in['variables']['fecha_consecutivo'] = fecha_consecutivo.strftime('%Y-%m-%d %H:%M:%S')
             else:
                 raise ValidationError("No existe la configuración de consecutivo.")
         
@@ -439,18 +553,80 @@ class GeneradorDocumentosView(APIView):
     def cargar_documento(self, request):
         usuario = request.user.persona.id_persona
         data_in = request.data.copy()
-        documento = request.FILES.get('documento_generado')
-        data_in['id_persona_genera'] = usuario
-        data_in['documento_generado'] = documento
-        data_in['cargado'] = True
+        documento_enviado = request.FILES.get('documento_generado')
+
+        if 'id_documento_generado' in data_in:
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
+            if not documento:
+                raise NotFound("No existe el documento generado.")
+            
+            documento.documento_generado.delete()
+            documento.documento_generado = documento_enviado
+            documento.cargado = True
+            documento.save()
+            serializer = self.serializer_class(documento)
+            return serializer
+
+        else:
+            data_in['id_persona_genera'] = usuario
+            data_in['documento_generado'] = documento_enviado
+            data_in['cargado'] = True
         
-        try:
             serializer = self.serializer_class(data=data_in)
             serializer.is_valid(raise_exception=True)
-            instance=serializer.save()
+            serializer.save()
 
             return serializer
+
+
+
+
+
+class AsignacionDocsView(generics.GenericAPIView):
+    serializer_class = AsignacionDocsSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        data_in = request.data.copy()
+        usuario = request.user.persona.id_persona
+        data_in['id_persona_asigna'] = usuario
+        data_in['fecha_asignacion'] = datetime.now()
+
+        asignacion_doc = AsignacionDocs.objects.filter(id_documento_generado=data_in['id_documento_generado'], id_persona_asignada=data_in['id_persona_asignada']).first()
+        if asignacion_doc:
+            raise ValidationError("Ya existe una asignación para este documento y esta persona.")
+        
+        try:
+            serializer = AsignacionDocsCreateSerializer(data=data_in)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+            return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
         except ValidationError as e:
             raise ValidationError(e.detail)
+        
+    def get(self, request):
+        usuario = request.user.persona.id_persona
+        asignacion = AsignacionDocs.objects.filter(id_persona_asignada=usuario).all()
+        if not asignacion:
+            raise NotFound("No existen registros.")
+        serializador = self.serializer_class(asignacion,many=True)
+        
+        return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
+    
+    def delete(self, request, pk):
+        instance = AsignacionDocs.objects.filter(id_asignacion_doc=pk).first()
+        if not instance:
+            raise NotFound("No existe registro.")
+        
+        if instance.cod_estado_asignacion:
+            raise PermissionDenied("No se puede eliminar la asignación porque ya tiene un estado definido.")
+        
+        serializer = self.serializer_class(instance)
+        instance.delete()
 
-
+        return Response({
+            "success": True,
+            "detail": "Se eliminó el registro correctamente",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)

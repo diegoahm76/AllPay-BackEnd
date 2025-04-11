@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados
+from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados, AsignacionDocs
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 from docxtpl import DocxTemplate
 from recaudos.utils import Utils
@@ -109,9 +109,33 @@ class PlantillasDocSerializerGet(serializers.ModelSerializer):
 
 class DocumentosGeneradosSerializer(serializers.ModelSerializer):
     ruta_documento = serializers.SerializerMethodField()
+    variables_por_llenar = serializers.SerializerMethodField()
     class Meta:
         model = DocumentosGenerados
         fields = '__all__'
 
     def get_ruta_documento(self, obj):
         return Util.obtener_archivos(obj.documento_generado.name) if len(obj.documento_generado.name) > 0 else None
+    
+    def get_variables_por_llenar(self, obj):
+        if Utils.archivo_existe_en_s3(obj.documento_generado.name):
+            doc = DocxTemplate(obj.documento_generado)
+            variables = doc.get_undeclared_template_variables()
+            return variables
+        else:
+            return None
+    
+
+
+class AsignacionDocsCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AsignacionDocs
+        fields = '__all__'
+
+class AsignacionDocsSerializer(serializers.ModelSerializer):
+    id_documento_generado = DocumentosGeneradosSerializer()
+    class Meta:
+        model = AsignacionDocs
+        fields = '__all__'
+
+

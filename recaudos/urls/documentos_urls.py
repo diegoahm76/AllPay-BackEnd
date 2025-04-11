@@ -18,5 +18,10 @@ urlpatterns = [
     path('plantillas_documentos/get/', views.PlantillasDocGet.as_view(),name='plantillas-documentos'),
 
     path('generador_documentos/', views.GeneradorDocumentosView.as_view(),name='crear-documento'),
+
+    path('asignacion_documentos/', views.AsignacionDocsView.as_view(),name='asignacion-documento'),
+    path('asignacion_documentos/<str:pk>/', views.AsignacionDocsView.as_view(),name='eliminar-asignacion-documento'),
+
+    path('convert_word_to_pdf/', views.ConvertWordToPdfView.as_view(),name='convert-word-to-pdf'),
     
 ]

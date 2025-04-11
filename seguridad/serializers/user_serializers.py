@@ -70,6 +70,7 @@ class UserSerializer(serializers.ModelSerializer):
     persona = PersonasSerializer(read_only=True)
     usuario_rol = UserRolesSerializer(read_only=True)
     image_profile = serializers.SerializerMethodField(read_only=True)
+    firma_usuario = serializers.SerializerMethodField(read_only=True)
     
 
     class Meta:
@@ -102,6 +103,10 @@ class UserSerializer(serializers.ModelSerializer):
     def get_image_profile(self, obj):
         if obj.image_profile:
             return Util.obtener_archivos(obj.image_profile.name) if len(obj.image_profile.name) > 0 else None    
+        
+    def get_firma_usuario(self, obj):
+        if obj.firma_usuario:
+            return Util.obtener_archivos(obj.firma_usuario.name) if len(obj.firma_usuario.name) > 0 else None
         
 
 class UserPutSerializer(serializers.ModelSerializer):

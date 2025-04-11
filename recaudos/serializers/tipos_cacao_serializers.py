@@ -200,30 +200,81 @@ class MunicipioSerializer(serializers.ModelSerializer):
 class PersonaProveedorSerializer(serializers.ModelSerializer):
     nombres = serializers.SerializerMethodField()
     apellidos = serializers.SerializerMethodField()
+    cod_municipio_expedicion_id = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+    cod_departamento_expedicion = serializers.SerializerMethodField()
+    nombre_departamento_expedicion = serializers.SerializerMethodField()
+    codigo_municipio_residencial_laboral = serializers.SerializerMethodField()
+    nombre_municipio_residencial_laboral = serializers.SerializerMethodField()
+    cod_departamento_residencial_laboral = serializers.SerializerMethodField()
+    nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
 
     class Meta:
         model = Personas
         fields = [
-            'id_persona', 
-            'tipo_documento', 
-            'numero_documento', 
-            'nombres', 
+            'id_persona',
+            'tipo_documento',
+            'numero_documento',
+            'nombres',
             'apellidos',
             'razon_social',
             'tipo_persona',
             'email',
             'direccion_notificaciones',
-            'proveedor'
+            'proveedor',
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
+            'cod_departamento_expedicion',
+            'nombre_departamento_expedicion',
+            'codigo_municipio_residencial_laboral',
+            'nombre_municipio_residencial_laboral',
+            'cod_departamento_residencial_laboral',
+            'nombre_departamento_residencial_laboral',
         ]
 
     def get_nombres(self, obj):
-        """Concatenar primer y segundo nombre"""
         return f"{obj.primer_nombre} {obj.segundo_nombre}".strip() if obj.segundo_nombre else obj.primer_nombre
 
     def get_apellidos(self, obj):
-        """Concatenar primer y segundo apellido"""
         return f"{obj.primer_apellido} {obj.segundo_apellido}".strip() if obj.segundo_apellido else obj.primer_apellido
-    
+
+    def get_cod_municipio_expedicion_id(self, obj):
+        return obj.cod_municipio_expedicion_id.cod_municipio if obj.cod_municipio_expedicion_id else None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+
+    def get_cod_departamento_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
+            return obj.cod_municipio_expedicion_id.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
+            return obj.cod_municipio_expedicion_id.cod_departamento.nombre
+        return None
+
+    def get_codigo_municipio_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        return municipio.cod_municipio if municipio else None
+
+    def get_nombre_municipio_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        return municipio.nombre if municipio else None
+
+    def get_cod_departamento_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        if municipio and municipio.cod_departamento:
+            return municipio.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        if municipio and municipio.cod_departamento:
+            return municipio.cod_departamento.nombre
+        return None
+
+
 
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
     class Meta:

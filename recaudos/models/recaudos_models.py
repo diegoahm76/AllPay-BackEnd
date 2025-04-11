@@ -110,7 +110,6 @@ class DetallesFacturaUnica(models.Model):
     
 class ConfiguracionConsecutivo(models.Model):
     id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
-    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro' )
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
     anio_consecutivo = models.SmallIntegerField(db_column='anioConsecutivo')
     cantidad_digitos = models.SmallIntegerField(db_column='cantidadDigitos')
@@ -121,14 +120,14 @@ class ConfiguracionConsecutivo(models.Model):
     id_persona_configura = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaConfigura')
 
 
-    def __str__(self):
+    def _str_(self):
         return f"{self.cod_tipo_cobro} - {self.anio_consecutivo} ({self.prefijo_consecutivo})"
     
     class Meta:
         db_table = 'ConfigConsecutivo'
         verbose_name = 'Configuración de Consecutivo'
         verbose_name_plural = 'Configuraciones de Consecutivos'
-        unique_together = ('cod_tipo_cobro', 'anio_consecutivo', 'prefijo_consecutivo')
+        unique_together = ('anio_consecutivo', 'prefijo_consecutivo')
 
     
 

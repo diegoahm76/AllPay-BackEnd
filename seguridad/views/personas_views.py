@@ -1248,7 +1248,10 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             Util.save_auditoria(auditoria_data)
 
             # Enviar notificación por SMS
-            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"persona juridica registrada con NIT: {serializador.numero_documento}, Razon Social: {serializador.razon_social}."
+            )
             if serializador.telefono_empresa:
                 telefono_a_usar = serializador.telefono_empresa  
 
@@ -1445,7 +1448,10 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
             nombre_usuario = usuario_relacionado.nombre_de_usuario if usuario_relacionado else "Usuario Desconocido"
 
             # Enviar notificación por SMS
-            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona natural con el documento {serializador.numero_documento} y el nombre {serializador.primer_nombre} {serializador.primer_apellido}."
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"persona natural registrada con documento {serializador.numero_documento} y el nombre {serializador.primer_nombre} {serializador.primer_apellido}."
+            )
             if serializador.telefono_celular:
                 telefono_a_usar = serializador.telefono_celular  
 
@@ -2064,8 +2070,11 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         Util.save_auditoria(auditoria_data)
 
         # Enviar SMS si se tiene un teléfono válido
-        sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacaoo te informa que se ha registrado una nueva persona juridica con el documento {serializador.numero_documento} y la razon social {serializador.razon_social}."
-
+        sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"persona juridica registrada con NIT: {serializador.numero_documento}, Razon Social: {serializador.razon_social}."
+            )
+        
         if serializador.telefono_empresa:
             telefono_a_usar = serializador.telefono_empresa  
 
@@ -2300,7 +2309,10 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             Util.save_auditoria(auditoria_data_persona)
 
             # Enviar SMS si se tiene un teléfono válido
-            sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una nueva persona natural con el documento {persona.numero_documento} y el nombre {persona.primer_nombre} {persona.primer_apellido}."
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"persona natural registrada con documento {persona.numero_documento} y el nombre {persona.primer_nombre} {persona.primer_apellido}."
+            )
 
             if persona.telefono_celular:
                 telefono_a_usar = persona.telefono_celular  
@@ -2556,8 +2568,10 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
        
 
         # Enviar notificación por SMS**
-        sms = f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado un nuevo representante legal con el documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
-
+        sms = (
+            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+            f"representante legal registrado con documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
+        )
         # Verificar si tiene teléfono celular 
         if representante.telefono_celular:
             telefono_a_usar = representante.telefono_celular 
@@ -2669,9 +2683,7 @@ class ProovedorCreateView(generics.CreateAPIView):
     def post(self, request, *args, **kwargs):
         data = request.data.copy()
         user = request.user
-
         persona_logueada = getattr(user, 'persona', None)
-
         tipo_persona = data.get("tipo_persona")
         tipo_documento = data.get("tipo_documento")
         numero_documento = data.get("numero_documento")
@@ -2696,7 +2708,7 @@ class ProovedorCreateView(generics.CreateAPIView):
         if Personas.objects.filter(numero_documento=numero_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validaciones para persona natural
+        # Persona Natural
         if tipo_persona == "N":
             if tipo_documento == "NT":
                 return Response({'success': False, 'detail': 'El tipo de documento NIT no es válido para persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -2704,6 +2716,13 @@ class ProovedorCreateView(generics.CreateAPIView):
             primer_nombre = data.get("primer_nombre")
             primer_apellido = data.get("primer_apellido")
             telefono_celular = data.get("telefono_celular")
+            municipio_residencia = data.get("municipio_residencia")
+
+            # Validar existencia de municipio
+            try:
+                municipio_residencia = Municipio.objects.get(pk=municipio_residencia)
+            except Municipio.DoesNotExist:
+                return Response({'success': False, 'detail': 'El municipio de residencia es obligatorio para la persona Natural.'}, status=status.HTTP_400_BAD_REQUEST)
 
             if not all([primer_nombre, primer_apellido, telefono_celular]):
                 return Response({'success': False, 'detail': 'Faltan datos de persona natural: nombre, apellido o teléfono celular.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -2711,11 +2730,15 @@ class ProovedorCreateView(generics.CreateAPIView):
             if data.get("nombre_comercial") or data.get("razon_social") or data.get("telefono_celular_empresa"):
                 return Response({'success': False, 'detail': 'No debe enviar nombre_comercial, razon_social ni teléfono empresa en persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validaciones para persona jurídica
+        # Persona Jurídica
         elif tipo_persona == "J":
             nombre_comercial = data.get("nombre_comercial")
             razon_social = data.get("razon_social")
             telefono_celular_empresa = data.get("telefono_celular_empresa")
+            cod_municipio_laboral_nal = data.get("cod_municipio_laboral_nal")
+
+            if not cod_municipio_laboral_nal:
+                return Response({'success': False, 'detail': 'El municipio laboral nacional es obligatorio para persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
 
             if tipo_documento != "NT":
                 return Response({'success': False, 'detail': 'El tipo de documento para persona jurídica debe ser NT.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -2748,6 +2771,8 @@ class ProovedorCreateView(generics.CreateAPIView):
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
             cod_municipio_expedicion_id=municipio_expedicion,
+            municipio_residencia=municipio_residencia if tipo_persona == "N" else None,
+            cod_municipio_laboral_nal_id=data.get("cod_municipio_laboral_nal") if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
             direccion_notificaciones=direccion_notificaciones,
@@ -2762,10 +2787,11 @@ class ProovedorCreateView(generics.CreateAPIView):
             telefono_celular=data.get("telefono_celular") if tipo_persona == "N" else None,
             nombre_comercial=data.get("nombre_comercial") if tipo_persona == "J" else None,
             razon_social=data.get("razon_social") if tipo_persona == "J" else None,
-            telefono_celular_empresa=data.get("telefono_celular_empresa") if tipo_persona == "J" else None
+            telefono_celular_empresa=data.get("telefono_celular_empresa") if tipo_persona == "J" else None,
+  
         )
 
-        # Notificación email
+        # Notificaciones
         subject = "Proveedor Registrado"
         template = "email-proovedor.html"
         nombre_de_usuario = request.user.nombre_de_usuario
@@ -2779,19 +2805,17 @@ class ProovedorCreateView(generics.CreateAPIView):
             nombre_de_usuario=nombre_de_usuario
         )
 
-        # Notificación SMS
+        # SMS
         telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
         if telefono_a_usar:
             nombre_identificacion = (
                 proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
                 else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
             )
-
             mensaje_sms = (
-                f"El portal de recaudo de Fedecacao - Fondo Nacional de cacao le informa que se ha registrado un nuevo proveedor "
-                f"con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: nuevo proveedor "
+                f"identificado con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
             )
-
             Util.send_sms(telefono_a_usar, mensaje_sms)
 
         return Response({
@@ -2799,6 +2823,7 @@ class ProovedorCreateView(generics.CreateAPIView):
             "detail": "Proveedor creado correctamente.",
             "data": ProveedorSerializer(proveedor).data
         }, status=status.HTTP_201_CREATED)
+
     
 
 class IdentificacionTemporalView(generics.GenericAPIView):

@@ -1878,7 +1878,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
 
                 # Si el teléfono está disponible, genera y envía el SMS
                 sms = (
-                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: ingresa el código {verification_code_str} para continuar con el cierre del índice electrónico."
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: ingresa el codigo {verification_code_str} para continuar con el cierre del indice electronico."
                     )
 
                 Util.send_sms(telefono_a_usar, sms)

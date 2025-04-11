@@ -2861,11 +2861,7 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
-        # Obtener la identificación temporal de la persona logueada
-        identificacion_temporal = IdentificacionTemporal.objects.filter(
-            cod_tipo_documento=cod_tipo_documento,
-            numero_documento=numero_documento
-        ).first()
+        identificaciones_temporales = IdentificacionTemporal.objects.all()
 
         persona = Personas.objects.filter(
             tipo_documento=cod_tipo_documento,
@@ -2877,13 +2873,19 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                 "success": False,
                 "detail": "Ya existe una persona registrada con este documento."
             }, status=status.HTTP_200_OK)
-        elif identificacion_temporal:
-            serializer = self.serializer_class(identificacion_temporal)
+        elif numero_documento and cod_tipo_documento:
+            # Obtener la identificación temporal de la persona logueada
+            identificacion_temporal = identificaciones_temporales.filter(
+                cod_tipo_documento=cod_tipo_documento,
+                numero_documento=numero_documento
+            ).first()
+            serializer = self.serializer_class(identificaciones_temporales)
             return Response({
                 "success": True,
                 "detail": "Identificación temporal obtenida correctamente.",
                 "data": serializer.data
             }, status=status.HTTP_200_OK)
+        
         elif fecha_inicio and fecha_fin:
 
             try:
@@ -2901,7 +2903,7 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            identificaciones_temporales = IdentificacionTemporal.objects.filter(
+            identificaciones_temporales = identificaciones_temporales.filter(
                 fecha_creacion__gte=fecha_inicio,
                 fecha_creacion__lte=fecha_fin,
             )
@@ -2918,10 +2920,12 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": "No se encontraron identificaciones temporales en el rango de fechas especificado."
                 }, status=status.HTTP_404_NOT_FOUND)
         else:
+            serializer = self.serializer_class(identificaciones_temporales, many=True)
             return Response({
-                "success": False,
-                "detail": "No se encontró una identificación temporal para el usuario."
-            }, status=status.HTTP_404_NOT_FOUND)
+                "success": True,
+                "detail": "Identificaciones temporales obtenidas correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
         
     def post(self, request, *args, **kwargs):
         data = request.data

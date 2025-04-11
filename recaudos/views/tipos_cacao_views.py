@@ -859,8 +859,8 @@ class GetAllFacturasView(generics.ListAPIView):
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')
         id_departamento_cacao = request.query_params.get('id_departamento_cacao')
         nro_factura_unica = request.query_params.get('nro_factura_unica')
-        fecha_desde = request.query_params.get('fecha_compra_desde')
-        fecha_hasta = request.query_params.get('fecha_compra_hasta')
+        fecha_desde = request.query_params.get('fecha_desde')
+        fecha_hasta = request.query_params.get('fecha_hasta')
 
         if id_municipio_cacao:
             facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
@@ -873,16 +873,16 @@ class GetAllFacturasView(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():
@@ -1047,8 +1047,8 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')
         id_departamento_cacao = request.query_params.get('id_departamento_cacao')
         nro_factura_unica = request.query_params.get('nro_factura_unica')
-        fecha_desde = request.query_params.get('fecha_compra_desde')
-        fecha_hasta = request.query_params.get('fecha_compra_hasta')
+        fecha_desde = request.query_params.get('fecha_desde')
+        fecha_hasta = request.query_params.get('fecha_hasta')
 
         if id_municipio_cacao:
             facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
@@ -1061,16 +1061,16 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():

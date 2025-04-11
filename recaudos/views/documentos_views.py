@@ -1,4 +1,5 @@
 from datetime import datetime
+from docx.shared import Mm
 import hashlib
 from io import BytesIO
 import subprocess
@@ -17,7 +18,7 @@ from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSeri
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
-from docxtpl import DocxTemplate
+from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment
 from rest_framework.permissions import IsAuthenticated
 import json
@@ -512,7 +513,7 @@ class GeneradorDocumentosView(APIView):
             raise ValidationError(e.detail)
         
 
-    def actualizar_documento(self, request):
+    def actualizar_documento(self, request, firma=None):
         data_in = request.data.copy()
 
         documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
@@ -531,11 +532,15 @@ class GeneradorDocumentosView(APIView):
                 doc = DocxTemplate(documento.documento_generado)
                 doc.pre_processing()
 
+                # if firma:
+                #     data_in['variables'] = InlineImage(doc, firma, width=Mm(20))
+
                 if data_in['variables']:
-                    if documento.variables:
-                        documento.variables.update(data_in['variables'])
-                    else:
-                        documento.variables = data_in['variables']
+                    if not firma:
+                        if documento.variables:
+                            documento.variables.update(data_in['variables'])
+                        else:
+                            documento.variables = data_in['variables']
 
                     doc.render(data_in['variables'])
                     archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)

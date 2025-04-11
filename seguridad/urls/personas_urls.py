@@ -79,5 +79,6 @@ urlpatterns = [
     path('identificacion-temporal/', views.IdentificacionTemporalView.as_view(), name='identificacion-temporal'),
     path('identificacion-temporal/update/<str:pk>/', views.UpdateIdentificacionTemporalView.as_view(), name='identificacion-temporal-update'),
 
+    path('persona-firma-documento/', views.PersonaFirmanDocumentosView.as_view(), name='persona-firma-documento'),
 
 ]

@@ -23,7 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from seguridad.utils import Util
 from rest_framework import status
-from django.db.models import Q
+from django.db.models import Q, Exists, OuterRef
 from datetime import datetime
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.http import Http404
@@ -61,6 +61,7 @@ from seguridad.models.seguridad_models import (
 
 from seguridad.serializers.transversal_serializers import (
     DocumentosPersonaSerializer,
+    PersonaFirmanDocumentosSerializer,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
@@ -3010,6 +3011,41 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
 
 
 
+class PersonaFirmanDocumentosView(generics.ListAPIView):
+    serializer_class = PersonaFirmanDocumentosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        tipo_documento = request.query_params.get('tipo_documento')
+        nro_documento = request.query_params.get('nro_documento')
+        primer_nombre = request.query_params.get('primer_nombre')
+        primer_apellido = request.query_params.get('primer_apellido')
+
+        personas = Personas.objects.annotate(doble_factor=Exists(
+            User.objects.filter(
+                persona_id=OuterRef('id_persona'),
+                tiene_2FA=True 
+            )
+        )).filter(tipo_persona='N', doble_factor=True)
+
+        if tipo_documento:
+            personas = personas.filter(tipo_documento=tipo_documento)
+
+        if nro_documento:
+            personas = personas.filter(numero_documento=nro_documento)
+
+        if primer_nombre:
+            personas = personas.filter(primer_nombre__icontains=primer_nombre)
+
+        if primer_apellido:
+            personas = personas.filter(primer_apellido__icontains=primer_apellido)
+
+        serializer = self.serializer_class(personas, many=True)
+        return Response({
+            "success": True,
+            "detail": "Lista de personas obtenida correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
 
 
 

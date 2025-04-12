@@ -23,7 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from seguridad.utils import Util
 from rest_framework import status
-from django.db.models import Q
+from django.db.models import Q, Exists, OuterRef
 from datetime import datetime
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.http import Http404
@@ -61,6 +61,7 @@ from seguridad.models.seguridad_models import (
 
 from seguridad.serializers.transversal_serializers import (
     DocumentosPersonaSerializer,
+    PersonaFirmanDocumentosSerializer,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
     PersonasFilterAdminUserSerializer,
@@ -419,6 +420,14 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             archivo.name = f"{uuid.uuid4()}.{extension}"
             archivos["image_profile"] = archivo
 
+        # Validación para la firma del usuario
+        if 'firma_usuario' in request.FILES:
+            firma_usuario = request.FILES['firma_usuario']
+            validate_file(firma_usuario, ALLOWED_IMAGE_EXTENSIONS)
+            extension = firma_usuario.name.split('.')[-1]
+            firma_usuario.name = f"{uuid.uuid4()}.{extension}"
+            archivos["firma_usuario"] = firma_usuario
+
         # Validación y actualización de Representante Legal
         representante_legal_id = persona.representante_legal.id_persona if persona.representante_legal else None
 
@@ -474,6 +483,14 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
                     usuario.image_profile.delete(save=False)  # Eliminar imagen anterior de S3/local
                 usuario.image_profile = archivos["image_profile"]
                 usuario.save(update_fields=["image_profile"])
+
+            if "firma_usuario" in archivos:
+                validate_file(archivos["firma_usuario"], ALLOWED_IMAGE_EXTENSIONS)
+                if usuario.firma_usuario:
+                    usuario.firma_usuario.delete(save=False)
+                usuario.firma_usuario = archivos["firma_usuario"]
+                usuario.save(update_fields=["firma_usuario"])
+                
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -500,7 +517,8 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             "archivo_rut": request.build_absolute_uri(persona_actualizada.archivo_rut.url) if persona_actualizada.archivo_rut else None,
             "camaraComercio": request.build_absolute_uri(persona_actualizada.camaraComercio.url) if persona_actualizada.camaraComercio else None,
             "documentoRepresentante": request.build_absolute_uri(persona_actualizada.documentoRepresentante.url) if persona_actualizada.documentoRepresentante else None,
-            "image_profile": request.build_absolute_uri(usuario.image_profile.url) if usuario.image_profile else None
+            "image_profile": request.build_absolute_uri(usuario.image_profile.url) if usuario.image_profile else None,
+            "firma_usuario": request.build_absolute_uri(usuario.firma_usuario.url) if usuario.firma_usuario else None
         }
         #Agregar código + nombre si se actualizaron esos campos
         if data.get("pais_nacimiento") and persona_actualizada.pais_nacimiento:
@@ -2993,6 +3011,41 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
 
 
 
+class PersonaFirmanDocumentosView(generics.ListAPIView):
+    serializer_class = PersonaFirmanDocumentosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        tipo_documento = request.query_params.get('tipo_documento')
+        nro_documento = request.query_params.get('nro_documento')
+        primer_nombre = request.query_params.get('primer_nombre')
+        primer_apellido = request.query_params.get('primer_apellido')
+
+        personas = Personas.objects.annotate(doble_factor=Exists(
+            User.objects.filter(
+                persona_id=OuterRef('id_persona'),
+                tiene_2FA=True 
+            )
+        )).filter(tipo_persona='N', doble_factor=True)
+
+        if tipo_documento:
+            personas = personas.filter(tipo_documento=tipo_documento)
+
+        if nro_documento:
+            personas = personas.filter(numero_documento=nro_documento)
+
+        if primer_nombre:
+            personas = personas.filter(primer_nombre__icontains=primer_nombre)
+
+        if primer_apellido:
+            personas = personas.filter(primer_apellido__icontains=primer_apellido)
+
+        serializer = self.serializer_class(personas, many=True)
+        return Response({
+            "success": True,
+            "detail": "Lista de personas obtenida correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
 
 
 

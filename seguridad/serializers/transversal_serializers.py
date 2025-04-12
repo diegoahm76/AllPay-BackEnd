@@ -1301,3 +1301,36 @@ class IdentificacionTemporalSerializer(serializers.ModelSerializer):
     class Meta:
         model = IdentificacionTemporal
         fields = '__all__'
+
+
+
+
+class PersonaFirmanDocumentosSerializer(serializers.ModelSerializer):
+    nombres = serializers.SerializerMethodField()
+    apellidos = serializers.SerializerMethodField()
+    tipo_documento = serializers.SerializerMethodField()
+    tipo_documento_desc = serializers.CharField(source='get_tipo_documento_display', read_only=True)
+    tipo_persona_desc = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+
+
+    def get_nombres(self, obj):
+        return f"{obj.primer_nombre} {obj.segundo_nombre}" if obj.tipo_persona == 'N' else None
+    
+    def get_apellidos(self, obj):
+        return f"{obj.primer_apellido} {obj.segundo_apellido}" if obj.tipo_persona == 'N' else None
+    
+    def get_tipo_documento(self, obj):
+        return obj.tipo_documento.cod_tipo_documento if obj.tipo_documento else None
+
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona',
+            'tipo_persona',
+            'tipo_persona_desc',
+            'tipo_documento',
+            'tipo_documento_desc',
+            'numero_documento',
+            'nombres',
+            'apellidos'
+        ]

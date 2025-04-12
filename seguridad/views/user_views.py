@@ -1,4 +1,7 @@
+import base64
+from io import BytesIO
 import secrets
+import boto3
 from django.core import signing
 from urllib.parse import quote_plus, unquote_plus
 from backend.settings import FRONTEND_URL
@@ -12,6 +15,8 @@ from rest_framework.permissions import IsAuthenticated, IsAdminUser
 # from seguridad.permissions.permissions_seguridad import PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioInterno, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioExterno
 # from seguridad.permissions.permissions_seguridad import PermisoDelegarRolSuperUsuario, PermisoConsultarDelegacionSuperUsuario
 from rest_framework.response import Response
+from recaudos.models.documento_models import DocumentosGenerados
+from recaudos.views.documentos_views import GeneradorDocumentosView
 from seguridad.models.seguridad_models import *
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -1873,7 +1878,7 @@ class CrearCodigoVerificacion(generics.CreateAPIView):
 
                 # Si el teléfono está disponible, genera y envía el SMS
                 sms = (
-                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: ingresa el código {verification_code_str} para continuar con el cierre del índice electrónico."
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: ingresa el codigo {verification_code_str} para continuar con el cierre del indice electronico."
                     )
 
                 Util.send_sms(telefono_a_usar, sms)
@@ -1953,17 +1958,74 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
         doble_verificacion.verificacion_exitosa = True
         doble_verificacion.save()
 
+        data_out = {
+            'id_verificacion_2fa': doble_verificacion.id_verificacion_2fa,
+            'id_2fa_persona': doble_verificacion.id_2fa_persona.id_2fa_persona,
+            'codigo_verificacion': doble_verificacion.codigo_verificacion,
+            'verificacion_exitosa': doble_verificacion.verificacion_exitosa,
+            'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")
+        }
+
+        if 'id_documento_generado' in request.data:
+            id_documento_generado = request.data['id_documento_generado']
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+            if documento:
+                serializer = self.update_signing(request, documento)
+                data_out['documento'] = serializer.data
+
+
         return Response({
             'success': True,
             'detail': 'El código es válido',
-            'data': {
-                'id_verificacion_2fa': doble_verificacion.id_verificacion_2fa,
-                'id_2fa_persona': doble_verificacion.id_2fa_persona.id_2fa_persona,
-                'codigo_verificacion': doble_verificacion.codigo_verificacion,
-                'verificacion_exitosa': doble_verificacion.verificacion_exitosa,
-                'fecha_verificacion': doble_verificacion.fecha_verificacion.strftime("%Y-%m-%d %H:%M:%S")
-            }
+            'data': data_out
         }, status=status.HTTP_200_OK)
+    
+    def update_signing(self, request, documento_generado):
+        # AÑADIR FIRMA A DOCUMENTO
+        firma_s3_path = request.user.firma_usuario.name
+    
+        if firma_s3_path:
+            # Configurar cliente S3
+            s3_client = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+            
+            # Descargar archivo desde S3 a memoria
+            buffer = BytesIO()
+            s3_client.download_fileobj(
+                settings.AWS_STORAGE_BUCKET_NAME,
+                firma_s3_path,
+                buffer
+            )
+            buffer.seek(0)
+            
+            # Codificar a base64
+            img_data = buffer.read()
+            encoded_img = base64.b64encode(img_data).decode('utf-8')
+            
+            # Determinar formato desde nombre archivo
+            #img_format = firma_s3_path.split('.')[-1].lower()
+            #img_base64 = f"data:image/{img_format};base64,{encoded_img}"
+            
+        persona_firma = f'Firma_{request.user.persona.numero_documento}'
+        context = {
+            persona_firma: encoded_img
+        }
+
+        if documento_generado.variables:
+            variables_obj = documento_generado.variables
+            variables_obj.update(context) 
+
+        actualizar_documento_class = GeneradorDocumentosView()
+        request.data['id_documento_generado'] = documento_generado.id_documento_generado
+        request.data['variables'] = variables_obj
+        documento = actualizar_documento_class.actualizar_documento(request, persona_firma)
+        documento_generado.variables = variables_obj
+        documento_generado.save()
+        return documento
     
 
 class GetSuperUserList(generics.ListAPIView):

@@ -328,7 +328,15 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
+    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
+    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+        if codigos_invalidos:
+            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+        return '|'.join(codigos)  # Normalizado
+    
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         try:
@@ -347,8 +355,10 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
 
             # Validación de 'cod_tipo_comprador'
-            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
-                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+            if not cod_tipo_comprador:
+                raise ValidationError("El campo 'cod_tipo_comprador' es obligatorio.")
+
+            cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
 
             # Validación de 'id_persona_proveedor'
             if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
@@ -482,12 +492,24 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+
+
 
 #Registro de factura Externo
 class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
+
+    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+
+    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+        if codigos_invalidos:
+            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+        return '|'.join(codigos)
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -506,8 +528,10 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
 
             # Validación de 'cod_tipo_comprador'
-            if not cod_tipo_comprador or cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
-                raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            if not cod_tipo_comprador:
+                raise ValidationError("El campo 'cod_tipo_comprador' es obligatorio.")
+            cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
 
             # Validación de 'id_persona_proveedor'
             if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():

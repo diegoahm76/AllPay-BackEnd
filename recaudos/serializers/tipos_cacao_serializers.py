@@ -3,6 +3,7 @@ from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao
 from seguridad.models.transversal_models import Municipio, Personas
+from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 
 
 
@@ -82,7 +83,11 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
         return obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()  
     
     def get_cod_tipo_comprador(self, obj):
-        return obj.cod_tipo_comprador  
+        codigos = obj.cod_tipo_comprador or ""
+        cod_map = dict(cod_tipo_comprador_CHOICES)
+        valores = codigos.split('|')
+        nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
+        return " | ".join(nombres)
     
 
     
@@ -98,7 +103,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     cuota_fomento = serializers.SerializerMethodField()
     valor_neto = serializers.SerializerMethodField()
     proveedor_info = serializers.SerializerMethodField()
-    recaudador_info = serializers.SerializerMethodField()  # Nueva propiedad para recaudador
+    recaudador_info = serializers.SerializerMethodField()
 
     class Meta:
         model = DetallesFacturaUnica
@@ -161,10 +166,14 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         return proveedor.tipo_documento.nombre if proveedor and proveedor.tipo_documento else None
 
     def get_recaudador_info(self, obj):
-        # Obtener información del recaudador desde la factura relacionada
         recaudador = obj.id_factura_unica.id_persona_recaudador
 
-        # Crear un diccionario con la información que deseas retornar para el recaudador
+        def get_cod_tipo_comprador_display(codigos):
+            cod_map = dict(cod_tipo_comprador_CHOICES)
+            valores = codigos.split('|')
+            nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
+            return " | ".join(nombres)
+
         recaudador_data = {
             "id_recaudador": recaudador.id_persona if recaudador else None,
             "fecha_compra": obj.id_factura_unica.fecha_compra,
@@ -177,7 +186,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
-            'tipo_comprador': obj.id_factura_unica.get_cod_tipo_comprador_display(),
+            'tipo_comprador': get_cod_tipo_comprador_display(obj.id_factura_unica.cod_tipo_comprador),
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
         }
 
@@ -200,30 +209,81 @@ class MunicipioSerializer(serializers.ModelSerializer):
 class PersonaProveedorSerializer(serializers.ModelSerializer):
     nombres = serializers.SerializerMethodField()
     apellidos = serializers.SerializerMethodField()
+    cod_municipio_expedicion_id = serializers.SerializerMethodField()
+    nombre_municipio_expedicion = serializers.SerializerMethodField()
+    cod_departamento_expedicion = serializers.SerializerMethodField()
+    nombre_departamento_expedicion = serializers.SerializerMethodField()
+    codigo_municipio_residencial_laboral = serializers.SerializerMethodField()
+    nombre_municipio_residencial_laboral = serializers.SerializerMethodField()
+    cod_departamento_residencial_laboral = serializers.SerializerMethodField()
+    nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
 
     class Meta:
         model = Personas
         fields = [
-            'id_persona', 
-            'tipo_documento', 
-            'numero_documento', 
-            'nombres', 
+            'id_persona',
+            'tipo_documento',
+            'numero_documento',
+            'nombres',
             'apellidos',
             'razon_social',
             'tipo_persona',
             'email',
             'direccion_notificaciones',
-            'proveedor'
+            'proveedor',
+            'cod_municipio_expedicion_id',
+            'nombre_municipio_expedicion',
+            'cod_departamento_expedicion',
+            'nombre_departamento_expedicion',
+            'codigo_municipio_residencial_laboral',
+            'nombre_municipio_residencial_laboral',
+            'cod_departamento_residencial_laboral',
+            'nombre_departamento_residencial_laboral',
         ]
 
     def get_nombres(self, obj):
-        """Concatenar primer y segundo nombre"""
         return f"{obj.primer_nombre} {obj.segundo_nombre}".strip() if obj.segundo_nombre else obj.primer_nombre
 
     def get_apellidos(self, obj):
-        """Concatenar primer y segundo apellido"""
         return f"{obj.primer_apellido} {obj.segundo_apellido}".strip() if obj.segundo_apellido else obj.primer_apellido
-    
+
+    def get_cod_municipio_expedicion_id(self, obj):
+        return obj.cod_municipio_expedicion_id.cod_municipio if obj.cod_municipio_expedicion_id else None
+
+    def get_nombre_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+
+    def get_cod_departamento_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
+            return obj.cod_municipio_expedicion_id.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_expedicion(self, obj):
+        if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
+            return obj.cod_municipio_expedicion_id.cod_departamento.nombre
+        return None
+
+    def get_codigo_municipio_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        return municipio.cod_municipio if municipio else None
+
+    def get_nombre_municipio_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        return municipio.nombre if municipio else None
+
+    def get_cod_departamento_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        if municipio and municipio.cod_departamento:
+            return municipio.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_residencial_laboral(self, obj):
+        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
+        if municipio and municipio.cod_departamento:
+            return municipio.cod_departamento.nombre
+        return None
+
+
 
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
     class Meta:

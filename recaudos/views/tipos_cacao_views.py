@@ -335,7 +335,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
         codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
         if codigos_invalidos:
             raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
-        return '|'.join(codigos)  # Normalizado
+        return '|'.join(codigos)
     
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -376,15 +376,27 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
                 raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
 
-            # Validación de 'id_recaudador' (Nuevo campo)
+            # Validación de 'id_recaudador'
             if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
                 raise ValidationError("El 'id_recaudador' no es válido.")
 
-            # Cálculo de los detalles de la factura
-            detalles_data =  json.loads(data.get('detalles_factura', []))
+            # # Cálculo de los detalles de la factura
+            # detalles_data =  json.loads(data.get('detalles_factura', []))
 
-            if not isinstance(detalles_data, list):
-                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            # if not isinstance(detalles_data, list):
+            #     raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            
+            detalles_factura_raw = data.get('detalles_factura', [])
+            if isinstance(detalles_factura_raw, str):
+                detalles_data = json.loads(detalles_factura_raw)
+            elif isinstance(detalles_factura_raw, list):
+                detalles_data = detalles_factura_raw
+            else:
+                raise ValidationError("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
+
+            # Validación para asegurarse de que 'detalles_factura' no esté vacío
+            if not detalles_data or not isinstance(detalles_data, list):
+                raise ValidationError("Debe proporcionar al menos un detalle en 'detalles_factura'.")
 
             detalles_factura = [] 
 
@@ -549,11 +561,23 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
                 raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
 
-            # Cálculo de los detalles de la factura
-            detalles_data = json.loads(data.get('detalles_factura', []))
+            # # Cálculo de los detalles de la factura
+            # detalles_data = json.loads(data.get('detalles_factura', []))
 
-            if not isinstance(detalles_data, list):
-                raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            # if not isinstance(detalles_data, list):
+            #     raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            
+            detalles_factura_raw = data.get('detalles_factura', [])
+            if isinstance(detalles_factura_raw, str):
+                detalles_data = json.loads(detalles_factura_raw)
+            elif isinstance(detalles_factura_raw, list):
+                detalles_data = detalles_factura_raw
+            else:
+                raise ValidationError("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
+
+            # Validación para asegurarse de que 'detalles_factura' no esté vacío
+            if not detalles_data or not isinstance(detalles_data, list):
+                raise ValidationError("Debe proporcionar al menos un detalle en 'detalles_factura'.")
 
             detalles_factura = [] 
 
@@ -1123,6 +1147,16 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
+    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+
+    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+        if codigos_invalidos:
+            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+        return '|'.join(codigos)
+
+
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
@@ -1160,10 +1194,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     cod_tipo_comprador = cod_tipo_comprador[0]
                 if not isinstance(cod_tipo_comprador, str):
                     raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
-                cod_tipo_comprador = cod_tipo_comprador.strip().upper()
-                if cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
-                    raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+                
+                cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
                 factura.cod_tipo_comprador = cod_tipo_comprador
+
 
             if data.get('id_persona_proveedor'):
                 id_persona_proveedor = int(data.get('id_persona_proveedor'))
@@ -1283,6 +1317,15 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
+    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+
+    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+        if codigos_invalidos:
+            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+        return '|'.join(codigos)
+
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
@@ -1312,16 +1355,16 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             doc_soporte_anterior = factura.doc_soporte
 
             # Campos editables
+
             cod_tipo_comprador = data.get('cod_tipo_comprador')
             if cod_tipo_comprador:
                 if isinstance(cod_tipo_comprador, list):
                     cod_tipo_comprador = cod_tipo_comprador[0]
                 if not isinstance(cod_tipo_comprador, str):
                     raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
-                cod_tipo_comprador = cod_tipo_comprador.strip().upper()
-                if cod_tipo_comprador not in dict(cod_tipo_comprador_CHOICES).keys():
-                    raise ValidationError("El 'cod_tipo_comprador' no es válido. Valores posibles: 'P', 'C', 'E'.")
+                cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
                 factura.cod_tipo_comprador = cod_tipo_comprador
+
 
             if data.get('id_persona_recaudador') is not None:
                 raise ValidationError("No está permitido modificar el recaudador en esta operación.")

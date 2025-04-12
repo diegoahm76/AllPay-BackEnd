@@ -332,10 +332,18 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
     def validar_cod_tipo_comprador(self, cod_tipo_comprador):
         codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+
+        # Validar códigos inválidos
         codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
         if codigos_invalidos:
             raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
-        return '|'.join(codigos)
+
+        # Validar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+
+        return '|'.join(codigos)  # Normalizado y validado
+
     
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -449,7 +457,9 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Asignación de los campos de fecha
             fecha_compra = data.get('fecha_compra', datetime.now())
             fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
-
+            if not fecha_doc_soporte:
+                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
+            
             # Crear factura
             factura = FacturaUnica(
                 nro_factura_unica=nro_factura_unica,
@@ -518,10 +528,18 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
 
     def validar_cod_tipo_comprador(self, cod_tipo_comprador):
         codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+
+        # Validar códigos inválidos
         codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
         if codigos_invalidos:
             raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
-        return '|'.join(codigos)
+
+        # Validar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+
+        return '|'.join(codigos) 
+
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -630,6 +648,9 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Asignación de los campos de fecha
             fecha_compra = data.get('fecha_compra', datetime.now())
             fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
+
+            if not fecha_doc_soporte:
+                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
 
             # Crear factura
             factura = FacturaUnica(
@@ -1151,10 +1172,18 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 
     def validar_cod_tipo_comprador(self, cod_tipo_comprador):
         codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+
+        # Validar códigos inválidos
         codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
         if codigos_invalidos:
             raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+
+        # Validar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+
         return '|'.join(codigos)
+
 
 
     @transaction.atomic
@@ -1321,9 +1350,16 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
 
     def validar_cod_tipo_comprador(self, cod_tipo_comprador):
         codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+
+        # Validar códigos inválidos
         codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
         if codigos_invalidos:
             raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+
+        # Validar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+
         return '|'.join(codigos)
 
     @transaction.atomic
@@ -1494,6 +1530,26 @@ def normalizar_texto(texto):
 class CargueMasivoFacturaUnicaInternoView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def convertir_tipo_comprador_a_codigo(self, tipo_raw):
+        mapa = {
+            "procesador": "P",
+            "comerciante": "C",
+            "exportador": "E"
+        }
+        codigos = []
+        for tipo in tipo_raw.split(','):
+            tipo = tipo.strip().lower()
+            if tipo not in mapa:
+                raise ValueError(f"Tipo de comprador '{tipo}' no es válido.")
+            codigos.append(mapa[tipo])
+
+        # Validación para evitar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValueError(f"Tipos de comprador repetidos: {tipo_raw}")
+
+        return "|".join(codigos)
+
+
     @transaction.atomic
     def post(self, request):
         usuario = request.user
@@ -1543,7 +1599,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             "VALOR BRUTO": "valor_bruto",
             "CUOTA DE FOMENTO": "cuota_fomento",
             "VALOR NETO": "valor_neto",
-            "TIPO DE CACAO": "tipo_cacao"
+            "TIPO DE CACAO": "tipo_cacao",
+            "DOCUMENTO SOPORTE": "nro_documento_soporte",
         })
 
         df = df[df["nro_factura_unica"].notnull()]
@@ -1553,8 +1610,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         facturas_creadas = []
         grupo_facturas = df.groupby("nro_factura_unica")
 
-        # VALIDACIÓN: si algún grupo tiene campos inconsistentes, se detiene todo el proceso
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nit_proveedor", "tipo_comprador"]
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nit_proveedor", "tipo_comprador", "nro_documento_soporte"]
         for nro_factura_plantilla, grupo in grupo_facturas:
             campos_invalidos = {}
             for campo in campos_clave:
@@ -1566,6 +1622,17 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
                     "campos_inconsistentes": campos_invalidos
+                })
+
+        # Validación anticipada de tipo_comprador
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            try:
+                tipo_comprador_raw = str(grupo.iloc[0]["tipo_comprador"])
+                self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": str(e)
                 })
 
         if errores:
@@ -1604,15 +1671,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 if not municipio:
                     raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
 
-                tipo_comprador_nombre = str(fila_referencia["tipo_comprador"]).strip().lower()
-                cod_tipo_comprador = TIPO_COMPRADOR_MAP.get(tipo_comprador_nombre)
-                if not cod_tipo_comprador:
-                    raise ValueError(f"Tipo de comprador '{tipo_comprador_nombre}' no es válido.")
+                tipo_comprador_raw = str(fila_referencia["tipo_comprador"])
+                cod_tipo_comprador = self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
+
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+
+                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
-                for _, fila in grupo.iterrows():
+
+                for index_df, fila in grupo.iterrows():
+                    _ = index_df 
+
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
                     if not tipo_cacao:
@@ -1625,6 +1698,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     valor_bruto = float(fila["valor_bruto"])
                     cuota_fomento = float(fila["cuota_fomento"])
                     valor_neto = float(fila["valor_neto"])
+                    
+                    # Validación del valor de la cuota de fomento con base en el porcentaje configurado
+                    valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
+                    if round(cuota_fomento, 2) != valor_esperado:
+                        raise Exception(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide con el porcentaje configurado ({cuota_fomento_obj.valor * 100}%). Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -1654,6 +1732,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
+                    nro_documento_soporte=nro_documento_soporte
+                    
                 )
 
                 for detalle in detalles:
@@ -1666,12 +1746,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 })
 
             except Exception as e:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": str(e)
-                })
+                transaction.set_rollback(True)
+                errores.append({"nro_factura_plantilla": int(nro_factura_plantilla),"error": str(e)})
 
         if errores:
+            errores = [e for e in errores if "An error occurred in the current transaction" not in e["error"]]
             return Response({
                 "success": False,
                 "detail": "Ocurrieron errores al procesar el archivo.",
@@ -1685,9 +1764,29 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+
 class CargueMasivoFacturaUnicaExternoView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def convertir_tipo_comprador_a_codigo(self, tipo_raw):
+        mapa = {
+            "procesador": "P",
+            "comerciante": "C",
+            "exportador": "E"
+        }
+        codigos = []
+        for tipo in tipo_raw.split(','):
+            tipo = tipo.strip().lower()
+            if tipo not in mapa:
+                raise ValueError(f"Tipo de comprador '{tipo}' no es válido.")
+            codigos.append(mapa[tipo])
+
+        # Validación para evitar repetidos
+        if len(set(codigos)) != len(codigos):
+            raise ValueError(f"Tipos de comprador repetidos: {tipo_raw}")
+
+        return "|".join(codigos)
+    
     @transaction.atomic
     def post(self, request):
         usuario = request.user
@@ -1744,7 +1843,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             "VALOR BRUTO": "valor_bruto",
             "CUOTA DE FOMENTO": "cuota_fomento",
             "VALOR NETO": "valor_neto",
-            "TIPO DE CACAO": "tipo_cacao"
+            "TIPO DE CACAO": "tipo_cacao",
+            "DOCUMENTO SOPORTE": "nro_documento_soporte",
         })
 
         df = df[df["nro_factura_unica"].notnull()]
@@ -1754,11 +1854,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         facturas_creadas = []
         grupo_facturas = df.groupby("nro_factura_unica")
 
-        # Validar campos clave (sin nit_recaudador porque es el usuario logueado)
-        campos_clave = [
-            "municipio", "departamento", "fecha_compra",
-            "nit_proveedor", "tipo_comprador"
-        ]
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "tipo_comprador","nro_documento_soporte"]
         for nro_factura_plantilla, grupo in grupo_facturas:
             campos_invalidos = {}
             for campo in campos_clave:
@@ -1770,6 +1866,17 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
                     "campos_inconsistentes": campos_invalidos
+                })
+        
+        # Validación anticipada de tipo_comprador
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            try:
+                tipo_comprador_raw = str(grupo.iloc[0]["tipo_comprador"])
+                self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": str(e)
                 })
 
         if errores:
@@ -1805,17 +1912,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 if not municipio:
                     raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
 
-                tipo_comprador_nombre = str(fila_referencia["tipo_comprador"]).strip().lower()
-                cod_tipo_comprador = TIPO_COMPRADOR_MAP.get(tipo_comprador_nombre)
-                if not cod_tipo_comprador:
-                    raise ValueError(f"Tipo de comprador '{tipo_comprador_nombre}' no es válido.")
+                tipo_comprador_raw = str(fila_referencia["tipo_comprador"])
+                cod_tipo_comprador = self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+
+                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
 
-                for _, fila in grupo.iterrows():
+                for index_df, fila in grupo.iterrows():
+                    _ = index_df 
+
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
                     if not tipo_cacao:
@@ -1828,6 +1939,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     valor_bruto = float(fila["valor_bruto"])
                     cuota_fomento = float(fila["cuota_fomento"])
                     valor_neto = float(fila["valor_neto"])
+
+                    # Validación del valor de la cuota de fomento con base en el porcentaje configurado
+                    valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
+                    if round(cuota_fomento, 2) != valor_esperado:
+                        raise Exception(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide con el porcentaje configurado ({cuota_fomento_obj.valor * 100}%). Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -1857,6 +1973,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=recaudador,
                     fecha_compra=fecha_compra,
+                    nro_documento_soporte=nro_documento_soporte
+
                 )
 
                 for detalle in detalles:
@@ -1869,12 +1987,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 })
 
             except Exception as e:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": str(e)
-                })
+                transaction.set_rollback(True)
+                errores.append({"nro_factura_plantilla": int(nro_factura_plantilla),"error": str(e)})
 
         if errores:
+            errores = [e for e in errores if "An error occurred in the current transaction" not in e["error"]]
             return Response({
                 "success": False,
                 "detail": "Ocurrieron errores al procesar el archivo.",

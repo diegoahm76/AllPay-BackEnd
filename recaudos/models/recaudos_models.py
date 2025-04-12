@@ -3,6 +3,7 @@ from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
+from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from django.utils.timezone import now
 
@@ -131,8 +132,6 @@ class ConfiguracionConsecutivo(models.Model):
         unique_together = ('cod_tipo_cobro', 'anio_consecutivo', 'prefijo_consecutivo')
 
     
-
-
 class FechasCierre(models.Model):
     id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
     cod_tipo_cobro_fecha = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobroFecha')
@@ -149,4 +148,30 @@ class FechasCierre(models.Model):
         db_table = 'FechasCierre'
         verbose_name = 'Fecha de Cierre'
         verbose_name_plural = 'Fechas de Cierre'
+
+
+class CargueSicex (models.Model):
+    id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
+    cod_tipo_cargue = models.CharField(max_length=255, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
+    aduana = models.CharField(max_length=255, db_column='aduana')
+    nit = models.CharField(max_length=255, db_column='nit')
+    nro_declaracion = models.CharField(max_length=255, db_column='nroDeclaracion')
+    pais = models.CharField(max_length=255, db_column='pais')
+    fecha = models.DateTimeField(db_column='fecha')
+    empresa_declarante = models.CharField(max_length=255, db_column='empresaDeclarante')
+    descripcion_arancel = models.CharField(max_length=255, db_column='descripcionArancel')
+    continente = models.CharField(max_length=255, db_column='continente')
+    total_toneladas = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladas')
+    total_valor_cif = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorCIF')
+    total_valor_fob = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorFOB')
+    via = models.CharField(max_length=255, db_column='via')
+    total_peso_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoNeto')
+    auto_embarque = models.CharField(max_length=255, db_column='autoEmbarque')
+    empresa_importador = models.CharField(max_length=255, null=True, blank=True, db_column='empresaImportador')
+    posicion = models.CharField(max_length=255, db_column='posicion')
+    ciudad_ingreso = models.CharField(max_length=255, null=True, blank=True, db_column='CiudadIngreso')
+    departamento_destino = models.CharField(max_length=255, null=True, blank=True, db_column='DepartamentoDestino')
+    proveedor = models.CharField(max_length=255, null=True ,blank=True , db_column='proveedor') 
+    fecha_cargue = models.DateTimeField(auto_now_add=True, db_column='fechaCargue')
+    id_persona_cargo = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCargo')
 

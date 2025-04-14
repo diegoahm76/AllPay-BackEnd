@@ -2947,7 +2947,13 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         data['cod_recuperacion'] = self.get_cod_recuperacion()
 
         # Agregar persona que crea
-        data['id_persona_crea'] = request.user.id_usuario
+        user_id = request.user.id_usuario 
+        usuario = User.objects.filter(id_usuario=user_id).first()
+
+        if usuario:
+            data['id_persona_crea'] = usuario.persona.id_persona
+        else:
+            data['id_persona_crea'] = None
 
         # Crear la identificación temporal
         serializer = self.serializer_class(data=data)

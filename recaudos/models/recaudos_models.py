@@ -52,7 +52,7 @@ class FacturaUnica(models.Model):
     id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
     cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
-    fecha_compra = models.DateTimeField(auto_now_add=True, db_column='fechaCompra')
+    fecha_compra = models.DateTimeField(auto_now_add=False, db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
     total_kilos = models.SmallIntegerField(db_column='totalKilos')
     valor_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorBruto')

@@ -3,6 +3,7 @@ from decimal import Decimal
 import json
 import unicodedata
 import uuid
+from datetime import datetime
 from django.conf import settings
 from django.forms import ValidationError
 from rest_framework import generics, status
@@ -459,11 +460,32 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             else:
                 nro_factura_unica = 1
 
-            # Asignación de los campos de fecha
-            fecha_compra = data.get('fecha_compra', datetime.now())
-            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
+
+            # Validar que 'fecha_compra' no sea nulo o vacío
+            fecha_compra = data.get('fecha_compra')
+            if not fecha_compra:
+                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+
+            # Validar que 'fecha_compra' sea un formato de fecha válido
+            try:
+                fecha_compra = pd.to_datetime(fecha_compra).date()
+                # Convertir a datetime si es necesario
+                fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+
+            # Validar que 'fecha_doc_soporte' no sea nulo o vacío
+            fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
+                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+
+            # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
+            try:
+                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                # Convertir a datetime si es necesario
+                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
             
             # Crear factura
             factura = FacturaUnica(
@@ -657,12 +679,33 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             else:
                 nro_factura_unica = 1
 
-            # Asignación de los campos de fecha
-            fecha_compra = data.get('fecha_compra', datetime.now())
-            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
 
+            # Validar que 'fecha_compra' no sea nulo o vacío
+            fecha_compra = data.get('fecha_compra')
+            if not fecha_compra:
+                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+
+            # Validar que 'fecha_compra' sea un formato de fecha válido
+            try:
+                fecha_compra = pd.to_datetime(fecha_compra).date()
+                # Convertir a datetime si es necesario
+                fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+
+            # Validar que 'fecha_doc_soporte' no sea nulo o vacío
+            fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
+                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+
+            # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
+            try:
+                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                # Convertir a datetime si es necesario
+                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+            
 
             # Crear factura
             factura = FacturaUnica(

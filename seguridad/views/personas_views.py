@@ -3032,7 +3032,7 @@ class PersonaFirmanDocumentosView(generics.ListAPIView):
             personas = personas.filter(tipo_documento=tipo_documento)
 
         if nro_documento:
-            personas = personas.filter(numero_documento=nro_documento)
+            personas = personas.filter(numero_documento__icontains=nro_documento)
 
         if primer_nombre:
             personas = personas.filter(primer_nombre__icontains=primer_nombre)

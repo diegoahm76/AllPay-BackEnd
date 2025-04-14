@@ -327,8 +327,7 @@ class ConvertWordToPdfView(APIView):
             )
             
             # 2. Convertir a PDF
-            #command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
-            command = ['C:\Program Files\LibreOffice\program\soffice.bin', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             
             if result.returncode != 0:
@@ -389,64 +388,6 @@ class GeneradorDocumentosView(APIView):
                 {'error': 'Tipo de contenido no soportado.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-
-    def convert_word_to_pdf(self, s3_word_path, documento_generado):
-        # Command to convert Word to PDF using LibreOffice
-        #Para Windows
-        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
-
-        temp_dir = tempfile.mkdtemp()
-        local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
-        local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
-        
-        s3_client = boto3.client(
-            's3',
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_S3_REGION_NAME
-        )
-        
-        try:
-            # 1. Descargar archivo de S3
-            s3_client.download_file(
-                settings.AWS_STORAGE_BUCKET_NAME,
-                s3_word_path,
-                local_word_path
-            )
-            
-            # 2. Convertir a PDF
-            command = ['libreoffice', '--headless', '--convert-to', 'pdf', '--outdir', temp_dir, local_word_path]
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            
-            if result.returncode != 0:
-                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
-            
-            # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
-            pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
-            local_pdf_path = os.path.join(temp_dir, pdf_filename)
-            
-            # 3. Subir PDF a S3
-            s3_pdf_path = f"documentos_pdf/{uuid.uuid4()}.pdf"
-            s3_client.upload_file(
-                local_pdf_path,
-                settings.AWS_STORAGE_BUCKET_NAME,
-                s3_pdf_path
-            )
-            
-            # 4. Actualizar referencia en la base de datos
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
-            documento.documento_generado = s3_pdf_path
-            documento.save()
-            
-            return s3_pdf_path
-        
-        except Exception as e:
-            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
-        
-        finally:
-            # Limpiar archivos temporales
-            import shutil
-            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
     def document_to_inmemory_uploadedfile(self,doc, new_filename):
@@ -538,7 +479,6 @@ class GeneradorDocumentosView(APIView):
 
                 if data_in['variables']:
                     if persona_firma:
-                        print("esta la firma")
                         firma = data_in['variables'].get(persona_firma)
                         img_decoded = base64.b64decode(firma)
                         image = BytesIO(img_decoded)
@@ -548,22 +488,13 @@ class GeneradorDocumentosView(APIView):
                         archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
                         documento.documento_generado = archivo
                     else:
-                        print("no esta la firma")
                         if documento.variables:
                             documento.variables.update(data_in['variables'])
                         else:
                             documento.variables = data_in['variables']
 
-                    print(type(documento.variables))
-                print(type(data_in['variables'].get(persona_firma)))
-                documento.variables = {}
-
                 documento.save()
-                print(type(documento.variables.get(persona_firma)))
                 serializer = self.serializer_class(documento)
-                print(type(documento.variables.get(persona_firma))) 
-                #print(serializer.data)
-                print("sdsadasd")
                 return serializer
             else:
                 raise ValidationError('La plantilla no tiene un archivo digital asociado.')

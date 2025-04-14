@@ -100,14 +100,15 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_tipo_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro = serializers.SerializerMethodField()
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
+    nombre_municipio_cacao = serializers.StringRelatedField(source='id_factura_unica.id_municipio_cacao.nombre')
+    nombre_departamento_cacao = serializers.StringRelatedField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nro_documento_soporte = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
     doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
     valor_bruto = serializers.SerializerMethodField()
     cuota_fomento = serializers.SerializerMethodField()
     valor_neto = serializers.SerializerMethodField()
-    
     proveedor_info = serializers.SerializerMethodField()
     recaudador_info = serializers.SerializerMethodField()
-
 
     class Meta:
         model = DetallesFacturaUnica
@@ -121,10 +122,13 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'id_tipo_cacao',
             'nro_kilos',
             'nombre_tipo_cacao',
+            'nombre_municipio_cacao',
+            'nombre_departamento_cacao',
             'valor_kilo',
             'valor_bruto',
             'cuota_fomento',
             'valor_neto',
+            'nro_documento_soporte',
             'doc_soporte',
             'proveedor_info',
             'recaudador_info',

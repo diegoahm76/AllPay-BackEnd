@@ -152,7 +152,7 @@ class FechasCierre(models.Model):
 
 class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
-    cod_tipo_cargue = models.CharField(max_length=255, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
+    cod_tipo_cargue = models.CharField(max_length=3, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
     aduana = models.CharField(max_length=255, db_column='aduana')
     nit = models.CharField(max_length=255, db_column='nit')
     nro_declaracion = models.CharField(max_length=255, db_column='nroDeclaracion')
@@ -173,5 +173,11 @@ class CargueSicex (models.Model):
     departamento_destino = models.CharField(max_length=255, null=True, blank=True, db_column='DepartamentoDestino')
     proveedor = models.CharField(max_length=255, null=True ,blank=True , db_column='proveedor') 
     fecha_cargue = models.DateTimeField(auto_now_add=True, db_column='fechaCargue')
+    consecutivo_sicex = models.SmallIntegerField(db_column='consecutivoSicex')
     id_persona_cargo = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCargo')
+
+    class Meta:
+        db_table = 'CargueSicex'
+        verbose_name = 'Cargue Sicex'
+        verbose_name_plural = 'Cargues Sicex'
 

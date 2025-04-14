@@ -8,8 +8,8 @@ from django.forms import ValidationError
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
@@ -23,7 +23,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
 import pandas as pd
 import openpyxl
-from django.db.models import Max
+from django.db.models import Max, Min, Count
 from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.exceptions import PermissionDenied
@@ -2003,3 +2003,342 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             "detail": "Facturas creadas exitosamente.",
             "facturas_creadas": facturas_creadas
         }, status=status.HTTP_201_CREATED)
+    
+
+class CargueMasivoSicexValidate(APIView):
+    permission_classes = [IsAuthenticated]
+        
+    def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
+
+        if df.empty:
+            raise ValidationError("El archivo Excel está vacío.")
+        
+        if tipo_cargue == 'EXP':
+
+            campos_requeridos = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
+                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
+                                 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
+                                 'TOTAL VALOR FOB (US$)', 'VÍA']
+            
+            for campo in campos_requeridos:
+                if campo not in df.columns:
+                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
+                if df[campo].isnull().any():
+                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+            
+        elif tipo_cargue == 'IMP':
+
+            campos_requeridos = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
+                                 'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
+                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
+                                 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
+                                 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            
+            for campo in campos_requeridos:
+                if campo not in df.columns:
+                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
+                if df[campo].isnull().any():
+                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+                
+        cant_registros = 0
+        
+        # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
+        if 'FECHA' in df.columns:
+            df['FECHA'] = pd.to_datetime(df['FECHA'], errors='coerce')
+            if fecha_inicio and fecha_fin:
+                fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
+                fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
+                df = df[(df['FECHA'] >= fecha_inicio) & (df['FECHA'] <= fecha_fin)]
+                cant_registros = len(df)
+                
+        return df, cant_registros
+           
+        
+    def post(self, request):
+        usuario = request.user
+        tipo_cargue = request.data.get("tipo_cargue")
+        archivo = request.FILES.get("archivo")
+        fecha_inicio = request.data.get("fecha_inicio")
+        fecha_fin = request.data.get("fecha_fin")
+
+        if not archivo:
+            return Response({
+                "success": False,
+                "detail": "Debe adjuntar el archivo Excel."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+
+            df = pd.read_excel(archivo, header=0)
+            df, cant_registros = self.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+        
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al leer el Excel: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        data = {
+            "cantidad_registros": cant_registros,
+            "tipo_cargue": tipo_cargue,
+            "archivo": archivo.name,
+            "fecha_inicio": fecha_inicio,
+            "fecha_fin": fecha_fin
+        }
+
+        # Si llegó hasta aquí, es porque todo va bien
+        return Response({
+            "success": True,
+            "message": "Archivo validado correctamente",
+            "data": data
+        }, status=status.HTTP_200_OK)
+    
+
+class CargueMasivoSicexView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+        
+    def get_consecutivo_sicex(self):
+        try:
+            return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
+        except CargueSicex.DoesNotExist:
+            return 1
+        
+
+    @transaction.atomic
+    def post(self, request):
+
+        usuario = request.user
+        tipo_cargue = request.data.get("tipo_cargue")
+        archivo = request.FILES.get("archivo")
+        fecha_inicio = request.data.get("fecha_inicio")
+        fecha_fin = request.data.get("fecha_fin")
+
+        if not usuario.is_superuser and getattr(usuario, 'tipo_usuario', '') != 'E':
+            return Response({
+                "success": False,
+                "detail": "No tiene permisos para realizar esta operación. Solo usuarios externos o administradores."
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        if not hasattr(usuario, 'persona') or not usuario.persona:
+            return Response({
+                "success": False,
+                "detail": "El usuario no tiene persona asociada."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not tipo_cargue:
+            return Response({
+                "success": False,
+                "detail": "El tipo de cargue es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not archivo:
+            return Response({
+                "success": False,
+                "detail": "Debe adjuntar el archivo Excel."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            df = pd.read_excel(archivo, header=0)
+            validate_info = CargueMasivoSicexValidate()
+            df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            consecutivo_sicex = self.get_consecutivo_sicex()
+
+            data = {
+                "cod_tipo_cargue": tipo_cargue,
+                "consecutivo_sicex": consecutivo_sicex,
+                "id_persona_cargo": usuario.persona.id_persona
+            }
+
+            if tipo_cargue == 'EXP':
+                # Procesar datos de exportación
+                for _, fila in df.iterrows():
+                    # Aquí se procesan los datos de exportación
+                    data["aduana"] = fila["ADUANA EMBARQUE"]
+                    data["auto_embarque"] = fila["AUTO EMBARQUE"]
+                    data["continente"] = fila["CONTINENTE"]
+                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
+                    data["empresa_importador"] = fila["EMPRESA IMPORTADOR"]
+                    data["fecha"] = fila["FECHA"]
+                    data["nit"] = fila["NIT"]
+                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+                    data["pais"] = fila["PAÍS DESTINO"]
+                    data["posicion"] = fila["POSICIÓN"]
+                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
+                    data["total_toneladas"] = fila["TOTAL EN TONELADAS"]
+                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
+                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
+                    data["via"] = fila["VÍA"]
+                    data["ciudad_ingreso"] = ""
+                    data["departamento_destino"] = ""
+                    data["proveedor"] = "" 
+
+                    serializer = self.serializer_class(data=data)
+                    if serializer.is_valid():
+                        serializer.save()
+                    else:
+                        raise ValidationError(serializer.errors)
+
+            elif tipo_cargue == 'IMP':
+                # Procesar datos de importación
+                for _, fila in df.iterrows():
+                    # Aquí se procesan los datos de importación
+                    data["aduana"] = fila["ADUANA"]
+                    data["ciudad_ingreso"] = fila["CIUDAD INGRESO"]
+                    data["continente"] = fila["CONTINENTE ORIGEN"]
+                    data["departamento_destino"] = fila["DEPTO. DESTINO"]
+                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
+                    data["fecha"] = fila["FECHA"]
+                    data["nit"] = fila["NIT"]
+                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+                    data["pais"] = fila["PAÍS ORIGEN"]
+                    data["posicion"] = fila["POSICIÓN"]
+                    data["proveedor"] = fila["PROVEEDOR"]
+                    data["total_peso_neto"] = fila["TOTAL PESO BRUTO (KG)"]
+                    data["total_toneladas"] = fila["TOTAL TONELADAS"]
+                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
+                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
+                    data["via"] = fila["VÍA"]
+                    data["auto_embarque"] = "N/A"
+                    data["empresa_importador"] = ""
+
+                    serializer = self.serializer_class(data=data)
+                    if serializer.is_valid():
+                        serializer.save()
+                    else:
+                        raise ValidationError(serializer.errors)
+                    
+        except Exception as e:
+            # Manejo de errores
+            print(f"Error al procesar el archivo: {str(e)}")
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        return Response({
+            "success": True,
+            "detail": f"Se procesaron exitosamente {cant_registros} registros.",
+        }, status=status.HTTP_201_CREATED)
+    
+
+class SicexListView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+
+    def get(self, request, consecutivo):        
+
+        cargues_sicex = CargueSicex.objects.all()
+        if consecutivo:
+            cargues_sicex = cargues_sicex.filter(consecutivo_sicex=consecutivo)
+        else:
+            raise ValidationError("El consecutivo sicex es obligatorio.")
+        
+        serializer = self.serializer_class(cargues_sicex, many=True)
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        return Response({
+            "success": True,
+            "detail": "Registros encontrados.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+class SicexResumenView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            resumen = (
+                CargueSicex.objects
+                .values('consecutivo_sicex')
+                .annotate(
+                    fecha_cargue=Min('fecha_cargue'),
+                    tipo_cargue=Max('cod_tipo_cargue'),
+                    fecha_inicial=Min('fecha'),
+                    fecha_final=Max('fecha'),
+                    cantidad_registros=Count('id_cargue_sicex'),
+                )
+                .order_by('consecutivo_sicex')
+            )
+
+            return Response({
+                "success": True,
+                "data": list(resumen)
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+
+class UpdateCargueMasivoSicexView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+
+    def put(self, request, consecutivo):
+        try:
+            cargue_sicex = CargueSicex.objects.get(consecutivo_sicex=consecutivo)
+            serializer = self.serializer_class(cargue_sicex, data=request.data, partial=True)
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    "success": True,
+                    "detail": "Registro actualizado exitosamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_200_OK)
+            return Response({
+                "success": False,
+                "detail": serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except CargueSicex.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "Registro no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+

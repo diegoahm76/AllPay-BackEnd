@@ -2874,18 +2874,6 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                 "success": False,
                 "detail": "Ya existe una persona registrada con este documento."
             }, status=status.HTTP_200_OK)
-        elif numero_documento and cod_tipo_documento:
-            # Obtener la identificación temporal de la persona logueada
-            identificacion_temporal = identificaciones_temporales.filter(
-                cod_tipo_documento=cod_tipo_documento,
-                numero_documento=numero_documento
-            ).first()
-            serializer = self.serializer_class(identificaciones_temporales)
-            return Response({
-                "success": True,
-                "detail": "Identificación temporal obtenida correctamente.",
-                "data": serializer.data
-            }, status=status.HTTP_200_OK)
         
         elif fecha_inicio and fecha_fin:
 
@@ -2920,6 +2908,22 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "success": False,
                     "detail": "No se encontraron identificaciones temporales en el rango de fechas especificado."
                 }, status=status.HTTP_404_NOT_FOUND)
+            
+        elif numero_documento and cod_tipo_documento:
+            cod_tipo_documento = cod_tipo_documento.strip().upper()
+            # Obtener la identificación temporal de la persona logueada
+            identificacion_temporal = identificaciones_temporales.filter(
+                cod_tipo_documento=cod_tipo_documento,
+                numero_documento=numero_documento
+            ).first()
+            
+            serializer = self.serializer_class(identificacion_temporal)
+            return Response({
+                "success": True,
+                "detail": "Identificación temporal obtenida correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+        
         else:
             serializer = self.serializer_class(identificaciones_temporales, many=True)
             return Response({
@@ -3032,7 +3036,7 @@ class PersonaFirmanDocumentosView(generics.ListAPIView):
             personas = personas.filter(tipo_documento=tipo_documento)
 
         if nro_documento:
-            personas = personas.filter(numero_documento=nro_documento)
+            personas = personas.filter(numero_documento__icontains=nro_documento)
 
         if primer_nombre:
             personas = personas.filter(primer_nombre__icontains=primer_nombre)

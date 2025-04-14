@@ -3,6 +3,7 @@ from decimal import Decimal
 import json
 import unicodedata
 import uuid
+from datetime import datetime
 from django.conf import settings
 from django.forms import ValidationError
 from rest_framework import generics, status
@@ -361,7 +362,12 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             id_municipio_cacao = data.get('id_municipio_cacao')
             id_departamento_cacao = data.get('id_departamento_cacao')
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
-
+            nro_documento_soporte = data.get('nro_documento_soporte')
+            
+            # Validación de 'nro_documento_soporte'
+            if not nro_documento_soporte:
+                raise ValidationError("El campo 'nro_documento_soporte' es obligatorio.")
+            
             # Validación de 'cod_tipo_comprador'
             if not cod_tipo_comprador:
                 raise ValidationError("El campo 'cod_tipo_comprador' es obligatorio.")
@@ -454,11 +460,32 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             else:
                 nro_factura_unica = 1
 
-            # Asignación de los campos de fecha
-            fecha_compra = data.get('fecha_compra', datetime.now())
-            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
+
+            # Validar que 'fecha_compra' no sea nulo o vacío
+            fecha_compra = data.get('fecha_compra')
+            if not fecha_compra:
+                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+
+            # Validar que 'fecha_compra' sea un formato de fecha válido
+            try:
+                fecha_compra = pd.to_datetime(fecha_compra).date()
+                # Convertir a datetime si es necesario
+                fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+
+            # Validar que 'fecha_doc_soporte' no sea nulo o vacío
+            fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
+                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+
+            # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
+            try:
+                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                # Convertir a datetime si es necesario
+                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
             
             # Crear factura
             factura = FacturaUnica(
@@ -475,7 +502,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 fecha_doc_soporte=fecha_doc_soporte,
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
-                valor_neto=total_valor_neto
+                valor_neto=total_valor_neto,
+                nro_documento_soporte=nro_documento_soporte,
             )
 
             # Manejo de archivos
@@ -487,6 +515,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
             if not doc_soporte:
                 raise ValidationError("El archivo de soporte (doc_soporte) es obligatorio.")
+            
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -556,7 +585,12 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             id_municipio_cacao = data.get('id_municipio_cacao')
             id_departamento_cacao = data.get('id_departamento_cacao')
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
-
+            nro_documento_soporte = data.get('nro_documento_soporte')
+            
+            # Validación de 'nro_documento_soporte'
+            if not nro_documento_soporte:
+                raise ValidationError("El campo 'nro_documento_soporte' es obligatorio.")
+            
             # Validación de 'cod_tipo_comprador'
             cod_tipo_comprador = data.get('cod_tipo_comprador')
             if not cod_tipo_comprador:
@@ -645,12 +679,33 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             else:
                 nro_factura_unica = 1
 
-            # Asignación de los campos de fecha
-            fecha_compra = data.get('fecha_compra', datetime.now())
-            fecha_doc_soporte = data.get('fecha_doc_soporte', datetime.now())
 
+            # Validar que 'fecha_compra' no sea nulo o vacío
+            fecha_compra = data.get('fecha_compra')
+            if not fecha_compra:
+                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+
+            # Validar que 'fecha_compra' sea un formato de fecha válido
+            try:
+                fecha_compra = pd.to_datetime(fecha_compra).date()
+                # Convertir a datetime si es necesario
+                fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+
+            # Validar que 'fecha_doc_soporte' no sea nulo o vacío
+            fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                return Response({'success': False, 'detail': 'El campo fecha_doc_soporte es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST) 
+                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+
+            # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
+            try:
+                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                # Convertir a datetime si es necesario
+                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+            except Exception:
+                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+            
 
             # Crear factura
             factura = FacturaUnica(
@@ -667,7 +722,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 fecha_doc_soporte=fecha_doc_soporte,
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
-                valor_neto=total_valor_neto
+                valor_neto=total_valor_neto,
+                nro_documento_soporte=nro_documento_soporte,
             )
 
             # Manejo de archivos
@@ -928,14 +984,19 @@ class GetAllFacturasView(generics.ListAPIView):
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')
         id_departamento_cacao = request.query_params.get('id_departamento_cacao')
         nro_factura_unica = request.query_params.get('nro_factura_unica')
+        nro_documento_soporte = request.query_params.get('nro_documento_soporte')
         fecha_desde = request.query_params.get('fecha_desde')
         fecha_hasta = request.query_params.get('fecha_hasta')
+        
 
         if id_municipio_cacao:
             facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
 
         if id_departamento_cacao:
             facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_documento_soporte:
+            facturas = facturas.filter(nro_documento_soporte__icontains=nro_documento_soporte)
 
         if nro_factura_unica:
             facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
@@ -1041,6 +1102,7 @@ class GetFacturasByRecaudador(generics.ListAPIView):
 class GetFacturaDetalles(generics.RetrieveAPIView):
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
+    permission_classes = [IsAuthenticated]
 
     # Definir el parámetro 'id_factura_unica' en la URL
     lookup_field = 'id_factura_unica'
@@ -1116,6 +1178,7 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')
         id_departamento_cacao = request.query_params.get('id_departamento_cacao')
         nro_factura_unica = request.query_params.get('nro_factura_unica')
+        nro_documento_soporte = request.query_params.get('nro_documento_soporte')
         fecha_desde = request.query_params.get('fecha_desde')
         fecha_hasta = request.query_params.get('fecha_hasta')
 
@@ -1124,6 +1187,9 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         if id_departamento_cacao:
             facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_documento_soporte:
+            facturas = facturas.filter(nro_documento_soporte__icontains=nro_documento_soporte)
 
         if nro_factura_unica:
             facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
@@ -1227,6 +1293,11 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
                 factura.cod_tipo_comprador = cod_tipo_comprador
 
+            # Validación del campo 'nro_documento_soporte'
+            nro_documento_soporte = data.get('nro_documento_soporte')
+            if not nro_documento_soporte or str(nro_documento_soporte).strip() == "":
+                raise ValidationError("El campo 'nro_documento_soporte' no es válido.")
+            factura.nro_documento_soporte = nro_documento_soporte
 
             if data.get('id_persona_proveedor'):
                 id_persona_proveedor = int(data.get('id_persona_proveedor'))
@@ -1416,6 +1487,11 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
                     raise ValidationError("El 'id_municipio_cacao' no es válido.")
                 factura.id_municipio_cacao_id = cod_municipio
+
+            nro_documento_soporte = data.get('nro_documento_soporte')
+            if not nro_documento_soporte or str(nro_documento_soporte).strip() == "":
+                raise ValidationError("El campo 'nro_documento_soporte' no es válido.")
+            factura.nro_documento_soporte = nro_documento_soporte
 
             if data.get('id_departamento_cacao'):
                 cod_departamento = data.get('id_departamento_cacao')
@@ -1757,12 +1833,22 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
+        facturas_serializadas = []
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas_serializadas.append(factura_data)
+
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_creadas
+            "facturas_creadas": facturas_serializadas
         }, status=status.HTTP_201_CREATED)
-
 
 
 class CargueMasivoFacturaUnicaExternoView(APIView):
@@ -1998,10 +2084,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
+        facturas_serializadas = []
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas_serializadas.append(factura_data)
+
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_creadas
+            "facturas_creadas": facturas_serializadas
         }, status=status.HTTP_201_CREATED)
     
 

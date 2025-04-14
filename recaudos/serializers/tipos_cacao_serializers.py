@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 
@@ -288,5 +288,12 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
     class Meta:
         model = PorcentajesCobro
+        fields = '__all__'
+
+
+
+class CargueSicexSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CargueSicex
         fields = '__all__'
 

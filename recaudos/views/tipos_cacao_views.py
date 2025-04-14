@@ -1790,12 +1790,22 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
+        facturas_serializadas = []
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas_serializadas.append(factura_data)
+
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_creadas
+            "facturas_creadas": facturas_serializadas
         }, status=status.HTTP_201_CREATED)
-
 
 
 class CargueMasivoFacturaUnicaExternoView(APIView):
@@ -2031,10 +2041,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
+        facturas_serializadas = []
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas_serializadas.append(factura_data)
+
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_creadas
+            "facturas_creadas": facturas_serializadas
         }, status=status.HTTP_201_CREATED)
     
 

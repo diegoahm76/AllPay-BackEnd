@@ -2119,40 +2119,7 @@ class CargueMasivoSicexView(APIView):
         except CargueSicex.DoesNotExist:
             return 1
         
-
-    @transaction.atomic
-    def post(self, request):
-
-        usuario = request.user
-        tipo_cargue = request.data.get("tipo_cargue")
-        archivo = request.FILES.get("archivo")
-        fecha_inicio = request.data.get("fecha_inicio")
-        fecha_fin = request.data.get("fecha_fin")
-
-        if not usuario.is_superuser and getattr(usuario, 'tipo_usuario', '') != 'E':
-            return Response({
-                "success": False,
-                "detail": "No tiene permisos para realizar esta operación. Solo usuarios externos o administradores."
-            }, status=status.HTTP_403_FORBIDDEN)
-
-        if not hasattr(usuario, 'persona') or not usuario.persona:
-            return Response({
-                "success": False,
-                "detail": "El usuario no tiene persona asociada."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        if not tipo_cargue:
-            return Response({
-                "success": False,
-                "detail": "El tipo de cargue es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        if not archivo:
-            return Response({
-                "success": False,
-                "detail": "Debe adjuntar el archivo Excel."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
+    def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
         try:
             validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
         except ValidationError as e:
@@ -2172,8 +2139,6 @@ class CargueMasivoSicexView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            consecutivo_sicex = self.get_consecutivo_sicex()
-
             data = {
                 "cod_tipo_cargue": tipo_cargue,
                 "consecutivo_sicex": consecutivo_sicex,
@@ -2239,7 +2204,36 @@ class CargueMasivoSicexView(APIView):
                         serializer.save()
                     else:
                         raise ValidationError(serializer.errors)
+            
+            return cant_registros
                     
+        except Exception as e:
+            raise ValidationError(f"Error al crear el registro: {str(e)}")
+
+    @transaction.atomic
+    def post(self, request):
+
+        usuario = request.user
+        tipo_cargue = request.data.get("tipo_cargue")
+        archivo = request.FILES.get("archivo")
+        fecha_inicio = request.data.get("fecha_inicio")
+        fecha_fin = request.data.get("fecha_fin")
+
+        if not tipo_cargue:
+            return Response({
+                "success": False,
+                "detail": "El tipo de cargue es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not archivo:
+            return Response({
+                "success": False,
+                "detail": "Debe adjuntar el archivo Excel."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            consecutivo_sicex = self.get_consecutivo_sicex()
+            cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)
         except Exception as e:
             # Manejo de errores
             print(f"Error al procesar el archivo: {str(e)}")
@@ -2314,31 +2308,56 @@ class UpdateCargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
 
-    def put(self, request, consecutivo):
+    def delete_sicex(self, consecutivo):
         try:
-            cargue_sicex = CargueSicex.objects.get(consecutivo_sicex=consecutivo)
-            serializer = self.serializer_class(cargue_sicex, data=request.data, partial=True)
-            if serializer.is_valid():
-                serializer.save()
-                return Response({
-                    "success": True,
-                    "detail": "Registro actualizado exitosamente.",
-                    "data": serializer.data
-                }, status=status.HTTP_200_OK)
+            cargue_sicex = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
+            cargue_sicex.delete()
             return Response({
-                "success": False,
-                "detail": serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+                "success": True,
+                "detail": "Cargue eliminado exitosamente."
+            }, status=status.HTTP_204_NO_CONTENT)
         except CargueSicex.DoesNotExist:
             return Response({
                 "success": False,
-                "detail": "Registro no encontrado."
+                "detail": "Cargue no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
+
+    def put(self, request, consecutivo):
+        
+        cargue_sicex_old = CargueSicex.objects.filter(consecutivo_sicex=consecutivo).first()
+        if not cargue_sicex_old:
+            return Response({
+                "success": False,
+                "detail": "Cargue no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        archivo = request.FILES.get("archivo")
+        fecha_inicio = request.data.get("fecha_inicio")
+        fecha_fin = request.data.get("fecha_fin")
+        tipo_cargue = cargue_sicex_old.cod_tipo_cargue
+        consecutivo_sicex = cargue_sicex_old.consecutivo_sicex
+
+        self.delete_sicex(consecutivo)
+
+        if not archivo:
+            return Response({
+                "success": False,
+                "detail": "Debe adjuntar el archivo Excel."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            create_cargue = CargueMasivoSicexView()
+            cant_registros = create_cargue.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, request.user, fecha_inicio, fecha_fin)
+            return Response({
+                "success": True,
+                "detail": f"Se procesaron exitosamente {cant_registros} registros.",
+            }, status=status.HTTP_201_CREATED)
         except Exception as e:
             return Response({
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
 
 
+        

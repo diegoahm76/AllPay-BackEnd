@@ -1301,7 +1301,15 @@ class IdentificacionTemporalSerializer(serializers.ModelSerializer):
     class Meta:
         model = IdentificacionTemporal
         fields = '__all__'
-
+        extra_kwargs = {
+            'cod_tipo_documento': {'required': True},
+            'numero_documento': {'required': True},
+            'nombre': {'required': True},
+            'direccion': {'required': True},
+            'cod_municipio': {'required': True},
+            'cod_departamento': {'required': True},
+            'email': {'required': True},
+        }
 
 
 

@@ -4,6 +4,7 @@ from rest_framework import serializers
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
+from decimal import Decimal
 
 
 
@@ -40,11 +41,11 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_departamento_cacao.nombre')
     id_porcentaje_cobro = serializers.SerializerMethodField()
-    valor_porcentaje_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro = serializers.SerializerMethodField()
+    cod_tipo_cobro_nombre = serializers.SerializerMethodField()
+    valor_porcentaje_cobro = serializers.SerializerMethodField()
     cod_tipo_comprador = serializers.SerializerMethodField()
     nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
-  
 
     class Meta:
         model = FacturaUnica
@@ -53,72 +54,80 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
 
     def get_nombre_persona_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
-        if recaudador.tipo_persona == 'N':  # Persona natural
+        if recaudador.tipo_persona == 'N':
             return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
-        else:  # Persona jurídica
-            return recaudador.razon_social if recaudador.razon_social else recaudador.nombre_comercial
+        else:
+            return recaudador.razon_social or recaudador.nombre_comercial
 
     def get_nombre_persona_proveedor(self, obj):
         proveedor = obj.id_persona_proveedor
-        if proveedor.tipo_persona == 'N':  # Persona natural
+        if proveedor.tipo_persona == 'N':
             return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido}"
-        else:  # Persona jurídica
-            return proveedor.razon_social if proveedor.razon_social else proveedor.nombre_comercial
-    
+        else:
+            return proveedor.razon_social or proveedor.nombre_comercial
+
     def get_nro_documento_proveedor(self, obj):
-        proveedor = obj.id_persona_proveedor
-        return proveedor.numero_documento if proveedor else None
+        return obj.id_persona_proveedor.numero_documento if obj.id_persona_proveedor else None
 
     def get_tipo_documento_proveedor(self, obj):
-        proveedor = obj.id_persona_proveedor
-        return proveedor.tipo_documento.nombre if proveedor else None
+        return obj.id_persona_proveedor.tipo_documento.nombre if obj.id_persona_proveedor else None
 
     def get_id_porcentaje_cobro(self, obj):
-        return obj.id_porcentaje_cobro.id_porcentaje_cobro 
+        return obj.id_porcentaje_cobro.id_porcentaje_cobro
 
     def get_valor_porcentaje_cobro(self, obj):
-        return obj.id_porcentaje_cobro.valor 
+        return obj.id_porcentaje_cobro.valor
 
     def get_cod_tipo_cobro(self, obj):
-        return obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()  
-    
+        return obj.id_porcentaje_cobro.cod_tipo_cobro
+
+    def get_cod_tipo_cobro_nombre(self, obj):
+        return obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()  # ← Label, como 'Cuota Fomento'
+
     def get_cod_tipo_comprador(self, obj):
         codigos = obj.cod_tipo_comprador or ""
         cod_map = dict(cod_tipo_comprador_CHOICES)
         valores = codigos.split('|')
         nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
         return " | ".join(nombres)
-    
 
     
-
-
-from decimal import Decimal
-
-from decimal import Decimal
 
 class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
+    
+    id_porcentaje_cobro = serializers.SerializerMethodField()
+    valor_porcentaje_cobro = serializers.SerializerMethodField()
+    nombre_tipo_cobro = serializers.SerializerMethodField()
+    cod_tipo_cobro = serializers.SerializerMethodField()
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
+    doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
     valor_bruto = serializers.SerializerMethodField()
     cuota_fomento = serializers.SerializerMethodField()
     valor_neto = serializers.SerializerMethodField()
+    
     proveedor_info = serializers.SerializerMethodField()
     recaudador_info = serializers.SerializerMethodField()
+
 
     class Meta:
         model = DetallesFacturaUnica
         fields = [
             'id_detalle_factura_unica',
             'id_factura_unica',
+            'id_porcentaje_cobro',
+            'nombre_tipo_cobro',
+            'cod_tipo_cobro',
+            'valor_porcentaje_cobro',
             'id_tipo_cacao',
             'nro_kilos',
-            'valor_kilo',
             'nombre_tipo_cacao',
+            'valor_kilo',
             'valor_bruto',
             'cuota_fomento',
             'valor_neto',
+            'doc_soporte',
             'proveedor_info',
-            'recaudador_info',  # Añadido aquí
+            'recaudador_info',
         ]
         read_only_fields = ['id_detalle_factura_unica']
 
@@ -127,15 +136,16 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         return obj.nro_kilos * obj.valor_kilo
 
     def get_cuota_fomento(self, obj):
-        # Calculamos la cuota de fomento (valor_bruto * 0.03)
         valor_bruto = obj.nro_kilos * obj.valor_kilo
-        cuota_fomento = valor_bruto * Decimal('0.03') 
-        return cuota_fomento
+        porcentaje = obj.id_factura_unica.id_porcentaje_cobro
+        valor = porcentaje.valor if porcentaje else Decimal('0.00')
+        return valor_bruto * valor
 
     def get_valor_neto(self, obj):
-        # Calculamos el valor neto (valor_bruto - cuota_fomento)
         valor_bruto = obj.nro_kilos * obj.valor_kilo
-        cuota_fomento = valor_bruto * Decimal('0.03') 
+        porcentaje = obj.id_factura_unica.id_porcentaje_cobro
+        valor = porcentaje.valor if porcentaje else Decimal('0.00')
+        cuota_fomento = valor_bruto * valor
         return valor_bruto - cuota_fomento
 
     def get_proveedor_info(self, obj):
@@ -153,6 +163,20 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         }
 
         return proveedor_data  
+
+    def get_nombre_tipo_cobro(self, obj):
+        porcentaje = obj.id_factura_unica.id_porcentaje_cobro
+        return porcentaje.get_cod_tipo_cobro_display() if porcentaje else None
+
+
+    def get_id_porcentaje_cobro(self, obj):
+        return obj.id_factura_unica.id_porcentaje_cobro.id_porcentaje_cobro if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None
+
+    def get_valor_porcentaje_cobro(self, obj):
+        return obj.id_factura_unica.id_porcentaje_cobro.valor if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None
+
+    def get_cod_tipo_cobro(self, obj):
+        return obj.id_factura_unica.id_porcentaje_cobro.cod_tipo_cobro if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None
 
     def get_nombre_completo_o_comercial(self, proveedor):
         # Retornar nombre completo si es persona natural, o nombre comercial si es jurídica

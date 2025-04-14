@@ -1,6 +1,9 @@
 import base64
 from io import BytesIO
 import secrets
+import subprocess
+import tempfile
+import uuid
 import boto3
 from django.core import signing
 from urllib.parse import quote_plus, unquote_plus
@@ -15,7 +18,8 @@ from rest_framework.permissions import IsAuthenticated, IsAdminUser
 # from seguridad.permissions.permissions_seguridad import PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioInterno, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioExterno
 # from seguridad.permissions.permissions_seguridad import PermisoDelegarRolSuperUsuario, PermisoConsultarDelegacionSuperUsuario
 from rest_framework.response import Response
-from recaudos.models.documento_models import DocumentosGenerados
+from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados
+from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer
 from recaudos.views.documentos_views import GeneradorDocumentosView
 from seguridad.models.seguridad_models import *
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -1971,6 +1975,22 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
             documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
             if documento:
                 serializer = self.update_signing(request, documento)
+                if serializer:
+                    asignacion = AsignacionDocs.objects.filter(id_documento_generado=documento.id_documento_generado, id_persona_asignada = persona.persona.id_persona, cod_estado_asignacion='Ac').first()
+                    print(asignacion)
+                    print(documento.id_documento_generado)
+                    print(persona.persona.id_persona)
+                    asignacion.cod_estado_asignacion = 'Fi'
+                    asignacion.fecha_eleccion_estado = timezone.now()
+                    asignacion.save()
+                
+
+                # documento_finalizado = self.documento_finalizado(documento)
+                # print("Si señor es aqui")
+                # if documento_finalizado:
+                #     self.convert_word_to_pdf(documento.id_documento_generado)
+                    
+
                 data_out['documento'] = serializer.data
 
 
@@ -1981,11 +2001,9 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
         }, status=status.HTTP_200_OK)
     
     def update_signing(self, request, documento_generado):
-        # AÑADIR FIRMA A DOCUMENTO
         firma_s3_path = request.user.firma_usuario.name
     
         if firma_s3_path:
-            # Configurar cliente S3
             s3_client = boto3.client(
                 's3',
                 aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
@@ -1993,7 +2011,6 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
                 region_name=settings.AWS_S3_REGION_NAME
             )
             
-            # Descargar archivo desde S3 a memoria
             buffer = BytesIO()
             s3_client.download_fileobj(
                 settings.AWS_STORAGE_BUCKET_NAME,
@@ -2002,14 +2019,9 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
             )
             buffer.seek(0)
             
-            # Codificar a base64
             img_data = buffer.read()
             encoded_img = base64.b64encode(img_data).decode('utf-8')
-            
-            # Determinar formato desde nombre archivo
-            #img_format = firma_s3_path.split('.')[-1].lower()
-            #img_base64 = f"data:image/{img_format};base64,{encoded_img}"
-            
+             
         persona_firma = f'Firma_{request.user.persona.numero_documento}'
         context = {
             persona_firma: encoded_img
@@ -2017,15 +2029,107 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 
         if documento_generado.variables:
             variables_obj = documento_generado.variables
-            variables_obj.update(context) 
+            variables_obj.update(context)  
+        else:
+            variables_obj = context
 
         actualizar_documento_class = GeneradorDocumentosView()
         request.data['id_documento_generado'] = documento_generado.id_documento_generado
         request.data['variables'] = variables_obj
-        documento = actualizar_documento_class.actualizar_documento(request, persona_firma)
-        documento_generado.variables = variables_obj
+        documento_generado.variables = variables_obj    
         documento_generado.save()
+        print(documento_generado.variables)
+        print("pase")
+        documento = actualizar_documento_class.actualizar_documento(request, persona_firma)
+        print("pase el documento")
         return documento
+
+    def documento_finalizado(self, documento_generado):
+
+        asignaciones = AsignacionDocs.objects.filter(id_documento_generado=documento_generado.id_documento_generado)
+        print(asignaciones)
+
+        validar = []    
+        for asignacion in asignaciones:
+            if asignacion.cod_estado_asignacion == 'Fi':
+                print("pase el if")
+                validar.append(True)
+            else:
+                print("pase el else")
+                validar.append(False)
+        if False in validar:
+            print("pase el else de la validacion")
+            return False
+        else:
+            print("pase el else de la validacion2")
+            documento_generado.finalizado = True
+            print("pase el else de la validacion3")
+            print(documento_generado.variables)
+            documento_generado.save()
+            print("pase el else de la validacion4")
+            return True
+        
+    def convert_word_to_pdf(self, documento_generado):
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+        s3_word_path = documento.documento_generado.name
+        # Command to convert Word to PDF using LibreOffice
+        #Para Windows
+        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
+
+        temp_dir = tempfile.mkdtemp()
+        local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
+        local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
+        
+        s3_client = boto3.client(
+            's3',
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            region_name=settings.AWS_S3_REGION_NAME
+        )
+        
+        try:
+            # 1. Descargar archivo de S3
+            s3_client.download_file(
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_word_path,
+                local_word_path
+            )
+            
+            # 2. Convertir a PDF
+            #command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            command = ['C:\Program Files\LibreOffice\program\soffice.bin', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            
+            if result.returncode != 0:
+                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
+            
+            # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
+            pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
+            local_pdf_path = os.path.join(temp_dir, pdf_filename)
+            
+            # 3. Subir PDF a S3
+            s3_pdf_path = f"documentos_pdf/{uuid.uuid4()}.pdf"
+            s3_client.upload_file(
+                local_pdf_path,
+                settings.AWS_STORAGE_BUCKET_NAME,
+                s3_pdf_path
+            )
+            
+            # 4. Actualizar referencia en la base de datos
+            #documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+            documento.documento_generado = s3_pdf_path
+            documento.save()
+            
+            return s3_pdf_path
+        
+        except Exception as e:
+            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
+        
+        finally:
+            # Limpiar archivos temporales
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
     
 
 class GetSuperUserList(generics.ListAPIView):

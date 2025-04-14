@@ -23,5 +23,7 @@ urlpatterns = [
     path('asignacion_documentos/<str:pk>/', views.AsignacionDocsView.as_view(),name='eliminar-asignacion-documento'),
 
     path('convert_word_to_pdf/', views.ConvertWordToPdfView.as_view(),name='convert-word-to-pdf'),
+
+    path('aceptar_rechazar_asignacion/', views.AceptarRechazarAsignacionView.as_view(),name='aceptar-rechazar-asignacion'),
     
 ]

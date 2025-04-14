@@ -527,6 +527,7 @@ class GeneradorDocumentosView(APIView):
                 consecutivo, fecha_consecutivo = self.get_consecutivo(documento.id_plantilla_doc.id_config_consecutivo)
                 data_in['variables']['consecutivo'] = consecutivo
                 data_in['variables']['fecha_consecutivo'] = fecha_consecutivo.strftime('%Y-%m-%d %H:%M:%S')
+                documento.consecutivo = consecutivo
             else:
                 raise ValidationError("No existe la configuración de consecutivo.")
         
@@ -535,25 +536,34 @@ class GeneradorDocumentosView(APIView):
                 doc = DocxTemplate(documento.documento_generado)
                 doc.pre_processing()
 
-                if persona_firma:
-                    firma = data_in['variables'].get(persona_firma)
-                    img_decoded = base64.b64decode(firma)
-                    image = BytesIO(img_decoded)
-                    data_in['variables'][persona_firma] = InlineImage(doc, image, width=Mm(20))
-
                 if data_in['variables']:
-                    if not persona_firma:
+                    if persona_firma:
+                        print("esta la firma")
+                        firma = data_in['variables'].get(persona_firma)
+                        img_decoded = base64.b64decode(firma)
+                        image = BytesIO(img_decoded)
+                        data_in['variables'][persona_firma] = InlineImage(doc, image, width=Mm(20))
+
+                        doc.render(data_in['variables'])
+                        archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
+                        documento.documento_generado = archivo
+                    else:
+                        print("no esta la firma")
                         if documento.variables:
                             documento.variables.update(data_in['variables'])
                         else:
                             documento.variables = data_in['variables']
 
-                    doc.render(data_in['variables'])
-                    archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
-                    documento.documento_generado = archivo
-                    documento.save()
+                    print(type(documento.variables))
+                print(type(data_in['variables'].get(persona_firma)))
+                documento.variables = {}
 
+                documento.save()
+                print(type(documento.variables.get(persona_firma)))
                 serializer = self.serializer_class(documento)
+                print(type(documento.variables.get(persona_firma))) 
+                #print(serializer.data)
+                print("sdsadasd")
                 return serializer
             else:
                 raise ValidationError('La plantilla no tiene un archivo digital asociado.')
@@ -575,7 +585,7 @@ class GeneradorDocumentosView(APIView):
             documento.documento_generado = documento_enviado
             documento.cargado = True
             documento.save()
-            serializer = self.serializer_class(documento)
+            serializer = self.serializer_class(documento) 
             return serializer
 
         else:
@@ -641,3 +651,29 @@ class AsignacionDocsView(generics.GenericAPIView):
             "detail": "Se eliminó el registro correctamente",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
+    
+
+
+class AceptarRechazarAsignacionView(generics.GenericAPIView):
+    serializer_class = AsignacionDocsSerializer
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request):
+        data_in = request.data.copy()
+        data_in['fecha_eleccion_estado'] = datetime.now()
+
+        asignacion_doc = AsignacionDocs.objects.filter(id_asignacion_doc=data_in['id_asignacion_doc']).first()
+        if not asignacion_doc:
+            raise NotFound("No existe la asignación.")
+        
+        if asignacion_doc.cod_estado_asignacion:
+            raise PermissionDenied("No se puede modificar la asignación porque ya tiene un estado definido.")
+        
+        try:
+            serializer = self.serializer_class(asignacion_doc, data=data_in, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+            return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{**serializer.data}},status=status.HTTP_201_CREATED)
+        except ValidationError as e:
+            raise ValidationError(e.detail)

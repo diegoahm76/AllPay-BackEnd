@@ -1,11 +1,13 @@
 import datetime
 from decimal import Decimal
+from io import BytesIO
 import json
 import unicodedata
 import uuid
 from datetime import datetime
 from django.conf import settings
 from django.forms import ValidationError
+from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -2148,8 +2150,11 @@ class CargueMasivoSicexValidate(APIView):
                 fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
                 df = df[(df['FECHA'] >= fecha_inicio) & (df['FECHA'] <= fecha_fin)]
                 cant_registros = len(df)
-                
-        return df, cant_registros
+
+        if cant_registros == 0:
+            raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
+        else:        
+            return df, cant_registros
            
         
     def post(self, request):
@@ -2229,6 +2234,17 @@ class CargueMasivoSicexView(APIView):
             df = pd.read_excel(archivo, header=0)
             validate_info = CargueMasivoSicexValidate()
             df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+            print(cant_registros)
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al leer el Excel: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         except ValidationError as e:
             return Response({
                 "success": False,
@@ -2331,6 +2347,8 @@ class CargueMasivoSicexView(APIView):
         try:
             consecutivo_sicex = self.get_consecutivo_sicex()
             cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)
+        
+            print(cant_registros)    
         except Exception as e:
             # Manejo de errores
             print(f"Error al procesar el archivo: {str(e)}")
@@ -2339,6 +2357,12 @@ class CargueMasivoSicexView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+                
         return Response({
             "success": True,
             "detail": f"Se procesaron exitosamente {cant_registros} registros.",
@@ -2369,36 +2393,6 @@ class SicexListView(APIView):
             "detail": "Registros encontrados.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
-
-
-class SicexResumenView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        try:
-            resumen = (
-                CargueSicex.objects
-                .values('consecutivo_sicex')
-                .annotate(
-                    fecha_cargue=Min('fecha_cargue'),
-                    tipo_cargue=Max('cod_tipo_cargue'),
-                    fecha_inicial=Min('fecha'),
-                    fecha_final=Max('fecha'),
-                    cantidad_registros=Count('id_cargue_sicex'),
-                )
-                .order_by('consecutivo_sicex')
-            )
-
-            return Response({
-                "success": True,
-                "data": list(resumen)
-            }, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
 
 class UpdateCargueMasivoSicexView(APIView):
@@ -2456,5 +2450,95 @@ class UpdateCargueMasivoSicexView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
 
+class SicexCargueDownloadView(APIView):
 
+    def get(self, request, consecutivo):
+        cargue_sices = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
+        if not cargue_sices.exists():
+            raise ValidationError("No se encontraron registros para el consecutivo proporcionado.")
+        
+        data = []
+        header = []
+         
+        # Crear un DataFrame de pandas a partir de los datos
+        if cargue_sices[0].cod_tipo_cargue == 'EXP':
+            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
+                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
+                      'TOTAL VALOR FOB (US$)', 'VÍA']
+            for cargue in cargue_sices:
+                data.append([
+                    cargue.aduana,
+                    cargue.auto_embarque,
+                    cargue.continente,
+                    cargue.descripcion_arancel,
+                    cargue.empresa_declarante,
+                    cargue.empresa_importador,
+                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.nit,
+                    cargue.nro_declaracion,
+                    cargue.pais,
+                    cargue.posicion,
+                    cargue.total_peso_neto,
+                    cargue.total_toneladas,
+                    cargue.total_valor_cif,
+                    cargue.total_valor_fob,
+                    cargue.via
+                ])
+            
+        elif cargue_sices[0].cod_tipo_cargue == 'IMP':
+            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
+                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
+                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
+                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+        
+        df = pd.DataFrame(data, columns=header)
+        output = BytesIO()
+        df.to_excel(output, index=False, engine='openpyxl')
+        output.seek(0)
+        filename = f"resumen_sicex_{consecutivo}.xlsx"
+        response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename={filename}'
+        return response
+
+
+class SicexResumenView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            resumen = (
+                CargueSicex.objects
+                .values('consecutivo_sicex')
+                .annotate(
+                    fecha_cargue=Min('fecha_cargue'),
+                    tipo_cargue=Max('cod_tipo_cargue'),
+                    fecha_inicial=Min('fecha'),
+                    fecha_final=Max('fecha'),
+                    cantidad_registros=Count('id_cargue_sicex'),
+                )
+                .order_by('consecutivo_sicex')
+            )
+            # Agregar una valor de archivo vacío a cada elemento del resumen
+            for item in resumen:
+                item['archivo'] = ""
+
+            # Agregar la URL de descarga en vez del archivo en sí
+            for item in resumen:
+                item['archivo'] = request.build_absolute_uri(
+                    f"/api/recaudos/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+                )
+
+            return Response({
+                "success": True,
+                "data": resumen
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         

@@ -6,6 +6,8 @@ from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
 
+from seguridad.utils import Util
+
 
 
 
@@ -45,6 +47,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     cod_tipo_cobro_nombre = serializers.SerializerMethodField()
     valor_porcentaje_cobro = serializers.SerializerMethodField()
     cod_tipo_comprador = serializers.SerializerMethodField()
+    doc_soporte_url = serializers.SerializerMethodField()
     nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
 
     class Meta:
@@ -82,7 +85,11 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
         return obj.id_porcentaje_cobro.cod_tipo_cobro
 
     def get_cod_tipo_cobro_nombre(self, obj):
-        return obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()  # ← Label, como 'Cuota Fomento'
+        return obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()
+    
+    def get_doc_soporte_url(self, obj):
+        if obj.doc_soporte:
+            return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
 
     def get_cod_tipo_comprador(self, obj):
         codigos = obj.cod_tipo_comprador or ""
@@ -109,6 +116,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     valor_neto = serializers.SerializerMethodField()
     proveedor_info = serializers.SerializerMethodField()
     recaudador_info = serializers.SerializerMethodField()
+    doc_soporte_url = serializers.SerializerMethodField()
 
     class Meta:
         model = DetallesFacturaUnica
@@ -130,6 +138,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'valor_neto',
             'nro_documento_soporte',
             'doc_soporte',
+            'doc_soporte_url',
             'proveedor_info',
             'recaudador_info',
         ]
@@ -171,7 +180,10 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     def get_nombre_tipo_cobro(self, obj):
         porcentaje = obj.id_factura_unica.id_porcentaje_cobro
         return porcentaje.get_cod_tipo_cobro_display() if porcentaje else None
-
+    
+    def get_doc_soporte_url(self, obj):
+        if obj.id_factura_unica.doc_soporte:
+            return Util.obtener_archivos(obj.id_factura_unica.doc_soporte.name) if len(obj.id_factura_unica.doc_soporte.name) > 0 else None
 
     def get_id_porcentaje_cobro(self, obj):
         return obj.id_factura_unica.id_porcentaje_cobro.id_porcentaje_cobro if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None

@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
@@ -9,7 +9,14 @@ from decimal import Decimal
 from seguridad.utils import Util
 
 
+class FechasCierreSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_fecha_display = serializers.CharField(
+        source='get_cod_tipo_cobro_fecha_display', read_only=True
+    )
 
+    class Meta:
+        model = FechasCierre
+        fields = '__all__'
 
 #Tipos de cacao
 
@@ -329,7 +336,6 @@ class PorcentajesCobroSerializer(serializers.ModelSerializer):
     class Meta:
         model = PorcentajesCobro
         fields = '__all__'
-
 
 
 class CargueSicexSerializer(serializers.ModelSerializer):

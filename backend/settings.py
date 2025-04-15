@@ -28,7 +28,7 @@ SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['18.231.214.12', 'localhost', '127.0.0.1']
+ALLOWED_HOSTS = ['15.228.164.46', 'localhost', '127.0.0.1']
 
 
 # Application definition
@@ -197,13 +197,13 @@ CORS_ALLOW_HEADERS = [
 # Internationalization
 # https://docs.djangoproject.com/en/4.1/topics/i18n/
 
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = "es-co" 
 
-TIME_ZONE = "UTC"
+TIME_ZONE = "America/Bogota"  
 
 USE_I18N = True
 
-USE_TZ = True
+USE_TZ = True 
 
 
 # Static files (CSS, JavaScript, Images)

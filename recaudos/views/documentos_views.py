@@ -15,7 +15,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
-from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
+from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
@@ -51,9 +51,9 @@ class ConfiguracionConsecutivoView(APIView):
         usuario = request.user.persona.id_persona
         data_in = request.data
 
-        configuracion = self.queryset.filter(cod_tipo_cobro=data_in['cod_tipo_cobro'], anio_consecutivo=datetime.now().year).first()
+        configuracion = self.queryset.filter(prefijo_consecutivo=data_in['prefijo_consecutivo'], anio_consecutivo=datetime.now().year).first()
         if configuracion:
-            raise ValidationError("Ya existe una configuración con el tipo de documento seleccionado para este año.")
+            raise ValidationError("Ya existe una configuración para el prefijo ingresado en en año actual.")
 
         data_in['id_persona_configura'] = usuario
         data_in['fecha_configuracion'] = datetime.now()
@@ -299,14 +299,15 @@ class PlantillasDocGet(generics.ListAPIView):
 
 
 class ConvertWordToPdfView(APIView):
+    serializer_class = DocumentosGeneradosPdfSerializer
     def post(self, request):
         documento_generado = request.data.get('documento_generado')
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
+        finalizado = self.documento_finalizado(documento)
+        if not finalizado:
+            raise ValidationError("No se puede convertir el documento a PDF porque no está finalizado.")
+        
         s3_word_path = documento.documento_generado.name
-        # Command to convert Word to PDF using LibreOffice
-        #Para Windows
-        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
-
         temp_dir = tempfile.mkdtemp()
         local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
         local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
@@ -327,12 +328,11 @@ class ConvertWordToPdfView(APIView):
             )
             
             # 2. Convertir a PDF
-            #command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
-            command = ['C:\Program Files\LibreOffice\program\soffice.bin', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             
             if result.returncode != 0:
-                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
+                raise RuntimeError(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
             
             # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
             pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
@@ -349,9 +349,11 @@ class ConvertWordToPdfView(APIView):
             # 4. Actualizar referencia en la base de datos
             #documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
             documento.documento_generado = s3_pdf_path
+            documento.finalizado = True
             documento.save()
             
-            return s3_pdf_path
+            serializer = self.serializer_class(documento) 
+            return Response({'success':True,'detail':'Se creó el registro correctamente', 'data': serializer.data},status=status.HTTP_201_CREATED)
         
         except Exception as e:
             raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
@@ -360,6 +362,21 @@ class ConvertWordToPdfView(APIView):
             # Limpiar archivos temporales
             import shutil
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def documento_finalizado(self, documento_generado):
+
+        asignaciones = AsignacionDocs.objects.filter(id_documento_generado=documento_generado.id_documento_generado)
+
+        validar = []    
+        for asignacion in asignaciones:
+            if asignacion.cod_estado_asignacion == 'Fi':
+                validar.append(True)
+            else:
+                validar.append(False)
+        if False in validar:
+            return False
+        else:
+            return True
     
 
 class GeneradorDocumentosView(APIView):
@@ -389,64 +406,6 @@ class GeneradorDocumentosView(APIView):
                 {'error': 'Tipo de contenido no soportado.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-
-    def convert_word_to_pdf(self, s3_word_path, documento_generado):
-        # Command to convert Word to PDF using LibreOffice
-        #Para Windows
-        #ruta_output = r'{}{}{}{}{}{}{}{}{}'.format(MEDIA_ROOT, os.sep, 'home', os.sep, 'BIA', os.sep, 'Otros', os.sep, 'Documentos')
-
-        temp_dir = tempfile.mkdtemp()
-        local_word_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.docx")
-        local_pdf_path = os.path.join(temp_dir, f"documento_{uuid.uuid4()}.pdf")
-        
-        s3_client = boto3.client(
-            's3',
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_S3_REGION_NAME
-        )
-        
-        try:
-            # 1. Descargar archivo de S3
-            s3_client.download_file(
-                settings.AWS_STORAGE_BUCKET_NAME,
-                s3_word_path,
-                local_word_path
-            )
-            
-            # 2. Convertir a PDF
-            command = ['libreoffice', '--headless', '--convert-to', 'pdf', '--outdir', temp_dir, local_word_path]
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            
-            if result.returncode != 0:
-                raise Exception(f'Error al convertir Word a PDF: {result.stderr.decode("utf-8")}')
-            
-            # Obtener ruta al PDF generado (LibreOffice mantiene el nombre base del archivo)
-            pdf_filename = os.path.splitext(os.path.basename(local_word_path))[0] + '.pdf'
-            local_pdf_path = os.path.join(temp_dir, pdf_filename)
-            
-            # 3. Subir PDF a S3
-            s3_pdf_path = f"documentos_pdf/{uuid.uuid4()}.pdf"
-            s3_client.upload_file(
-                local_pdf_path,
-                settings.AWS_STORAGE_BUCKET_NAME,
-                s3_pdf_path
-            )
-            
-            # 4. Actualizar referencia en la base de datos
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
-            documento.documento_generado = s3_pdf_path
-            documento.save()
-            
-            return s3_pdf_path
-        
-        except Exception as e:
-            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
-        
-        finally:
-            # Limpiar archivos temporales
-            import shutil
-            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
     def document_to_inmemory_uploadedfile(self,doc, new_filename):
@@ -516,54 +475,41 @@ class GeneradorDocumentosView(APIView):
             raise ValidationError(e.detail)
         
 
-    def actualizar_documento(self, request, persona_firma=None):
-        data_in = request.data.copy()
-
-        documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
-        data_in['documento_generado'] = documento
-
-        if 'consecutivo' in data_in:    
-            if documento.id_plantilla_doc.id_config_consecutivo:
-                consecutivo, fecha_consecutivo = self.get_consecutivo(documento.id_plantilla_doc.id_config_consecutivo)
-                data_in['variables']['consecutivo'] = consecutivo
-                data_in['variables']['fecha_consecutivo'] = fecha_consecutivo.strftime('%Y-%m-%d %H:%M:%S')
-                documento.consecutivo = consecutivo
-            else:
-                raise ValidationError("No existe la configuración de consecutivo.")
-        
+    def actualizar_documento(self, request, persona_firma=None):   
         try:
+            data_in = request.data.copy()
+
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=data_in['id_documento_generado']).first()
+               
             if Utils.archivo_existe_en_s3(documento.documento_generado.name):               
                 doc = DocxTemplate(documento.documento_generado)
-                doc.pre_processing()
+
+                if 'consecutivo' in data_in:    
+                    if documento.id_plantilla_doc.id_config_consecutivo:
+                        consecutivo, fecha_consecutivo = self.get_consecutivo(documento.id_plantilla_doc.id_config_consecutivo)
+                        data_in['variables']['consecutivo'] = consecutivo
+                        documento.fecha_consecutivo = fecha_consecutivo
+                        documento.consecutivo = consecutivo
+                    else:
+                        raise ValidationError("No existe la configuración de consecutivo.")
 
                 if data_in['variables']:
                     if persona_firma:
-                        print("esta la firma")
                         firma = data_in['variables'].get(persona_firma)
                         img_decoded = base64.b64decode(firma)
                         image = BytesIO(img_decoded)
                         data_in['variables'][persona_firma] = InlineImage(doc, image, width=Mm(20))
 
-                        doc.render(data_in['variables'])
-                        archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
-                        documento.documento_generado = archivo
                     else:
-                        print("no esta la firma")
                         if documento.variables:
                             documento.variables.update(data_in['variables'])
                         else:
                             documento.variables = data_in['variables']
-
-                    print(type(documento.variables))
-                print(type(data_in['variables'].get(persona_firma)))
-                documento.variables = {}
-
+                doc.render(data_in['variables'])
+                archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
+                documento.documento_generado = archivo
                 documento.save()
-                print(type(documento.variables.get(persona_firma)))
                 serializer = self.serializer_class(documento)
-                print(type(documento.variables.get(persona_firma))) 
-                #print(serializer.data)
-                print("sdsadasd")
                 return serializer
             else:
                 raise ValidationError('La plantilla no tiene un archivo digital asociado.')

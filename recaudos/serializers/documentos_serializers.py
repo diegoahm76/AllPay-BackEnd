@@ -124,6 +124,18 @@ class DocumentosGeneradosSerializer(serializers.ModelSerializer):
             return variables
         else:
             return None
+        
+
+
+class DocumentosGeneradosPdfSerializer(serializers.ModelSerializer):
+    ruta_documento = serializers.SerializerMethodField()
+    class Meta:
+        model = DocumentosGenerados
+        fields = '__all__'
+
+    def get_ruta_documento(self, obj):
+        return Util.obtener_archivos(obj.documento_generado.name) if len(obj.documento_generado.name) > 0 else None
+
     
 
 

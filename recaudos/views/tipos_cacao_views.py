@@ -666,8 +666,44 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Guardar los detalles de la factura
             for detalle_factura in detalles_factura:
                 detalle_factura.id_factura_unica = factura 
-                detalle_factura.save()
+                detalle_factura.save()  
 
+
+            #Enviar notificación al recaudador    
+            subject = "Factura Unica Registrada"
+            template = "compra-factura-unica.html"
+
+            # Obtener el recaudador asociado a la factura
+            recaudador = factura.id_persona_recaudador
+
+            # Formatear los números con separadores de miles
+            nro_kilos_formateado = f"{total_kilos:,}"
+            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador and recaudador.email:
+                # Se pasan los detalles relevantes al template y al recaudador
+                Util.notificacion(
+                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    subject,
+                    template,
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
+                    nro_factura=nro_factura_unica,  # Número de la factura
+                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
+                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
+                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
+                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                )
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+            )
+            telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
+        
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
@@ -886,6 +922,42 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             for detalle_factura in detalles_factura:
                 detalle_factura.id_factura_unica = factura 
                 detalle_factura.save()
+
+            #Enviar notificación al recaudador    
+            subject = "Factura Unica Registrada"
+            template = "compra-factura-unica.html"
+
+            # Obtener el recaudador asociado a la factura
+            recaudador = factura.id_persona_recaudador
+
+            # Formatear los números con separadores de miles
+            nro_kilos_formateado = f"{total_kilos:,}"
+            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador and recaudador.email:
+                # Se pasan los detalles relevantes al template y al recaudador
+                Util.notificacion(
+                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    subject,
+                    template,
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
+                    nro_factura=nro_factura_unica,  # Número de la factura
+                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
+                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
+                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
+                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                )
+            
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+            )
+            telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
 
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data

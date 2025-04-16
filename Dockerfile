@@ -39,6 +39,7 @@ COPY . .
 
 # Ajusta nuevamente la propiedad al usuario no-root
 RUN chown -R app:app $DockerHOME
+RUN chmod -R 755 $DockerHOME
 
 # Cambia al usuario "app"
 USER app

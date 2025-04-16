@@ -4,7 +4,7 @@ from io import BytesIO
 import json
 import unicodedata
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.conf import settings
 from django.forms import ValidationError
 from django.http import HttpResponse
@@ -483,7 +483,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
         if len(set(codigos)) != len(codigos):
             raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos)  # Normalizado y validado
+        return '|'.join(codigos) 
 
     
     @transaction.atomic
@@ -1390,8 +1390,6 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 
         return '|'.join(codigos)
 
-
-
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
@@ -1414,11 +1412,41 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             if not factura:
                 raise ValidationError("Factura no encontrada.")
             
-            # Validación de fecha límite para edición
+            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
-            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
-            if timezone.now().date() > fecha_limite.date():
-                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
+
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite:
+                raise ValidationError(
+                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"(fecha límite: {fecha_limite})."
+                )
 
             # Copia del archivo anterior de soporte
             doc_soporte_anterior = factura.doc_soporte
@@ -1592,12 +1620,42 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             if not factura:
                 raise ValidationError("Factura no encontrada.")
 
-            # Validación de fecha límite
+           # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
-            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
-            if timezone.now().date() > fecha_limite.date():
-                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
 
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite:
+                raise ValidationError(
+                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"(fecha límite: {fecha_limite})."
+                )
+            
             # Backup archivo anterior
             doc_soporte_anterior = factura.doc_soporte
 

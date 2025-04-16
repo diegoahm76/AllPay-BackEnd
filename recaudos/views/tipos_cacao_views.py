@@ -253,7 +253,6 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
                 'detail': 'El usuario no tiene una persona asociada'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        data['id_persona_actualiza'] = request.user.persona.id_persona
 
         cod_tipo = data.get('cod_tipo_cobro_fecha')
 
@@ -288,9 +287,8 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         # Guardar
-        serializer = self.serializer_class(data=data)
+        serializer = self.serializer_class(data=data, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        serializer.save(id_persona_actualiza=request.user.persona) 
         serializer.save()
 
         return Response({

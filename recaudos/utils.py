@@ -59,10 +59,8 @@ class Utils:
         except ClientError as e:
             # Si el error es 404, el archivo no existe
             if e.response['Error']['Code'] == "404":
-                print(f"El archivo {key} no existe en S3.")
                 return False
             else:
-                # Si ocurre otro error, lo lanzamos
                 raise e
             
     def validador_dato_tipo(tipo, dato):

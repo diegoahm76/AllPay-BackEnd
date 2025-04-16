@@ -8,6 +8,12 @@ urlpatterns = [
     path('tipos-cacao/', views.TiposCacaoGetCreateView.as_view(), name='tipos-cacao-register-get'),
     path('tipos-cacao/<int:pk>/', views.UpdateDeleteTiposCacao.as_view(), name='update-delete-tipos-cacao'),
     
+
+    #Fechas de cierre
+    path('fechas-cierre/', views.FechasCierreGetCreateView.as_view(), name='fechas-cierre-register-get'),
+    path('fechas-cierre/<int:pk>/', views.UpdateFechasCierreView.as_view(), name='update-delete-fechas-cierre'),
+
+
     #porcentaje de cobro
     path('porcentaje-cobro/', views.PorcentajesCobroGetCreateView.as_view(), name='porcentaje-cobro-register-get'),
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
@@ -32,11 +38,6 @@ urlpatterns = [
     path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),
     path('factura-unica-cargue-masivo-externo/create/', views.CargueMasivoFacturaUnicaExternoView.as_view(), name='bulk-create-factura-unica-externo'),
     
-    #SICEX
-    path('sicex-cargue/validate/', views.CargueMasivoSicexValidate.as_view(), name='sicex-validate'),
-    path('sicex-cargue/create/', views.CargueMasivoSicexView.as_view(), name='sicex-create'),
-    path('sicex-cargue/resumen/', views.SicexResumenView.as_view(), name='sicex-resumen'),
-    path('sicex-cargue/list/<int:consecutivo>/', views.SicexListView.as_view(), name='sicex-list'),
-    path('sicex-cargue/update/<int:consecutivo>/', views.UpdateCargueMasivoSicexView.as_view(), name='sicex-update'),
+
 
 ]

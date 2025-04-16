@@ -1,16 +1,18 @@
 import datetime
 from decimal import Decimal
+from io import BytesIO
 import json
 import unicodedata
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.conf import settings
 from django.forms import ValidationError
+from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
@@ -32,6 +34,7 @@ from django.utils.dateparse import parse_date
 from django.core.files.storage import default_storage
 from django.core.files import File
 from dateutil.relativedelta import relativedelta
+from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
@@ -202,9 +205,150 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'data': serializer.data
         }, status=status.HTTP_200_OK)
     
+#Fecha de cierres
+class FechasCierreGetCreateView(generics.CreateAPIView):
+    serializer_class = FechasCierreSerializer
+    permission_classes = [IsAuthenticated]
+
+    #Obtener fechas de cierre
+    def get(self, request):
+        queryset = FechasCierre.objects.all()
+
+        if queryset.exists():
+            serializer = self.serializer_class(queryset, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Se encontraron fechas de cierre',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron fechas de cierre',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+    # Crear fecha de cierre
+    # Crear fecha de cierre
+def post(self, request, *args, **kwargs):
+    data = request.data.copy()
+
+    # Validar que el usuario tenga una persona asociada
+    if not hasattr(request.user, 'persona') or request.user.persona is None:
+        return Response({
+            'success': False,
+            'detail': 'El usuario no tiene una persona asociada'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    data['id_persona_actualiza'] = request.user.persona.id_persona
+
+    cod_tipo = data.get('cod_tipo_cobro_fecha')
+
+    # Validar que cod_tipo_cobro_fecha esté en los choices válidos
+    valores_validos = [choice[0] for choice in cod_tipo_cobro_CHOICES]
+    if cod_tipo not in valores_validos:
+        return Response({
+            'success': False,
+            'detail': f"El tipo de cobro '{cod_tipo}' no es válido. Debe ser uno de: {', '.join(valores_validos)}"
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Validar que no se repita
+    if FechasCierre.objects.filter(cod_tipo_cobro_fecha=cod_tipo).exists():
+        return Response({
+            'success': False,
+            'detail': 'Ya existe una configuración para ese tipo de cobro'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Validar que los campos de días sean positivos y estén en el rango 1-31
+    for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
+        try:
+            valor = int(data.get(campo, 0))
+            if valor < 1 or valor > 31:
+                return Response({
+                    'success': False,
+                    'detail': f"El campo '{campo}' debe estar entre 1 y 31"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError:
+            return Response({
+                'success': False,
+                'detail': f"El campo '{campo}' debe ser un número entero"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    # Guardar
+    serializer = self.serializer_class(data=data)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+
+    return Response({
+        'success': True,
+        'detail': 'Fecha de cierre creada correctamente',
+        'data': serializer.data
+    }, status=status.HTTP_201_CREATED)
+
+    
+class UpdateFechasCierreView(generics.GenericAPIView):
+    serializer_class = FechasCierreSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self):
+        try:
+            return FechasCierre.objects.get(pk=self.kwargs['pk'])
+        except FechasCierre.DoesNotExist:
+            return None
+
+    def patch(self, request, pk):
+        instancia = self.get_object()
+        if not instancia:
+            return Response({
+                'success': False,
+                'detail': 'La configuración de fecha de cierre no existe'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data.copy()
+
+        if 'cod_tipo_cobro_fecha' in data and data['cod_tipo_cobro_fecha'] != instancia.cod_tipo_cobro_fecha:
+            return Response({
+                'success': False,
+                'detail': 'No se permite modificar el campo cod_tipo_cobro_fecha'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not hasattr(request.user, 'persona') or request.user.persona is None:
+            return Response({
+                'success': False,
+                'detail': 'El usuario no tiene una persona asociada'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validación: días válidos de mes (1 - 31)
+        for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
+            if campo in data:
+                try:
+                    valor = int(data[campo])
+                    if valor < 1 or valor > 31:
+                        return Response({
+                            'success': False,
+                            'detail': f"El campo '{campo}' debe tener un valor entre 1 y 31"
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                except ValueError:
+                    return Response({
+                        'success': False,
+                        'detail': f"El campo '{campo}' debe ser un número entero"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+        data['id_persona_actualiza'] = request.user.persona.id_persona
+
+        serializer = self.serializer_class(instancia, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Fecha de cierre actualizada correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+
 
 #Porcentajes de cobro
-
 class PorcentajesCobroGetCreateView(generics.CreateAPIView):
     serializer_class = PorcentajesCobroSerializer
     permission_classes = [IsAuthenticated]
@@ -234,13 +378,30 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
         if not hasattr(request.user, 'persona') or request.user.persona is None:
             return Response({'success': False, 'detail': 'El usuario no tiene una persona asociada'}, status=status.HTTP_400_BAD_REQUEST)
 
-        data['id_persona_actualiza'] = request.user.persona.id_persona
+        cod_tipo_cobro = data.get('cod_tipo_cobro', '').strip()
 
-        if PorcentajesCobro.objects.filter(cod_tipo_cobro=data['cod_tipo_cobro']).exists():
+        if not cod_tipo_cobro:
+            return Response({'success': False, 'detail': 'El campo "cod_tipo_cobro" es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        codigos_validos = [codigo for codigo, _ in cod_tipo_cobro_CHOICES]
+
+        if cod_tipo_cobro not in codigos_validos:
+            return Response({
+                'success': False,
+                'detail': f"El tipo de cobro '{cod_tipo_cobro}' no es válido. Solo se permiten: {', '.join(codigos_validos)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if PorcentajesCobro.objects.filter(cod_tipo_cobro=cod_tipo_cobro).exists():
             return Response({'success': False, 'detail': 'El tipo de cobro ya tiene un porcentaje asignado'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if float(data.get('valor', 0)) < 0:
-            return Response({'success': False, 'detail': 'El valor del porcentaje de cobro no puede ser negativo'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            valor = float(data.get('valor', 0))
+            if valor < 0:
+                return Response({'success': False, 'detail': 'El valor del porcentaje de cobro no puede ser negativo'}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, TypeError):
+            return Response({'success': False, 'detail': 'El valor del porcentaje de cobro debe ser numérico'}, status=status.HTTP_400_BAD_REQUEST)
+
+        data['id_persona_actualiza'] = request.user.persona.id_persona
 
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
@@ -251,52 +412,30 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
             'detail': 'Porcentaje de cobro creado correctamente',
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
+
     
 class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
     serializer_class = PorcentajesCobroSerializer
     permission_classes = [IsAuthenticated]
 
-    # Eliminar porcentaje de cobro
-    def delete(self, request, pk):
-        try:
-            porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
-        except PorcentajesCobro.DoesNotExist:
-            return Response({
-                'success': False,
-                'detail': 'El porcentaje de cobro no existe'
-            }, status=status.HTTP_404_NOT_FOUND)
+    # # Eliminar porcentaje de cobro
+    # def delete(self, request, pk):
+    #     try:
+    #         porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
+    #     except PorcentajesCobro.DoesNotExist:
+    #         return Response({
+    #             'success': False,
+    #             'detail': 'El porcentaje de cobro no existe'
+    #         }, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.serializer_class(porcentaje_cobro)
-        porcentaje_cobro.delete()
+    #     serializer = self.serializer_class(porcentaje_cobro)
+    #     porcentaje_cobro.delete()
 
-        return Response({
-            'success': True,
-            'detail': 'Porcentaje de cobro eliminado correctamente',
-            'data': serializer.data
-        }, status=status.HTTP_200_OK)
-
-    # Actualizar porcentaje de cobro (PUT)
-    def put(self, request, pk):
-        try:
-            porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
-        except PorcentajesCobro.DoesNotExist:
-            return Response({
-                'success': False,
-                'detail': 'El porcentaje de cobro no existe'
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        data = request.data.copy()
-        data['fecha_actualizacion'] = now()
-
-        serializer = self.serializer_class(porcentaje_cobro, data=data, partial=False)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-
-        return Response({
-            'success': True,
-            'detail': 'Porcentaje de cobro actualizado correctamente',
-            'data': serializer.data
-        }, status=status.HTTP_200_OK)
+    #     return Response({
+    #         'success': True,
+    #         'detail': 'Porcentaje de cobro eliminado correctamente',
+    #         'data': serializer.data
+    #     }, status=status.HTTP_200_OK)
 
     # Actualizar parcialmente un porcentaje de cobro (PATCH)
     def patch(self, request, pk):
@@ -309,6 +448,7 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         data = request.data.copy()
+        data.pop('cod_tipo_cobro', None)
         data['fecha_actualizacion'] = now()
 
         serializer = self.serializer_class(porcentaje_cobro, data=data, partial=True)
@@ -343,7 +483,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
         if len(set(codigos)) != len(codigos):
             raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos)  # Normalizado y validado
+        return '|'.join(codigos) 
 
     
     @transaction.atomic
@@ -526,8 +666,44 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Guardar los detalles de la factura
             for detalle_factura in detalles_factura:
                 detalle_factura.id_factura_unica = factura 
-                detalle_factura.save()
+                detalle_factura.save()  
 
+
+            #Enviar notificación al recaudador    
+            subject = "Factura Unica Registrada"
+            template = "compra-factura-unica.html"
+
+            # Obtener el recaudador asociado a la factura
+            recaudador = factura.id_persona_recaudador
+
+            # Formatear los números con separadores de miles
+            nro_kilos_formateado = f"{total_kilos:,}"
+            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador and recaudador.email:
+                # Se pasan los detalles relevantes al template y al recaudador
+                Util.notificacion(
+                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    subject,
+                    template,
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
+                    nro_factura=nro_factura_unica,  # Número de la factura
+                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
+                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
+                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
+                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                )
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+            )
+            telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
+        
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
@@ -746,6 +922,42 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             for detalle_factura in detalles_factura:
                 detalle_factura.id_factura_unica = factura 
                 detalle_factura.save()
+
+            #Enviar notificación al recaudador    
+            subject = "Factura Unica Registrada"
+            template = "compra-factura-unica.html"
+
+            # Obtener el recaudador asociado a la factura
+            recaudador = factura.id_persona_recaudador
+
+            # Formatear los números con separadores de miles
+            nro_kilos_formateado = f"{total_kilos:,}"
+            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador and recaudador.email:
+                # Se pasan los detalles relevantes al template y al recaudador
+                Util.notificacion(
+                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    subject,
+                    template,
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
+                    nro_factura=nro_factura_unica,  # Número de la factura
+                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
+                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
+                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
+                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                )
+            
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+            )
+            telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
 
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
@@ -1250,8 +1462,6 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 
         return '|'.join(codigos)
 
-
-
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
@@ -1274,11 +1484,41 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             if not factura:
                 raise ValidationError("Factura no encontrada.")
             
-            # Validación de fecha límite para edición
+            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
-            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
-            if timezone.now().date() > fecha_limite.date():
-                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
+
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite:
+                raise ValidationError(
+                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"(fecha límite: {fecha_limite})."
+                )
 
             # Copia del archivo anterior de soporte
             doc_soporte_anterior = factura.doc_soporte
@@ -1452,12 +1692,42 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             if not factura:
                 raise ValidationError("Factura no encontrada.")
 
-            # Validación de fecha límite
+           # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
-            fecha_limite = (fecha_creacion.replace(day=1) + relativedelta(months=1)).replace(day=10)
-            if timezone.now().date() > fecha_limite.date():
-                raise ValidationError("La factura solo puede editarse hasta el día 10 del mes siguiente a su creación.")
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
 
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite:
+                raise ValidationError(
+                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"(fecha límite: {fecha_limite})."
+                )
+            
             # Backup archivo anterior
             doc_soporte_anterior = factura.doc_soporte
 
@@ -2102,359 +2372,3 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         }, status=status.HTTP_201_CREATED)
     
 
-class CargueMasivoSicexValidate(APIView):
-    permission_classes = [IsAuthenticated]
-        
-    def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
-
-        if df.empty:
-            raise ValidationError("El archivo Excel está vacío.")
-        
-        if tipo_cargue == 'EXP':
-
-            campos_requeridos = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                                 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                                 'TOTAL VALOR FOB (US$)', 'VÍA']
-            
-            for campo in campos_requeridos:
-                if campo not in df.columns:
-                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
-                if df[campo].isnull().any():
-                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
-            
-        elif tipo_cargue == 'IMP':
-
-            campos_requeridos = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                                 'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                                 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                                 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
-            
-            for campo in campos_requeridos:
-                if campo not in df.columns:
-                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
-                if df[campo].isnull().any():
-                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
-                
-        cant_registros = 0
-        
-        # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
-        if 'FECHA' in df.columns:
-            df['FECHA'] = pd.to_datetime(df['FECHA'], errors='coerce')
-            if fecha_inicio and fecha_fin:
-                fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
-                fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
-                df = df[(df['FECHA'] >= fecha_inicio) & (df['FECHA'] <= fecha_fin)]
-                cant_registros = len(df)
-                
-        return df, cant_registros
-           
-        
-    def post(self, request):
-        usuario = request.user
-        tipo_cargue = request.data.get("tipo_cargue")
-        archivo = request.FILES.get("archivo")
-        fecha_inicio = request.data.get("fecha_inicio")
-        fecha_fin = request.data.get("fecha_fin")
-
-        if not archivo:
-            return Response({
-                "success": False,
-                "detail": "Debe adjuntar el archivo Excel."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-
-            df = pd.read_excel(archivo, header=0)
-            df, cant_registros = self.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
-        
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        data = {
-            "cantidad_registros": cant_registros,
-            "tipo_cargue": tipo_cargue,
-            "archivo": archivo.name,
-            "fecha_inicio": fecha_inicio,
-            "fecha_fin": fecha_fin
-        }
-
-        # Si llegó hasta aquí, es porque todo va bien
-        return Response({
-            "success": True,
-            "message": "Archivo validado correctamente",
-            "data": data
-        }, status=status.HTTP_200_OK)
-    
-
-class CargueMasivoSicexView(APIView):
-    permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
-        
-    def get_consecutivo_sicex(self):
-        try:
-            return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
-        except CargueSicex.DoesNotExist:
-            return 1
-        
-    def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
-        try:
-            validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            df = pd.read_excel(archivo, header=0)
-            validate_info = CargueMasivoSicexValidate()
-            df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            data = {
-                "cod_tipo_cargue": tipo_cargue,
-                "consecutivo_sicex": consecutivo_sicex,
-                "id_persona_cargo": usuario.persona.id_persona
-            }
-
-            if tipo_cargue == 'EXP':
-                # Procesar datos de exportación
-                for _, fila in df.iterrows():
-                    # Aquí se procesan los datos de exportación
-                    data["aduana"] = fila["ADUANA EMBARQUE"]
-                    data["auto_embarque"] = fila["AUTO EMBARQUE"]
-                    data["continente"] = fila["CONTINENTE"]
-                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
-                    data["empresa_importador"] = fila["EMPRESA IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
-                    data["nit"] = fila["NIT"]
-                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-                    data["pais"] = fila["PAÍS DESTINO"]
-                    data["posicion"] = fila["POSICIÓN"]
-                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL EN TONELADAS"]
-                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
-                    data["via"] = fila["VÍA"]
-                    data["ciudad_ingreso"] = ""
-                    data["departamento_destino"] = ""
-                    data["proveedor"] = "" 
-
-                    serializer = self.serializer_class(data=data)
-                    if serializer.is_valid():
-                        serializer.save()
-                    else:
-                        raise ValidationError(serializer.errors)
-
-            elif tipo_cargue == 'IMP':
-                # Procesar datos de importación
-                for _, fila in df.iterrows():
-                    # Aquí se procesan los datos de importación
-                    data["aduana"] = fila["ADUANA"]
-                    data["ciudad_ingreso"] = fila["CIUDAD INGRESO"]
-                    data["continente"] = fila["CONTINENTE ORIGEN"]
-                    data["departamento_destino"] = fila["DEPTO. DESTINO"]
-                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
-                    data["nit"] = fila["NIT"]
-                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-                    data["pais"] = fila["PAÍS ORIGEN"]
-                    data["posicion"] = fila["POSICIÓN"]
-                    data["proveedor"] = fila["PROVEEDOR"]
-                    data["total_peso_neto"] = fila["TOTAL PESO BRUTO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL TONELADAS"]
-                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
-                    data["via"] = fila["VÍA"]
-                    data["auto_embarque"] = "N/A"
-                    data["empresa_importador"] = ""
-
-                    serializer = self.serializer_class(data=data)
-                    if serializer.is_valid():
-                        serializer.save()
-                    else:
-                        raise ValidationError(serializer.errors)
-            
-            return cant_registros
-                    
-        except Exception as e:
-            raise ValidationError(f"Error al crear el registro: {str(e)}")
-
-    @transaction.atomic
-    def post(self, request):
-
-        usuario = request.user
-        tipo_cargue = request.data.get("tipo_cargue")
-        archivo = request.FILES.get("archivo")
-        fecha_inicio = request.data.get("fecha_inicio")
-        fecha_fin = request.data.get("fecha_fin")
-
-        if not tipo_cargue:
-            return Response({
-                "success": False,
-                "detail": "El tipo de cargue es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        if not archivo:
-            return Response({
-                "success": False,
-                "detail": "Debe adjuntar el archivo Excel."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            consecutivo_sicex = self.get_consecutivo_sicex()
-            cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)
-        except Exception as e:
-            # Manejo de errores
-            print(f"Error al procesar el archivo: {str(e)}")
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-        return Response({
-            "success": True,
-            "detail": f"Se procesaron exitosamente {cant_registros} registros.",
-        }, status=status.HTTP_201_CREATED)
-    
-
-class SicexListView(APIView):
-    permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
-
-    def get(self, request, consecutivo):        
-
-        cargues_sicex = CargueSicex.objects.all()
-        if consecutivo:
-            cargues_sicex = cargues_sicex.filter(consecutivo_sicex=consecutivo)
-        else:
-            raise ValidationError("El consecutivo sicex es obligatorio.")
-        
-        serializer = self.serializer_class(cargues_sicex, many=True)
-        if not cargues_sicex:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        return Response({
-            "success": True,
-            "detail": "Registros encontrados.",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
-
-
-class SicexResumenView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        try:
-            resumen = (
-                CargueSicex.objects
-                .values('consecutivo_sicex')
-                .annotate(
-                    fecha_cargue=Min('fecha_cargue'),
-                    tipo_cargue=Max('cod_tipo_cargue'),
-                    fecha_inicial=Min('fecha'),
-                    fecha_final=Max('fecha'),
-                    cantidad_registros=Count('id_cargue_sicex'),
-                )
-                .order_by('consecutivo_sicex')
-            )
-
-            return Response({
-                "success": True,
-                "data": list(resumen)
-            }, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-
-class UpdateCargueMasivoSicexView(APIView):
-    permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
-
-    def delete_sicex(self, consecutivo):
-        try:
-            cargue_sicex = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
-            cargue_sicex.delete()
-            return Response({
-                "success": True,
-                "detail": "Cargue eliminado exitosamente."
-            }, status=status.HTTP_204_NO_CONTENT)
-        except CargueSicex.DoesNotExist:
-            return Response({
-                "success": False,
-                "detail": "Cargue no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
-
-    def put(self, request, consecutivo):
-        
-        cargue_sicex_old = CargueSicex.objects.filter(consecutivo_sicex=consecutivo).first()
-        if not cargue_sicex_old:
-            return Response({
-                "success": False,
-                "detail": "Cargue no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        archivo = request.FILES.get("archivo")
-        fecha_inicio = request.data.get("fecha_inicio")
-        fecha_fin = request.data.get("fecha_fin")
-        tipo_cargue = cargue_sicex_old.cod_tipo_cargue
-        consecutivo_sicex = cargue_sicex_old.consecutivo_sicex
-
-        self.delete_sicex(consecutivo)
-
-        if not archivo:
-            return Response({
-                "success": False,
-                "detail": "Debe adjuntar el archivo Excel."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            create_cargue = CargueMasivoSicexView()
-            cant_registros = create_cargue.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, request.user, fecha_inicio, fecha_fin)
-            return Response({
-                "success": True,
-                "detail": f"Se procesaron exitosamente {cant_registros} registros.",
-            }, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-
-
-        

@@ -1,9 +1,37 @@
 import boto3
 from botocore.exceptions import ClientError
 from django.conf import settings
+from datetime import datetime
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework import status
+from django.forms import ValidationError
 
+
+# Definir tamaño máximo de archivos (10MB)
+max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
+
+# Definir extensiones permitidas
+ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
+ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
+ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 
 class Utils:
+
+    def validate_file(file, allowed_extensions):    
+
+        # Validar tamaño
+        if file.size > max_file_size:
+            tamaño_total = {max_file_size / (1024 * 1024)}
+            raise ValidationError(f"El archivo {file.name} es demasiado grande. Tamaño máximo permitido: {tamaño_total}MB.")
+
+        # Validar extensión
+        extension = file.name.split('.')[-1].lower()
+        if extension not in allowed_extensions:
+            raise ValidationError(f"Formato de archivo no permitido para {file.name}. Extensiones permitidas: {', '.join(allowed_extensions)}")
+        
+
+
     @staticmethod
     def generar_consecutivo(consecutivo: int) -> str:
         """
@@ -36,3 +64,31 @@ class Utils:
             else:
                 # Si ocurre otro error, lo lanzamos
                 raise e
+            
+    def validador_dato_tipo(tipo, dato):
+        """
+        Valida el tipo de dato de una variable.
+        :param tipo: Tipo de dato esperado (str, int, float).
+        :param dato: Dato a validar.
+        :return: True si el tipo de dato es correcto, False en caso contrario.
+        """
+
+        try:
+            if tipo == "fecha":
+                datetime.strptime(dato, "%Y-%m-%d")
+            elif tipo == "entero":
+                int(dato)
+            elif tipo == "decimal":
+                float(dato)
+            elif tipo == "booleano":
+                if str(dato).lower() not in ["true", "false", "1", "0"]:
+                    raise ValueError("Valor booleano inválido")
+            elif tipo == "texto":
+                if not isinstance(dato, str):
+                    raise ValueError("No es una cadena de texto")
+            else:
+                raise ValueError("Tipo de dato no soportado")
+        except ValueError:
+            raise ValueError(f"Formato de {tipo} inválido")
+
+

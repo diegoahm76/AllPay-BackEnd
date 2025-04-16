@@ -14,7 +14,7 @@ from seguridad.utils import (
     historico_representante_validacion
 )
 from django.template.loader import render_to_string
-
+from recaudos.utils import Utils
 #from seguridad.permissions.permissions_seguridad import PermisoActualizarAutorizacionNotificacionesCuentaPropia
 #from seguridad.permissions.permissions_transversal import PermisoActualizarAdministracionPersonas, PermisoActualizarCargos, PermisoActualizarDatosPersonalesModificacionRestringida, PermisoBorrarCargos, PermisoCrearAdministracionPersonas, PermisoCrearCargos
 from seguridad.serializers.user_serializers import RegisterExternoSerializer
@@ -2862,6 +2862,25 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
+        try:
+            Utils.validador_dato_tipo("texto", cod_tipo_documento)
+            Utils.validador_dato_tipo("entero", numero_documento)
+            Utils.validador_dato_tipo("fecha", fecha_inicio)
+            Utils.validador_dato_tipo("fecha", fecha_fin)
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            cod_tipo_documento = TipoDocumento.objects.get(cod_tipo_documento=cod_tipo_documento)
+        except TipoDocumento.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         identificaciones_temporales = IdentificacionTemporal.objects.all()
 
         persona = Personas.objects.filter(
@@ -2935,6 +2954,24 @@ class IdentificacionTemporalView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         data = request.data
 
+        try:
+            cod_tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=data['cod_tipo_documento']).first()
+        except TipoDocumento.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            # Validar los datos de entrada
+            Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Validar si la persona ya esta registrado
         
         if Personas.objects.filter(numero_documento=data.get('numero_documento')).exists():
@@ -2996,6 +3033,25 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
 
     def put(self, request, pk):
         data = request.data
+        
+        try:
+            cod_tipo_documento = TipoDocumento.objects.get(cod_tipo_documento=data.get('cod_tipo_documento'))
+        except TipoDocumento.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            # Validar los datos de entrada
+            Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
         identificacion_temporal = IdentificacionTemporal.objects.filter(id_identificacion_temporal=pk).first()
         if not identificacion_temporal:
             return Response({

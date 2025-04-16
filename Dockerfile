@@ -16,7 +16,7 @@ ENV DockerHOME=/home/app/fedecacaobackend
 
 # Crea el directorio de la aplicación y asigna permisos
 RUN mkdir -p $DockerHOME
-RUN chown -R app:app $DockerHOME
+#RUN chown -R app:app $DockerHOME
 
 # Define el directorio de trabajo
 WORKDIR $DockerHOME

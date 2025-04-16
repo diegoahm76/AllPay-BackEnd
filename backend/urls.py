@@ -31,6 +31,7 @@ urlpatterns = [
     #RECAUDO
     path('api/choices/', include('recaudos.urls.choices_urls')),
     path('api/recaudos/', include('recaudos.urls.recaudos_urls')),
+    path('api/cartera/', include('recaudos.urls.cartera_urls')),
 
     #DOCUMENTOS
     path('api/documentos/', include('recaudos.urls.documentos_urls')),

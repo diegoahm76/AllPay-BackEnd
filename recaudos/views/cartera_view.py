@@ -1,35 +1,21 @@
 from io import BytesIO
 from django.http import HttpResponse
-from rest_framework import generics, status
+from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
-from seguridad.utils import Util
-from django.db.models import Q
-from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
 from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
-from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
-from django.core.exceptions import ObjectDoesNotExist
-from django.core.files.storage import default_storage
 import pandas as pd
-import openpyxl
 from django.db.models import Max, Min, Count
-from django.utils import timezone
 from rest_framework.views import APIView
-from rest_framework.exceptions import PermissionDenied
-from django.utils.dateparse import parse_date
-from django.core.files.storage import default_storage
-from django.core.files import File
-from dateutil.relativedelta import relativedelta
 from django.forms import ValidationError
 from recaudos.utils import Utils
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
-
 
 class CargueMasivoSicexValidate(APIView):
     permission_classes = [IsAuthenticated]
@@ -82,7 +68,6 @@ class CargueMasivoSicexValidate(APIView):
             raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
         else:        
             return df, cant_registros
-           
         
     def post(self, request):
         usuario = request.user
@@ -109,9 +94,6 @@ class CargueMasivoSicexValidate(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-
-        
         
         try:
             Utils.validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
@@ -451,10 +433,42 @@ class SicexResumenView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio_cargue')
+        fecha_fin = request.query_params.get('fecha_fin_cargue')
+
+        cargue_sicex = CargueSicex.objects.all()
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                cargue_sicex = cargue_sicex.filter(fecha_cargue__range=[fecha_inicio, fecha_fin])
+
+                if not cargue_sicex.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+        
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
         try:
             resumen = (
-                CargueSicex.objects
-                .values('consecutivo_sicex')
+                cargue_sicex.values('consecutivo_sicex')
                 .annotate(
                     fecha_cargue=Min('fecha_cargue'),
                     tipo_cargue=Max('cod_tipo_cargue'),
@@ -471,8 +485,10 @@ class SicexResumenView(APIView):
             # Agregar la URL de descarga en vez del archivo en sí
             for item in resumen:
                 item['archivo'] = request.build_absolute_uri(
-                    f"/api/recaudos/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+                    f"/api/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
                 )
+            
+            #Filtrar por fechas 
 
             return Response({
                 "success": True,

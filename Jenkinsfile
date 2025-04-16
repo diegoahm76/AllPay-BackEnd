@@ -11,7 +11,7 @@ pipeline {
         stage('Checkout / Pull') {
             steps {
                 // Usamos las credenciales (usuario/contraseña o usuario/token) guardadas en Jenkins
-                withCredentials([usernamePassword(credentialsId: 'de911e7d-f39a-4ccf-81e1-ab45dd1786b8',
+                withCredentials([usernamePassword(credentialsId: '111834a5-189b-4c2e-96b7-0cf89156bef9',
                                                  usernameVariable: 'GIT_USER',
                                                  passwordVariable: 'GIT_TOKEN')]) {
                     sh """
@@ -19,11 +19,11 @@ pipeline {
                         if [ -d FedecacaoBack ]; then
                           echo 'Directorio encontrado, actualizando con git pull...'
                           cd FedecacaoBack
-                          git checkout beta
-                          git pull origin beta
+                          git checkout development
+                          git pull origin development
                         else
                           echo 'Clonando el repositorio...'
-                          git clone -b beta https://$GIT_USER:$GIT_TOKEN@github.com/ProyectosIsamc/FedecacaoBack.git FedecacaoBack
+                          git clone -b development https://$GIT_USER:$GIT_TOKEN@github.com/DesarrolloIsamc/FedecacaoBack.git FedecacaoBack
                         fi
                     """
                 }

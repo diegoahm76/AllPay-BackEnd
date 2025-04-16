@@ -119,6 +119,8 @@ class DocumentosGeneradosSerializer(serializers.ModelSerializer):
     
     def get_variables_por_llenar(self, obj):
         if Utils.archivo_existe_en_s3(obj.documento_generado.name):
+            if obj.documento_generado.name.endswith('.pdf'):
+                return None
             doc = DocxTemplate(obj.documento_generado)
             variables = doc.get_undeclared_template_variables()
             return variables

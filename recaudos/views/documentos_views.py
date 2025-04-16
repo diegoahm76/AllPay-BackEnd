@@ -365,7 +365,7 @@ class ConvertWordToPdfView(APIView):
 
     def documento_finalizado(self, documento_generado):
 
-        asignaciones = AsignacionDocs.objects.filter(id_documento_generado=documento_generado.id_documento_generado)
+        asignaciones = AsignacionDocs.objects.filter(id_documento_generado=documento_generado.id_documento_generado, firma=True)
 
         validar = []    
         for asignacion in asignaciones:

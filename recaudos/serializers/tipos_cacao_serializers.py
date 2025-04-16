@@ -13,7 +13,6 @@ class FechasCierreSerializer(serializers.ModelSerializer):
     cod_tipo_cobro_fecha_display = serializers.CharField(
         source='get_cod_tipo_cobro_fecha_display', read_only=True
     )
-
     class Meta:
         model = FechasCierre
         fields = '__all__'

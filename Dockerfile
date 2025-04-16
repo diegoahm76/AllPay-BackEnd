@@ -2,7 +2,7 @@
 FROM python:3.12.9-slim
 
 # Crea un usuario y un grupo para la aplicación
-RUN groupadd -g 1001 app && useradd -u 1001 -g app app
+#RUN groupadd -g 1001 app && useradd -u 1001 -g app app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -16,7 +16,7 @@ ENV DockerHOME=/home/app/fedecacaobackend
 
 # Crea el directorio de la aplicación y asigna permisos
 RUN mkdir -p $DockerHOME
-RUN chown -R app:app $DockerHOME
+#RUN chown -R app:app $DockerHOME
 
 # Define el directorio de trabajo
 WORKDIR $DockerHOME
@@ -38,11 +38,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Ajusta nuevamente la propiedad al usuario no-root
-RUN chown -R app:app $DockerHOME
-RUN chmod -R 755 $DockerHOME
+#RUN chown -R app:app $DockerHOME
 
 # Cambia al usuario "app"
-USER app
+#USER app
 
 # Expone el puerto 8000
 EXPOSE 8000

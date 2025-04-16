@@ -14,7 +14,7 @@ from rest_framework import status
 class TipoCompradorChoices(APIView):
     def get(self,request):
         choices = cod_tipo_comprador_CHOICES
-        return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': choices}, status=status.HTTP_200_OK)
+        return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': choices}, status=status.HTTP_200_OK) 
 
 
 class SubsistemasChoices(APIView):

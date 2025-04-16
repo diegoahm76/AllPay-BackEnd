@@ -214,6 +214,13 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
     def get(self, request):
         queryset = FechasCierre.objects.all()
 
+        usuario = request.user
+        if not usuario.is_superuser:
+            return Response({
+                'success': False,
+                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+            }, status=status.HTTP_403_FORBIDDEN)
+
         if queryset.exists():
             serializer = self.serializer_class(queryset, many=True)
             return Response({
@@ -229,61 +236,67 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
     # Crear fecha de cierre
-    # Crear fecha de cierre
-def post(self, request, *args, **kwargs):
-    data = request.data.copy()
+    def post(self, request, *args, **kwargs):
+        data = request.data.copy()
 
-    # Validar que el usuario tenga una persona asociada
-    if not hasattr(request.user, 'persona') or request.user.persona is None:
-        return Response({
-            'success': False,
-            'detail': 'El usuario no tiene una persona asociada'
-        }, status=status.HTTP_400_BAD_REQUEST)
-
-    data['id_persona_actualiza'] = request.user.persona.id_persona
-
-    cod_tipo = data.get('cod_tipo_cobro_fecha')
-
-    # Validar que cod_tipo_cobro_fecha esté en los choices válidos
-    valores_validos = [choice[0] for choice in cod_tipo_cobro_CHOICES]
-    if cod_tipo not in valores_validos:
-        return Response({
-            'success': False,
-            'detail': f"El tipo de cobro '{cod_tipo}' no es válido. Debe ser uno de: {', '.join(valores_validos)}"
-        }, status=status.HTTP_400_BAD_REQUEST)
-
-    # Validar que no se repita
-    if FechasCierre.objects.filter(cod_tipo_cobro_fecha=cod_tipo).exists():
-        return Response({
-            'success': False,
-            'detail': 'Ya existe una configuración para ese tipo de cobro'
-        }, status=status.HTTP_400_BAD_REQUEST)
-
-    # Validar que los campos de días sean positivos y estén en el rango 1-31
-    for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
-        try:
-            valor = int(data.get(campo, 0))
-            if valor < 1 or valor > 31:
-                return Response({
-                    'success': False,
-                    'detail': f"El campo '{campo}' debe estar entre 1 y 31"
-                }, status=status.HTTP_400_BAD_REQUEST)
-        except ValueError:
+        usuario = request.user
+        if not usuario.is_superuser:
             return Response({
                 'success': False,
-                'detail': f"El campo '{campo}' debe ser un número entero"
+                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        # Validar que el usuario tenga una persona asociada
+        if not hasattr(request.user, 'persona') or request.user.persona is None:
+            return Response({
+                'success': False,
+                'detail': 'El usuario no tiene una persona asociada'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-    # Guardar
-    serializer = self.serializer_class(data=data)
-    serializer.is_valid(raise_exception=True)
-    serializer.save()
+        data['id_persona_actualiza'] = request.user.persona.id_persona
 
-    return Response({
-        'success': True,
-        'detail': 'Fecha de cierre creada correctamente',
-        'data': serializer.data
-    }, status=status.HTTP_201_CREATED)
+        cod_tipo = data.get('cod_tipo_cobro_fecha')
+
+        # Validar que cod_tipo_cobro_fecha esté en los choices válidos
+        valores_validos = [choice[0] for choice in cod_tipo_cobro_CHOICES]
+        if cod_tipo not in valores_validos:
+            return Response({
+                'success': False,
+                'detail': f"El tipo de cobro '{cod_tipo}' no es válido. Debe ser uno de: {', '.join(valores_validos)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que no se repita
+        if FechasCierre.objects.filter(cod_tipo_cobro_fecha=cod_tipo).exists():
+            return Response({
+                'success': False,
+                'detail': 'Ya existe una configuración para ese tipo de cobro'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que los campos de días sean positivos y estén en el rango 1-31
+        for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
+            try:
+                valor = int(data.get(campo, 0))
+                if valor < 1 or valor > 31:
+                    return Response({
+                        'success': False,
+                        'detail': f"El campo '{campo}' debe estar entre 1 y 31"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': f"El campo '{campo}' debe ser un número entero"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Guardar
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Fecha de cierre creada correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_201_CREATED)
 
     
 class UpdateFechasCierreView(generics.GenericAPIView):
@@ -297,6 +310,14 @@ class UpdateFechasCierreView(generics.GenericAPIView):
             return None
 
     def patch(self, request, pk):
+
+        usuario = request.user
+        if not usuario.is_superuser:
+            return Response({
+                'success': False,
+                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        
         instancia = self.get_object()
         if not instancia:
             return Response({
@@ -356,6 +377,13 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
     # Obtener todos los porcentajes de cobro
     def get(self, request):
         queryset = PorcentajesCobro.objects.all()
+
+        usuario = request.user
+        if not usuario.is_superuser:
+            return Response({
+                'success': False,
+                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+            }, status=status.HTTP_403_FORBIDDEN)
 
         if queryset.exists():
             serializer = self.serializer_class(queryset, many=True)
@@ -439,6 +467,14 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 
     # Actualizar parcialmente un porcentaje de cobro (PATCH)
     def patch(self, request, pk):
+
+        usuario = request.user
+        if not usuario.is_superuser:
+            return Response({
+                'success': False,
+                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        
         try:
             porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
         except PorcentajesCobro.DoesNotExist:
@@ -685,20 +721,21 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             if recaudador and recaudador.email:
                 # Se pasan los detalles relevantes al template y al recaudador
                 Util.notificacion(
-                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    recaudador,
                     subject,
                     template,
-                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
-                    nro_factura=nro_factura_unica,  # Número de la factura
-                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
-                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
-                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
-                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                    nro_factura=nro_factura_unica,
+                    nro_kilos=nro_kilos_formateado,
+                    valor_kilo=valor_kilo_formateado,
+                    cuota_fomento=cuota_fomento_formateado,
+                    nombre_de_usuario=request.user.nombre_de_usuario
                 )
+
             # Enviar SMS de notificación
             sms = (
                 f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
             )
             telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
             if telefono_recaudador:
@@ -953,7 +990,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Enviar SMS de notificación
             sms = (
                 f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el número {nro_factura_unica} y un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}."
+                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
             )
             telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
             if telefono_recaudador:
@@ -1466,7 +1503,6 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     def patch(self, request, *args, **kwargs):
         try:
 
-            
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'I':
                 raise ValidationError('El usuario no tiene permisos para editar una factura interna.')
@@ -1487,7 +1523,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
             if isinstance(fecha_creacion, datetime):
-                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
+                fecha_creacion = fecha_creacion.date() 
 
             # Obtener el valor parametrizado
             dias_registro_compra = FechasCierre.objects.filter(
@@ -2027,6 +2063,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
+                total_kilos_reportados = 0
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
@@ -2054,6 +2091,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     total_valor_bruto += valor_bruto
                     total_cuota_fomento += cuota_fomento
                     total_valor_neto += valor_neto
+                    total_kilos_reportados += grupo["nro_kilos"].sum()
 
                     detalles.append(DetallesFacturaUnica(
                         nro_kilos=nro_kilos,
@@ -2085,7 +2123,24 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 for detalle in detalles:
                     detalle.id_factura_unica = factura
                     detalle.save()
+                
+                # Asunto del correo
+                subject = "Compra Masiva Registrada"
+                template = "compra-masiva-facturas.html"
 
+                # Obtener el recaudador asociado a la factura
+                recaudador = factura.id_persona_recaudador
+
+                # Se pasa el total_kilos_reportados y otros datos al template del correo
+                Util.notificacion(
+                    recaudador, 
+                    subject,
+                    template,
+                    fecha_registro=datetime.now().strftime('%d-%b-%Y'), 
+                    total_kilos_reportados=f"{total_kilos_reportados:,.2f}",  
+                    nombre_de_usuario=request.user.nombre_de_usuario  
+)
+                
                 facturas_creadas.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "nro_factura_nuevo": nuevo_nro_factura

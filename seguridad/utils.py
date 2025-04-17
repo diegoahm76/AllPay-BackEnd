@@ -329,7 +329,8 @@ class Util:
             'get_object',
             Params={
                 'Bucket': settings.AWS_STORAGE_BUCKET_NAME,
-                'Key': url
+                'Key': url,
+                'ResponseContentDisposition': 'inline'
             },
             ExpiresIn=3600
         )

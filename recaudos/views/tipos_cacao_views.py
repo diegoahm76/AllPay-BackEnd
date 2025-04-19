@@ -720,7 +720,6 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
             # Verificar que el recaudador tenga un correo electrónico registrado
             if recaudador and recaudador.email:
-                # Se pasan los detalles relevantes al template y al recaudador
                 Util.notificacion(
                     recaudador,
                     subject,
@@ -975,17 +974,16 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
 
             # Verificar que el recaudador tenga un correo electrónico registrado
             if recaudador and recaudador.email:
-                # Se pasan los detalles relevantes al template y al recaudador
                 Util.notificacion(
-                    recaudador,  # El objeto 'recaudador' (instancia de la clase 'Personas')
+                    recaudador,  
                     subject,
                     template,
-                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  # Fecha actual en formato adecuado
-                    nro_factura=nro_factura_unica,  # Número de la factura
-                    nro_kilos=nro_kilos_formateado,  # Número de kilos con separador de miles
-                    valor_kilo=valor_kilo_formateado,  # Valor por kilo con separador de miles
-                    cuota_fomento=cuota_fomento_formateado,  # Valor de la cuota de fomento con separador de miles
-                    nombre_de_usuario=request.user.nombre_de_usuario  # Nombre de usuario que generó la factura
+                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),  
+                    nro_factura=nro_factura_unica,  
+                    nro_kilos=nro_kilos_formateado,  
+                    valor_kilo=valor_kilo_formateado, 
+                    cuota_fomento=cuota_fomento_formateado,  
+                    nombre_de_usuario=request.user.nombre_de_usuario  
                 )
             
             # Enviar SMS de notificación
@@ -1276,6 +1274,7 @@ class GetAllFacturasView(generics.ListAPIView):
         if page is not None:
             serializer = self.get_serializer(page, many=True)
             return self.get_paginated_response(serializer.data)
+        
 
         serializer = self.get_serializer(facturas, many=True)
         return Response({
@@ -1932,7 +1931,6 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         return "|".join(codigos)
 
-
     @transaction.atomic
     def post(self, request):
         usuario = request.user
@@ -1992,7 +1990,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         errores = []
         facturas_creadas = []
         grupo_facturas = df.groupby("nro_factura_unica")
+        total_kilos_reportados = 0
 
+        # Campos clave para verificar inconsistencias
         campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nit_proveedor", "tipo_comprador", "nro_documento_soporte"]
         for nro_factura_plantilla, grupo in grupo_facturas:
             campos_invalidos = {}
@@ -2064,7 +2064,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
-                total_kilos_reportados = 0
+    
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
@@ -2092,8 +2092,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     total_valor_bruto += valor_bruto
                     total_cuota_fomento += cuota_fomento
                     total_valor_neto += valor_neto
-                    total_kilos_reportados += grupo["nro_kilos"].sum()
-
+                    
                     detalles.append(DetallesFacturaUnica(
                         nro_kilos=nro_kilos,
                         valor_kilo=valor_kilo,
@@ -2125,22 +2124,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     detalle.id_factura_unica = factura
                     detalle.save()
                 
-                # Asunto del correo
-                subject = "Compra Masiva Registrada"
-                template = "compra-masiva-facturas.html"
+                total_kilos_reportados += total_kilos
 
-                # Obtener el recaudador asociado a la factura
-                recaudador = factura.id_persona_recaudador
-
-                # Se pasa el total_kilos_reportados y otros datos al template del correo
-                Util.notificacion(
-                    recaudador, 
-                    subject,
-                    template,
-                    fecha_registro=datetime.now().strftime('%d-%b-%Y'), 
-                    total_kilos_reportados=f"{total_kilos_reportados:,.2f}",  
-                    nombre_de_usuario=request.user.nombre_de_usuario  
-)
                 
                 facturas_creadas.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -2151,13 +2136,62 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 transaction.set_rollback(True)
                 errores.append({"nro_factura_plantilla": int(nro_factura_plantilla),"error": str(e)})
 
-        if errores:
-            errores = [e for e in errores if "An error occurred in the current transaction" not in e["error"]]
-            return Response({
-                "success": False,
-                "detail": "Ocurrieron errores al procesar el archivo.",
-                "errores": errores
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
+        recaudadores_kilos = {}
+
+        # Obtener la fecha actual
+        fecha_actual = datetime.now()
+
+        # Formatear la fecha actual en el formato deseado (por ejemplo, "02-Apr-2025")
+        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
+
+        # Sumar los kilos de las facturas por recaudador
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            recaudador = factura.id_persona_recaudador
+
+            # Acumular los kilos de las facturas de cada recaudador
+            if recaudador not in recaudadores_kilos:
+                recaudadores_kilos[recaudador] = 0
+            recaudadores_kilos[recaudador] += factura.total_kilos
+
+        # Enviar notificaciones a cada recaudador
+        for recaudador, total_kilos in recaudadores_kilos.items():
+            # Formatear los números con separadores de miles
+            total_kilos_formateado = f"{total_kilos:,.2f}"
+
+            # Asunto del correo
+            subject = "Compra Masiva Registrada"
+            template = "compra-masiva-facturas.html"
+
+            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
+            if recaudador.tipo_persona == 'N':  
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:  # Si es persona jurídica
+                nombre_de_usuario = recaudador.razon_social
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador.email:
+                Util.notificacion(
+                    recaudador,
+                    subject,
+                    template,
+                    fecha_registro=fecha_actual_formateada,
+                    total_kilos_reportados=total_kilos_formateado,
+                    nombre_de_usuario=nombre_de_usuario
+                )
+
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
+            )
+
+            # Obtener el teléfono del recaudador, priorizando el celular
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
+
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -2175,6 +2209,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             "detail": "Facturas creadas exitosamente.",
             "facturas_creadas": facturas_serializadas
         }, status=status.HTTP_201_CREATED)
+
 
 
 class CargueMasivoFacturaUnicaExternoView(APIView):
@@ -2409,6 +2444,62 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "detail": "Ocurrieron errores al procesar el archivo.",
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
+        recaudadores_kilos = {}
+
+        # Obtener la fecha actual
+        fecha_actual = datetime.now()
+
+        # Formatear la fecha actual en el formato deseado (por ejemplo, "02-Apr-2025")
+        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
+
+        # Sumar los kilos de las facturas por recaudador
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            recaudador = factura.id_persona_recaudador
+
+            # Acumular los kilos de las facturas de cada recaudador
+            if recaudador not in recaudadores_kilos:
+                recaudadores_kilos[recaudador] = 0
+            recaudadores_kilos[recaudador] += factura.total_kilos
+
+        # Enviar notificaciones a cada recaudador
+        for recaudador, total_kilos in recaudadores_kilos.items():
+            # Formatear los números con separadores de miles
+            total_kilos_formateado = f"{total_kilos:,.2f}"
+
+            # Asunto del correo
+            subject = "Compra Masiva Registrada"
+            template = "compra-masiva-facturas.html"
+
+            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
+            if recaudador.tipo_persona == 'N':  
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:  # Si es persona jurídica
+                nombre_de_usuario = recaudador.razon_social
+
+            # Verificar que el recaudador tenga un correo electrónico registrado
+            if recaudador.email:
+                Util.notificacion(
+                    recaudador,
+                    subject,
+                    template,
+                    fecha_registro=fecha_actual_formateada,
+                    total_kilos_reportados=total_kilos_formateado,
+                    nombre_de_usuario=nombre_de_usuario
+                )
+
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
+            )
+
+            # Obtener el teléfono del recaudador, priorizando el celular
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []

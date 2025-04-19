@@ -546,8 +546,52 @@ class CarteraView(APIView):
     serializer_class = FacturaUnicaSerializer
     def get(self, request):
 
-        
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        numero_documento = request.query_params.get('numero_documento')
+
         facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
+        
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+            if numero_documento:
+                # Validar el número de documento
+                Utils.validador_dato_tipo("entero", numero_documento)
+
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros con el número de identificación especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
 
         serializer = self.serializer_class(facturas_unicas, many=True)
         return Response({

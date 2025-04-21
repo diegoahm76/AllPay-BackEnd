@@ -107,10 +107,10 @@ class Util:
         mensaje = sms
         
         # Asegurarse de que el número tiene el indicativo adecuado (por ejemplo, 57 para Colombia)
-        if not telefono.startswith("57"):  # Verificar si el número tiene el indicativo de Colombia
-            telefono = "57" + telefono  # Agregar el indicativo 57 para Colombia si no está presente
+        if not telefono.startswith("57"):  
+            telefono = "57" + telefono  
         
-        telefono = telefono.replace("+", "")  # Eliminar cualquier símbolo "+" si está presente
+        telefono = telefono.replace("+", "")  
         print("SMS: ", mensaje)
         print(telefono)
         print(len(sms))
@@ -121,7 +121,7 @@ class Util:
 
         headers = {
             'Content-Type': 'application/json',
-            'Authorization': 'Basic ' + AUTHENTICATION_360_NRS  # Asegúrate de que el token esté correctamente configurado
+            'Authorization': 'Basic ' + AUTHENTICATION_360_NRS 
         }
 
         # Realiza la solicitud para enviar el SMS

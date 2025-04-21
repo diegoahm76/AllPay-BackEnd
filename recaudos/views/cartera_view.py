@@ -3,12 +3,12 @@ from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica
+from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from django.utils.timezone import now
 from django.db import transaction
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 import pandas as pd
 from django.db.models import Max, Min, Count
 from rest_framework.views import APIView
@@ -543,11 +543,159 @@ class SicexResumenView(APIView):
         
 
 class CarteraView(APIView):
-    serializer_class = FacturaUnicaSerializer
+    serializer_class = FacturasCarteraSerializer
+
+    def get_facturas_pagadas(self):
+        try:
+            # Obtener las liquidaciones con estado "P" (Pagado)
+            liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values('id_liq_factura_unica')
+
+            # Obtener las facturas pagadas asociadas a esas liquidaciones
+            facturas_pagadas = FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values('id_factura_unica')
+
+            return facturas_pagadas
+        except LiquidacionesFacturaUnica.DoesNotExist:
+            return None
+        except FacturaUnica.DoesNotExist:
+            return None
+
     def get(self, request):
 
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        numero_documento = request.query_params.get('numero_documento')
+
+        facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+
+        facturas_pagadas = self.get_facturas_pagadas()
         
-        facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
+        if facturas_pagadas:
+            facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+            if numero_documento:
+                # Validar el número de documento
+                Utils.validador_dato_tipo("entero", numero_documento)
+
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros con el número de identificación especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+
+
+        serializer = self.serializer_class(facturas_unicas, many=True)
+        return Response({
+            'success': True,
+            'detail': 'Se encontraron los siguientes tipos de cacao',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+    
+
+class CarteraExternoView(APIView):
+    serializer_class = FacturasCarteraSerializer
+
+    def get_facturas_pagadas(self):
+        try:
+            # Obtener las liquidaciones con estado "P" (Pagado)
+            liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values('id_liq_factura_unica')
+
+            # Obtener las facturas pagadas asociadas a esas liquidaciones
+            facturas_pagadas = FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values('id_factura_unica')
+
+            return facturas_pagadas
+        except LiquidacionesFacturaUnica.DoesNotExist:
+            return None
+        except FacturaUnica.DoesNotExist:
+            return None
+
+    def get(self, request):
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        
+        persona_id = request.user.persona.id_persona
+        persona = Personas.objects.filter(id_persona=persona_id).first()
+        numero_documento = persona.numero_documento if persona else None
+
+        facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+
+        facturas_pagadas = self.get_facturas_pagadas()
+        
+        if facturas_pagadas:
+            facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+            if numero_documento:
+                # Validar el número de documento
+                Utils.validador_dato_tipo("entero", numero_documento)
+
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
+
+                if not facturas_unicas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros con el número de identificación especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+
 
         serializer = self.serializer_class(facturas_unicas, many=True)
         return Response({

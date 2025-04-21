@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from recaudos.models.documento_models import DocumentosGenerados
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
@@ -28,13 +29,13 @@ class PorcentajesCobro(models.Model):
 class LiquidacionesFacturaUnica(models.Model):
     id_liq_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdLiqFacturaUnica')
     cod_estado = models.CharField(max_length=1, choices=cod_estado_CHOICES, db_column='codEstado')
-    nro_doc_pago = models.CharField(max_length=255, unique=True, db_column='nroDocPago')
+    nro_doc_pago = models.CharField(max_length=255, unique=True, db_column='nroDocPago')#consecutivo (documentos generados)
     fecha_pago = models.DateTimeField(null=True, blank=True, db_column='fechaPago')
     valor_pagar = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorPagar')
     valor_intereses = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorIntereses')
     fecha_liquidacion = models.DateTimeField(auto_now_add=True, db_column='fechaLiquidacion')
     id_persona_liquida = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaLiquida')
-    doc_pago = models.CharField(max_length=255, db_column='docPago')
+    doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.CASCADE, related_name='doc_generado_pago', db_column='docPago') #id_documento_generado (documentos generados)
     codigo_barras = models.CharField(max_length=255, db_column='codigoBarras')
 
     def __str__(self):

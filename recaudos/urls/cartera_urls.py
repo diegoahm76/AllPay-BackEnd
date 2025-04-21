@@ -14,6 +14,6 @@ urlpatterns = [
 
     #Cartera
     path('cartera-consulta-interno/', views.CarteraView.as_view(), name='cartera-consulta-interno'),
-    
+    path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
 
 ]

@@ -12,7 +12,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreSerializer, PersonaProveedorSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
@@ -498,6 +498,27 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
             'data': serializer.data
         }, status=status.HTTP_200_OK)
 
+
+class PorcentajesCobroGetViewAll(generics.CreateAPIView):
+    serializer_class = PorcentajesCobroAllSerializer
+
+    # Obtener todos los porcentajes de cobro
+    def get(self, request):
+        queryset = PorcentajesCobro.objects.all()
+
+        if queryset.exists():
+            serializer = self.serializer_class(queryset, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Se encontraron los siguientes porcentajes de cobro',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron porcentajes de cobro',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
 
 #Registro de compras de cacao Interno
 class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
@@ -1206,6 +1227,28 @@ class GetAllFacturasView(generics.ListAPIView):
         recaudador_tipo_documento = request.query_params.get('recaudador_tipo_documento')
         recaudador_numero_documento = request.query_params.get('recaudador_numero_documento')
         recaudador_razon_social = request.query_params.get('recaudador_razon_social')
+        direccion_contacto_recaudador = request.query_params.get('direccion_contacto_recaudador')
+        telefono_contacto_recaudador = request.query_params.get('telefono_contacto_recaudador')
+        email_contacto_recaudador = request.query_params.get('email_contacto_recaudador')
+
+        if direccion_contacto_recaudador:
+            facturas = facturas.filter(
+                Q(id_persona_recaudador__direccion_residencia__icontains=direccion_contacto_recaudador) |
+                Q(id_persona_recaudador__direccion_laboral__icontains=direccion_contacto_recaudador) |
+                Q(id_persona_recaudador__direccion_notificaciones__icontains=direccion_contacto_recaudador)
+            )
+
+        if telefono_contacto_recaudador:
+            facturas = facturas.filter(
+                Q(id_persona_recaudador__telefono_celular__icontains=telefono_contacto_recaudador) |
+                Q(id_persona_recaudador__telefono_empresa__icontains=telefono_contacto_recaudador)
+            )
+
+        if email_contacto_recaudador:
+            facturas = facturas.filter(
+                Q(id_persona_recaudador__email__icontains=email_contacto_recaudador) |
+                Q(id_persona_recaudador__email_empresarial__icontains=email_contacto_recaudador)
+            )
 
         if recaudador_nombre:
             facturas = facturas.filter(

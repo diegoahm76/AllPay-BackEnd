@@ -12,7 +12,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
@@ -369,6 +369,27 @@ class UpdateFechasCierreView(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
 
 
+class FechasCierreGetView(generics.CreateAPIView):
+    serializer_class = FechasCierreAllSerializer
+
+    #Obtener fechas de cierre
+    def get(self, request):
+        queryset = FechasCierre.objects.all()
+
+        if queryset.exists():
+            serializer = self.serializer_class(queryset, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Se encontraron fechas de cierre',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron fechas de cierre',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+        
 
 #Porcentajes de cobro
 class PorcentajesCobroGetCreateView(generics.CreateAPIView):

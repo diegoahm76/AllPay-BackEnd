@@ -20,8 +20,24 @@ class FechasCierreSerializer(serializers.ModelSerializer):
         model = FechasCierre
         fields = '__all__'
 
-#Tipos de cacao
 
+class FechasCierreAllSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_fecha_display = serializers.CharField(
+        source='get_cod_tipo_cobro_fecha_display', read_only=True
+    )
+
+    class Meta:
+        model = FechasCierre
+        fields = [
+            'id_fecha_cierre',
+            'cod_tipo_cobro_fecha',
+            'cod_tipo_cobro_fecha_display',  # Asegúrate de incluir este campo
+            'dias_registro_compra',
+            'dias_pago',
+            'dias_pago_interes'
+        ]
+
+#Tipos de cacao
 class TiposCacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TiposCacao

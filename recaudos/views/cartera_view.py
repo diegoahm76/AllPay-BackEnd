@@ -544,53 +544,76 @@ class SicexResumenView(APIView):
 
 class CarteraArchivoDetailView(APIView):
     
-    def get(self, request):
-        # Obtener los parámetros de fecha de inicio y fin del request
-        fecha_inicio = request.query_params.get('fecha_inicio')
-        fecha_fin = request.query_params.get('fecha_fin')
-        tipo_cargue = request.query_params.get('tipo_cargue')
-        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
-        cargue_sicex = CargueSicex.objects.all()
-
-        try:
-            if fecha_inicio and fecha_fin:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
-                if fecha_inicio > fecha_fin:
-                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-                cargue_sicex = cargue_sicex.filter(fecha_cargue__range=[fecha_inicio, fecha_fin])
-
-                if not cargue_sicex.exists():
-                    return Response({
-                        "success": False,
-                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
-            
-            if tipo_cargue:
-                Utils.validador_dato_tipo("texto", tipo_cargue)
-                if tipo_cargue not in ['EXP', 'IMP']:
-                    raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
-                cargue_sicex = cargue_sicex.filter(cod_tipo_cargue=tipo_cargue)
+    def get(self, request, consecutivo):
+        cargue_sices = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
+        if not cargue_sices.exists():
+            raise ValidationError("No se encontraron registros para el consecutivo proporcionado.")
         
-        except ValueError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
+        data = []
+        header = []
+         
+        # Crear un DataFrame de pandas a partir de los datos
+        if cargue_sices[0].cod_tipo_cargue == 'EXP':
+            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
+                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
+                      'TOTAL VALOR FOB (US$)', 'VÍA']
+            for cargue in cargue_sices:
+                data.append([
+                    cargue.aduana,
+                    cargue.auto_embarque,
+                    cargue.continente,
+                    cargue.descripcion_arancel,
+                    cargue.empresa_declarante,
+                    cargue.empresa_importador,
+                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.nit,
+                    cargue.nro_declaracion,
+                    cargue.pais,
+                    cargue.posicion,
+                    cargue.total_peso_neto,
+                    cargue.total_toneladas,
+                    cargue.total_valor_cif,
+                    cargue.total_valor_fob,
+                    cargue.via
+                ])
+            
+        elif cargue_sices[0].cod_tipo_cargue == 'IMP':
+            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
+                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
+                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
+                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            for cargue in cargue_sices:
+                data.append([
+                    cargue.aduana,
+                    cargue.ciudad_ingreso,
+                    cargue.continente,
+                    cargue.departamento_destino,
+                    cargue.descripcion_arancel,
+                    cargue.empresa_declarante,
+                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.nit,
+                    cargue.nro_declaracion,
+                    cargue.pais,
+                    cargue.posicion,
+                    cargue.proveedor,
+                    cargue.total_peso_neto,
+                    cargue.total_toneladas,
+                    cargue.total_valor_cif,
+                    cargue.total_valor_fob,
+                    cargue.via
+                ])
 
-        serializer = CargueSicexSerializer(cargue_sicex, many=True)
-
-        return Response({
-            "success": True,
-            "detail": "Resumen de cargues SICEX",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        df = pd.DataFrame(data, columns=header)
+        output = BytesIO()
+        df.to_excel(output, index=False, engine='openpyxl')
+        output.seek(0) 
+        filename = f"resumen_sicex_{consecutivo}.xlsx"
+        response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename={filename}'
+        return response
 
         
 
@@ -647,7 +670,11 @@ class CarteraInternoView(APIView):
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
                 
-                facturas_unicas = facturas_unicas.filter(fecha_compra__gte=fecha_inicio, fecha_compra__lte=fecha_fin)
+                # Filtrar facturas por rango de fechas
+                facturas_unicas = facturas_unicas.filter(
+                    fecha_compra__gte=fecha_inicio,
+                    fecha_compra__lte=fecha_fin
+                )
 
                 if not facturas_unicas.exists():
                     return Response({
@@ -682,11 +709,11 @@ class CarteraInternoView(APIView):
         serializer = self.serializer_class(facturas_unicas, many=True)
         return Response({
             'success': True,
-            'detail': 'Se encontraron los siguientes tipos de cacao',
+            'detail': 'Se encontraron las siguientes facturas',
             'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
-    
+
 
 class CarteraExternoView(APIView):
     serializer_class = FacturasCarteraSerializer
@@ -784,12 +811,12 @@ class CarteraExternoView(APIView):
 
         for item in data:
             item['archivo'] = request.build_absolute_uri(
-                f"/api/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+                f"/api/cartera/sicex-cargue/resumen/{item['id_factura_unica']}/archivo/"
             )
         
         return Response({
             'success': True,
-            'detail': 'Se encontraron los siguientes tipos de cacao',
+            'detail': 'Se encontraron las siguientes facturas',
             'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)

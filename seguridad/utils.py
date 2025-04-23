@@ -10,6 +10,7 @@ from django.core.mail import EmailMessage
 # from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
 from backend.settings import AUTHENTICATION_360_NRS, EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
+from seguridad.models.alertas_models import BandejaAlertaPersona
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
 from seguridad.models.transversal_models import (
     HistoricoDireccion,
@@ -339,6 +340,17 @@ class Util:
             ExpiresIn=3600
         )
         return presigned_url
+    
+    @staticmethod
+    def crear_bandeja_alertas(persona):
+        try:
+            # Crear la bandeja de alertas
+            bandeja_alertas = BandejaAlertaPersona.objects.create(
+                id_persona=persona
+            )
+            return bandeja_alertas
+        except Exception as e:
+            raise ValidationError(f"Error al crear la bandeja de alertas: {str(e)}")
 
 def convertir_valores_a_string(data):
     if isinstance(data, dict):

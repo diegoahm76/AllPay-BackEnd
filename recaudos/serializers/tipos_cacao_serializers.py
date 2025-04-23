@@ -2,7 +2,7 @@ import datetime
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -31,7 +31,7 @@ class FechasCierreAllSerializer(serializers.ModelSerializer):
         fields = [
             'id_fecha_cierre',
             'cod_tipo_cobro_fecha',
-            'cod_tipo_cobro_fecha_display',  # Asegúrate de incluir este campo
+            'cod_tipo_cobro_fecha_display', 
             'dias_registro_compra',
             'dias_pago',
             'dias_pago_interes'
@@ -477,4 +477,10 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
                 return solicitudes.estado
         else:
             return None
+        
+
+class LiquidacionFacturaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LiquidacionesFacturaUnica
+        fields = '__all__'
         

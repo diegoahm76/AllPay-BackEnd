@@ -40,6 +40,10 @@ urlpatterns = [
     #Registro masivo de compras
     path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),
     path('factura-unica-cargue-masivo-externo/create/', views.CargueMasivoFacturaUnicaExternoView.as_view(), name='bulk-create-factura-unica-externo'),
+
+    #Liquidacion de compras
+    path('liquidacion-compras-externo/', views.CreateLiquidacionExternoView.as_view(), name='liquidacion-compras-externo'),
+    path('liquidacion-compras-interno/', views.CreateLiquidacionInternoView.as_view(), name='liquidacion-compras-interno'),
     
 
 

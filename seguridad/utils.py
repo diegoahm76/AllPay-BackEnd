@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta,date
 import secrets
 import boto3
+import mimetypes
 from django.conf import settings
 import requests
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
@@ -324,13 +325,16 @@ class Util:
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
             region_name=settings.AWS_S3_REGION_NAME
         )
+
+        mime_type, _ = mimetypes.guess_type(url)
         
         presigned_url = s3_client.generate_presigned_url(
             'get_object',
             Params={
                 'Bucket': settings.AWS_STORAGE_BUCKET_NAME,
                 'Key': url,
-                'ResponseContentDisposition': 'inline'
+                'ResponseContentDisposition': 'inline',
+                'ResponseContentType': mime_type or 'application/octet-stream'
             },
             ExpiresIn=3600
         )

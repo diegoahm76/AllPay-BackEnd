@@ -12,11 +12,14 @@ urlpatterns = [
     #Fechas de cierre
     path('fechas-cierre/', views.FechasCierreGetCreateView.as_view(), name='fechas-cierre-register-get'),
     path('fechas-cierre/<int:pk>/', views.UpdateFechasCierreView.as_view(), name='update-delete-fechas-cierre'),
+    path('fechas-cierre-all/', views.FechasCierreGetView.as_view(), name='fechas-cierre-all-get'),
 
 
     #porcentaje de cobro
     path('porcentaje-cobro/', views.PorcentajesCobroGetCreateView.as_view(), name='porcentaje-cobro-register-get'),
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
+    path('porcentaje-cobro-all/', views.PorcentajesCobroGetViewAll.as_view(), name='porcentaje-cobro-all-get'),
+
     
     #Registro de compras de cacao
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),

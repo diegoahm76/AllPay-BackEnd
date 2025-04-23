@@ -2695,10 +2695,12 @@ class CreateLiquidacionExternoView(APIView):
                 "direccion_recaudador": direccion,
                 "representante_legal": representante_legal,
                 "total_kilos": factura.total_kilos,
+                "promedio_valor_kilo": round(sum(detalle.valor_kilo for detalle in detalles) / len(detalles), 2) if detalles else 0,
                 "detalles": [{
                     "nro_kilos": detalle.nro_kilos,
                     "valor_kilo": detalle.valor_kilo
                 } for detalle in detalles],
+                
             })
 
         # Calcular el valor total a pagar
@@ -2755,6 +2757,11 @@ class CreateLiquidacionExternoView(APIView):
             )
 
             facturas.update(id_liq_factura_unica=liquidacion)
+            # Actualizar los valores globales en cada factura con el número de documento de pago
+            for liquidacion_creada in liquidaciones_creadas:
+                liquidacion_creada.update({
+                    "nro_doc_pago": doc_pago.consecutivo,
+                })
 
             return Response({
                 'success': True,
@@ -2879,6 +2886,7 @@ class CreateLiquidacionInternoView(APIView):
                 "direccion_recaudador": direccion,
                 "representante_legal": representante_legal,
                 "total_kilos": factura.total_kilos,
+                "promedio_valor_kilo": round(sum(detalle.valor_kilo for detalle in detalles) / len(detalles), 2) if detalles else 0,
                 "detalles": [{
                     "nro_kilos": detalle.nro_kilos,
                     "valor_kilo": detalle.valor_kilo
@@ -2939,7 +2947,11 @@ class CreateLiquidacionInternoView(APIView):
             )
 
             facturas.update(id_liq_factura_unica=liquidacion)
-
+            # Actualizar los valores globales en cada factura con el número de documento de pago
+            for liquidacion_creada in liquidaciones_creadas:
+                liquidacion_creada.update({
+                    "nro_doc_pago": doc_pago.consecutivo,
+                })
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",

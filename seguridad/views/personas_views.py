@@ -2275,6 +2275,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
             UsuariosRol.objects.create(id_rol=rol, id_usuario=usuario_por_asignar)
 
+            #Util.crear_bandeja_alertas(persona)
+
             # Registro de auditoría
             dirip = Util.get_client_ip(request)
 

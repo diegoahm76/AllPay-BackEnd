@@ -13,7 +13,8 @@ urlpatterns = [
     path('sicex-cargue/update/<int:consecutivo>/', views.UpdateCargueMasivoSicexView.as_view(), name='sicex-update'),
 
     #Cartera
-    path('cartera-consulta-interno/', views.CarteraView.as_view(), name='cartera-consulta-interno'),
+    path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
+    path('cartera-consulta-archivo/', views.CarteraArchivoDetailView.as_view(), name='cartera-consulta-archivo'),
 
 ]

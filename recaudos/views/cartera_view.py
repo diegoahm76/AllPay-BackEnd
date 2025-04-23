@@ -10,7 +10,7 @@ from seguridad.models.transversal_models import Departamento, Municipio, Persona
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
-from django.db.models import Max, Min, Count
+from django.db.models import Max, Min, Count, Sum
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -542,8 +542,98 @@ class SicexResumenView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
 
-class CarteraView(APIView):
+class CarteraArchivoDetailView(APIView):
+    
+    def get(self, request, consecutivo):
+        cargue_sices = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
+        if not cargue_sices.exists():
+            raise ValidationError("No se encontraron registros para el consecutivo proporcionado.")
+        
+        data = []
+        header = []
+         
+        # Crear un DataFrame de pandas a partir de los datos
+        if cargue_sices[0].cod_tipo_cargue == 'EXP':
+            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
+                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
+                      'TOTAL VALOR FOB (US$)', 'VÍA']
+            for cargue in cargue_sices:
+                data.append([
+                    cargue.aduana,
+                    cargue.auto_embarque,
+                    cargue.continente,
+                    cargue.descripcion_arancel,
+                    cargue.empresa_declarante,
+                    cargue.empresa_importador,
+                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.nit,
+                    cargue.nro_declaracion,
+                    cargue.pais,
+                    cargue.posicion,
+                    cargue.total_peso_neto,
+                    cargue.total_toneladas,
+                    cargue.total_valor_cif,
+                    cargue.total_valor_fob,
+                    cargue.via
+                ])
+            
+        elif cargue_sices[0].cod_tipo_cargue == 'IMP':
+            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
+                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
+                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
+                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
+                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            for cargue in cargue_sices:
+                data.append([
+                    cargue.aduana,
+                    cargue.ciudad_ingreso,
+                    cargue.continente,
+                    cargue.departamento_destino,
+                    cargue.descripcion_arancel,
+                    cargue.empresa_declarante,
+                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.nit,
+                    cargue.nro_declaracion,
+                    cargue.pais,
+                    cargue.posicion,
+                    cargue.proveedor,
+                    cargue.total_peso_neto,
+                    cargue.total_toneladas,
+                    cargue.total_valor_cif,
+                    cargue.total_valor_fob,
+                    cargue.via
+                ])
+
+        df = pd.DataFrame(data, columns=header)
+        output = BytesIO()
+        df.to_excel(output, index=False, engine='openpyxl')
+        output.seek(0) 
+        filename = f"resumen_sicex_{consecutivo}.xlsx"
+        response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename={filename}'
+        return response
+
+        
+
+class CarteraInternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+    def get_totales(self, facturas_data):
+        # Obtener los totales de las facturas
+        total_cartera = {
+            'total_kilos': 0,
+            'total_cuota_fomento': 0,
+            'total_interes': 0
+        }
+        for factura in facturas_data:
+            # Sumar los valores de cada factura al total
+            total_cartera['total_kilos'] += float(factura['total_kilos'])
+            total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
+            total_cartera['total_interes'] += float(factura['valor_intereses'])
+        
+        print(total_cartera["total_kilos"])
+        return total_cartera
 
     def get_facturas_pagadas(self):
         try:
@@ -580,7 +670,11 @@ class CarteraView(APIView):
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
                 
-                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+                # Filtrar facturas por rango de fechas
+                facturas_unicas = facturas_unicas.filter(
+                    fecha_compra__gte=fecha_inicio,
+                    fecha_compra__lte=fecha_fin
+                )
 
                 if not facturas_unicas.exists():
                     return Response({
@@ -612,18 +706,33 @@ class CarteraView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
         
-
-
         serializer = self.serializer_class(facturas_unicas, many=True)
         return Response({
             'success': True,
-            'detail': 'Se encontraron los siguientes tipos de cacao',
+            'detail': 'Se encontraron las siguientes facturas',
+            'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
-    
+
 
 class CarteraExternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+
+    def get_totales(self, facturas_data):
+        # Obtener los totales de las facturas
+        total_cartera = {
+            'total_kilos': 0,
+            'total_cuota_fomento': 0,
+            'total_interes': 0
+        }
+        for factura in facturas_data:
+            # Sumar los valores de cada factura al total
+            total_cartera['total_kilos'] += float(factura['total_kilos'])
+            total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
+            total_cartera['total_interes'] += float(factura['valor_intereses'])
+        
+        print(total_cartera["total_kilos"])
+        return total_cartera
 
     def get_facturas_pagadas(self):
         try:
@@ -647,60 +756,68 @@ class CarteraExternoView(APIView):
         
         persona_id = request.user.persona.id_persona
         persona = Personas.objects.filter(id_persona=persona_id).first()
-        numero_documento = persona.numero_documento if persona else None
 
-        facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+        facturas_unicas = FacturaUnica.objects.filter(id_persona_recaudador=persona.id_persona).filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+
+        if not facturas_unicas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros para el usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
 
         facturas_pagadas = self.get_facturas_pagadas()
         
         if facturas_pagadas:
             facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
+            
 
         try:
-            if fecha_inicio and fecha_fin:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
+            if fecha_inicio or fecha_fin:
+                # Validar que las fechas sean correctas
+                for fecha in [fecha_inicio, fecha_fin]:
+                    Utils.validador_dato_tipo("fecha", fecha)
+
+                # Validar rango correcto
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+
+                # Filtrar facturas por rango de fechas
+                facturas_unicas = facturas_unicas.filter(
+                    fecha_compra__gte=fecha_inicio,
+                    fecha_compra__lte=fecha_fin
+                )
 
                 if not facturas_unicas.exists():
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
                     }, status=status.HTTP_404_NOT_FOUND)
-                
-            if numero_documento:
-                # Validar el número de documento
-                Utils.validador_dato_tipo("entero", numero_documento)
 
-                persona = Personas.objects.filter(numero_documento=numero_documento).first()
-                facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
-
-                if not facturas_unicas.exists():
-                    return Response({
-                        "success": False,
-                        "detail": "No se encontraron registros con el número de identificación especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
-
-        except ValueError as e:
+        except (ValueError, ValidationError) as e:
             return Response({
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
 
 
         serializer = self.serializer_class(facturas_unicas, many=True)
+        if not serializer.data:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        data = serializer.data
+
+        for item in data:
+            item['archivo'] = request.build_absolute_uri(
+                f"/api/cartera/sicex-cargue/resumen/{item['id_factura_unica']}/archivo/"
+            )
+        
         return Response({
             'success': True,
-            'detail': 'Se encontraron los siguientes tipos de cacao',
+            'detail': 'Se encontraron las siguientes facturas',
+            'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
     

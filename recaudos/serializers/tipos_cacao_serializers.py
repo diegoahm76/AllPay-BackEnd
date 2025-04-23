@@ -20,8 +20,24 @@ class FechasCierreSerializer(serializers.ModelSerializer):
         model = FechasCierre
         fields = '__all__'
 
-#Tipos de cacao
 
+class FechasCierreAllSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_fecha_display = serializers.CharField(
+        source='get_cod_tipo_cobro_fecha_display', read_only=True
+    )
+
+    class Meta:
+        model = FechasCierre
+        fields = [
+            'id_fecha_cierre',
+            'cod_tipo_cobro_fecha',
+            'cod_tipo_cobro_fecha_display',  # Asegúrate de incluir este campo
+            'dias_registro_compra',
+            'dias_pago',
+            'dias_pago_interes'
+        ]
+
+#Tipos de cacao
 class TiposCacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TiposCacao
@@ -46,6 +62,9 @@ class PersonaSerializer(serializers.ModelSerializer):
         
 class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_persona_recaudador = serializers.SerializerMethodField()
+    direccion_contacto_recaudador = serializers.SerializerMethodField()
+    telefono_contacto_recaudador = serializers.SerializerMethodField()
+    email_contacto_recaudador = serializers.SerializerMethodField()
     nombre_persona_proveedor = serializers.SerializerMethodField()
     nro_documento_proveedor = serializers.SerializerMethodField() 
     tipo_documento_proveedor = serializers.SerializerMethodField()
@@ -58,6 +77,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     cod_tipo_comprador = serializers.SerializerMethodField()
     doc_soporte_url = serializers.SerializerMethodField()
     nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
+    
 
     class Meta:
         model = FacturaUnica
@@ -70,13 +90,36 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
             return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
-
+    
+    def get_telefono_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.telefono_celular or recaudador.telefono_empresa
+        return None
+    
+    def get_email_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.email or recaudador.email_empresarial
+        return None
+    
+    def get_direccion_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return (
+                recaudador.direccion_residencia or
+                recaudador.direccion_laboral or
+                recaudador.direccion_notificaciones
+            )
+        return None
+    
     def get_nombre_persona_proveedor(self, obj):
         proveedor = obj.id_persona_proveedor
         if proveedor.tipo_persona == 'N':
             return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido}"
         else:
             return proveedor.razon_social or proveedor.nombre_comercial
+        
 
     def get_nro_documento_proveedor(self, obj):
         return obj.id_persona_proveedor.numero_documento if obj.id_persona_proveedor else None
@@ -339,6 +382,11 @@ class PorcentajesCobroSerializer(serializers.ModelSerializer):
         model = PorcentajesCobro
         fields = '__all__'
 
+class PorcentajesCobroAllSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PorcentajesCobro
+        fields = fields = ['id_porcentaje_cobro', 'cod_tipo_cobro', 'valor']
+        read_only_fields = ['id_porcentaje_cobro']
 
 class CargueSicexSerializer(serializers.ModelSerializer):
     class Meta:

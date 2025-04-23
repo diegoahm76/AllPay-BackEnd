@@ -2949,9 +2949,9 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Validar los datos de entrada
             Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
             Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+            Utils.validador_dato_tipo("entero", data.get('tel_celular'))
         except ValueError as e:
             return Response({
                 "success": False,

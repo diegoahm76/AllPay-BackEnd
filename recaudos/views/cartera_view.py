@@ -10,7 +10,7 @@ from seguridad.models.transversal_models import Departamento, Municipio, Persona
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
-from django.db.models import Max, Min, Count
+from django.db.models import Max, Min, Count, Sum
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -542,8 +542,75 @@ class SicexResumenView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
 
-class CarteraView(APIView):
+class CarteraArchivoDetailView(APIView):
+    
+    def get(self, request):
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        tipo_cargue = request.query_params.get('tipo_cargue')
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargue_sicex = CargueSicex.objects.all()
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                cargue_sicex = cargue_sicex.filter(fecha_cargue__range=[fecha_inicio, fecha_fin])
+
+                if not cargue_sicex.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+            
+            if tipo_cargue:
+                Utils.validador_dato_tipo("texto", tipo_cargue)
+                if tipo_cargue not in ['EXP', 'IMP']:
+                    raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
+                cargue_sicex = cargue_sicex.filter(cod_tipo_cargue=tipo_cargue)
+        
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = CargueSicexSerializer(cargue_sicex, many=True)
+
+        return Response({
+            "success": True,
+            "detail": "Resumen de cargues SICEX",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+        
+
+class CarteraInternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+    def get_totales(self, facturas_data):
+        # Obtener los totales de las facturas
+        total_cartera = {
+            'total_kilos': 0,
+            'total_cuota_fomento': 0,
+            'total_interes': 0
+        }
+        for factura in facturas_data:
+            # Sumar los valores de cada factura al total
+            total_cartera['total_kilos'] += float(factura['total_kilos'])
+            total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
+            total_cartera['total_interes'] += float(factura['valor_intereses'])
+        
+        print(total_cartera["total_kilos"])
+        return total_cartera
 
     def get_facturas_pagadas(self):
         try:
@@ -580,7 +647,7 @@ class CarteraView(APIView):
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
                 
-                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+                facturas_unicas = facturas_unicas.filter(fecha_compra__gte=fecha_inicio, fecha_compra__lte=fecha_fin)
 
                 if not facturas_unicas.exists():
                     return Response({
@@ -612,18 +679,33 @@ class CarteraView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
         
-
-
         serializer = self.serializer_class(facturas_unicas, many=True)
         return Response({
             'success': True,
             'detail': 'Se encontraron los siguientes tipos de cacao',
+            'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
     
 
 class CarteraExternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+
+    def get_totales(self, facturas_data):
+        # Obtener los totales de las facturas
+        total_cartera = {
+            'total_kilos': 0,
+            'total_cuota_fomento': 0,
+            'total_interes': 0
+        }
+        for factura in facturas_data:
+            # Sumar los valores de cada factura al total
+            total_cartera['total_kilos'] += float(factura['total_kilos'])
+            total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
+            total_cartera['total_interes'] += float(factura['valor_intereses'])
+        
+        print(total_cartera["total_kilos"])
+        return total_cartera
 
     def get_facturas_pagadas(self):
         try:
@@ -647,60 +729,68 @@ class CarteraExternoView(APIView):
         
         persona_id = request.user.persona.id_persona
         persona = Personas.objects.filter(id_persona=persona_id).first()
-        numero_documento = persona.numero_documento if persona else None
 
-        facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+        facturas_unicas = FacturaUnica.objects.filter(id_persona_recaudador=persona.id_persona).filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+
+        if not facturas_unicas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros para el usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
 
         facturas_pagadas = self.get_facturas_pagadas()
         
         if facturas_pagadas:
             facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
+            
 
         try:
-            if fecha_inicio and fecha_fin:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
+            if fecha_inicio or fecha_fin:
+                # Validar que las fechas sean correctas
+                for fecha in [fecha_inicio, fecha_fin]:
+                    Utils.validador_dato_tipo("fecha", fecha)
+
+                # Validar rango correcto
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-                facturas_unicas = facturas_unicas.filter(fecha__range=[fecha_inicio, fecha_fin])
+
+                # Filtrar facturas por rango de fechas
+                facturas_unicas = facturas_unicas.filter(
+                    fecha_compra__gte=fecha_inicio,
+                    fecha_compra__lte=fecha_fin
+                )
 
                 if not facturas_unicas.exists():
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
                     }, status=status.HTTP_404_NOT_FOUND)
-                
-            if numero_documento:
-                # Validar el número de documento
-                Utils.validador_dato_tipo("entero", numero_documento)
 
-                persona = Personas.objects.filter(numero_documento=numero_documento).first()
-                facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
-
-                if not facturas_unicas.exists():
-                    return Response({
-                        "success": False,
-                        "detail": "No se encontraron registros con el número de identificación especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
-
-        except ValueError as e:
+        except (ValueError, ValidationError) as e:
             return Response({
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
 
 
         serializer = self.serializer_class(facturas_unicas, many=True)
+        if not serializer.data:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        data = serializer.data
+
+        for item in data:
+            item['archivo'] = request.build_absolute_uri(
+                f"/api/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+            )
+        
         return Response({
             'success': True,
             'detail': 'Se encontraron los siguientes tipos de cacao',
+            'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
     

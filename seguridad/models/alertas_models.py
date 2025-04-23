@@ -65,7 +65,7 @@ class PersonasAAlertar(models.Model):
         db_table = 'T042PersonasAAlertar_ClaseAlerta'
         verbose_name = 'Persona a Alertar'
         verbose_name_plural = 'Personas a Alertar'
-        unique_together = ['cod_clase_alerta', 'id_persona','id_unidad_org_lider','perfil_sistema']
+        unique_together = ['cod_clase_alerta', 'id_persona','perfil_sistema']
 
 
 class AlertasProgramadas(models.Model):

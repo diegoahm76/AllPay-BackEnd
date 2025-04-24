@@ -1224,6 +1224,19 @@ class GetAllFacturasView(generics.ListAPIView):
 
         facturas = self.queryset
 
+        # Filtro booleano para facturas liquidadas o no liquidadas
+        liquidadas = request.query_params.get('liquidadas')
+        if liquidadas is not None:
+            if liquidadas.lower() ==  'true':
+                facturas = facturas.filter(id_liq_factura_unica__isnull=False) 
+            elif liquidadas.lower() == 'false':
+                facturas = facturas.filter(id_liq_factura_unica__isnull=True) 
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
         # Filtros del proveedor
         nombre_proveedor = request.query_params.get('nombre_proveedor')
         numero_documento_proveedor = request.query_params.get('numero_documento_proveedor')
@@ -1468,6 +1481,19 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
             raise PermissionDenied("Solo los usuarios externos pueden acceder a este recurso.")
 
         facturas = self.queryset.filter(id_persona_recaudador=persona_logueada)
+
+        # Filtro booleano para facturas liquidadas o no liquidadas
+        liquidadas = request.query_params.get('liquidadas')
+        if liquidadas is not None:
+            if liquidadas.lower() ==  'true':
+                facturas = facturas.filter(id_liq_factura_unica__isnull=False) 
+            elif liquidadas.lower() == 'false':
+                facturas = facturas.filter(id_liq_factura_unica__isnull=True) 
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Filtros del proveedor
         nombre_proveedor = request.query_params.get('nombre_proveedor')

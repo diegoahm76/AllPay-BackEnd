@@ -2037,6 +2037,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if not result_representante:
             return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        Util.crear_bandeja_alertas(serializador)
 
 
         # AUDITORIA AL REGISTRAR USUARIO

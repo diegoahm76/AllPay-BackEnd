@@ -3,6 +3,8 @@ from datetime import datetime
 from docx.shared import Mm
 import hashlib
 from io import BytesIO
+import barcode
+from barcode.writer import ImageWriter
 import subprocess
 import tempfile
 import uuid
@@ -289,7 +291,12 @@ class PlantillasDocGet(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     
     def get(self,request):
+        nombre = request.query_params.get('nombre')
         plantillas =  PlantillasDoc.objects.filter(activa=True)
+
+        if nombre:
+            plantillas = plantillas.filter(nombre__icontains=nombre)
+            
         if not plantillas:
             raise NotFound("No existen registros.")
         serializador = self.serializer_class(plantillas,many=True)
@@ -425,6 +432,23 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
+    def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
+        if tipo_codigo not in barcode.PROVIDED_BARCODES:
+            raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
+        
+        buffer = BytesIO()
+        
+        codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
+        codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
+        
+        codigo_barras.write(buffer)
+        
+        buffer.seek(0)
+        img_data = buffer.getvalue()
+        img_base64 = base64.b64encode(img_data).decode('utf-8')
+        
+        return img_base64
+    
     
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
@@ -439,10 +463,18 @@ class GeneradorDocumentosView(APIView):
     def generar_documento(self, plantilla, payload):
         try:
             plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=plantilla)
-            if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):               
+            if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):  
+                new_payload = payload.copy()             
                 doc = DocxTemplate(plantilla.doc_plantilla)
                 doc.pre_processing()
-                doc.render(payload)
+
+                if 'codigo_barras' in new_payload:
+                    codigo = self.generar_codigo_barras(new_payload['codigo_barras'])
+                    img_decoded = base64.b64decode(codigo)
+                    image = BytesIO(img_decoded)
+                    new_payload['codigo_barras'] = InlineImage(doc, image, width=Mm(100))
+
+                doc.render(new_payload)
 
                 file_uuid = uuid.uuid4()
 

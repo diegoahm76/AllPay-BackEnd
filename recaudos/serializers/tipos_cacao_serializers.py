@@ -378,6 +378,9 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
 
 
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_display = serializers.CharField(
+        source='get_cod_tipo_cobro_display', read_only=True
+    )
     class Meta:
         model = PorcentajesCobro
         fields = '__all__'

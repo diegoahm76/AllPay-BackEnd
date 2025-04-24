@@ -544,76 +544,35 @@ class SicexResumenView(APIView):
 
 class CarteraArchivoDetailView(APIView):
     
-    def get(self, request, consecutivo):
-        cargue_sices = CargueSicex.objects.filter(consecutivo_sicex=consecutivo)
-        if not cargue_sices.exists():
-            raise ValidationError("No se encontraron registros para el consecutivo proporcionado.")
-        
-        data = []
-        header = []
-         
-        # Crear un DataFrame de pandas a partir de los datos
-        if cargue_sices[0].cod_tipo_cargue == 'EXP':
-            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                      'TOTAL VALOR FOB (US$)', 'VÍA']
-            for cargue in cargue_sices:
-                data.append([
-                    cargue.aduana,
-                    cargue.auto_embarque,
-                    cargue.continente,
-                    cargue.descripcion_arancel,
-                    cargue.empresa_declarante,
-                    cargue.empresa_importador,
-                    cargue.fecha.strftime('%Y-%m-%d'),
-                    cargue.nit,
-                    cargue.nro_declaracion,
-                    cargue.pais,
-                    cargue.posicion,
-                    cargue.total_peso_neto,
-                    cargue.total_toneladas,
-                    cargue.total_valor_cif,
-                    cargue.total_valor_fob,
-                    cargue.via
-                ])
-            
-        elif cargue_sices[0].cod_tipo_cargue == 'IMP':
-            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
-            for cargue in cargue_sices:
-                data.append([
-                    cargue.aduana,
-                    cargue.ciudad_ingreso,
-                    cargue.continente,
-                    cargue.departamento_destino,
-                    cargue.descripcion_arancel,
-                    cargue.empresa_declarante,
-                    cargue.fecha.strftime('%Y-%m-%d'),
-                    cargue.nit,
-                    cargue.nro_declaracion,
-                    cargue.pais,
-                    cargue.posicion,
-                    cargue.proveedor,
-                    cargue.total_peso_neto,
-                    cargue.total_toneladas,
-                    cargue.total_valor_cif,
-                    cargue.total_valor_fob,
-                    cargue.via
-                ])
+    def get(self, request, id_factura_unica):
+        url = " "
+        # Obtener la factura única por su ID
+        try:
+            factura = FacturaUnica.objects.get(id_factura_unica=id_factura_unica)
 
-        df = pd.DataFrame(data, columns=header)
-        output = BytesIO()
-        df.to_excel(output, index=False, engine='openpyxl')
-        output.seek(0) 
-        filename = f"resumen_sicex_{consecutivo}.xlsx"
-        response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-        response['Content-Disposition'] = f'attachment; filename={filename}'
-        return response
+        except FacturaUnica.DoesNotExist:
+            url = " "
+
+        
+        # Verificar si la factura tiene un archivo asociado
+
+        "fechadepago",
+        "NOMBRERECAUDADOR",
+        "fcompra",
+        "tasa",
+        "agnos",
+        "VALORTOTALINTERESES",
+        "valorcuota",
+        "numeromesesmora",
+        "ndias",
+        "nfactura",
+        "fechadevencimiento",
+        "numerodiasmora",
+        "mesenletras",
+        "Ndocumento",
+        "valorinteres"
+        
+        return url
 
         
 
@@ -707,6 +666,11 @@ class CarteraInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         serializer = self.serializer_class(facturas_unicas, many=True)
+        data = serializer.data
+
+        for item in data:
+            item['archivo'] = f"https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf"
+            
         return Response({
             'success': True,
             'detail': 'Se encontraron las siguientes facturas',
@@ -810,9 +774,7 @@ class CarteraExternoView(APIView):
         data = serializer.data
 
         for item in data:
-            item['archivo'] = request.build_absolute_uri(
-                f"/api/cartera/sicex-cargue/resumen/{item['id_factura_unica']}/archivo/"
-            )
+            item['archivo'] = f"https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf"
         
         return Response({
             'success': True,

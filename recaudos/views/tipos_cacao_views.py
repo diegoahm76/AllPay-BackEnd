@@ -1212,7 +1212,7 @@ class RecaudadoresListView(generics.ListAPIView):
 
 class GetAllFacturasView(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all()
+    queryset = FacturaUnica.objects.all().order_by('nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -1253,7 +1253,7 @@ class GetAllFacturasView(generics.ListAPIView):
             )
 
         if numero_documento_proveedor:
-            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento_proveedor)
+            facturas = facturas.filter(id_persona_proveedor__numero_documento=numero_documento_proveedor)
 
         if tipo_documento_proveedor:
             facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento_proveedor)
@@ -1303,7 +1303,7 @@ class GetAllFacturasView(generics.ListAPIView):
             facturas = facturas.filter(id_persona_recaudador__tipo_documento=recaudador_tipo_documento)
 
         if recaudador_numero_documento:
-            facturas = facturas.filter(id_persona_recaudador__numero_documento__icontains=recaudador_numero_documento)
+            facturas = facturas.filter(id_persona_recaudador__numero_documento=recaudador_numero_documento)
 
         if recaudador_razon_social:
             facturas = facturas.filter(id_persona_recaudador__razon_social__icontains=recaudador_razon_social)
@@ -1469,7 +1469,7 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
     
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all()
+    queryset = FacturaUnica.objects.all().order_by('nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -1612,6 +1612,13 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
             if not factura:
                 raise ValidationError("Factura no encontrada.")
+            
+            # Validar si la factura está liquidada
+            if factura.id_liq_factura_unica is not None:
+                return Response({
+                    'success': False,
+                    'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
+                }, status=status.HTTP_400_BAD_REQUEST)
             
             # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
@@ -1820,11 +1827,18 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
             if not factura:
                 raise ValidationError("Factura no encontrada.")
+            
+            # Validar si la factura está liquidada
+            if factura.id_liq_factura_unica is not None:
+                return Response({
+                    'success': False,
+                    'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
             fecha_creacion = factura.fecha_creacion
             if isinstance(fecha_creacion, datetime):
-                fecha_creacion = fecha_creacion.date()  # Convertir a tipo date si es datetime
+                fecha_creacion = fecha_creacion.date()
 
             # Obtener el valor parametrizado
             dias_registro_compra = FechasCierre.objects.filter(

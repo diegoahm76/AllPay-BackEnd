@@ -460,19 +460,31 @@ class GeneradorDocumentosView(APIView):
         else:
             raise ValidationError("No existe la configuración de consecutivo.")
 
-    def generar_documento(self, plantilla, payload):
+    def generar_documento(self, data_in):
+        payload = data_in['variables']
         try:
-            plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=plantilla)
+            plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=data_in['id_plantilla_doc'])
             if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):  
-                new_payload = payload.copy()             
                 doc = DocxTemplate(plantilla.doc_plantilla)
                 doc.pre_processing()
+
+                if data_in.get('consecutivo', None):    
+                    if plantilla.id_config_consecutivo:
+                        consecutivo, fecha_consecutivo = self.get_consecutivo(plantilla.id_config_consecutivo)
+                        payload['consecutivo'] = consecutivo
+                        data_in['fecha_consecutivo'] = fecha_consecutivo
+                        data_in['consecutivo'] = consecutivo
+                    else:
+                        raise ValidationError("No existe la configuración de consecutivo.")
+                    
+                new_payload = payload.copy()  
 
                 if 'codigo_barras' in new_payload:
                     codigo = self.generar_codigo_barras(new_payload['codigo_barras'])
                     img_decoded = base64.b64decode(codigo)
                     image = BytesIO(img_decoded)
                     new_payload['codigo_barras'] = InlineImage(doc, image, width=Mm(100))
+
 
                 doc.render(new_payload)
 
@@ -494,7 +506,7 @@ class GeneradorDocumentosView(APIView):
         data_in = request.data.copy()
         data_in['id_persona_genera'] = usuario
 
-        documento = self.generar_documento(data_in['id_plantilla_doc'], data_in['variables'])
+        documento = self.generar_documento(data_in)
         data_in['documento_generado'] = documento
         
         try:

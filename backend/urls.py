@@ -36,6 +36,9 @@ urlpatterns = [
     #DOCUMENTOS
     path('api/documentos/', include('recaudos.urls.documentos_urls')),
 
+    #ALERTAS
+    path('api/alertas/', include('seguridad.urls.alertas_urls')),
+
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

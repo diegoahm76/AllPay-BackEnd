@@ -2,7 +2,7 @@ import datetime
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -486,4 +486,19 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
     class Meta:
         model = LiquidacionesFacturaUnica
         fields = '__all__'
+
+
+class DatosRecaudadorSerializer (serializers.ModelSerializer):
+    nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
+    class Meta:
+        model = Personas
+        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio']
+
+
+class PazySalvoSerializer (serializers.ModelSerializer):
+
+    class Meta:
+        model = PazYSalvo
+        fields = '__all__'
+
         

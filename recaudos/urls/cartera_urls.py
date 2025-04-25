@@ -15,6 +15,12 @@ urlpatterns = [
     #Cartera
     path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
-    path('cartera-consulta-archivo/', views.CarteraArchivoDetailView.as_view(), name='cartera-consulta-archivo'),
+
+    #Paz y Salvo
+    path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
+    path('paz-salvo-lista/', views.PazySalvoView.as_view(), name='paz-salvo-lista'),
+    path('paz-salvo-crear/', views.PazySalvoView.as_view(), name='paz-salvo-crear'),
+
+
 
 ]

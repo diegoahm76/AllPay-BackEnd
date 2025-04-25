@@ -4,8 +4,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
-from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica
-from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer
+from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
+from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer, DatosRecaudadorSerializer, PazySalvoSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from django.utils.timezone import now
 from django.db import transaction
@@ -14,8 +14,54 @@ from django.db.models import Max, Min, Count, Sum
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
+from seguridad.utils import Util
+from rest_framework.test import APIRequestFactory
+from requests import Request
+from rest_framework.test import APIRequestFactory
+from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
+
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
+
+factory = APIRequestFactory()
+
+def obtener_url_documento(request, id_plantilla, variables):
+# Simular el "request" como objeto que lleva los datos directamente
+    class FakeRequest:
+        def __init__(self, user, variables, id_documento=None):
+            self.user = user
+            self.data = {
+                "id_plantilla_doc": id_plantilla,
+                "variables": variables,
+                "documento_generado": id_documento
+            }
+
+    fake_request = FakeRequest(request.user, variables, None)
+
+    generador_documento = GeneradorDocumentosView()
+    convertidor_documento = ConvertWordToPdfView()
+    data_documento = generador_documento.borrador(fake_request)
+
+    if data_documento:
+        id_documento_generado = data_documento.data.get("id_documento_generado")
+        documento_generado_word = data_documento.data.get("documento_generado")
+        # post_request = FakeRequest(request.user, variables, id_documento_generado)     
+        # respuesta = convertidor_documento.post(post_request)
+        # if respuesta.status_code == status.HTTP_200_OK:
+        #     # Obtener la URL del archivo PDF generado
+        #     url_documento_pdf = respuesta.data.get("url_documento_pdf")
+        #     if url_documento_pdf:
+        #         return url_documento_pdf
+        #     else:
+        #         raise ValidationError("No se pudo obtener la URL del documento PDF generado.")
+
+        print("Documento generado:", documento_generado_word)
+        print("ID Documento generado:", id_documento_generado)
+        # print("Respuesta de conversión:", respuesta)
+        return documento_generado_word
+
+    return "No se generó el documento"
+
 
 class CargueMasivoSicexValidate(APIView):
     permission_classes = [IsAuthenticated]
@@ -540,44 +586,12 @@ class SicexResumenView(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
 
-class CarteraArchivoDetailView(APIView):
-    
-    def get(self, request, id_factura_unica):
-        url = " "
-        # Obtener la factura única por su ID
-        try:
-            factura = FacturaUnica.objects.get(id_factura_unica=id_factura_unica)
-
-        except FacturaUnica.DoesNotExist:
-            url = " "
-
-        
-        # Verificar si la factura tiene un archivo asociado
-
-        "fechadepago",
-        "NOMBRERECAUDADOR",
-        "fcompra",
-        "tasa",
-        "agnos",
-        "VALORTOTALINTERESES",
-        "valorcuota",
-        "numeromesesmora",
-        "ndias",
-        "nfactura",
-        "fechadevencimiento",
-        "numerodiasmora",
-        "mesenletras",
-        "Ndocumento",
-        "valorinteres"
-        
-        return url
-
-        
 
 class CarteraInternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+    permission_classes = [IsAuthenticated]
+
     def get_totales(self, facturas_data):
         # Obtener los totales de las facturas
         total_cartera = {
@@ -669,7 +683,7 @@ class CarteraInternoView(APIView):
         data = serializer.data
 
         for item in data:
-            item['archivo'] = f"https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf"
+            item['archivo'] = Util.obtener_archivos("https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf")
             
         return Response({
             'success': True,
@@ -681,6 +695,7 @@ class CarteraInternoView(APIView):
 
 class CarteraExternoView(APIView):
     serializer_class = FacturasCarteraSerializer
+    permission_classes = [IsAuthenticated]
 
     def get_totales(self, facturas_data):
         # Obtener los totales de las facturas
@@ -774,7 +789,30 @@ class CarteraExternoView(APIView):
         data = serializer.data
 
         for item in data:
-            item['archivo'] = f"https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf"
+            print("Factura id",item['id_factura_unica'])
+
+            variables = {
+                "fechadepago": "2023-10-01",
+                "NOMBRERECAUDADOR": "Juan Perez",
+                "fcompra": "2023-10-01",
+                "tasa": "0.05",
+                "agnos": "2023",
+                "VALORTOTALINTERESES": "1000",
+                "valorcuota": "5000",
+                "numeromesesmora": "2",
+                "ndias": "30",
+                "nfactura": "123456",
+                "fechadevencimiento": "2023-11-01",
+                "numerodiasmora": "30",
+                "mesenletras": "Octubre",
+                "Ndocumento": "123456789",
+                "valorinteres": "100"
+            }
+
+            item['archivo'] = Util.obtener_archivos("https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf")
+            
+
+            item['archivo'] = Util.obtener_archivos(obtener_url_documento(request, 32, variables))
         
         return Response({
             'success': True,
@@ -782,4 +820,75 @@ class CarteraExternoView(APIView):
             'totales': self.get_totales(serializer.data),
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+
+
+class DatosRecaudadorView(APIView):
+    serializer_class = DatosRecaudadorSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(persona)
+
+        return Response({
+            "success": True,
+            "detail": "Datos del recaudador",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+
+class PazySalvoView(APIView):
+    serializer_class = PazySalvoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha')
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                paz_y_salvo = paz_y_salvo.filter(
+                    fecha_generacion__gte=fecha_inicio,
+                    fecha_generacion__lte=fecha_fin
+                ).order_by('-fecha')
+
+                if not paz_y_salvo.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+        except (ValueError, ValidationError) as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        return Response({
+            "success": True,
+            "detail": "Paz y salvo generado correctamente.",
+            "data": {
+                "nombre_recaudador": persona.nombre,
+                "documento_recaudador": persona.numero_documento,
+                # Agrega más campos según sea necesario
+            }
+        }, status=status.HTTP_200_OK)
+
     

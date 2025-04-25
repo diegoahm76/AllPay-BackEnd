@@ -136,7 +136,6 @@ class BandejaAlertaPersona(models.Model):
     id_bandeja_alerta = models.AutoField(primary_key=True, db_column='IdBandejaAlertas_Persona')
     id_persona = models.OneToOneField(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
     pendientes_leer = models.BooleanField(default=False, db_column='pendientesLeer')
-    pendientes_archivar = models.BooleanField(default=False, db_column='pendientesArchivar')
     
     def __str__(self):
         return str(self.id_bandeja_alerta)
@@ -153,8 +152,6 @@ class AlertasBandejaAlertaPersona(models.Model):
     id_alerta_generada = models.ForeignKey(AlertasGeneradas, on_delete=models.CASCADE, db_column='Id_AlertaGenerada')
     leido = models.BooleanField(default=False, db_column='leido')
     fecha_leido = models.DateTimeField(null=True, blank=True, db_column='fechaLeido')
-    archivado = models.BooleanField(default=False, db_column='archivado')
-    fecha_archivado = models.DateTimeField(null=True, blank=True, db_column='fechaArchivado')
     repeticiones_suspendidas = models.BooleanField(default=False, db_column='repeticionesSuspendidas')
     fecha_suspencion_repeticion = models.DateTimeField(null=True, blank=True, db_column='fechaSuspencionRepeticiones')
     fecha_envio_email = models.DateTimeField(null=True, blank=True, db_column='fechaEnvioEmail')

@@ -70,6 +70,8 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.SerializerMethodField()
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_departamento_cacao.nombre')
+    cod_estado_liquidacion = serializers.SerializerMethodField() 
+    cod_estado_liquidacion_display = serializers.SerializerMethodField() 
     id_porcentaje_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro_nombre = serializers.SerializerMethodField()
@@ -77,12 +79,21 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     cod_tipo_comprador = serializers.SerializerMethodField()
     doc_soporte_url = serializers.SerializerMethodField()
     nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
-    
 
     class Meta:
         model = FacturaUnica
         fields = '__all__'
         read_only_fields = ['id_factura_unica', 'fecha_creacion']
+
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.cod_estado
+        return "No liquidado"
+
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.get_cod_estado_display()
+        return "No liquidado"
 
     def get_nombre_persona_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador

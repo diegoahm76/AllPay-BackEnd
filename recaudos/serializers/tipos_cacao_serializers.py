@@ -451,7 +451,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
-            dias_mora = None
+            dias_mora = 0
         return dias_mora
     
     def get_nro_acuerdo_pago(self, obj):

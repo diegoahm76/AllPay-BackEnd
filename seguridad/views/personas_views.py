@@ -2119,8 +2119,6 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
 
 
-
-
 class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
     serializer_class = PersonaNaturalPostSerializer
     serializer_class_usuario = RegisterExternoSerializer
@@ -2954,6 +2952,7 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
             Utils.validador_dato_tipo("entero", data.get('numero_documento'))
             Utils.validador_dato_tipo("entero", data.get('tel_celular'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
         except ValueError as e:
             return Response({
                 "success": False,
@@ -3034,6 +3033,7 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
             # Validar los datos de entrada
             Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
             Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
         except ValueError as e:
             return Response({
                 "success": False,

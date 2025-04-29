@@ -1,10 +1,13 @@
+import datetime
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, PorcentajesCobro, TiposCacao, CargueSicex
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
+from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
+from django.utils.timezone import now
 
 from seguridad.utils import Util
 
@@ -17,8 +20,24 @@ class FechasCierreSerializer(serializers.ModelSerializer):
         model = FechasCierre
         fields = '__all__'
 
-#Tipos de cacao
 
+class FechasCierreAllSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_fecha_display = serializers.CharField(
+        source='get_cod_tipo_cobro_fecha_display', read_only=True
+    )
+
+    class Meta:
+        model = FechasCierre
+        fields = [
+            'id_fecha_cierre',
+            'cod_tipo_cobro_fecha',
+            'cod_tipo_cobro_fecha_display', 
+            'dias_registro_compra',
+            'dias_pago',
+            'dias_pago_interes'
+        ]
+
+#Tipos de cacao
 class TiposCacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TiposCacao
@@ -43,23 +62,38 @@ class PersonaSerializer(serializers.ModelSerializer):
         
 class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_persona_recaudador = serializers.SerializerMethodField()
+    direccion_contacto_recaudador = serializers.SerializerMethodField()
+    telefono_contacto_recaudador = serializers.SerializerMethodField()
+    email_contacto_recaudador = serializers.SerializerMethodField()
     nombre_persona_proveedor = serializers.SerializerMethodField()
     nro_documento_proveedor = serializers.SerializerMethodField() 
     tipo_documento_proveedor = serializers.SerializerMethodField()
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_departamento_cacao.nombre')
+    cod_estado_liquidacion = serializers.SerializerMethodField() 
+    cod_estado_liquidacion_display = serializers.SerializerMethodField() 
     id_porcentaje_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro_nombre = serializers.SerializerMethodField()
     valor_porcentaje_cobro = serializers.SerializerMethodField()
-    cod_tipo_comprador = serializers.SerializerMethodField()
+    # cod_tipo_comprador = serializers.SerializerMethodField()
     doc_soporte_url = serializers.SerializerMethodField()
-    nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
+    # nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
 
     class Meta:
         model = FacturaUnica
         fields = '__all__'
         read_only_fields = ['id_factura_unica', 'fecha_creacion']
+
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.cod_estado
+        return "No liquidado"
+
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.get_cod_estado_display()
+        return "No liquidado"
 
     def get_nombre_persona_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
@@ -67,13 +101,36 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
             return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
-
+    
+    def get_telefono_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.telefono_celular or recaudador.telefono_empresa
+        return None
+    
+    def get_email_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.email or recaudador.email_empresarial
+        return None
+    
+    def get_direccion_contacto_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return (
+                recaudador.direccion_residencia or
+                recaudador.direccion_laboral or
+                recaudador.direccion_notificaciones
+            )
+        return None
+    
     def get_nombre_persona_proveedor(self, obj):
         proveedor = obj.id_persona_proveedor
         if proveedor.tipo_persona == 'N':
             return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido}"
         else:
             return proveedor.razon_social or proveedor.nombre_comercial
+        
 
     def get_nro_documento_proveedor(self, obj):
         return obj.id_persona_proveedor.numero_documento if obj.id_persona_proveedor else None
@@ -97,12 +154,12 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
         if obj.doc_soporte:
             return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
 
-    def get_cod_tipo_comprador(self, obj):
-        codigos = obj.cod_tipo_comprador or ""
-        cod_map = dict(cod_tipo_comprador_CHOICES)
-        valores = codigos.split('|')
-        nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-        return " | ".join(nombres)
+    # def get_cod_tipo_comprador(self, obj):
+    #     codigos = obj.cod_tipo_comprador or ""
+    #     cod_map = dict(cod_tipo_comprador_CHOICES)
+    #     valores = codigos.split('|')
+    #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
+    #     return " | ".join(nombres)
 
     
 
@@ -214,11 +271,11 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     def get_recaudador_info(self, obj):
         recaudador = obj.id_factura_unica.id_persona_recaudador
 
-        def get_cod_tipo_comprador_display(codigos):
-            cod_map = dict(cod_tipo_comprador_CHOICES)
-            valores = codigos.split('|')
-            nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-            return " | ".join(nombres)
+        # def get_cod_tipo_comprador_display(codigos):
+        #     cod_map = dict(cod_tipo_comprador_CHOICES)
+        #     valores = codigos.split('|')
+        #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
+        #     return " | ".join(nombres)
 
         recaudador_data = {
             "id_recaudador": recaudador.id_persona if recaudador else None,
@@ -232,7 +289,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
-            'tipo_comprador': get_cod_tipo_comprador_display(obj.id_factura_unica.cod_tipo_comprador),
+            # 'tipo_comprador': get_cod_tipo_comprador_display(obj.id_factura_unica.cod_tipo_comprador),
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
         }
 
@@ -332,13 +389,127 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
 
 
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
+    cod_tipo_cobro_display = serializers.CharField(
+        source='get_cod_tipo_cobro_display', read_only=True
+    )
     class Meta:
         model = PorcentajesCobro
         fields = '__all__'
 
+class PorcentajesCobroAllSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PorcentajesCobro
+        fields = fields = ['id_porcentaje_cobro', 'cod_tipo_cobro', 'valor']
+        read_only_fields = ['id_porcentaje_cobro']
 
 class CargueSicexSerializer(serializers.ModelSerializer):
     class Meta:
         model = CargueSicex
         fields = '__all__'
 
+
+
+class FacturasCarteraSerializer(serializers.ModelSerializer):
+    nro_documento_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
+    razon_social_recaudador = serializers.SerializerMethodField()
+    factura_proveedor = serializers.ReadOnlyField(source='nro_documento_soporte')
+    nit_proveedor = serializers.ReadOnlyField(source='id_persona_proveedor.numero_documento')
+    nombre_proveedor = serializers.SerializerMethodField()
+    nombre_municipio_cacao = serializers.StringRelatedField(source='id_municipio_cacao.nombre')
+    nombre_departamento_cacao = serializers.StringRelatedField(source='id_departamento_cacao.nombre')
+    dias_mora = serializers.SerializerMethodField()
+    nro_acuerdo_pago = serializers.SerializerMethodField()
+    valor_intereses = serializers.SerializerMethodField()
+    estado_acuerdo_pago = serializers.SerializerMethodField()
+
+
+    class Meta:
+        model = FacturaUnica
+        fields = ['id_factura_unica', 'nro_documento_recaudador', 'razon_social_recaudador','fecha_compra',
+                  'nro_factura_unica', 'factura_proveedor', 'nit_proveedor', 'nombre_proveedor', 'nombre_municipio_cacao',
+                  'nombre_departamento_cacao', 'total_kilos', 'valor_bruto', 'cuota_fomento', 'valor_neto',
+                  'dias_mora', 'nro_acuerdo_pago', 'valor_intereses', 'estado_acuerdo_pago',
+                  'id_persona_recaudador', 'id_persona_proveedor', 'id_municipio_cacao', 'id_departamento_cacao']
+
+    def get_razon_social_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador.tipo_persona == 'N':
+            return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+        else:
+            return recaudador.razon_social or recaudador.nombre_comercial
+        
+    def get_nombre_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor.tipo_persona == 'N':
+            return f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+        else:
+            return proveedor.razon_social or proveedor.nombre_comercial
+    
+    def get_dias_mora(self, obj):
+        mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
+        anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
+        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        dias_mora = (now().date() - fecha_limite_pago.date()).days
+        if dias_mora < 0:
+            dias_mora = 0
+        return dias_mora
+    
+    def get_nro_acuerdo_pago(self, obj):
+        id_factura = obj.id_factura_unica
+        acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
+
+        if acuerdo_pago.exists():
+            solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
+            if solicitudes:
+                return solicitudes.nro_solicitud
+        else:
+            return None
+
+    
+    def get_valor_intereses(self, obj):
+        tasa_dian = '22.89'
+        dias_mora = self.get_dias_mora(obj)
+        valor_intereses = 0.00
+        if dias_mora is None:
+            return valor_intereses
+        else:
+            cuota_fomento = obj.cuota_fomento
+            if cuota_fomento > 0:
+                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('36500')
+                return round(valor_intereses, 2)
+            else:
+                return valor_intereses
+
+    
+    def get_estado_acuerdo_pago(self, obj):
+        id_factura = obj.id_factura_unica
+        acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
+
+        if acuerdo_pago.exists():
+            solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
+            if solicitudes:
+                return solicitudes.estado
+        else:
+            return None
+        
+
+class LiquidacionFacturaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LiquidacionesFacturaUnica
+        fields = '__all__'
+
+
+class DatosRecaudadorSerializer (serializers.ModelSerializer):
+    nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
+    class Meta:
+        model = Personas
+        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio']
+
+
+class PazySalvoSerializer (serializers.ModelSerializer):
+
+    class Meta:
+        model = PazYSalvo
+        fields = '__all__'
+
+        

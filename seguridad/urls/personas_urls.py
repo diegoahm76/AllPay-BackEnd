@@ -19,6 +19,13 @@ urlpatterns = [
     path('tipos-documento/create/', views.RegisterTipoDocumento.as_view(), name='tipo-documento-register'),
     path('tipos-documento/update/<str:pk>/', views.UpdateTipoDocumento.as_view(), name='estado-civil-update'),
 
+    # Tipo Comprador
+    path('tipos-comprador/get-list/', views.GetTipoComprador.as_view(), name="tipo-comprador-get"),
+    path('tipos-comprador/get-by-id/<str:pk>/', views.GetTipoCompradorById.as_view(), name='tipo-comprador-id-get'),
+    path('tipos-comprador/delete/<str:pk>/', views.DeleteTipoComprador.as_view(), name='tipo-comprador-delete'),
+    path('tipos-comprador/create/', views.RegisterTipoComprador.as_view(), name='tipo-comprador-register'),
+    path('tipos-comprador/update/<str:pk>/', views.UpdateTipoComprador.as_view(), name='tipo-comprador-update'),
+
     # PERSONAS
     # - Consultas
     path('get-by-id/<str:pk>/', views.GetPersonasByID.as_view(), name='persona-id-get'),

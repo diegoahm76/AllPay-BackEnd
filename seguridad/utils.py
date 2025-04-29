@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta,date
 import secrets
 import boto3
+import mimetypes
 from django.conf import settings
 import requests
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
@@ -9,6 +10,7 @@ from django.core.mail import EmailMessage
 # from email_validator import validate_email, EmailNotValidError, EmailUndeliverableError, EmailSyntaxError
 from backend.settings import AUTHENTICATION_360_NRS, EMAIL_HOST_USER
 #, AUTHENTICATION_360_NRS
+from seguridad.models.alertas_models import AlertasProgramadas, BandejaAlertaPersona, ConfiguracionClaseAlerta, FechaClaseAlerta, PersonasAAlertar
 from seguridad.models.seguridad_models import User, Modulos, Permisos, Auditorias
 from seguridad.models.transversal_models import (
     HistoricoDireccion,
@@ -26,6 +28,8 @@ import os
 from email.mime.application import MIMEApplication
 from django.db import models  # Importa el módulo models
 from django.utils.html import strip_tags
+
+from seguridad.serializers.alertas_serializers import AlertasBandejaAlertaPersonaPostSerializer, AlertasGeneradasPostSerializer, AlertasProgramadasPostSerializer, AlertasProgramadasUpdateSerializer
 
 class Util:
 
@@ -106,10 +110,10 @@ class Util:
         mensaje = sms
         
         # Asegurarse de que el número tiene el indicativo adecuado (por ejemplo, 57 para Colombia)
-        if not telefono.startswith("57"):  # Verificar si el número tiene el indicativo de Colombia
-            telefono = "57" + telefono  # Agregar el indicativo 57 para Colombia si no está presente
+        if not telefono.startswith("57"):  
+            telefono = "57" + telefono  
         
-        telefono = telefono.replace("+", "")  # Eliminar cualquier símbolo "+" si está presente
+        telefono = telefono.replace("+", "")  
         print("SMS: ", mensaje)
         print(telefono)
         print(len(sms))
@@ -120,7 +124,7 @@ class Util:
 
         headers = {
             'Content-Type': 'application/json',
-            'Authorization': 'Basic ' + AUTHENTICATION_360_NRS  # Asegúrate de que el token esté correctamente configurado
+            'Authorization': 'Basic ' + AUTHENTICATION_360_NRS 
         }
 
         # Realiza la solicitud para enviar el SMS
@@ -324,16 +328,319 @@ class Util:
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
             region_name=settings.AWS_S3_REGION_NAME
         )
+
+        mime_type, _ = mimetypes.guess_type(url)
         
         presigned_url = s3_client.generate_presigned_url(
             'get_object',
             Params={
                 'Bucket': settings.AWS_STORAGE_BUCKET_NAME,
-                'Key': url
+                'Key': url,
+                'ResponseContentDisposition': 'inline',
+                'ResponseContentType': mime_type or 'application/octet-stream'
             },
             ExpiresIn=3600
         )
         return presigned_url
+    
+    @staticmethod
+    def crear_bandeja_alertas(persona):
+        try:
+            # Crear la bandeja de alertas
+            bandeja_alertas = BandejaAlertaPersona.objects.create(
+                id_persona=persona
+            )
+            return bandeja_alertas
+        except Exception as e:
+            raise ValidationError(f"Error al crear la bandeja de alertas: {str(e)}")
+        
+    @staticmethod
+    def actualizar_alerta_programada(data,pk):
+        
+        data_in=data
+        # Obtener la instancia existente para actualizar
+        instance =AlertasProgramadas.objects.filter(id_alerta_programada=pk).first()
+
+        # Verificar si la instancia existe
+        if not instance:
+            return False
+
+        # Obtener los datos recibidos en la solicitud
+    
+        try:
+            #Llenado de datos con base de datos
+            configuracion = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=instance.cod_clase_alerta.cod_clase_alerta).first()
+            
+            if not configuracion:
+                raise ValidationError("No existe configuracion de alerta asociada a este cod")
+
+            data_alerta_programada = {}
+           
+            if configuracion.cant_dias_previas:
+                data_alerta_programada['ctdad_dias_alertas_previas'] = configuracion.cant_dias_previas
+            else:
+                data_alerta_programada['ctdad_dias_alertas_previas'] = 0    
+
+            if configuracion.frecuencia_previas:
+                data_alerta_programada['frecuencia_alertas_previas'] = configuracion.frecuencia_previas
+            else:
+                data_alerta_programada['frecuencia_alertas_previas'] = 0
+
+            if configuracion.cant_dias_post:
+                data_alerta_programada['ctdad_repeticiones_post'] = configuracion.cant_dias_post
+            else:
+                data_alerta_programada['ctdad_repeticiones_post']=0
+            
+            if configuracion.frecuencia_post:
+                data_alerta_programada['frecuencia_repeticiones_post'] = configuracion.frecuencia_post
+            else:
+                data_alerta_programada['frecuencia_repeticiones_post'] = 0
+                
+
+            personas_alertar = PersonasAAlertar.objects.filter(cod_clase_alerta=instance.cod_clase_alerta)
+
+            cadena_personas = ''
+            cadena_perfiles = ''
+            for persona in personas_alertar:
+                #print(persona.perfil_sistema)
+                if persona.id_persona and persona.es_responsable_directo:
+                    data_alerta_programada['id_persona_implicada'] = persona.id_persona.id_persona
+
+                if persona.perfil_sistema and persona.es_responsable_directo:
+                    data_alerta_programada['perfil_sistema_implicado'] = persona.perfil_sistema
+
+                if not(persona.es_responsable_directo):
+                    if persona.perfil_sistema:
+                        cadena_perfiles += str(persona.perfil_sistema) + "|"
+
+                    if persona.id_persona:
+                        cadena_personas += str(persona.id_persona.id_persona) + "|"
+
+            data_alerta_programada['id_perfiles_sistema_alertar'] = cadena_perfiles
+            data_alerta_programada['id_personas_alertar'] = cadena_personas
+            data_alerta_programada['cod_clase_alerta'] = configuracion.cod_clase_alerta
+            data_alerta_programada['nombre_clase_alerta'] = configuracion.nombre_clase_alerta
+            if configuracion.id_modulo_destino:
+                data_alerta_programada['id_modulo_destino'] = configuracion.id_modulo_destino.id_modulo
+            data_alerta_programada['id_modulo_generador'] = configuracion.id_modulo_generador.id_modulo
+            data_alerta_programada['cod_categoria_alerta'] = configuracion.cod_categoria_clase_alerta
+            data_alerta_programada['tiene_implicado'] = configuracion.asignar_responsable
+            data_alerta_programada['activa'] = configuracion.activa
+
+            data_alerta_programada.update(data_in)
+            serializer =AlertasProgramadasUpdateSerializer(instance, data=data_alerta_programada, partial=True)
+            
+            serializer.is_valid(raise_exception=True)
+            
+            serializer.save()
+        except ValidationError as e:
+            raise ValidationError(e.detail)
+
+        # Respuesta exitosa con los datos actualizados
+        return serializer.data
+
+    # @staticmethod
+    # def buscar_persona_perfil(cod_perfil):
+    #     if cod_perfil == 'Reca':
+    #         if perfiles_actuales.id_persona_director_actual:
+    #             id_responsable=(perfiles_actuales.id_persona_director_actual.id_persona)
+    #     return id_responsable
+
+    @staticmethod
+    def crear_alerta_evento_inmediato(data_in):
+        data_alerga_generada={}
+
+        programada = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta']).first()
+
+        if not programada:
+            raise NotFound("No existe la alerta") 
+        
+        if not programada.activa:
+            raise PermissionDenied("La alerta no se encuentra activa")
+         
+        data_alerga_generada['nombre_clase_alerta']=programada.nombre_clase_alerta
+   
+  
+        data_alerga_generada['mensaje'] = programada.mensaje_base_dia
+        if 'informacion_complemento_mensaje' in data_in:
+            data_alerga_generada['mensaje']=programada.mensaje_base_dia +'\n'+ data_in['informacion_complemento_mensaje']
+
+
+        data_alerga_generada['cod_categoria_alerta']=programada.cod_categoria_clase_alerta
+        data_alerga_generada['nivel_prioridad']=programada.nivel_prioridad
+    
+        data_alerga_generada['id_modulo_generador'] = programada.id_modulo_generador.id_modulo if programada.id_modulo_generador else 5
+
+        data_alerga_generada['envio_email']=programada.envios_email
+        data_alerga_generada['es_ultima_repeticion'] = True
+
+
+        if 'id_elemento_implicado' in data_in:
+            data_alerga_generada['id_elemento_implicado']=data_in['id_elemento_implicado']
+        serializer =AlertasGeneradasPostSerializer(data=data_alerga_generada)
+        serializer.is_valid(raise_exception=True)
+        instance=serializer.save()
+
+        #BUSCAMOS LAS PERSONAS A ALERTAR
+        personas_a_alertar=PersonasAAlertar.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta'])
+        personas = []
+        for persona in personas_a_alertar:
+            print("pase 1")
+            if persona.id_persona:
+                personas.append(persona.id_persona.id_persona)
+            # if persona.perfil_sistema:
+            #     id_persona = self.buscar_persona_perfil(persona.perfil_sistema)
+            #     personas.append(id_persona)
+        
+        if 'id_persona' in data_in:
+            personas.append(data_in['id_persona']) #PENDIENTE VALIDAR SI SE REPITEN LAS PERSONAS
+       
+        respuesta = []
+        print("PERSONAS A ALERTAR: ",personas)
+        print(len(personas))
+        for person in personas:
+            print("pase")
+            bandejas_notificaciones=BandejaAlertaPersona.objects.filter(id_persona=person).first()
+            print(bandejas_notificaciones)
+            if bandejas_notificaciones:
+                alerta_bandeja={}
+                alerta_bandeja['leido']=False
+                alerta_bandeja['archivado']=False
+                email_persona=bandejas_notificaciones.id_persona
+        
+                if programada.envios_email:
+                    if  email_persona and email_persona.email:
+                        alerta_bandeja['email_usado'] = email_persona.email
+                        subject = programada.nombre_clase_alerta
+                        template = "alertas.html"
+                        context = {'Nombre_alerta':programada.nombre_clase_alerta,'primer_nombre': email_persona.primer_nombre,"mensaje":data_alerga_generada['mensaje']}
+                        template = render_to_string((template), context)
+                        email_data = {'template': template, 'email_subject': subject, 'to_email':email_persona.email}
+                        Util.send_email(email_data)
+                        alerta_bandeja['fecha_envio_email']=datetime.now()
+
+                    else:
+                        alerta_bandeja['email_usado'] = None
+                else:
+                    alerta_bandeja['email_usado'] = None
+
+                alerta_bandeja['id_alerta_generada']=instance.id_alerta_generada
+                print("ID ALERTA GENERADA: ",instance.id_alerta_generada)
+                alerta_bandeja['id_bandeja_alerta_persona']=bandejas_notificaciones.id_bandeja_alerta
+                
+                #print(alerta_bandeja)
+                
+                serializer_alerta_bandeja=AlertasBandejaAlertaPersonaPostSerializer(data=alerta_bandeja)
+                bandejas_notificaciones.pendientes_leer=True
+                bandejas_notificaciones.save()
+                serializer_alerta_bandeja.is_valid(raise_exception=True)
+                serializer_alerta_bandeja.save()
+                print(serializer_alerta_bandeja.data)
+                respuesta.append(serializer_alerta_bandeja.data)
+
+        return True
+
+    @staticmethod
+    def crear_alerta_programada(data_in):
+        configuracion = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta']).first()
+        if not configuracion:
+            raise ValidationError("No existe configuracion de alerta asociada a este cod")
+
+        data_alerta_programada = {}
+        
+        if configuracion.cant_dias_previas:
+            data_alerta_programada['ctdad_dias_alertas_previas'] = configuracion.cant_dias_previas
+        else:
+            data_alerta_programada['ctdad_dias_alertas_previas'] = 0    
+
+        if configuracion.frecuencia_previas:
+            data_alerta_programada['frecuencia_alertas_previas'] = configuracion.frecuencia_previas
+        else:
+            data_alerta_programada['frecuencia_alertas_previas'] = 0
+
+        if configuracion.cant_dias_post:
+            data_alerta_programada['ctdad_repeticiones_post'] = configuracion.cant_dias_post
+        else:
+            data_alerta_programada['ctdad_repeticiones_post']=0
+        
+        if configuracion.frecuencia_post:
+            data_alerta_programada['frecuencia_repeticiones_post'] = configuracion.frecuencia_post
+        else:
+            data_alerta_programada['frecuencia_repeticiones_post'] = 0
+            
+        data_alerta_programada['nivel_prioridad'] = configuracion.nivel_prioridad
+        if 'id_persona_implicada' in data_in:
+            data_alerta_programada['id_persona_implicada'] = data_in['id_persona_implicada']
+
+        personas_alertar = PersonasAAlertar.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta'])
+        if not personas_alertar:
+           raise NotFound('La alerta no tiene personal asignado.')
+
+        cadena_personas = ""
+        cadena_perfiles = ""
+        for persona in personas_alertar:
+            if persona.id_persona and persona.es_responsable_directo:
+                data_alerta_programada['id_persona_implicada'] = persona.id_persona.id_persona
+
+            if persona.perfil_sistema and persona.es_responsable_directo:
+                data_alerta_programada['perfil_sistema_implicado'] = persona.perfil_sistema
+
+            if not(persona.es_responsable_directo):
+                if persona.perfil_sistema:
+                    cadena_perfiles += str(persona.perfil_sistema) + "|"
+
+                if persona.id_persona:
+                    cadena_personas += str(persona.id_persona.id_persona) + "|"
+
+        data_alerta_programada['id_perfiles_sistema_alertar'] = cadena_perfiles
+        data_alerta_programada['id_personas_alertar'] = cadena_personas
+        data_alerta_programada['cod_clase_alerta'] = configuracion.cod_clase_alerta
+        data_alerta_programada['nombre_clase_alerta'] = configuracion.nombre_clase_alerta
+
+
+        if 'age_cumplimiento' not in data_in:
+            data_in['age_cumplimiento']=None
+        fecha=FechaClaseAlerta.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta'],dia_cumplimiento=data_in['dia_cumplimiento'], mes_cumplimiento=data_in['mes_cumplimiento'], age_cumplimiento=data_in['age_cumplimiento']).first()
+        if not fecha:
+           raise ValidationError("la fecha programada no existe.")
+
+        data_alerta_programada['dia_cumplimiento'] = data_in['dia_cumplimiento']
+        data_alerta_programada['mes_cumplimiento'] =data_in['mes_cumplimiento']
+
+        if data_in['age_cumplimiento']:
+            data_alerta_programada['agno_cumplimiento'] =data_in['age_cumplimiento']
+        data_alerta_programada['mensaje_base_del_dia'] = configuracion.mensaje_base_dia
+        data_alerta_programada['mensaje_base_previo'] = configuracion.mensaje_base_previo
+        data_alerta_programada['mensaje_base_vencido'] = configuracion.mensaje_base_vencido
+        
+        if configuracion.id_modulo_destino:
+            data_alerta_programada['id_modulo_destino'] = configuracion.id_modulo_destino.id_modulo
+        else:
+            data_alerta_programada['id_modulo_destino'] = None
+
+        data_alerta_programada['id_modulo_generador'] = configuracion.id_modulo_generador.id_modulo
+        data_alerta_programada['cod_categoria_alerta'] = configuracion.cod_categoria_clase_alerta
+        data_alerta_programada['tiene_implicado'] = configuracion.asignar_responsable
+        data_alerta_programada['nombre_funcion_comple_mensaje']=configuracion.nombre_funcion_comple_mensaje
+        data_alerta_programada['activa'] = configuracion.activa
+        
+        if 'tiene_implicado' in data_in and data_in['tiene_implicado']:
+            data_alerta_programada['tiene_implicado']=data_in['tiene_implicado']
+        
+        if 'id_persona_implicada' in data_in and data_in['id_persona_implicada']:
+            data_alerta_programada['id_persona_implicada']=data_in['id_persona_implicada']
+        
+        if 'complemento_mensaje' in data_in:
+            data_alerta_programada['complemento_mensaje']=data_in['complemento_mensaje']
+        if 'id_elemento_implicado' in data_in:
+            data_alerta_programada['id_elemento_implicado']=data_in['id_elemento_implicado']
+        serializer = AlertasProgramadasPostSerializer(data=data_alerta_programada)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return True
+
+
 
 def convertir_valores_a_string(data):
     if isinstance(data, dict):
@@ -458,4 +765,6 @@ def historico_representante_validacion(request, model):
                     return True
         else:
             return False
+        
+    
         

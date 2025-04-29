@@ -12,11 +12,14 @@ urlpatterns = [
     #Fechas de cierre
     path('fechas-cierre/', views.FechasCierreGetCreateView.as_view(), name='fechas-cierre-register-get'),
     path('fechas-cierre/<int:pk>/', views.UpdateFechasCierreView.as_view(), name='update-delete-fechas-cierre'),
+    path('fechas-cierre-all/', views.FechasCierreGetView.as_view(), name='fechas-cierre-all-get'),
 
 
     #porcentaje de cobro
     path('porcentaje-cobro/', views.PorcentajesCobroGetCreateView.as_view(), name='porcentaje-cobro-register-get'),
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
+    path('porcentaje-cobro-all/', views.PorcentajesCobroGetViewAll.as_view(), name='porcentaje-cobro-all-get'),
+
     
     #Registro de compras de cacao
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
@@ -37,6 +40,10 @@ urlpatterns = [
     #Registro masivo de compras
     path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),
     path('factura-unica-cargue-masivo-externo/create/', views.CargueMasivoFacturaUnicaExternoView.as_view(), name='bulk-create-factura-unica-externo'),
+
+    #Liquidacion de compras
+    path('liquidacion-compras-externo/', views.CreateLiquidacionExternoView.as_view(), name='liquidacion-compras-externo'),
+    path('liquidacion-compras-interno/', views.CreateLiquidacionInternoView.as_view(), name='liquidacion-compras-interno'),
     
 
 

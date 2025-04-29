@@ -13,8 +13,14 @@ urlpatterns = [
     path('sicex-cargue/update/<int:consecutivo>/', views.UpdateCargueMasivoSicexView.as_view(), name='sicex-update'),
 
     #Cartera
-    path('cartera-vista/', views.CarteraView.as_view(), name='factura-unica'),
-    path('factura-unica/<int:id_factura_unica>/', views.CarteraView.as_view(), name='factura-unica-detail'),
-    
+    path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
+    path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
+
+    #Paz y Salvo
+    path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
+    path('paz-salvo-lista/', views.PazySalvoView.as_view(), name='paz-salvo-lista'),
+    path('paz-salvo-crear/', views.PazySalvoView.as_view(), name='paz-salvo-crear'),
+
+
 
 ]

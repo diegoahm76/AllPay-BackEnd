@@ -44,6 +44,7 @@ from seguridad.models.transversal_models import (
     Cargos,
     DocumentosPersona,
     TipoDocumento,
+    TipoComprador,
     HistoricoDireccion,
     HistoricoRepresentLegales,
     Departamento,
@@ -71,6 +72,9 @@ from seguridad.serializers.transversal_serializers import (
     TipoDocumentoSerializer,
     TipoDocumentoPostSerializer,
     TipoDocumentoPutSerializer,
+    TipoCompradorSerializer,
+    TipoCompradorPostSerializer,
+    TipoCompradorPutSerializer,
     PersonasSerializer,
     PersonaNaturalPostSerializer,
     PersonaJuridicaPostSerializer,
@@ -2037,6 +2041,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if not result_representante:
             return Response({'success': False, 'detail': 'No se encontro al representante legal'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        Util.crear_bandeja_alertas(serializador)
 
 
         # AUDITORIA AL REGISTRAR USUARIO
@@ -2114,8 +2120,6 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             'detail': 'Se creó la persona jurídica y el usuario correctamente',
             'persona': persona_response_data
         }, status=status.HTTP_200_OK)
-
-
 
 
 
@@ -2275,6 +2279,8 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
             UsuariosRol.objects.create(id_rol=rol, id_usuario=usuario_por_asignar)
 
+            Util.crear_bandeja_alertas(persona)
+
             # Registro de auditoría
             dirip = Util.get_client_ip(request)
 
@@ -2348,6 +2354,14 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             persona_creada['archivo_rut'] = request.build_absolute_uri(persona.archivo_rut.url) if persona.archivo_rut else None
             persona_creada['camaraComercio'] = request.build_absolute_uri(persona.camaraComercio.url) if persona.camaraComercio else None
             persona_creada['documentoRepresentante'] = request.build_absolute_uri(persona.documentoRepresentante.url) if persona.documentoRepresentante else None
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_RegRec'
+            data_alerta['informacion_complemento_mensaje'] = "Tiene un nuevo registro de persona natural"
+
+            alerta_creada = Util.crear_alerta_evento_inmediato(data_alerta)
+            if not alerta_creada:
+                print("no se creo la alerta")
 
             return Response({'success': True, 'detail': 'Se creó la persona natural y el usuario correctamente', 'data': persona_creada}, status=status.HTTP_200_OK)
 
@@ -2947,9 +2961,10 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Validar los datos de entrada
             Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
             Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+            Utils.validador_dato_tipo("entero", data.get('tel_celular'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
         except ValueError as e:
             return Response({
                 "success": False,
@@ -3030,6 +3045,7 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
             # Validar los datos de entrada
             Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
             Utils.validador_dato_tipo("entero", data.get('numero_documento'))
+            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
         except ValueError as e:
             return Response({
                 "success": False,
@@ -3098,4 +3114,88 @@ class PersonaFirmanDocumentosView(generics.ListAPIView):
         }, status=status.HTTP_200_OK)
 
 
+# Views for Tipo Comprador
+class GetTipoComprador(generics.GenericAPIView):
+    serializer_class = TipoCompradorSerializer
+
+    def get(self, request):
+        active = request.query_params.get('activo')
+        tipo_comprador = TipoComprador.objects.filter(activo=active).order_by('cod_tipo_comprador')
+
+        if tipo_comprador.exists():
+            serializer = self.serializer_class(tipo_comprador, many=True)
+            return Response({'success': True, 'detail': 'Se encontraron los siguientes tipos de compradores', 'data': serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success': False, 'detail': 'No se encontraron tipos de compradores'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class GetTipoCompradorById(generics.RetrieveAPIView):
+    serializer_class = TipoCompradorSerializer
+    permission_classes = [IsAuthenticated] # PermisoConsultarTipoComprador]
+
+    def get(self, request, pk):
+        if pk:
+            tipos_comprador = TipoComprador.objects.filter(cod_tipo_comprador=pk, activo=True)
+            if tipos_comprador:
+                serializer = self.serializer_class(tipos_comprador, many=True)
+                return Response({'success':True, 'detail':'Se encontro el siguiente dato', 'data': serializer.data}, status=status.HTTP_200_OK)
+            else:
+                return Response({'success':False, 'detail':'No se encontró ningún tipo de documento con estos parámetros o esta inactivo'}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('No se envio el id del tipo de documento')
+
+
+class DeleteTipoComprador(generics.RetrieveDestroyAPIView):
+    serializer_class = TipoCompradorSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = TipoComprador.objects.all()
+
+    def delete(self, request, pk):
+        tipo_comprador = TipoComprador.objects.filter(cod_tipo_comprador=pk).first()
+        if tipo_comprador:
+            if tipo_comprador.precargado == False:
+                if tipo_comprador.item_ya_usado == True:
+                    raise PermissionDenied('Este tipo de documento ya está siendo usado, por lo cúal no es eliminable')
+                tipo_comprador.delete()
+                return Response({'success':True, 'detail':'Este tipo de documento ha sido eliminado exitosamente'}, status=status.HTTP_200_OK)
+            else:
+                raise PermissionDenied('No puedes eliminar un tipo de documento precargado')
+        else:
+            raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
+
+
+class RegisterTipoComprador(generics.CreateAPIView):
+    serializer_class = TipoCompradorPostSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        data = request.data
+        serializer = self.serializer_class(data=data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({'success':True, 'detail':'Se creo el tipo de documento correctamente'}, status=status.HTTP_201_CREATED)
+
+
+class UpdateTipoComprador(generics.RetrieveUpdateAPIView):
+    serializer_class = TipoCompradorPutSerializer
+    queryset = TipoComprador.objects.all()
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, pk):
+        tipo_comprador = TipoComprador.objects.filter(cod_tipo_comprador=pk).first()
+        if tipo_comprador:
+            if tipo_comprador.precargado == False:
+                if tipo_comprador.item_ya_usado == True:
+                    raise PermissionDenied('Este tipo de documento ya está siendo usado, por lo cúal no es actualizable')
+
+                serializer = self.serializer_class(tipo_comprador, data=request.data, many=False)
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+
+                return Response({'success':True, 'detail':'Registro actualizado exitosamente'}, status=status.HTTP_200_OK)
+            else:
+                raise PermissionDenied('Este es un dato precargado en el sistema, no se puede actualizar')
+        else:
+            raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
 

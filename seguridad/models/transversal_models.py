@@ -139,6 +139,8 @@ class Personas(models.Model):
     documentoRepresentante = models.FileField(upload_to='documento_representante/', null=True, blank=True, db_column='docDocumentoRep')
     coordenada_x = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaX')
     coordenada_y = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaY')
+    cod_tipo_comprador = models.CharField(max_length=10, null=True, blank=True, db_column='codTipoComprador')
+
 
     def __str__(self):
         return str(self.primer_nombre) + ' ' + str(self.primer_apellido)
@@ -275,6 +277,9 @@ class IdentificacionTemporal(models.Model):
     direccion = models.CharField(max_length=255, null=True, blank=True, db_column='direccion')
     cod_municipio = models.ForeignKey(Municipio, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_Municipio')
     cod_departamento = models.ForeignKey(Departamento, on_delete=models.SET_NULL, null=True, blank=True, db_column='Cod_Departamento')
+    numero_documento_contacto = models.CharField(max_length=20, null=True, blank=True, db_column='nroDocumentoContacto')
+    nombre_contacto = models.CharField(max_length=100, null=True, blank=True, db_column='nombreContacto')
+    apellido_contacto = models.CharField(max_length=100, null=True, blank=True, db_column='apellidoContacto')
     email = models.EmailField(max_length=100, null=True, blank=True, db_column='email')
     tel_fijo= models.CharField(max_length=15, null=True, blank=True, db_column='telFijo')
     tel_celular = models.CharField(max_length=15, null=True, blank=True, db_column='telCelular')
@@ -290,4 +295,19 @@ class IdentificacionTemporal(models.Model):
         verbose_name = 'Identificación temporal'
         verbose_name_plural = 'Identificaciones temporales'
         unique_together = ['cod_tipo_documento', 'numero_documento']
+
+
+class TipoComprador(models.Model):
+    cod_tipo_comprador = models.CharField(max_length=1, primary_key=True, db_column='CodTipoComprador')
+    nombre = models.CharField(max_length=40, unique=True, db_column='nombre')
+    precargado = models.BooleanField(default=False, db_column='registroPrecargado')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+    def __str__(self):
+        return str(self.nombre)
+
+    class Meta:
+        db_table = 'TiposComprador'
+        verbose_name = 'Tipo de comprador'
+        verbose_name_plural = 'Tipos de comprador'
 

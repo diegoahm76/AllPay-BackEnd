@@ -3,6 +3,8 @@ from datetime import datetime
 from docx.shared import Mm
 import hashlib
 from io import BytesIO
+import barcode
+from barcode.writer import ImageWriter
 import subprocess
 import tempfile
 import uuid
@@ -289,7 +291,12 @@ class PlantillasDocGet(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     
     def get(self,request):
+        nombre = request.query_params.get('nombre')
         plantillas =  PlantillasDoc.objects.filter(activa=True)
+
+        if nombre:
+            plantillas = plantillas.filter(nombre__icontains=nombre)
+            
         if not plantillas:
             raise NotFound("No existen registros.")
         serializador = self.serializer_class(plantillas,many=True)
@@ -425,6 +432,23 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
+    def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
+        if tipo_codigo not in barcode.PROVIDED_BARCODES:
+            raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
+        
+        buffer = BytesIO()
+        
+        codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
+        codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
+        
+        codigo_barras.write(buffer)
+        
+        buffer.seek(0)
+        img_data = buffer.getvalue()
+        img_base64 = base64.b64encode(img_data).decode('utf-8')
+        
+        return img_base64
+    
     
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
@@ -436,13 +460,33 @@ class GeneradorDocumentosView(APIView):
         else:
             raise ValidationError("No existe la configuración de consecutivo.")
 
-    def generar_documento(self, plantilla, payload):
+    def generar_documento(self, data_in):
+        payload = data_in['variables']
         try:
-            plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=plantilla)
-            if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):               
+            plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=data_in['id_plantilla_doc'])
+            if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):  
                 doc = DocxTemplate(plantilla.doc_plantilla)
                 doc.pre_processing()
-                doc.render(payload)
+
+                if data_in.get('consecutivo', None):    
+                    if plantilla.id_config_consecutivo:
+                        consecutivo, fecha_consecutivo = self.get_consecutivo(plantilla.id_config_consecutivo)
+                        payload['consecutivo'] = consecutivo
+                        data_in['fecha_consecutivo'] = fecha_consecutivo
+                        data_in['consecutivo'] = consecutivo
+                    else:
+                        raise ValidationError("No existe la configuración de consecutivo.")
+                    
+                new_payload = payload.copy()  
+
+                if 'codigo_barras' in new_payload:
+                    codigo = self.generar_codigo_barras(new_payload['codigo_barras'])
+                    img_decoded = base64.b64decode(codigo)
+                    image = BytesIO(img_decoded)
+                    new_payload['codigo_barras'] = InlineImage(doc, image, width=Mm(100))
+
+
+                doc.render(new_payload)
 
                 file_uuid = uuid.uuid4()
 
@@ -462,7 +506,7 @@ class GeneradorDocumentosView(APIView):
         data_in = request.data.copy()
         data_in['id_persona_genera'] = usuario
 
-        documento = self.generar_documento(data_in['id_plantilla_doc'], data_in['variables'])
+        documento = self.generar_documento(data_in)
         data_in['documento_generado'] = documento
         
         try:

@@ -45,7 +45,4 @@ urlpatterns = [
     #Liquidacion de compras
     path('liquidacion-compras-externo/', views.CreateLiquidacionExternoView.as_view(), name='liquidacion-compras-externo'),
     path('liquidacion-compras-interno/', views.CreateLiquidacionInternoView.as_view(), name='liquidacion-compras-interno'),
-    
-
-
 ]

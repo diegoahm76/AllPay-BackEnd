@@ -357,6 +357,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'nombre_municipio_residencial_laboral',
             'cod_departamento_residencial_laboral',
             'nombre_departamento_residencial_laboral',
+            'cod_tipo_comprador'
         ]
 
     def get_nombres(self, obj):

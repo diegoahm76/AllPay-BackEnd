@@ -180,6 +180,9 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     proveedor_info = serializers.SerializerMethodField()
     recaudador_info = serializers.SerializerMethodField()
     doc_soporte_url = serializers.SerializerMethodField()
+    cod_estado_liquidacion = serializers.SerializerMethodField()
+    cod_estado_liquidacion_display = serializers.SerializerMethodField()
+
 
     class Meta:
         model = DetallesFacturaUnica
@@ -200,6 +203,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'cuota_fomento',
             'valor_neto',
             'nro_documento_soporte',
+            'cod_estado_liquidacion',
+            'cod_estado_liquidacion_display',
             'doc_soporte',
             'doc_soporte_url',
             'proveedor_info',
@@ -239,6 +244,16 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         }
 
         return proveedor_data  
+
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return obj.id_factura_unica.id_liq_factura_unica.cod_estado
+        return "No liquidado"
+
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return obj.id_factura_unica.id_liq_factura_unica.get_cod_estado_display()
+        return "No liquidado"
 
     def get_nombre_tipo_cobro(self, obj):
         porcentaje = obj.id_factura_unica.id_porcentaje_cobro

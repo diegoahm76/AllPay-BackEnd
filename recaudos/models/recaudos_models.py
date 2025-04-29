@@ -1,11 +1,12 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from recaudos.models.documento_models import DocumentosGenerados
-from seguridad.models.transversal_models import Personas, Municipio, Departamento
+from seguridad.models.transversal_models import Personas, Municipio, Departamento, TipoDocumento
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
+from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 from django.utils.timezone import now
 
 
@@ -52,10 +53,10 @@ class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
     id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
-    cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
-    fecha_compra = models.DateTimeField(auto_now_add=False, db_column='fechaCompra')
+    # cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
+    fecha_compra = models.DateTimeField(db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
-    total_kilos = models.SmallIntegerField(db_column='totalKilos')
+    total_kilos = models.BigIntegerField(db_column='totalKilos')
     valor_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorBruto')
     cuota_fomento = models.DecimalField(max_digits=30, decimal_places=2, db_column='cuotaFomento')
     valor_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorNeto')
@@ -98,7 +99,7 @@ class DetallesFacturaUnica(models.Model):
     id_detalle_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdDetalle_FacturaUnica')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_FacturaUnica')
     id_tipo_cacao = models.ForeignKey(TiposCacao, on_delete=models.CASCADE, db_column='Id_TipoCacao')
-    nro_kilos = models.SmallIntegerField(db_column='nroKilos')
+    nro_kilos = models.BigIntegerField(db_column='nroKilos')
     valor_kilo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorKilo')
 
     def __str__(self):
@@ -181,4 +182,55 @@ class CargueSicex (models.Model):
         db_table = 'CargueSicex'
         verbose_name = 'Cargue Sicex'
         verbose_name_plural = 'Cargues Sicex'
+
+
+class PuertosExportacion(models.Model):
+    id_puerto_exportacion = models.AutoField(primary_key=True, editable=False, db_column='IdPuertoExportacion')
+    nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
+    descripcion = models.CharField(max_length=255, db_column='descripcion')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return self.nombre
+
+    class Meta:
+        db_table = 'PuertosExportacion'
+        verbose_name = 'Puerto de Exportación'
+        verbose_name_plural = 'Puertos de Exportación'
+
+
+class PazYSalvo (models.Model):
+    id_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo')
+    nro_paz_y_salvo = models.CharField(max_length=255, db_column='nroPazYSalvo')
+    es_actualizacion = models.BooleanField(null=True, blank=True, db_column='esActualizacion')
+    aprueba_actualizacion = models.BooleanField(null=True, blank=True, db_column='apruebaActualizacion')
+    fecha_generacion = models.DateTimeField(auto_now_add=True, db_column='fechaGeneracion')
+    tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
+    total_kilos_paz_y_salvo = models.SmallIntegerField(db_column='totalKilosPazYSalvo')
+    id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
+    id_persona_genera = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaGenera')
+    razon_social = models.CharField(max_length=255, db_column='razonSocial')
+    id_tipo_doc_id = models.ForeignKey(TipoDocumento, on_delete=models.CASCADE, db_column='Id_TipoDocID')
+    nro_doc_id = models.IntegerField(db_column='nroDocID')
+    doc_paz_y_salvo = models.FileField(upload_to='doc_paz_y_salvo/', db_column='docPazYSalvo')
+
+    class Meta:
+        db_table = 'PazYSalvo'
+        verbose_name = 'Paz y Salvo'
+        verbose_name_plural = 'Paz y Salvos'
+
+
+class PazYSalvoFacturas(models.Model):
+    id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')
+    id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
+    id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
+
+    class Meta:
+        db_table = 'PazYSalvo_Facturas'
+        verbose_name = 'Paz y Salvo de Factura'
+        verbose_name_plural = 'Paz y Salvos de Facturas'
+
+
+
 

@@ -13,6 +13,7 @@ from seguridad.models.transversal_models import (
     SegundoFAPersona,
     SegundoFactorAutenticacion,
     TipoDocumento,
+    TipoComprador,
     Cargos,
     HistoricoDireccion,
     HistoricoRepresentLegales,
@@ -349,6 +350,7 @@ class PersonaNaturalPostSerializer(serializers.ModelSerializer):
             'fecha_a_finalizar_cargo_actual',
             'coordenada_x',
             'coordenada_y',
+            'cod_tipo_comprador'
         ]
 
 
@@ -426,6 +428,7 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'segundo_apellido',
             'coordenada_x',
             'coordenada_y',
+            'cod_tipo_comprador'
         ]
 
         extra_kwargs = {
@@ -520,7 +523,8 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'nombre_naturaleza_empresa',
             'proveedor',
             'coordenada_x',
-            'coordenada_y'
+            'coordenada_y',
+            'tipo_racaudador',
             
         ]
         validators = [
@@ -610,7 +614,8 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'nombre_naturaleza_empresa',
             'proveedor',
             'coordenada_x',
-            'coordenada_y'
+            'coordenada_y',
+            'tipo_racaudador'
         ]
 
         extra_kwargs = {
@@ -675,6 +680,8 @@ class GetPersonaJuridicaByRepresentanteLegalSerializer(serializers.ModelSerializ
             'telefono_celular_empresa',
             'telefono_empresa_2',
             'telefono_empresa',
+            'cod_tipo_comprador'
+            
         ]
 
 class PersonaNaturalPostByUserSerializer(serializers.ModelSerializer):
@@ -954,9 +961,6 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             return obj.municipio_residencia.cod_departamento.pais.nombre if obj.municipio_residencia else None
         return obj.cod_municipio_notificacion_nal.cod_departamento.pais.nombre if obj.cod_municipio_notificacion_nal else None
         
-    
-
-
 
     class Meta:
         model = Personas
@@ -993,7 +997,8 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'representante_legal',
             'municipio',
             'departamento',
-            'pais'
+            'pais',
+            'cod_tipo_comprador'
         ]
 
 
@@ -1228,6 +1233,7 @@ class PersonasFilterRepresentanteSerializer(serializers.ModelSerializer):
             'tiene_usuario',
             'tipo_usuario',
             'is_active',
+            'cod_tipo_comprador'
         ]
 
 
@@ -1297,6 +1303,8 @@ class ProveedorSerializer(serializers.ModelSerializer):
     
 
 class IdentificacionTemporalSerializer(serializers.ModelSerializer):
+    nombre_municipio = serializers.CharField(source='cod_municipio.nombre', read_only=True)
+    nombre_departamento = serializers.CharField(source='cod_departamento.nombre', read_only=True)
     
     class Meta:
         model = IdentificacionTemporal
@@ -1342,3 +1350,30 @@ class PersonaFirmanDocumentosSerializer(serializers.ModelSerializer):
             'nombres',
             'apellidos'
         ]
+
+
+class TipoCompradorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['cod_tipo_comprador', 'nombre']
+        extra_kwargs = {
+            'cod_tipo_comprador': {'required': True},
+            'nombre': {'required': True}
+        }
+
+class TipoCompradorPostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['cod_tipo_comprador', 'nombre']
+        extra_kwargs = {
+            'cod_tipo_comprador': {'required': True},
+            'nombre': {'required': True}
+        }
+
+class TipoCompradorPutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['nombre', 'activo']
+        extra_kwargs = {
+            'nombre': {'required': True}
+        }

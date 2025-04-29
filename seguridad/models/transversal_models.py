@@ -296,3 +296,18 @@ class IdentificacionTemporal(models.Model):
         verbose_name_plural = 'Identificaciones temporales'
         unique_together = ['cod_tipo_documento', 'numero_documento']
 
+
+class TipoComprador(models.Model):
+    cod_tipo_comprador = models.CharField(max_length=1, primary_key=True, db_column='CodTipoComprador')
+    nombre = models.CharField(max_length=40, unique=True, db_column='nombre')
+    precargado = models.BooleanField(default=False, db_column='registroPrecargado')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+    def __str__(self):
+        return str(self.nombre)
+
+    class Meta:
+        db_table = 'TiposComprador'
+        verbose_name = 'Tipo de comprador'
+        verbose_name_plural = 'Tipos de comprador'
+

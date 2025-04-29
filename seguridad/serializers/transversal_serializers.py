@@ -13,6 +13,7 @@ from seguridad.models.transversal_models import (
     SegundoFAPersona,
     SegundoFactorAutenticacion,
     TipoDocumento,
+    TipoComprador,
     Cargos,
     HistoricoDireccion,
     HistoricoRepresentLegales,
@@ -1349,3 +1350,30 @@ class PersonaFirmanDocumentosSerializer(serializers.ModelSerializer):
             'nombres',
             'apellidos'
         ]
+
+
+class TipoCompradorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['cod_tipo_comprador', 'nombre']
+        extra_kwargs = {
+            'cod_tipo_comprador': {'required': True},
+            'nombre': {'required': True}
+        }
+
+class TipoCompradorPostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['cod_tipo_comprador', 'nombre']
+        extra_kwargs = {
+            'cod_tipo_comprador': {'required': True},
+            'nombre': {'required': True}
+        }
+
+class TipoCompradorPutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TipoComprador
+        fields = ['nombre', 'activo']
+        extra_kwargs = {
+            'nombre': {'required': True}
+        }

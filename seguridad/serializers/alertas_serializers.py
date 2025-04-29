@@ -37,3 +37,57 @@ class AlertasProgramadasUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlertasProgramadas
         fields = '__all__'
+
+
+class AlertasGeneradasPostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AlertasGeneradas
+        fields = '__all__'
+
+class AlertasProgramadasPostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AlertasProgramadas
+        fields = '__all__'
+
+
+class AlertasBandejaAlertaPersonaPostSerializer(serializers.ModelSerializer):
+     class Meta:
+          model=AlertasBandejaAlertaPersona
+          fields= '__all__'
+
+
+class PersonasAAlertarPostSerializer(serializers.ModelSerializer):
+        class Meta:
+            model=PersonasAAlertar
+            fields='__all__'
+
+
+class PersonasAAlertarGetSerializer(serializers.ModelSerializer):
+    nombre_completo = serializers.SerializerMethodField()
+    numero_documento=serializers.ReadOnlyField(source='id_persona.numero_documento', default=None)
+    class Meta:
+        model=PersonasAAlertar
+        fields=('__all__')
+
+    def get_nombre_completo(self, obj):
+        return f'{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}'
+
+
+class FechaClaseAlertaPostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=FechaClaseAlerta
+        fields='__all__'
+
+        validators = [
+            UniqueTogetherValidator(
+            queryset=FechaClaseAlerta.objects.all(),
+            fields=['dia_cumplimiento', 'mes_cumplimiento','age_cumplimiento'],
+            message='Ya existe esta fecha en la alerta.'
+        )
+    ]
+        
+
+class FechaClaseAlertaGetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=FechaClaseAlerta
+        fields='__all__'

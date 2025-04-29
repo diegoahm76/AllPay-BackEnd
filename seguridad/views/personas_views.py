@@ -2353,6 +2353,14 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             persona_creada['camaraComercio'] = request.build_absolute_uri(persona.camaraComercio.url) if persona.camaraComercio else None
             persona_creada['documentoRepresentante'] = request.build_absolute_uri(persona.documentoRepresentante.url) if persona.documentoRepresentante else None
 
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_RegRec'
+            data_alerta['informacion_complemento_mensaje'] = "Tiene un nuevo registro de persona natural"
+
+            alerta_creada = Util.crear_alerta_evento_inmediato(data_alerta)
+            if not alerta_creada:
+                print("no se creo la alerta")
+
             return Response({'success': True, 'detail': 'Se creó la persona natural y el usuario correctamente', 'data': persona_creada}, status=status.HTTP_200_OK)
 
         except ValidationError as e:

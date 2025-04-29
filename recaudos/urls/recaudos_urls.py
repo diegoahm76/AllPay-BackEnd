@@ -7,6 +7,7 @@ urlpatterns = [
     #Tipos de Cacao
     path('tipos-cacao/', views.TiposCacaoGetCreateView.as_view(), name='tipos-cacao-register-get'),
     path('tipos-cacao/<int:pk>/', views.UpdateDeleteTiposCacao.as_view(), name='update-delete-tipos-cacao'),
+    path('tipos-cacao-activo/', views.GetTiposCacaoActivosView.as_view(), name='tipos-cacao-activo-get'),
     
 
     #Fechas de cierre
@@ -44,7 +45,4 @@ urlpatterns = [
     #Liquidacion de compras
     path('liquidacion-compras-externo/', views.CreateLiquidacionExternoView.as_view(), name='liquidacion-compras-externo'),
     path('liquidacion-compras-interno/', views.CreateLiquidacionInternoView.as_view(), name='liquidacion-compras-interno'),
-    
-
-
 ]

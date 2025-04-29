@@ -1115,6 +1115,9 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
                     'success': False,
                     'detail': 'Ya existe una persona registrada con este tipo y número de documento'
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not persona.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
 
             # Validación de coordenadas
             coordenada_x = persona.get('coordenada_x')
@@ -1196,6 +1199,10 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
                 documentoRepresentante.name = f"{uuid.uuid4()}.{documentoRepresentante.name.split('.')[-1]}"
             else:
                 return Response({'success': False, 'detail': 'Para creación de persona jurídica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not persona.get('proveedor'):
+                persona['proveedor'] = True
+
 
             # Asignación de persona creadora
             persona['id_persona_crea'] = persona_logueada
@@ -1329,10 +1336,14 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
                     'detail': 'Ya existe un usuario registrado con este nombre de usuario'
                 }, status=status.HTTP_400_BAD_REQUEST)
                 
+            
+            if not persona.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
 
             # Validaciones de coordenadas
             coordenada_x = persona.get('coordenada_x')
             coordenada_y = persona.get('coordenada_y')
+
 
             if coordenada_x is not None and coordenada_y is not None:
                 try:
@@ -1878,6 +1889,12 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         coordenada_x = data.get('coordenada_x')
         coordenada_y = data.get('coordenada_y')
 
+        if not data.get('cod_tipo_comprador'):
+            raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
+        
+        if not data.get('proveedor'):
+            data['proveedor'] = True
+
         if coordenada_x is not None and coordenada_y is not None:
             try:
                 coordenada_x = float(coordenada_x)
@@ -2182,6 +2199,10 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 raise ValidationError("El campo 'cod_municipio_expedicion_id' es requerido")
             if not Municipio.objects.filter(cod_municipio=data['cod_municipio_expedicion_id']).exists():
                 raise ValidationError("El municipio de expedición no es válido")
+            
+            if not data.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
+            
 
             # Validaciones de coordenadas X y Y
             coordenada_x = data.get('coordenada_x')
@@ -2926,21 +2947,23 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            cod_tipo_documento = str(cod_tipo_documento).upper()
+            cod_tipo_documento = cod_tipo_documento.cod_tipo_documento
+
+            print(numero_documento)
 
             # Obtener la identificación temporal de la persona logueada
             identificacion_temporal = identificaciones_temporales.filter(
                 cod_tipo_documento=cod_tipo_documento,
-                numero_documento=numero_documento
-            ).first()
+                numero_documento__contains=numero_documento
+            )
 
             if not identificacion_temporal:
                 return Response({
                     "success": False,
                     "detail": "No se encontró la identificación temporal."
                 }, status=status.HTTP_404_NOT_FOUND)
-            
-            serializer = self.serializer_class(identificacion_temporal)
+
+            serializer = self.serializer_class(identificacion_temporal, many=True)
             return Response({
                 "success": True,
                 "detail": "Identificación temporal obtenida correctamente.",

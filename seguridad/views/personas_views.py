@@ -2856,7 +2856,6 @@ class ProovedorCreateView(generics.CreateAPIView):
             "data": ProveedorSerializer(proveedor).data
         }, status=status.HTTP_201_CREATED)
 
-    
 
 class IdentificacionTemporalView(generics.GenericAPIView):
     serializer_class = IdentificacionTemporalSerializer
@@ -2927,12 +2926,19 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            cod_tipo_documento = cod_tipo_documento.strip().upper()
+            cod_tipo_documento = str(cod_tipo_documento).upper()
+
             # Obtener la identificación temporal de la persona logueada
             identificacion_temporal = identificaciones_temporales.filter(
                 cod_tipo_documento=cod_tipo_documento,
                 numero_documento=numero_documento
             ).first()
+
+            if not identificacion_temporal:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontró la identificación temporal."
+                }, status=status.HTTP_404_NOT_FOUND)
             
             serializer = self.serializer_class(identificacion_temporal)
             return Response({

@@ -524,7 +524,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'proveedor',
             'coordenada_x',
             'coordenada_y',
-            'tipo_racaudador',
+            'cod_tipo_comprador',
             
         ]
         validators = [
@@ -615,7 +615,7 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'proveedor',
             'coordenada_x',
             'coordenada_y',
-            'tipo_racaudador'
+            'cod_tipo_comprador'
         ]
 
         extra_kwargs = {
@@ -1305,7 +1305,12 @@ class ProveedorSerializer(serializers.ModelSerializer):
 class IdentificacionTemporalSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.CharField(source='cod_municipio.nombre', read_only=True)
     nombre_departamento = serializers.CharField(source='cod_departamento.nombre', read_only=True)
-    
+    nombre_persona_crea = serializers.SerializerMethodField()
+
+    def get_nombre_persona_crea(self, obj):
+        if obj.id_persona_crea:
+            return f"{obj.id_persona_crea.primer_nombre} {obj.id_persona_crea.primer_apellido}"
+        return None
     class Meta:
         model = IdentificacionTemporal
         fields = '__all__'
@@ -1318,7 +1323,6 @@ class IdentificacionTemporalSerializer(serializers.ModelSerializer):
             'cod_departamento': {'required': True},
             'email': {'required': True},
         }
-
 
 
 class PersonaFirmanDocumentosSerializer(serializers.ModelSerializer):

@@ -63,7 +63,6 @@ def validate_file(file, allowed_extensions):
     
 
 #Tipos de cacao
-
 class TiposCacaoGetCreateView(generics.CreateAPIView):
     serializer_class = TiposCacaoSerializer
     permission_classes = [IsAuthenticated]
@@ -144,6 +143,22 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
     
+class GetTiposCacaoActivosView(generics.ListAPIView):
+    serializer_class = TiposCacaoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return TiposCacao.objects.filter(activo=True).order_by('id_tipo_cacao')
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({
+            "success": True,
+            "detail": "Tipos de cacao activos",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
 
 class UpdateDeleteTiposCacao(generics.GenericAPIView):
     serializer_class = TiposCacaoSerializer
@@ -159,8 +174,13 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 'detail': 'El tipo de cacao no existe'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.serializer_class(tipo_cacao)
+        if tipo_cacao.item_ya_usado:
+            return Response({
+                'success': False,
+                'detail': 'No se puede eliminar el tipo de cacao porque ya ha sido utilizado.'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
+        serializer = self.serializer_class(tipo_cacao)
         tipo_cacao.delete()
 
         return Response({
@@ -168,6 +188,7 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'detail': 'Tipo de cacao eliminado correctamente',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+
     
 
     #Actualizar tipo de cacao

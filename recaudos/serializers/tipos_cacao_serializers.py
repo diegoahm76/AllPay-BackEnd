@@ -76,9 +76,8 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     cod_tipo_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro_nombre = serializers.SerializerMethodField()
     valor_porcentaje_cobro = serializers.SerializerMethodField()
-    # cod_tipo_comprador = serializers.SerializerMethodField()
+    nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
-    # nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
 
     class Meta:
         model = FacturaUnica
@@ -154,12 +153,23 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
         if obj.doc_soporte:
             return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
 
-    # def get_cod_tipo_comprador(self, obj):
-    #     codigos = obj.cod_tipo_comprador or ""
-    #     cod_map = dict(cod_tipo_comprador_CHOICES)
-    #     valores = codigos.split('|')
-    #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-    #     return " | ".join(nombres)
+    def get_nombres_tipo_comprador(self, obj):
+
+        cod_tipo_comprador = obj.id_persona_recaudador.cod_tipo_comprador if hasattr(obj.id_persona_recaudador, 'cod_tipo_comprador') else None
+        if not cod_tipo_comprador:
+            return None
+
+        from seguridad.models.transversal_models import TipoComprador
+        nombres_tipo_comprador = []
+        codigos = cod_tipo_comprador.split('|') 
+        for codigo in codigos:
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                nombres_tipo_comprador.append(tipo_comprador.nombre)
+            except TipoComprador.DoesNotExist:
+                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+
+        return " | ".join(nombres_tipo_comprador)
 
     
 
@@ -233,7 +243,6 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         # Obtener información del proveedor desde la factura relacionada
         proveedor = obj.id_factura_unica.id_persona_proveedor
 
-        # Crear un diccionario con la información que deseas retornar
         proveedor_data = {
             "id_proveedor": proveedor.id_persona if proveedor else None,
             'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(proveedor),
@@ -280,17 +289,26 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             return proveedor.nombre_comercial if proveedor.nombre_comercial else proveedor.razon_social
 
     def get_tipo_documento(self, proveedor):
-        # Obtener el tipo de documento del proveedor (solo el nombre)
         return proveedor.tipo_documento.nombre if proveedor and proveedor.tipo_documento else None
 
     def get_recaudador_info(self, obj):
         recaudador = obj.id_factura_unica.id_persona_recaudador
 
-        # def get_cod_tipo_comprador_display(codigos):
-        #     cod_map = dict(cod_tipo_comprador_CHOICES)
-        #     valores = codigos.split('|')
-        #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-        #     return " | ".join(nombres)
+        if not recaudador:
+            return None
+        
+        # Obtener los códigos de tipo comprador y sus nombres asociados
+        cod_tipo_comprador = recaudador.cod_tipo_comprador if hasattr(recaudador, 'cod_tipo_comprador') else None
+        nombres_tipo_comprador = []
+        if cod_tipo_comprador:
+            from seguridad.models.transversal_models import TipoComprador
+            codigos = cod_tipo_comprador.split('|') 
+            for codigo in codigos:
+                try:
+                    tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                    nombres_tipo_comprador.append(tipo_comprador.nombre)
+                except TipoComprador.DoesNotExist:
+                    nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
 
         recaudador_data = {
             "id_recaudador": recaudador.id_persona if recaudador else None,
@@ -304,8 +322,9 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
-            # 'tipo_comprador': get_cod_tipo_comprador_display(obj.id_factura_unica.cod_tipo_comprador),
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
+            'cod_tipo_comprador': recaudador.cod_tipo_comprador if hasattr(recaudador, 'cod_tipo_comprador') else None,
+            'nombres_tipo_comprador': " | ".join(nombres_tipo_comprador), 
         }
 
         return recaudador_data

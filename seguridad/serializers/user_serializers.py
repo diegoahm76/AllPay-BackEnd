@@ -71,11 +71,11 @@ class UserSerializer(serializers.ModelSerializer):
     usuario_rol = UserRolesSerializer(read_only=True)
     image_profile = serializers.SerializerMethodField(read_only=True)
     firma_usuario = serializers.SerializerMethodField(read_only=True)
-    
-
+    nombres_tipo_comprador = serializers.SerializerMethodField(read_only=True) 
+   
     class Meta:
         model = User
-        fields = '__all__'
+        exclude = ['password']
 
     def get_usuario_rol(self, obj):
         rol = obj.usuariosrol_set.all()
@@ -107,6 +107,24 @@ class UserSerializer(serializers.ModelSerializer):
     def get_firma_usuario(self, obj):
         if obj.firma_usuario:
             return Util.obtener_archivos(obj.firma_usuario.name) if len(obj.firma_usuario.name) > 0 else None
+        
+    def get_nombres_tipo_comprador(self, obj):
+
+        cod_tipo_comprador = obj.persona.cod_tipo_comprador if hasattr(obj.persona, 'cod_tipo_comprador') else None
+        if not cod_tipo_comprador:
+            return None
+
+        from seguridad.models.transversal_models import TipoComprador
+        nombres_tipo_comprador = []
+        codigos = cod_tipo_comprador.split('|') 
+        for codigo in codigos:
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                nombres_tipo_comprador.append(tipo_comprador.nombre)
+            except TipoComprador.DoesNotExist:
+                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+
+        return " | ".join(nombres_tipo_comprador)
         
 
 class UserPutSerializer(serializers.ModelSerializer):

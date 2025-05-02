@@ -1306,6 +1306,7 @@ class IdentificacionTemporalSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.CharField(source='cod_municipio.nombre', read_only=True)
     nombre_departamento = serializers.CharField(source='cod_departamento.nombre', read_only=True)
     nombre_persona_crea = serializers.SerializerMethodField()
+    nombre_cod_documento = serializers.ReadOnlyField(source='cod_tipo_documento.nombre', default=None)
 
     def get_nombre_persona_crea(self, obj):
         if obj.id_persona_crea:

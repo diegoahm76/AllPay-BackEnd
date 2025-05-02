@@ -2795,6 +2795,15 @@ class CreateLiquidacionExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -2986,6 +2995,15 @@ class CreateLiquidacionInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -3186,6 +3204,15 @@ class GetLiquidacionDocumentoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0

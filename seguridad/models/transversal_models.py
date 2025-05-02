@@ -139,7 +139,7 @@ class Personas(models.Model):
     documentoRepresentante = models.FileField(upload_to='documento_representante/', null=True, blank=True, db_column='docDocumentoRep')
     coordenada_x = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaX')
     coordenada_y = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True, db_column='coordenadaY')
-    cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
+    cod_tipo_comprador = models.CharField(max_length=10, null=True, blank=True, db_column='codTipoComprador')
 
 
     def __str__(self):

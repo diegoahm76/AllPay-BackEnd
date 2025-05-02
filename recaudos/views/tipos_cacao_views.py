@@ -2950,6 +2950,51 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
 
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+                    
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -3148,6 +3193,52 @@ class CreateLiquidacionInternoView(APIView):
                 liquidacion_creada.update({
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
+                
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",

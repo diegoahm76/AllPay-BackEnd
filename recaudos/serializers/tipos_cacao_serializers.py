@@ -78,6 +78,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     valor_porcentaje_cobro = serializers.SerializerMethodField()
     nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
+    doc_pago_liquidacion = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -152,7 +153,15 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     def get_doc_soporte_url(self, obj):
         if obj.doc_soporte:
             return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
-
+    
+    def get_doc_pago_liquidacion(self, obj):
+      
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
+            doc_pago = obj.id_liq_factura_unica.doc_pago
+            if doc_pago.documento_generado: 
+                return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
+        return None
+    
     def get_nombres_tipo_comprador(self, obj):
 
         cod_tipo_comprador = obj.id_persona_recaudador.cod_tipo_comprador if hasattr(obj.id_persona_recaudador, 'cod_tipo_comprador') else None
@@ -170,6 +179,8 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
                 nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
 
         return " | ".join(nombres_tipo_comprador)
+    
+    
 
     
 
@@ -192,7 +203,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     doc_soporte_url = serializers.SerializerMethodField()
     cod_estado_liquidacion = serializers.SerializerMethodField()
     cod_estado_liquidacion_display = serializers.SerializerMethodField()
-
+    doc_pago_liquidacion = serializers.SerializerMethodField()
 
     class Meta:
         model = DetallesFacturaUnica
@@ -217,6 +228,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'cod_estado_liquidacion_display',
             'doc_soporte',
             'doc_soporte_url',
+            'doc_pago_liquidacion',
             'proveedor_info',
             'recaudador_info',
         ]
@@ -272,6 +284,16 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         if obj.id_factura_unica.doc_soporte:
             return Util.obtener_archivos(obj.id_factura_unica.doc_soporte.name) if len(obj.id_factura_unica.doc_soporte.name) > 0 else None
 
+    def get_doc_pago_liquidacion(self, obj):
+        """
+        Retorna la URL del documento de pago asociado a la liquidación.
+        """
+        if obj.id_factura_unica.id_liq_factura_unica and obj.id_factura_unica.id_liq_factura_unica.doc_pago:
+            doc_pago = obj.id_factura_unica.id_liq_factura_unica.doc_pago
+            if doc_pago.documento_generado:
+                return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
+        return None
+    
     def get_id_porcentaje_cobro(self, obj):
         return obj.id_factura_unica.id_porcentaje_cobro.id_porcentaje_cobro if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None
 
@@ -547,4 +569,4 @@ class PazySalvoSerializer (serializers.ModelSerializer):
         model = PazYSalvo
         fields = '__all__'
 
-        
+

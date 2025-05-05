@@ -18,7 +18,6 @@ from rest_framework.permissions import IsAuthenticated, IsAdminUser
 # from seguridad.permissions.permissions_seguridad import PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioInterno, PermisoActualizarAdministracionDatosCuentaPropiaUsuarioExterno
 # from seguridad.permissions.permissions_seguridad import PermisoDelegarRolSuperUsuario, PermisoConsultarDelegacionSuperUsuario
 from rest_framework.response import Response
-from permissions.permissions_seguridad import PermisoConsultarDelegacionSuperUsuario, PermisoDelegarRolSuperUsuario
 from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados
 from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer
 from recaudos.views.documentos_views import GeneradorDocumentosView
@@ -2059,7 +2058,7 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 
 class GetSuperUserList(generics.ListAPIView):
     serializer_class = SuperUserSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarDelegacionSuperUsuario]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         # Verificar si la persona logueada no es un superusuario
@@ -2087,7 +2086,7 @@ class GetSuperUserList(generics.ListAPIView):
 
 class ChangeSuperUserView(generics.UpdateAPIView):
     serializer_class = ChangeSuperUserSerializer
-    permission_classes = [IsAuthenticated, PermisoDelegarRolSuperUsuario]
+    permission_classes = [IsAuthenticated]
 
     def put(self, request, id_persona):
         try:

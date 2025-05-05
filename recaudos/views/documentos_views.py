@@ -1,5 +1,6 @@
 import base64
 from datetime import datetime
+import io
 from docx.shared import Mm
 import hashlib
 from io import BytesIO
@@ -437,11 +438,20 @@ class GeneradorDocumentosView(APIView):
             raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
         
         buffer = BytesIO()
-        
         codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
         codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
-        
-        codigo_barras.write(buffer)
+        # Ajustar configuración para mostrar código largo y reducir altura
+        codigo_barras.writer.set_options({
+            'module_width': 0.25,         # Barras más anchas para mejor visualización
+            'module_height': 2.0,         # Altura reducida significativamente
+            'quiet_zone': 10.0,           # Mayor margen en los extremos
+            'font_size': 6,               # Fuente más pequeña para evitar recorte
+            'text_distance': 0.5,         # Menor distancia entre barras y texto
+            'write_text': True,           # Mostrar texto del código
+            'text_line_spacing': 1,       # Espaciado de línea del texto
+            'dpi': 400                    # Mayor resolución para mejor calidad
+        })
+        codigo_barras.write(buffer, {'write_text': True})
         
         buffer.seek(0)
         img_data = buffer.getvalue()

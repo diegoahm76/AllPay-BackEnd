@@ -22,7 +22,6 @@ from django.db.models import Q
 from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
@@ -2790,7 +2789,7 @@ class CreateLiquidacionExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
@@ -2799,10 +2798,10 @@ class CreateLiquidacionExternoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
@@ -3035,7 +3034,7 @@ class CreateLiquidacionInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
@@ -3044,10 +3043,10 @@ class CreateLiquidacionInternoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
@@ -3299,10 +3298,10 @@ class GetLiquidacionDocumentoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0

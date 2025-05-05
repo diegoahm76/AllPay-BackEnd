@@ -285,12 +285,9 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             return Util.obtener_archivos(obj.id_factura_unica.doc_soporte.name) if len(obj.id_factura_unica.doc_soporte.name) > 0 else None
 
     def get_doc_pago_liquidacion(self, obj):
-        """
-        Retorna la URL del documento de pago asociado a la liquidación.
-        """
         if obj.id_factura_unica.id_liq_factura_unica and obj.id_factura_unica.id_liq_factura_unica.doc_pago:
             doc_pago = obj.id_factura_unica.id_liq_factura_unica.doc_pago
-            if doc_pago.documento_generado:
+            if doc_pago.documento_generado:  
                 return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
         return None
     

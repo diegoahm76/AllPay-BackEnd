@@ -22,7 +22,6 @@ from django.db.models import Q
 from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
@@ -1363,16 +1362,16 @@ class GetAllFacturasView(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():
@@ -1570,16 +1569,16 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():
@@ -1653,7 +1652,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
-            fecha_creacion = factura.fecha_creacion
+            fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date() 
 
@@ -1879,7 +1878,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
-            fecha_creacion = factura.fecha_creacion
+            fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date()
 
@@ -2790,7 +2789,7 @@ class CreateLiquidacionExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
@@ -2799,10 +2798,10 @@ class CreateLiquidacionExternoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
@@ -2822,10 +2821,10 @@ class CreateLiquidacionExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite
-            if factura.fecha_creacion.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_creacion.replace(day=dias_pago_interes)
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
             else:
-                mes_siguiente = factura.fecha_creacion + relativedelta(months=1)
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
@@ -2950,6 +2949,51 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
 
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+                    
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -2990,7 +3034,7 @@ class CreateLiquidacionInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
@@ -2999,10 +3043,10 @@ class CreateLiquidacionInternoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
@@ -3022,10 +3066,10 @@ class CreateLiquidacionInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite
-            if factura.fecha_creacion.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_creacion.replace(day=dias_pago_interes)
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
             else:
-                mes_siguiente = factura.fecha_creacion + relativedelta(months=1)
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
@@ -3148,6 +3192,52 @@ class CreateLiquidacionInternoView(APIView):
                 liquidacion_creada.update({
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
+                
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -3208,10 +3298,10 @@ class GetLiquidacionDocumentoView(APIView):
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
         if facturas_liquidadas.exists():
-            facturas_liquidadas_ids = facturas_liquidadas.values_list('id_factura_unica', flat=True)
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_ids)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
@@ -3231,10 +3321,10 @@ class GetLiquidacionDocumentoView(APIView):
                     'detail': "No se encontró configuración de 'dias_pago_interes'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if factura.fecha_creacion.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_creacion.replace(day=dias_pago_interes)
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
             else:
-                mes_siguiente = factura.fecha_creacion + relativedelta(months=1)
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
@@ -3314,4 +3404,76 @@ class GetLiquidacionDocumentoView(APIView):
             'success': True,
             'detail': "Vista previa de la liquidación generada.",
             'data': liquidaciones_creadas
+        }, status=status.HTTP_200_OK)
+
+
+# class GetDatosPersonaLogueadaView(APIView):
+#     permission_classes = [IsAuthenticated]
+
+#     def get(self, request):
+#         usuario = request.user
+#         persona = usuario.persona
+
+#         if not persona:
+#             return Response({"success": False, "detail": "El usuario no tiene una persona asociada"}, status=status.HTTP_400_BAD_REQUEST)
+
+#         serializer = DatosPersonaLogueadaSerializer(persona)
+#         return Response({
+#             "success": True,
+#             "detail": "Datos obtenidos correctamente",
+#             "data": serializer.data
+#         }, status=status.HTTP_200_OK)
+
+
+class GetDatosPersonaLogueadaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = getattr(usuario, 'persona', None)
+
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "El usuario no tiene una persona asociada",
+                "data": {}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Campos comunes
+        data = {
+            "tipo_documento": persona.tipo_documento.nombre if persona.tipo_documento else None,
+            "numero_documento": persona.numero_documento,
+            "tipo_persona": persona.get_tipo_persona_display(),
+            "email": persona.email,
+            "direccion_notificaciones": persona.direccion_notificaciones,
+
+            # Inicializar todos los campos específicos en null
+            "nombre_completo": None,
+            "pais_nacimiento": None,
+            "razon_social": None,
+            "nombre_comercial": None,
+            "pais_nacionalidad_empresa": None,
+        }
+
+        if persona.tipo_persona == 'N':
+            data["nombre_completo"] = " ".join(filter(None, [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido,
+                persona.segundo_apellido
+            ])).strip()
+            data["pais_nacimiento"] = persona.pais_nacimiento.nombre if persona.pais_nacimiento else None
+
+        elif persona.tipo_persona == 'J':
+            data["razon_social"] = persona.razon_social
+            data["nombre_comercial"] = persona.nombre_comercial
+            data["pais_nacionalidad_empresa"] = (
+                persona.cod_pais_nacionalidad_empresa.nombre
+                if persona.cod_pais_nacionalidad_empresa else None
+            )
+
+        return Response({
+            "success": True,
+            "detail": "Datos obtenidos correctamente",
+            "data": data
         }, status=status.HTTP_200_OK)

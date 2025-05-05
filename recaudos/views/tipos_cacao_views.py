@@ -22,7 +22,6 @@ from django.db.models import Q
 from datetime import datetime
 from django.utils.timezone import now
 from django.db import transaction
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
@@ -63,7 +62,6 @@ def validate_file(file, allowed_extensions):
     
 
 #Tipos de cacao
-
 class TiposCacaoGetCreateView(generics.CreateAPIView):
     serializer_class = TiposCacaoSerializer
     permission_classes = [IsAuthenticated]
@@ -144,6 +142,22 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
             'data': serializer.data
         }, status=status.HTTP_201_CREATED)
     
+class GetTiposCacaoActivosView(generics.ListAPIView):
+    serializer_class = TiposCacaoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return TiposCacao.objects.filter(activo=True).order_by('id_tipo_cacao')
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({
+            "success": True,
+            "detail": "Tipos de cacao activos",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
 
 class UpdateDeleteTiposCacao(generics.GenericAPIView):
     serializer_class = TiposCacaoSerializer
@@ -159,8 +173,13 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 'detail': 'El tipo de cacao no existe'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.serializer_class(tipo_cacao)
+        if tipo_cacao.item_ya_usado:
+            return Response({
+                'success': False,
+                'detail': 'No se puede eliminar el tipo de cacao porque ya ha sido utilizado.'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
+        serializer = self.serializer_class(tipo_cacao)
         tipo_cacao.delete()
 
         return Response({
@@ -168,6 +187,7 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'detail': 'Tipo de cacao eliminado correctamente',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
+
     
 
     #Actualizar tipo de cacao
@@ -552,23 +572,22 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
-    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+    # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
-    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
-        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+    # def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+    #     codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
 
-        # Validar códigos inválidos
-        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
-        if codigos_invalidos:
-            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+    #     # Validar códigos inválidos
+    #     codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+    #     if codigos_invalidos:
+    #         raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
 
-        # Validar repetidos
-        if len(set(codigos)) != len(codigos):
-            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+    #     # Validar repetidos
+    #     if len(set(codigos)) != len(codigos):
+    #         raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos) 
+    #     return '|'.join(codigos) 
 
-    
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         try:
@@ -576,10 +595,10 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'I':
-                raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
+                raise Exception('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
-            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            # cod_tipo_comprador = data.get('cod_tipo_comprador')
             id_persona_proveedor = data.get('id_persona_proveedor')
             id_persona_recaudador = data.get('id_persona_recaudador')
             id_municipio_cacao = data.get('id_municipio_cacao')
@@ -589,39 +608,39 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             
             # Validación de 'nro_documento_soporte'
             if not nro_documento_soporte:
-                raise ValidationError("El campo 'nro_documento_soporte' es obligatorio.")
+                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
-            # Validación de 'cod_tipo_comprador'
-            if not cod_tipo_comprador:
-                raise ValidationError("El campo 'cod_tipo_comprador' es obligatorio.")
+            # # Validación de 'cod_tipo_comprador'
+            # if not cod_tipo_comprador:
+            #     raise Exception("El campo 'cod_tipo_comprador' es obligatorio.")
 
-            cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
+            # cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
 
             # Validación de 'id_persona_proveedor'
             if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                raise Exception("El 'id_persona_proveedor' no es válido.")
 
             # Validación de 'id_municipio_cacao'
             if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
-                raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                raise Exception("El 'id_municipio_cacao' no es válido.")
 
             # Validación de 'id_departamento_cacao'
             if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
-                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                raise Exception("El 'id_departamento_cacao' no es válido.")
 
             # Validación de 'id_porcentaje_cobro'
             if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                raise Exception("El 'id_porcentaje_cobro' no es válido.")
 
             # Validación de 'id_recaudador'
             if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
-                raise ValidationError("El 'id_recaudador' no es válido.")
+                raise Exception("El 'id_recaudador' no es válido.")
 
             # # Cálculo de los detalles de la factura
             # detalles_data =  json.loads(data.get('detalles_factura', []))
 
             # if not isinstance(detalles_data, list):
-            #     raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            #     raise Exception("El campo 'detalles_factura' debe ser una lista.")
             
             detalles_factura_raw = data.get('detalles_factura', [])
             if isinstance(detalles_factura_raw, str):
@@ -629,11 +648,11 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             elif isinstance(detalles_factura_raw, list):
                 detalles_data = detalles_factura_raw
             else:
-                raise ValidationError("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
+                raise Exception("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
 
             # Validación para asegurarse de que 'detalles_factura' no esté vacío
             if not detalles_data or not isinstance(detalles_data, list):
-                raise ValidationError("Debe proporcionar al menos un detalle en 'detalles_factura'.")
+                raise Exception("Debe proporcionar al menos un detalle en 'detalles_factura'.")
 
             detalles_factura = [] 
 
@@ -649,10 +668,15 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
                 # Validación de que el 'id_tipo_cacao' existe
                 if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+
+                # Validar que el tipo de cacao esté activo
+                tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
+                if not tipo_cacao:
+                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
                 if not nro_kilos or not valor_kilo:
-                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+                    raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
 
                 valor_bruto = detalle.get('valor_bruto')
                 cuota_fomento = detalle.get('cuota_fomento')
@@ -660,7 +684,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
                 # Verificar que los valores no sean nulos
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
-                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+                    raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
 
                 # Acumulación de los totales
                 total_kilos += nro_kilos
@@ -675,6 +699,10 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                     id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
                 )
                 detalles_factura.append(detalle_factura)
+
+                # Actualizar el campo 'item_ya_usado' a True
+                tipo_cacao.item_ya_usado = True
+                tipo_cacao.save()
               
 
             # Crear FacturaUnica con los valores proporcionados
@@ -687,7 +715,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Validar que 'fecha_compra' no sea nulo o vacío
             fecha_compra = data.get('fecha_compra')
             if not fecha_compra:
-                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+                raise Exception("El campo 'fecha_compra' es obligatorio.")
 
             # Validar que 'fecha_compra' sea un formato de fecha válido
             try:
@@ -695,12 +723,12 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 # Convertir a datetime si es necesario
                 fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
             except Exception:
-                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+                raise Exception("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
 
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -708,13 +736,13 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 # Convertir a datetime si es necesario
                 fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
             except Exception:
-                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+                raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
             
             # Crear factura
             factura = FacturaUnica(
                 nro_factura_unica=nro_factura_unica,
                 total_kilos=total_kilos,
-                cod_tipo_comprador=cod_tipo_comprador,
+                # cod_tipo_comprador=cod_tipo_comprador,
                 id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
                 id_persona_recaudador=Personas.objects.get(id_persona=id_persona_recaudador),
                 id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
@@ -737,7 +765,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
             if not doc_soporte:
-                raise ValidationError("El archivo de soporte (doc_soporte) es obligatorio.")
+                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             
             # Asignar archivos a la factura
@@ -797,7 +825,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 'data': factura_data
             }, status=status.HTTP_201_CREATED)
 
-        except ValidationError as e:
+        except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
         except Exception as e:
@@ -809,22 +837,21 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
-    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+    # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
-    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
-        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+    # def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+    #     codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
 
-        # Validar códigos inválidos
-        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
-        if codigos_invalidos:
-            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+    #     # Validar códigos inválidos
+    #     codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+    #     if codigos_invalidos:
+    #         raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
 
-        # Validar repetidos
-        if len(set(codigos)) != len(codigos):
-            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+    #     # Validar repetidos
+    #     if len(set(codigos)) != len(codigos):
+    #         raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos) 
-
+    #     return '|'.join(codigos) 
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -833,10 +860,10 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
 
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
-                raise ValidationError('El usuario no tiene permisos para crear una factura interna.')
+                raise Exception('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
-            cod_tipo_comprador = data.get('cod_tipo_comprador')
+            # cod_tipo_comprador = data.get('cod_tipo_comprador')
             id_persona_proveedor = data.get('id_persona_proveedor')
             id_municipio_cacao = data.get('id_municipio_cacao')
             id_departamento_cacao = data.get('id_departamento_cacao')
@@ -845,35 +872,35 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             
             # Validación de 'nro_documento_soporte'
             if not nro_documento_soporte:
-                raise ValidationError("El campo 'nro_documento_soporte' es obligatorio.")
+                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
             # Validación de 'cod_tipo_comprador'
-            cod_tipo_comprador = data.get('cod_tipo_comprador')
-            if not cod_tipo_comprador:
-                raise ValidationError("El campo 'cod_tipo_comprador' es obligatorio.")
-            cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
+            # cod_tipo_comprador = data.get('cod_tipo_comprador')
+            # if not cod_tipo_comprador:
+            #     raise Exception("El campo 'cod_tipo_comprador' es obligatorio.")
+            # cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
 
             # Validación de 'id_persona_proveedor'
             if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                raise Exception("El 'id_persona_proveedor' no es válido.")
 
             # Validación de 'id_municipio_cacao'
             if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
-                raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                raise Exception("El 'id_municipio_cacao' no es válido.")
 
             # Validación de 'id_departamento_cacao'
             if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
-                raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                raise Exception("El 'id_departamento_cacao' no es válido.")
 
             # Validación de 'id_porcentaje_cobro'
             if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                raise Exception("El 'id_porcentaje_cobro' no es válido.")
 
             # # Cálculo de los detalles de la factura
             # detalles_data = json.loads(data.get('detalles_factura', []))
 
             # if not isinstance(detalles_data, list):
-            #     raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+            #     raise Exception("El campo 'detalles_factura' debe ser una lista.")
             
             detalles_factura_raw = data.get('detalles_factura', [])
             if isinstance(detalles_factura_raw, str):
@@ -881,11 +908,11 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             elif isinstance(detalles_factura_raw, list):
                 detalles_data = detalles_factura_raw
             else:
-                raise ValidationError("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
+                raise Exception("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
 
             # Validación para asegurarse de que 'detalles_factura' no esté vacío
             if not detalles_data or not isinstance(detalles_data, list):
-                raise ValidationError("Debe proporcionar al menos un detalle en 'detalles_factura'.")
+                raise Exception("Debe proporcionar al menos un detalle en 'detalles_factura'.")
 
             detalles_factura = [] 
 
@@ -901,10 +928,15 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
 
                 # Validación de que el 'id_tipo_cacao' existe
                 if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                    raise ValidationError(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
+                
+                # Validar que el tipo de cacao esté activo
+                tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
+                if not tipo_cacao:
+                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
                 if not nro_kilos or not valor_kilo:
-                    raise ValidationError("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
+                    raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
 
                 valor_bruto = detalle.get('valor_bruto')
                 cuota_fomento = detalle.get('cuota_fomento')
@@ -912,7 +944,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
 
                 # Verificar que los valores no sean nulos
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
-                    raise ValidationError("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+                    raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
 
                 # Acumulación de los totales
                 total_kilos += nro_kilos
@@ -928,6 +960,10 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 )
                 detalles_factura.append(detalle_factura)  
 
+                # Actualizar el campo 'item_ya_usado' a True
+                tipo_cacao.item_ya_usado = True
+                tipo_cacao.save()
+
             # Crear FacturaUnica con los valores proporcionados
             nro_factura_unica = FacturaUnica.objects.all().order_by('nro_factura_unica').last()
             if nro_factura_unica:
@@ -939,7 +975,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Validar que 'fecha_compra' no sea nulo o vacío
             fecha_compra = data.get('fecha_compra')
             if not fecha_compra:
-                raise ValidationError("El campo 'fecha_compra' es obligatorio.")
+                raise Exception("El campo 'fecha_compra' es obligatorio.")
 
             # Validar que 'fecha_compra' sea un formato de fecha válido
             try:
@@ -947,12 +983,12 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 # Convertir a datetime si es necesario
                 fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
             except Exception:
-                raise ValidationError("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+                raise Exception("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
 
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
-                raise ValidationError("El campo 'fecha_doc_soporte' es obligatorio.")
+                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -960,14 +996,14 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 # Convertir a datetime si es necesario
                 fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
             except Exception:
-                raise ValidationError("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+                raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
             
 
             # Crear factura
             factura = FacturaUnica(
                 nro_factura_unica=nro_factura_unica,
                 total_kilos=total_kilos,
-                cod_tipo_comprador=cod_tipo_comprador,
+                # cod_tipo_comprador=cod_tipo_comprador,
                 id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
                 id_persona_recaudador=usuario.persona,
                 id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
@@ -990,7 +1026,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
             if not doc_soporte:
-                raise ValidationError("El archivo de soporte (doc_soporte) es obligatorio.")
+                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -1048,14 +1084,11 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 'data': factura_data
             }, status=status.HTTP_201_CREATED)
 
-        except ValidationError as e:
+        except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-
 
 
 class ProveedoresListView(generics.ListAPIView):
@@ -1329,16 +1362,16 @@ class GetAllFacturasView(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():
@@ -1536,16 +1569,16 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         if fecha_desde:
             try:
-                facturas = facturas.filter(fecha_creacion__date__gte=parse_date(fecha_desde))
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_desde'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_desde'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_hasta:
             try:
-                facturas = facturas.filter(fecha_creacion__date__lte=parse_date(fecha_hasta))
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
             except Exception:
-                return Response({"success": False, "detail": "Formato inválido para 'fecha_creacion_hasta'. Formato esperado: YYYY-MM-DD."},
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_compra_hasta'. Formato esperado: YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
         if not facturas.exists():
@@ -1574,21 +1607,21 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
-    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+    # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
-    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
-        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+    # def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+    #     codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
 
-        # Validar códigos inválidos
-        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
-        if codigos_invalidos:
-            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+    #     # Validar códigos inválidos
+    #     codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+    #     if codigos_invalidos:
+    #         raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
 
-        # Validar repetidos
-        if len(set(codigos)) != len(codigos):
-            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+    #     # Validar repetidos
+    #     if len(set(codigos)) != len(codigos):
+    #         raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos)
+    #     return '|'.join(codigos)
 
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
@@ -1596,7 +1629,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'I':
-                raise ValidationError('El usuario no tiene permisos para editar una factura interna.')
+                raise Exception('El usuario no tiene permisos para editar una factura interna.')
             
             # Verificar si no se envió ningún dato
             if not request.data:
@@ -1609,7 +1642,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             id_factura_unica = kwargs.get('id_factura_unica')
             factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
             if not factura:
-                raise ValidationError("Factura no encontrada.")
+                raise Exception("Factura no encontrada.")
             
             # Validar si la factura está liquidada
             if factura.id_liq_factura_unica is not None:
@@ -1619,7 +1652,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
-            fecha_creacion = factura.fecha_creacion
+            fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date() 
 
@@ -1629,7 +1662,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             ).values_list('dias_registro_compra', flat=True).first()
 
             if dias_registro_compra is None:
-                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
             # Calcular la fecha límite
             if fecha_creacion.day <= dias_registro_compra:
@@ -1649,7 +1682,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             # Validación: comparar la fecha actual con la fecha límite
             fecha_actual = timezone.now().date() 
             if fecha_actual > fecha_limite:
-                raise ValidationError(
+                raise Exception(
                     f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
                     f"(fecha límite: {fecha_limite})."
                 )
@@ -1657,50 +1690,53 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
             # Copia del archivo anterior de soporte
             doc_soporte_anterior = factura.doc_soporte
 
-            cod_tipo_comprador = data.get('cod_tipo_comprador')
-            if cod_tipo_comprador:
-                if isinstance(cod_tipo_comprador, list):
-                    cod_tipo_comprador = cod_tipo_comprador[0]
-                if not isinstance(cod_tipo_comprador, str):
-                    raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
+            # cod_tipo_comprador = data.get('cod_tipo_comprador')
+            # if cod_tipo_comprador:
+            #     if isinstance(cod_tipo_comprador, list):
+            #         cod_tipo_comprador = cod_tipo_comprador[0]
+            #     if not isinstance(cod_tipo_comprador, str):
+            #         raise Exception("El 'cod_tipo_comprador' debe ser un string.")
                 
-                cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
-                factura.cod_tipo_comprador = cod_tipo_comprador
+            #     cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
+            #     factura.cod_tipo_comprador = cod_tipo_comprador
 
             # Validación del campo 'nro_documento_soporte'
-            nro_documento_soporte = data.get('nro_documento_soporte')
-            if not nro_documento_soporte or str(nro_documento_soporte).strip() == "":
-                raise ValidationError("El campo 'nro_documento_soporte' no es válido.")
-            factura.nro_documento_soporte = nro_documento_soporte
+            if data.get('nro_documento_soporte'):
+                nro_documento_soporte = str(data.get('nro_documento_soporte')).strip()
+                if not nro_documento_soporte:
+                    raise Exception("El campo 'nro_documento_soporte' no puede estar vacío.")
+                if not FacturaUnica.objects.filter(nro_documento_soporte=nro_documento_soporte).exists():
+                    raise Exception(f"El 'nro_documento_soporte' {nro_documento_soporte} no es válido.")
+                factura.nro_documento_soporte = nro_documento_soporte
 
             if data.get('id_persona_proveedor'):
                 id_persona_proveedor = int(data.get('id_persona_proveedor'))
                 if not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                    raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                    raise Exception("El 'id_persona_proveedor' no es válido.")
                 factura.id_persona_proveedor_id = id_persona_proveedor
 
             if data.get('id_persona_recaudador'):
                 id_persona_recaudador = int(data.get('id_persona_recaudador'))
                 if not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
-                    raise ValidationError("El 'id_persona_recaudador' no es válido.")
+                    raise Exception("El 'id_persona_recaudador' no es válido.")
                 factura.id_persona_recaudador_id = id_persona_recaudador
 
             if data.get('id_municipio_cacao'):
                 cod_municipio = data.get('id_municipio_cacao')
                 if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
-                    raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                    raise Exception("El 'id_municipio_cacao' no es válido.")
                 factura.id_municipio_cacao_id = cod_municipio
 
             if data.get('id_departamento_cacao'):
                 cod_departamento = data.get('id_departamento_cacao')
                 if not Departamento.objects.filter(cod_departamento=cod_departamento).exists():
-                    raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                    raise Exception("El 'id_departamento_cacao' no es válido.")
                 factura.id_departamento_cacao_id = cod_departamento
 
             if data.get('id_porcentaje_cobro'):
                 id_porcentaje_cobro = int(data.get('id_porcentaje_cobro'))
                 if not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                    raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                    raise Exception("El 'id_porcentaje_cobro' no es válido.")
                 factura.id_porcentaje_cobro_id = id_porcentaje_cobro
 
             if data.get('fecha_compra'):
@@ -1725,10 +1761,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 try:
                     detalles_data = json.loads(detalles_raw)
                 except json.JSONDecodeError:
-                    raise ValidationError("El campo 'detalles_factura' debe tener formato JSON válido.")
+                    raise Exception("El campo 'detalles_factura' debe tener formato JSON válido.")
 
                 if not isinstance(detalles_data, list):
-                    raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+                    raise Exception("El campo 'detalles_factura' debe ser una lista.")
 
                 total_kilos = 0
                 for detalle in detalles_data:
@@ -1738,11 +1774,19 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     id_tipo_cacao = detalle.get('id_tipo_cacao')
 
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
-                        raise ValidationError("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+                        raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
 
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                        raise ValidationError(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
+                        raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
+                    
+                    tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
+                    if not tipo_cacao:
+                        raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
+                    # Actualizar el campo 'item_ya_usado' a True
+                    tipo_cacao.item_ya_usado = True
+                    tipo_cacao.save()
+                    
                     total_kilos += nro_kilos
 
                     if id_detalle:
@@ -1751,7 +1795,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                             id_factura_unica=factura
                         ).first()
                         if not detalle_obj:
-                            raise ValidationError(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
+                            raise Exception(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
                         detalle_obj.nro_kilos = nro_kilos
                         detalle_obj.valor_kilo = valor_kilo
                         detalle_obj.id_tipo_cacao_id = id_tipo_cacao
@@ -1779,7 +1823,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 'data': factura_data
             }, status=status.HTTP_200_OK)
 
-        except ValidationError as e:
+        except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1791,28 +1835,28 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
-    VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
+    # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
-    def validar_cod_tipo_comprador(self, cod_tipo_comprador):
-        codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
+    # def validar_cod_tipo_comprador(self, cod_tipo_comprador):
+    #     codigos = [c.strip().upper() for c in cod_tipo_comprador.split('|') if c.strip()]
 
-        # Validar códigos inválidos
-        codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
-        if codigos_invalidos:
-            raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
+    #     # Validar códigos inválidos
+    #     codigos_invalidos = [c for c in codigos if c not in self.VALID_COMPRADOR_CODES]
+    #     if codigos_invalidos:
+    #         raise ValidationError(f"Códigos inválidos en 'cod_tipo_comprador': {', '.join(codigos_invalidos)}")
 
-        # Validar repetidos
-        if len(set(codigos)) != len(codigos):
-            raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
+    #     # Validar repetidos
+    #     if len(set(codigos)) != len(codigos):
+    #         raise ValidationError(f"No se permiten tipos de comprador repetidos: {cod_tipo_comprador}")
 
-        return '|'.join(codigos)
+    #     return '|'.join(codigos)
 
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
             usuario = request.user
             if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
-                raise ValidationError('El usuario no tiene permisos para editar una factura externa.')
+                raise Exception('El usuario no tiene permisos para editar una factura externa.')
 
             if not request.data:
                 return Response({
@@ -1824,7 +1868,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             id_factura_unica = kwargs.get('id_factura_unica')
             factura = FacturaUnica.objects.filter(id_factura_unica=id_factura_unica).first()
             if not factura:
-                raise ValidationError("Factura no encontrada.")
+                raise Exception("Factura no encontrada.")
             
             # Validar si la factura está liquidada
             if factura.id_liq_factura_unica is not None:
@@ -1834,7 +1878,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
-            fecha_creacion = factura.fecha_creacion
+            fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date()
 
@@ -1844,7 +1888,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             ).values_list('dias_registro_compra', flat=True).first()
 
             if dias_registro_compra is None:
-                raise ValidationError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
             # Calcular la fecha límite
             if fecha_creacion.day <= dias_registro_compra:
@@ -1864,7 +1908,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             # Validación: comparar la fecha actual con la fecha límite
             fecha_actual = timezone.now().date() 
             if fecha_actual > fecha_limite:
-                raise ValidationError(
+                raise Exception(
                     f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
                     f"(fecha límite: {fecha_limite})."
                 )
@@ -1873,47 +1917,48 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             doc_soporte_anterior = factura.doc_soporte
 
             # Campos editables
-
-            cod_tipo_comprador = data.get('cod_tipo_comprador')
-            if cod_tipo_comprador:
-                if isinstance(cod_tipo_comprador, list):
-                    cod_tipo_comprador = cod_tipo_comprador[0]
-                if not isinstance(cod_tipo_comprador, str):
-                    raise ValidationError("El 'cod_tipo_comprador' debe ser un string.")
-                cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
-                factura.cod_tipo_comprador = cod_tipo_comprador
-
+            # cod_tipo_comprador = data.get('cod_tipo_comprador')
+            # if cod_tipo_comprador:
+            #     if isinstance(cod_tipo_comprador, list):
+            #         cod_tipo_comprador = cod_tipo_comprador[0]
+            #     if not isinstance(cod_tipo_comprador, str):
+            #         raise Exception("El 'cod_tipo_comprador' debe ser un string.")
+            #     cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
+            #     factura.cod_tipo_comprador = cod_tipo_comprador
 
             if data.get('id_persona_recaudador') is not None:
-                raise ValidationError("No está permitido modificar el recaudador en esta operación.")
+                raise Exception("No está permitido modificar el recaudador en esta operación.")
 
             if data.get('id_persona_proveedor'):
                 id_persona_proveedor = int(data.get('id_persona_proveedor'))
                 if not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                    raise ValidationError("El 'id_persona_proveedor' no es válido.")
+                    raise Exception("El 'id_persona_proveedor' no es válido.")
                 factura.id_persona_proveedor_id = id_persona_proveedor
 
             if data.get('id_municipio_cacao'):
                 cod_municipio = data.get('id_municipio_cacao')
                 if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
-                    raise ValidationError("El 'id_municipio_cacao' no es válido.")
+                    raise Exception("El 'id_municipio_cacao' no es válido.")
                 factura.id_municipio_cacao_id = cod_municipio
 
-            nro_documento_soporte = data.get('nro_documento_soporte')
-            if not nro_documento_soporte or str(nro_documento_soporte).strip() == "":
-                raise ValidationError("El campo 'nro_documento_soporte' no es válido.")
-            factura.nro_documento_soporte = nro_documento_soporte
+            if data.get('nro_documento_soporte'):
+                nro_documento_soporte = str(data.get('nro_documento_soporte')).strip()
+                if not nro_documento_soporte:
+                    raise Exception("El campo 'nro_documento_soporte' no puede estar vacío.")
+                if not FacturaUnica.objects.filter(nro_documento_soporte=nro_documento_soporte).exists():
+                    raise Exception(f"El 'nro_documento_soporte' {nro_documento_soporte} no es válido.")
+                factura.nro_documento_soporte = nro_documento_soporte
 
             if data.get('id_departamento_cacao'):
                 cod_departamento = data.get('id_departamento_cacao')
                 if not Departamento.objects.filter(cod_departamento=cod_departamento).exists():
-                    raise ValidationError("El 'id_departamento_cacao' no es válido.")
+                    raise Exception("El 'id_departamento_cacao' no es válido.")
                 factura.id_departamento_cacao_id = cod_departamento
 
             if data.get('id_porcentaje_cobro'):
                 id_porcentaje_cobro = int(data.get('id_porcentaje_cobro'))
                 if not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                    raise ValidationError("El 'id_porcentaje_cobro' no es válido.")
+                    raise Exception("El 'id_porcentaje_cobro' no es válido.")
                 factura.id_porcentaje_cobro_id = id_porcentaje_cobro
 
             if data.get('fecha_compra'):
@@ -1937,10 +1982,10 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 try:
                     detalles_data = json.loads(detalles_raw)
                 except json.JSONDecodeError:
-                    raise ValidationError("El campo 'detalles_factura' debe tener formato JSON válido.")
+                    raise Exception("El campo 'detalles_factura' debe tener formato JSON válido.")
 
                 if not isinstance(detalles_data, list):
-                    raise ValidationError("El campo 'detalles_factura' debe ser una lista.")
+                    raise Exception("El campo 'detalles_factura' debe ser una lista.")
 
                 total_kilos = 0
                 for detalle in detalles_data:
@@ -1950,10 +1995,18 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     id_tipo_cacao = detalle.get('id_tipo_cacao')
 
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
-                        raise ValidationError("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+                        raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
 
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                        raise ValidationError(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
+                        raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
+                    
+                    tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
+                    if not tipo_cacao:
+                        raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
+                    
+                    # Actualizar el campo 'item_ya_usado' a True
+                    tipo_cacao.item_ya_usado = True
+                    tipo_cacao.save()
 
                     total_kilos += nro_kilos
 
@@ -1963,7 +2016,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                             id_factura_unica=factura
                         ).first()
                         if not detalle_obj:
-                            raise ValidationError(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
+                            raise Exception(f"El detalle con ID {id_detalle} no pertenece a esta factura.")
                         detalle_obj.nro_kilos = nro_kilos
                         detalle_obj.valor_kilo = valor_kilo
                         detalle_obj.id_tipo_cacao_id = id_tipo_cacao
@@ -1991,7 +2044,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 'data': factura_data
             }, status=status.HTTP_200_OK)
 
-        except ValidationError as e:
+        except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({'success': False, 'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -2187,6 +2240,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+
                 departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
                 if not departamento:
                     raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
@@ -2735,11 +2789,20 @@ class CreateLiquidacionExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -2758,10 +2821,10 @@ class CreateLiquidacionExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite
-            if factura.fecha_creacion.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_creacion.replace(day=dias_pago_interes)
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
             else:
-                mes_siguiente = factura.fecha_creacion + relativedelta(months=1)
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
@@ -2886,6 +2949,51 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
 
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+                    
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -2926,11 +3034,20 @@ class CreateLiquidacionInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-        if not facturas:
+        if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -2949,10 +3066,10 @@ class CreateLiquidacionInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite
-            if factura.fecha_creacion.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_creacion.replace(day=dias_pago_interes)
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
             else:
-                mes_siguiente = factura.fecha_creacion + relativedelta(months=1)
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
@@ -3075,6 +3192,52 @@ class CreateLiquidacionInternoView(APIView):
                 liquidacion_creada.update({
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
+                
+            # Enviar correo y SMS por cada factura ===
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+
+                # Nombre del recaudador (natural o jurídico)
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Asunto del correo
+                subject = "Liquidación Interno Registrada"
+                template = "liquidacion-factura-unica.html"
+
+                # Enviar email (si tiene correo)
+                if recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=factura.nro_factura_unica,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=valor_fomento_formateado
+                    )
+
+                # Enviar SMS (si tiene teléfono)
+                sms = (
+                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                    f"Factura {factura.nro_factura_unica} liquidada. "
+                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    Util.send_sms(telefono_recaudador, sms)
+
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -3086,3 +3249,231 @@ class CreateLiquidacionInternoView(APIView):
                 'success': False,
                 'detail': f"Error al crear la liquidación: {str(e)}"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+
+class GetLiquidacionDocumentoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        try:
+            id_facturas_raw = request.query_params.get('id_facturas', '[]')
+            id_facturas_list = json.loads(id_facturas_raw)
+            if not isinstance(id_facturas_list, list):
+                raise ValueError
+            id_facturas_list = [int(x) for x in id_facturas_list]
+        except (json.JSONDecodeError, ValueError, TypeError):
+            return Response({
+                'success': False,
+                'detail': "El parámetro 'id_facturas' debe ser un arreglo válido de enteros, por ejemplo: [33,34,35]"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        request._full_data = {
+            'id_facturas': id_facturas_list,
+            'doc_pago_id': request.query_params.get('doc_pago_id'),
+            'codigo_barras': request.query_params.get('codigo_barras')
+        }
+
+        return self.post(request)
+
+    def post(self, request, *args, **kwargs):
+        data = getattr(request, '_full_data', request.data)
+
+        ids_facturas = data.get('id_facturas', [])
+        doc_pago_id = data.get('doc_pago_id')
+        codigo_barras = data.get('codigo_barras')
+
+        if not ids_facturas:
+            return Response({
+                'success': False,
+                'detail': "Se deben proporcionar IDs de facturas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': "No se encontraron las facturas proporcionadas."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        cuota_fomento_total = 0
+        intereses_total = 0
+        liquidaciones_creadas = []
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            dias_pago_interes = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha="CF"
+            ).values_list('dias_pago_interes', flat=True).first()
+
+            if dias_pago_interes is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró configuración de 'dias_pago_interes'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            dias_mora = (timezone.now().date() - fecha_limite_pago.date()).days
+            intereses_x_factura = 0
+
+            if dias_mora > 0:
+                porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+                if not porcentaje_cobro:
+                    return Response({
+                        'success': False,
+                        'detail': "No se encontró la tasa de interés de la DIAN."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                tasa_interes_dian = porcentaje_cobro.valor
+                intereses_x_factura = (factura.cuota_fomento * tasa_interes_dian * dias_mora) / 365
+
+            intereses_total += intereses_x_factura
+
+            detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
+            recaudador = factura.id_persona_recaudador
+            proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
+            numero_documento_recaudador = recaudador.numero_documento if recaudador else None
+            telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
+            direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
+            representante_legal = None
+            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
+                persona_rl = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
+                representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+
+            liquidaciones_creadas.append({
+                "id_factura_unica": factura.id_factura_unica,
+                "nro_factura_unica": factura.nro_factura_unica,
+                "numero_documento_proveedor": proveedor_documento,
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "cuota_fomento": factura.cuota_fomento,
+                "intereses_x_factura": round(intereses_x_factura, 2),
+                "dias_mora": dias_mora,
+                "fecha_limite_pago": fecha_limite_pago,
+                "recaudador_nombre": recaudador_nombre,
+                "tipo_documento_recaudador": tipo_documento_recaudador,
+                "numero_documento_recaudador": numero_documento_recaudador,
+                "telefono_recaudador": telefono,
+                "direccion_recaudador": direccion,
+                "representante_legal": representante_legal,
+                "total_kilos": factura.total_kilos,
+                "promedio_valor_kilo": round(
+                    sum(detalle.valor_kilo for detalle in detalles) / len(detalles), 2
+                ) if detalles else 0,
+                "detalles": [
+                    {
+                        "nro_kilos": detalle.nro_kilos,
+                        "valor_kilo": detalle.valor_kilo
+                    } for detalle in detalles
+                ]
+            })
+
+        valor_a_pagar = cuota_fomento_total + intereses_total
+
+        for liquidacion in liquidaciones_creadas:
+            liquidacion.update({
+                "valor_intereses_total": round(intereses_total, 2),
+                "cuota_fomento_total": round(cuota_fomento_total, 2),
+                "valor_a_pagar": round(valor_a_pagar, 2),
+                "fecha_liquidacion": timezone.now(),
+                "nro_doc_pago": doc_pago_id,
+                "codigo_barras": codigo_barras
+            })
+
+        return Response({
+            'success': True,
+            'detail': "Vista previa de la liquidación generada.",
+            'data': liquidaciones_creadas
+        }, status=status.HTTP_200_OK)
+
+
+# class GetDatosPersonaLogueadaView(APIView):
+#     permission_classes = [IsAuthenticated]
+
+#     def get(self, request):
+#         usuario = request.user
+#         persona = usuario.persona
+
+#         if not persona:
+#             return Response({"success": False, "detail": "El usuario no tiene una persona asociada"}, status=status.HTTP_400_BAD_REQUEST)
+
+#         serializer = DatosPersonaLogueadaSerializer(persona)
+#         return Response({
+#             "success": True,
+#             "detail": "Datos obtenidos correctamente",
+#             "data": serializer.data
+#         }, status=status.HTTP_200_OK)
+
+
+class GetDatosPersonaLogueadaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = getattr(usuario, 'persona', None)
+
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "El usuario no tiene una persona asociada",
+                "data": {}
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Campos comunes
+        data = {
+            "tipo_documento": persona.tipo_documento.nombre if persona.tipo_documento else None,
+            "numero_documento": persona.numero_documento,
+            "tipo_persona": persona.get_tipo_persona_display(),
+            "email": persona.email,
+            "direccion_notificaciones": persona.direccion_notificaciones,
+
+            # Inicializar todos los campos específicos en null
+            "nombre_completo": None,
+            "pais_nacimiento": None,
+            "razon_social": None,
+            "nombre_comercial": None,
+            "pais_nacionalidad_empresa": None,
+        }
+
+        if persona.tipo_persona == 'N':
+            data["nombre_completo"] = " ".join(filter(None, [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido,
+                persona.segundo_apellido
+            ])).strip()
+            data["pais_nacimiento"] = persona.pais_nacimiento.nombre if persona.pais_nacimiento else None
+
+        elif persona.tipo_persona == 'J':
+            data["razon_social"] = persona.razon_social
+            data["nombre_comercial"] = persona.nombre_comercial
+            data["pais_nacionalidad_empresa"] = (
+                persona.cod_pais_nacionalidad_empresa.nombre
+                if persona.cod_pais_nacionalidad_empresa else None
+            )
+
+        return Response({
+            "success": True,
+            "detail": "Datos obtenidos correctamente",
+            "data": data
+        }, status=status.HTTP_200_OK)

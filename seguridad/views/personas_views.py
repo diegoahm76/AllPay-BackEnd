@@ -8,6 +8,7 @@ import copy
 import json
 import uuid
 from backend.settings import FRONTEND_URL
+from permissions.permissions_seguridad import PermisoActualizarAdministracionDeCargos, PermisoActualizarAdministracionUsuarios, PermisoActualizarDocumentosDeIdentificacion, PermisoConsultarAdministracionDeCargos, PermisoConsultarDocumentosDeIdentificacion, PermisoCrearAdministracionDeCargos, PermisoCrearDocumentosDeIdentificacion, PermisoCrearUsuarioInterno, PermisoEliminarAdministracionDeCargos, PermisoEliminarDocumentosDeIdentificacion
 from seguridad.utils import (
     convertir_valores_a_string,
     historico_direcciones_validacion,
@@ -187,6 +188,7 @@ class GetMunicipio(generics.GenericAPIView):
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
+    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
 
     def get(self, request):
         active = request.query_params.get('activo')
@@ -203,7 +205,7 @@ class GetTipoDocumento(generics.GenericAPIView):
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated] # PermisoConsultarTipoDocumento]
+    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
 
     def get(self, request, pk):
         if pk:
@@ -219,7 +221,7 @@ class GetTipoDocumentoById(generics.RetrieveAPIView):
 
 class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoEliminarDocumentosDeIdentificacion]
     queryset = TipoDocumento.objects.all()
 
     def delete(self, request, pk):
@@ -238,7 +240,7 @@ class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
 
 class RegisterTipoDocumento(generics.CreateAPIView):
     serializer_class = TipoDocumentoPostSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearDocumentosDeIdentificacion]
 
     def post(self, request):
         data = request.data
@@ -253,7 +255,7 @@ class RegisterTipoDocumento(generics.CreateAPIView):
 class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
     serializer_class = TipoDocumentoPutSerializer
     queryset = TipoDocumento.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarDocumentosDeIdentificacion]
 
     def put(self, request, pk):
         tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=pk).first()
@@ -665,7 +667,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
 
 class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaNaturalUpdateAdminSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios]
     queryset = Personas.objects.all()
     lookup_field = "id_persona"
 
@@ -1098,7 +1100,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
 class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
     serializer_class = PersonaJuridicaPostSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearUsuarioInterno]
 
     def post(self, request):
         try:
@@ -1115,6 +1117,9 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
                     'success': False,
                     'detail': 'Ya existe una persona registrada con este tipo y número de documento'
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not persona.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
 
             # Validación de coordenadas
             coordenada_x = persona.get('coordenada_x')
@@ -1196,6 +1201,10 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
                 documentoRepresentante.name = f"{uuid.uuid4()}.{documentoRepresentante.name.split('.')[-1]}"
             else:
                 return Response({'success': False, 'detail': 'Para creación de persona jurídica es obligatorio anexar documento del representante'}, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not persona.get('proveedor'):
+                persona['proveedor'] = True
+
 
             # Asignación de persona creadora
             persona['id_persona_crea'] = persona_logueada
@@ -1303,7 +1312,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
 
 class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
     serializer_class = PersonaNaturalPostAdminSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearUsuarioInterno]
 
     def post(self, request):
         try:
@@ -1329,10 +1338,14 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
                     'detail': 'Ya existe un usuario registrado con este nombre de usuario'
                 }, status=status.HTTP_400_BAD_REQUEST)
                 
+            
+            if not persona.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
 
             # Validaciones de coordenadas
             coordenada_x = persona.get('coordenada_x')
             coordenada_y = persona.get('coordenada_y')
+
 
             if coordenada_x is not None and coordenada_y is not None:
                 try:
@@ -1733,6 +1746,7 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
 
 class GetCargosList(generics.ListAPIView):
     serializer_class = CargosSerializer
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionDeCargos]
 
     def get(self, request):
         cargos = Cargos.objects.filter(activo=True).order_by('nombre')
@@ -1746,7 +1760,7 @@ class GetCargosList(generics.ListAPIView):
 class RegisterCargos(generics.CreateAPIView):
     serializer_class =  CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearAdministracionDeCargos]
 
     def post(self, request):
         data = request.data
@@ -1759,7 +1773,7 @@ class RegisterCargos(generics.CreateAPIView):
 class UpdateCargos(generics.UpdateAPIView):
     serializer_class = CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionDeCargos]
 
     def put(self, request, pk):
         cargo = Cargos.objects.filter(id_cargo=pk).first()
@@ -1778,7 +1792,7 @@ class UpdateCargos(generics.UpdateAPIView):
 class DeleteCargo(generics.DestroyAPIView):
     serializer_class = CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoEliminarAdministracionDeCargos]
 
     def delete(self, request, pk):
         cargo = Cargos.objects.filter(id_cargo=pk).first()
@@ -1877,6 +1891,12 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         # Validaciones de coordenadas X y Y
         coordenada_x = data.get('coordenada_x')
         coordenada_y = data.get('coordenada_y')
+
+        if not data.get('cod_tipo_comprador'):
+            raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
+        
+        if not data.get('proveedor'):
+            data['proveedor'] = True
 
         if coordenada_x is not None and coordenada_y is not None:
             try:
@@ -2182,6 +2202,10 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
                 raise ValidationError("El campo 'cod_municipio_expedicion_id' es requerido")
             if not Municipio.objects.filter(cod_municipio=data['cod_municipio_expedicion_id']).exists():
                 raise ValidationError("El municipio de expedición no es válido")
+            
+            if not data.get('cod_tipo_comprador'):
+                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
+            
 
             # Validaciones de coordenadas X y Y
             coordenada_x = data.get('coordenada_x')
@@ -2856,7 +2880,6 @@ class ProovedorCreateView(generics.CreateAPIView):
             "data": ProveedorSerializer(proveedor).data
         }, status=status.HTTP_201_CREATED)
 
-    
 
 class IdentificacionTemporalView(generics.GenericAPIView):
     serializer_class = IdentificacionTemporalSerializer
@@ -2927,14 +2950,23 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            cod_tipo_documento = cod_tipo_documento.strip().upper()
+            cod_tipo_documento = cod_tipo_documento.cod_tipo_documento
+
+            print(numero_documento)
+
             # Obtener la identificación temporal de la persona logueada
             identificacion_temporal = identificaciones_temporales.filter(
                 cod_tipo_documento=cod_tipo_documento,
-                numero_documento=numero_documento
-            ).first()
-            
-            serializer = self.serializer_class(identificacion_temporal)
+                numero_documento__contains=numero_documento
+            )
+
+            if not identificacion_temporal:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontró la identificación temporal."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            serializer = self.serializer_class(identificacion_temporal, many=True)
             return Response({
                 "success": True,
                 "detail": "Identificación temporal obtenida correctamente.",

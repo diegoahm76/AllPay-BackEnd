@@ -14,7 +14,7 @@ class PorcentajesCobro(models.Model):
 
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
-    valor = models.DecimalField(max_digits=30, decimal_places=2, db_column='valor')
+    valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     id_persona_actualiza = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaActualiza')
 
@@ -53,7 +53,6 @@ class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
     id_persona_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaRecaudador', related_name='Pesona_recaudador')
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
-    # cod_tipo_comprador = models.CharField(max_length=10, db_column='codTipoComprador')
     fecha_compra = models.DateTimeField(db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
     total_kilos = models.BigIntegerField(db_column='totalKilos')

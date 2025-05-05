@@ -76,9 +76,9 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     cod_tipo_cobro = serializers.SerializerMethodField()
     cod_tipo_cobro_nombre = serializers.SerializerMethodField()
     valor_porcentaje_cobro = serializers.SerializerMethodField()
-    # cod_tipo_comprador = serializers.SerializerMethodField()
+    nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
-    # nombre_cod_tipo_comprador = serializers.CharField(source='get_cod_tipo_comprador_display', default=None)
+    doc_pago_liquidacion = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -153,13 +153,34 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     def get_doc_soporte_url(self, obj):
         if obj.doc_soporte:
             return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
+    
+    def get_doc_pago_liquidacion(self, obj):
+      
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
+            doc_pago = obj.id_liq_factura_unica.doc_pago
+            if doc_pago.documento_generado: 
+                return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
+        return None
+    
+    def get_nombres_tipo_comprador(self, obj):
 
-    # def get_cod_tipo_comprador(self, obj):
-    #     codigos = obj.cod_tipo_comprador or ""
-    #     cod_map = dict(cod_tipo_comprador_CHOICES)
-    #     valores = codigos.split('|')
-    #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-    #     return " | ".join(nombres)
+        cod_tipo_comprador = obj.id_persona_recaudador.cod_tipo_comprador if hasattr(obj.id_persona_recaudador, 'cod_tipo_comprador') else None
+        if not cod_tipo_comprador:
+            return None
+
+        from seguridad.models.transversal_models import TipoComprador
+        nombres_tipo_comprador = []
+        codigos = cod_tipo_comprador.split('|') 
+        for codigo in codigos:
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                nombres_tipo_comprador.append(tipo_comprador.nombre)
+            except TipoComprador.DoesNotExist:
+                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+
+        return " | ".join(nombres_tipo_comprador)
+    
+    
 
     
 
@@ -180,6 +201,9 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     proveedor_info = serializers.SerializerMethodField()
     recaudador_info = serializers.SerializerMethodField()
     doc_soporte_url = serializers.SerializerMethodField()
+    cod_estado_liquidacion = serializers.SerializerMethodField()
+    cod_estado_liquidacion_display = serializers.SerializerMethodField()
+    doc_pago_liquidacion = serializers.SerializerMethodField()
 
     class Meta:
         model = DetallesFacturaUnica
@@ -200,8 +224,11 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'cuota_fomento',
             'valor_neto',
             'nro_documento_soporte',
+            'cod_estado_liquidacion',
+            'cod_estado_liquidacion_display',
             'doc_soporte',
             'doc_soporte_url',
+            'doc_pago_liquidacion',
             'proveedor_info',
             'recaudador_info',
         ]
@@ -228,7 +255,6 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         # Obtener información del proveedor desde la factura relacionada
         proveedor = obj.id_factura_unica.id_persona_proveedor
 
-        # Crear un diccionario con la información que deseas retornar
         proveedor_data = {
             "id_proveedor": proveedor.id_persona if proveedor else None,
             'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(proveedor),
@@ -240,6 +266,16 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
 
         return proveedor_data  
 
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return obj.id_factura_unica.id_liq_factura_unica.cod_estado
+        return "No liquidado"
+
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return obj.id_factura_unica.id_liq_factura_unica.get_cod_estado_display()
+        return "No liquidado"
+
     def get_nombre_tipo_cobro(self, obj):
         porcentaje = obj.id_factura_unica.id_porcentaje_cobro
         return porcentaje.get_cod_tipo_cobro_display() if porcentaje else None
@@ -248,6 +284,13 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
         if obj.id_factura_unica.doc_soporte:
             return Util.obtener_archivos(obj.id_factura_unica.doc_soporte.name) if len(obj.id_factura_unica.doc_soporte.name) > 0 else None
 
+    def get_doc_pago_liquidacion(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica and obj.id_factura_unica.id_liq_factura_unica.doc_pago:
+            doc_pago = obj.id_factura_unica.id_liq_factura_unica.doc_pago
+            if doc_pago.documento_generado:  
+                return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
+        return None
+    
     def get_id_porcentaje_cobro(self, obj):
         return obj.id_factura_unica.id_porcentaje_cobro.id_porcentaje_cobro if obj.id_factura_unica and obj.id_factura_unica.id_porcentaje_cobro else None
 
@@ -265,17 +308,26 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             return proveedor.nombre_comercial if proveedor.nombre_comercial else proveedor.razon_social
 
     def get_tipo_documento(self, proveedor):
-        # Obtener el tipo de documento del proveedor (solo el nombre)
         return proveedor.tipo_documento.nombre if proveedor and proveedor.tipo_documento else None
 
     def get_recaudador_info(self, obj):
         recaudador = obj.id_factura_unica.id_persona_recaudador
 
-        # def get_cod_tipo_comprador_display(codigos):
-        #     cod_map = dict(cod_tipo_comprador_CHOICES)
-        #     valores = codigos.split('|')
-        #     nombres = [cod_map.get(c.strip().upper(), c.strip()) for c in valores]
-        #     return " | ".join(nombres)
+        if not recaudador:
+            return None
+        
+        # Obtener los códigos de tipo comprador y sus nombres asociados
+        cod_tipo_comprador = recaudador.cod_tipo_comprador if hasattr(recaudador, 'cod_tipo_comprador') else None
+        nombres_tipo_comprador = []
+        if cod_tipo_comprador:
+            from seguridad.models.transversal_models import TipoComprador
+            codigos = cod_tipo_comprador.split('|') 
+            for codigo in codigos:
+                try:
+                    tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                    nombres_tipo_comprador.append(tipo_comprador.nombre)
+                except TipoComprador.DoesNotExist:
+                    nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
 
         recaudador_data = {
             "id_recaudador": recaudador.id_persona if recaudador else None,
@@ -289,8 +341,9 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
-            # 'tipo_comprador': get_cod_tipo_comprador_display(obj.id_factura_unica.cod_tipo_comprador),
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
+            'cod_tipo_comprador': recaudador.cod_tipo_comprador if hasattr(recaudador, 'cod_tipo_comprador') else None,
+            'nombres_tipo_comprador': " | ".join(nombres_tipo_comprador), 
         }
 
         return recaudador_data
@@ -342,6 +395,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'nombre_municipio_residencial_laboral',
             'cod_departamento_residencial_laboral',
             'nombre_departamento_residencial_laboral',
+            'cod_tipo_comprador'
         ]
 
     def get_nombres(self, obj):
@@ -512,4 +566,4 @@ class PazySalvoSerializer (serializers.ModelSerializer):
         model = PazYSalvo
         fields = '__all__'
 
-        
+

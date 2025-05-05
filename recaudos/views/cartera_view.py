@@ -20,6 +20,7 @@ from requests import Request
 from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from datetime import datetime, date
+from rest_framework.pagination import PageNumberPagination
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -566,6 +567,11 @@ class SicexResumenView(APIView):
             )
             # Agregar una valor de archivo vacío a cada elemento del resumen
             for item in resumen:
+                if item['tipo_cargue'] == 'EXP':
+                    item['nombre_tipo_cargue'] = 'Exportación'
+                elif item['tipo_cargue'] == 'IMP':
+                    item['nombre_tipo_cargue'] = 'Importación'
+                    
                 item['archivo'] = ""
 
             # Agregar la URL de descarga en vez del archivo en sí
@@ -686,13 +692,17 @@ class CarteraInternoView(APIView):
         for item in data:
             item['archivo'] = Util.obtener_archivos("https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf")
             
-        return Response({
+         # Configurar la paginación
+        paginator = PageNumberPagination()
+        paginator.page_size = 10  # Número de elementos por página
+        paginated_data = paginator.paginate_queryset(data, request)
+
+        return paginator.get_paginated_response({
             'success': True,
             'detail': 'Se encontraron las siguientes facturas',
             'totales': self.get_totales(serializer.data),
-            'data': serializer.data
-        }, status=status.HTTP_200_OK)
-
+            'data': paginated_data
+        })
 
 class CarteraExternoView(APIView):
     serializer_class = FacturasCarteraSerializer
@@ -839,12 +849,17 @@ class CarteraExternoView(APIView):
             item['archivo'] = Util.obtener_archivos(url_documento)
 
             
-        return Response({
+        # Configurar la paginación
+        paginator = PageNumberPagination()
+        paginator.page_size = 10  # Número de elementos por página
+        paginated_data = paginator.paginate_queryset(data, request)
+
+        return paginator.get_paginated_response({
             'success': True,
             'detail': 'Se encontraron las siguientes facturas',
             'totales': self.get_totales(serializer.data),
-            'data': serializer.data
-        }, status=status.HTTP_200_OK)
+            'data': paginated_data
+        })
 
 
 class DatosRecaudadorView(APIView):

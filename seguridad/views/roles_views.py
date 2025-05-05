@@ -3,6 +3,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import json
+from permissions.permissions_seguridad import PermisoActualizarAdministracionDeRoles, PermisoConsultarAdministracionDeRoles, PermisoCrearAdministracionDeRoles, PermisoEliminarAdministracionDeRoles
 from seguridad.models.seguridad_models import Auditorias, HistoricoActivacion, Modulos, OperacionesSobreUsuario, Permisos, PermisosModuloRol, Roles, UsuariosRol,User, UsuariosRol
 from seguridad.models.transversal_models import Cargos, Personas
 from rest_framework import status
@@ -20,9 +21,6 @@ from django.db.models import Count, Prefetch
 from django.db import transaction
 from django.utils.timezone import now
 import copy    
-from rest_framework.permissions import BasePermission ,IsAdminUser
-
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 
 class GetRolesByUser(ListAPIView):
     serializer_class = UsuarioRolesLookSerializers
@@ -79,7 +77,7 @@ class GetRol(generics.GenericAPIView):
 
 class RegisterRol(generics.CreateAPIView):
     serializer_class=RolesSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearAdministracionDeRoles]
     queryset=Roles.objects.all()
 
     def post(self, request):
@@ -129,7 +127,7 @@ class DeleteUserRol(DestroyAPIView):
 class DeleteRol(generics.RetrieveDestroyAPIView):
     serializer_class = RolesSerializer
     queryset = Roles.objects.all()
-    permission_classes = [IsAuthenticated,]
+    permission_classes = [IsAuthenticated, PermisoEliminarAdministracionDeRoles]
 
     def delete(self, request, id_rol):
 
@@ -193,7 +191,7 @@ def registerRol(request):
 
 class UpdateRol(RetrieveUpdateAPIView):
     queryset=Roles.objects.all()
-    permission_classes = [IsAuthenticated,]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionDeRoles]
     serializer_class=RolesSerializer
 
     def put(self, request, pk):
@@ -243,7 +241,7 @@ class GetRolesByIdPersona(generics.ListAPIView):
 
 
 class GetAllUsersByRoles(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionDeRoles]
 
     def get(self, request):
         # Obtener todos los roles con su cantidad de usuarios
@@ -282,7 +280,7 @@ class GetAllUsersByRoles(generics.GenericAPIView):
 
 class GetRolesYPermisosUsuario(generics.GenericAPIView):
 
-    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         usuario = request.user  # Usuario autenticado
@@ -327,7 +325,7 @@ class GetRolesYPermisosUsuario(generics.GenericAPIView):
 
 class GetRolesByPersona(generics.GenericAPIView):
 
-    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, id_persona):
         # Buscar el usuario por id_persona
@@ -388,7 +386,7 @@ class GetRolesByPersona(generics.GenericAPIView):
 
 class UpdateRolesByPersona(generics.GenericAPIView):
 
-    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios, PermisoConsultarAdministracionUsuarios] 
+    permission_classes = [IsAuthenticated] 
 
     def put(self, request, id_persona):
         try:
@@ -469,7 +467,7 @@ class GetAuditoriasByPersona(generics.GenericAPIView):
     Endpoint para obtener auditorías de actualización ('AC') de un usuario según su ID de persona,
     filtrando únicamente las auditorías relacionadas con el módulo 2 y verificando coincidencias con 'IDPersona' en valores actualizados.
     """
-    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, id_persona):
         # Buscar la persona en la base de datos
@@ -554,13 +552,7 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
     """
     Endpoint para actualizar 'is_active' y 'is_blocked' de un usuario por su ID de persona.
     """
-    permission_classes = [
-        IsAuthenticated,
-        PermisoEliminarAdministracionUsuarios,
-        PermisoActualizarAdministracionUsuarios,
-        PermisoConsultarAdministracionUsuarios,
-        
-    ]
+    permission_classes = [IsAuthenticated]
 
     def patch(self, request, id_persona):
         persona_logueada = request.user.persona.id_persona
@@ -685,7 +677,7 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
     Endpoint para actualizar 'tipo_usuario', 'fecha_inicio_cargo_actual', 'fecha_a_finalizar_cargo_actual',
     y 'id_cargo' de un usuario por su ID de persona.
     """
-    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def patch(self, request, id_persona):
         # Buscar la persona en la base de datos

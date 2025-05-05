@@ -49,7 +49,7 @@ import copy, re, pytz
 from django.http import HttpResponsePermanentRedirect
 from django.contrib.sessions.models import Session
 from rest_framework.exceptions import NotFound,ValidationError, PermissionDenied
-from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
+# from permissions.permissions_seguridad import PermisoConsultarAdministracionUsuarios, PermisoCrearAdministracionUsuarios, PermisoActualizarAdministracionUsuarios, PermisoEliminarAdministracionUsuarios 
 from seguridad.models.transversal_models import Personas, SegundoFAPersona, SegundoFactorAutenticacion, Verificacion_2FA
 from django.db import transaction
 from django.utils import timezone
@@ -2058,6 +2058,7 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 
 class GetSuperUserList(generics.ListAPIView):
     serializer_class = SuperUserSerializer
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         # Verificar si la persona logueada no es un superusuario
@@ -2083,11 +2084,9 @@ class GetSuperUserList(generics.ListAPIView):
                 'detail': 'No se encontró ningún superusuario'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        
-
 class ChangeSuperUserView(generics.UpdateAPIView):
     serializer_class = ChangeSuperUserSerializer
-    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios]
+    permission_classes = [IsAuthenticated]
 
     def put(self, request, id_persona):
         try:

@@ -8,6 +8,7 @@ import copy
 import json
 import uuid
 from backend.settings import FRONTEND_URL
+from permissions.permissions_seguridad import PermisoActualizarAdministracionDeCargos, PermisoActualizarAdministracionUsuarios, PermisoActualizarDocumentosDeIdentificacion, PermisoConsultarAdministracionDeCargos, PermisoConsultarDocumentosDeIdentificacion, PermisoCrearAdministracionDeCargos, PermisoCrearDocumentosDeIdentificacion, PermisoCrearUsuarioInterno, PermisoEliminarAdministracionDeCargos, PermisoEliminarDocumentosDeIdentificacion
 from seguridad.utils import (
     convertir_valores_a_string,
     historico_direcciones_validacion,
@@ -187,6 +188,7 @@ class GetMunicipio(generics.GenericAPIView):
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
+    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
 
     def get(self, request):
         active = request.query_params.get('activo')
@@ -203,7 +205,7 @@ class GetTipoDocumento(generics.GenericAPIView):
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated] # PermisoConsultarTipoDocumento]
+    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
 
     def get(self, request, pk):
         if pk:
@@ -219,7 +221,7 @@ class GetTipoDocumentoById(generics.RetrieveAPIView):
 
 class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoEliminarDocumentosDeIdentificacion]
     queryset = TipoDocumento.objects.all()
 
     def delete(self, request, pk):
@@ -238,7 +240,7 @@ class DeleteTipoDocumento(generics.RetrieveDestroyAPIView):
 
 class RegisterTipoDocumento(generics.CreateAPIView):
     serializer_class = TipoDocumentoPostSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearDocumentosDeIdentificacion]
 
     def post(self, request):
         data = request.data
@@ -253,7 +255,7 @@ class RegisterTipoDocumento(generics.CreateAPIView):
 class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
     serializer_class = TipoDocumentoPutSerializer
     queryset = TipoDocumento.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarDocumentosDeIdentificacion]
 
     def put(self, request, pk):
         tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=pk).first()
@@ -665,7 +667,7 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
 
 class UpdatePersonaNaturalAdminPersonas(generics.UpdateAPIView):
     serializer_class = PersonaNaturalUpdateAdminSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionUsuarios]
     queryset = Personas.objects.all()
     lookup_field = "id_persona"
 
@@ -1098,7 +1100,7 @@ class UpdatePersonaJuridicaAdminPersonas(generics.UpdateAPIView):
 
 class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
     serializer_class = PersonaJuridicaPostSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearUsuarioInterno]
 
     def post(self, request):
         try:
@@ -1310,7 +1312,7 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
 
 class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
     serializer_class = PersonaNaturalPostAdminSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearUsuarioInterno]
 
     def post(self, request):
         try:
@@ -1744,6 +1746,7 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
 
 class GetCargosList(generics.ListAPIView):
     serializer_class = CargosSerializer
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionDeCargos]
 
     def get(self, request):
         cargos = Cargos.objects.filter(activo=True).order_by('nombre')
@@ -1757,7 +1760,7 @@ class GetCargosList(generics.ListAPIView):
 class RegisterCargos(generics.CreateAPIView):
     serializer_class =  CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearAdministracionDeCargos]
 
     def post(self, request):
         data = request.data
@@ -1770,7 +1773,7 @@ class RegisterCargos(generics.CreateAPIView):
 class UpdateCargos(generics.UpdateAPIView):
     serializer_class = CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionDeCargos]
 
     def put(self, request, pk):
         cargo = Cargos.objects.filter(id_cargo=pk).first()
@@ -1789,7 +1792,7 @@ class UpdateCargos(generics.UpdateAPIView):
 class DeleteCargo(generics.DestroyAPIView):
     serializer_class = CargosSerializer
     queryset = Cargos.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoEliminarAdministracionDeCargos]
 
     def delete(self, request, pk):
         cargo = Cargos.objects.filter(id_cargo=pk).first()

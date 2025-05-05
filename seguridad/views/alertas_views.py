@@ -294,7 +294,7 @@ class FechaClaseAlertaView(generics.CreateAPIView):
             if not response_alerta:
                 raise PermissionDenied("No se pudo crear la alerta programada.")
            
-            return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{'fecha_clase_alerta':serializer.data,'alerta_programada':response_alerta.data['data']}},status=status.HTTP_201_CREATED)
+            return Response({'success':True,'detail':'Se crearon los registros correctamente','data':{'fecha_clase_alerta':serializer.data,'alerta_programada':response_alerta.data}},status=status.HTTP_201_CREATED)
         except ValidationError as e:       
             raise ValidationError(e.detail)
         

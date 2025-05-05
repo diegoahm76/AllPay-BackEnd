@@ -33,8 +33,6 @@ urlpatterns = [
     path('get-personas-filters/', views.GetPersonasByFilters.as_view(), name='get-personas-filters'),
     path('verificar-persona/', views.VerificarPersonaPorDocumentoView.as_view(), name='verificar-persona'),
 
-    
-
     # - Consultas Admin Usuarios
     path('get-personas-by-document-admin-user/<str:tipodocumento>/<str:numerodocumento>/', views.GetPersonasByTipoDocumentoAndNumeroDocumentoAdminUser.as_view(), name='persona-by-document-and-tipo-documento-get-admin-user'),
     path('get-personas-filters-admin-user/', views.GetPersonasByFiltersAdminUser.as_view(), name='get-personas-filters-admin-user'),
@@ -62,12 +60,12 @@ urlpatterns = [
 
     # Historico Representante Legal
     path('historico-representante-legal/<int:id_persona_empresa>/', views.HistoricoRepresentLegalView.as_view(), name="historico-representante"),
+
     # Cargos
     path('cargos/get-list/', views.GetCargosList.as_view(), name="cargos-get"),
     path('cargos/create/', views.RegisterCargos.as_view(), name='cargos-register'),
     path('cargos/update/<str:pk>/', views.UpdateCargos.as_view(), name='cargos-update'),
     path('cargos/delete/<str:pk>/', views.DeleteCargo.as_view(), name='cargos-delete'),
-
 
     # VALIDACION
     path('validacion-token/', views.ValidacionTokenView.as_view(), name='validacion_token'),

@@ -48,6 +48,6 @@ urlpatterns = [
     path('liquidacion-documento/', views.GetLiquidacionDocumentoView.as_view(), name='liquidacion-documento'), 
 
     #Acuerdos de pago
-    path('usuario-logueado-acuerdos-pago/', views.GetDatosPersonaLogueadaView.as_view(), name='acuerdos-pago-usuario-logueado'),
+    path('acuerdos-pago/usuario-logueado/', views.GetDatosPersonaLogueadaView.as_view(), name='acuerdos-pago-usuario-logueado'),
 
 ]

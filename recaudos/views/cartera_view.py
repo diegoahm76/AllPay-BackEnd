@@ -567,6 +567,11 @@ class SicexResumenView(APIView):
             )
             # Agregar una valor de archivo vacío a cada elemento del resumen
             for item in resumen:
+                if item['tipo_cargue'] == 'EXP':
+                    item['nombre_tipo_cargue'] = 'Exportación'
+                elif item['tipo_cargue'] == 'IMP':
+                    item['nombre_tipo_cargue'] = 'Importación'
+                    
                 item['archivo'] = ""
 
             # Agregar la URL de descarga en vez del archivo en sí

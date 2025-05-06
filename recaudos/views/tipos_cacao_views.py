@@ -602,8 +602,6 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             data = request.data
 
             usuario = request.user
-            if not usuario.is_superuser and usuario.tipo_usuario != 'I':
-                raise Exception('El usuario no tiene permisos para crear una factura interna.')
 
             # Validación de los campos antes de crear la factura
             # cod_tipo_comprador = data.get('cod_tipo_comprador')
@@ -867,8 +865,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             data = request.data
 
             usuario = request.user
-            if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
-                raise Exception('El usuario no tiene permisos para crear una factura interna.')
+          
 
             # Validación de los campos antes de crear la factura
             # cod_tipo_comprador = data.get('cod_tipo_comprador')
@@ -1636,8 +1633,6 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
         try:
 
             usuario = request.user
-            if not usuario.is_superuser and usuario.tipo_usuario != 'I':
-                raise Exception('El usuario no tiene permisos para editar una factura interna.')
             
             # Verificar si no se envió ningún dato
             if not request.data:
@@ -1863,9 +1858,7 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
     def patch(self, request, *args, **kwargs):
         try:
             usuario = request.user
-            if not usuario.is_superuser and usuario.tipo_usuario != 'E':  
-                raise Exception('El usuario no tiene permisos para editar una factura externa.')
-
+           
             if not request.data:
                 return Response({
                     'success': False,
@@ -2076,7 +2069,7 @@ def normalizar_texto(texto):
     )
 
 class CargueMasivoFacturaUnicaInternoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacaoInterno]
 
     # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
     #     mapa = {
@@ -2100,12 +2093,6 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
     @transaction.atomic
     def post(self, request):
         usuario = request.user
-
-        if not usuario.is_superuser and getattr(usuario, 'tipo_usuario', '') != 'I':
-            return Response({
-                "success": False,
-                "detail": "No tiene permisos para realizar esta operación. Solo usuarios internos o administradores."
-            }, status=status.HTTP_403_FORBIDDEN)
 
         archivo = request.FILES.get("archivo")
         if not archivo:
@@ -2425,7 +2412,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
 
 class CargueMasivoFacturaUnicaExternoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacao ]
 
     # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
     #     mapa = {
@@ -2449,12 +2436,6 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
     @transaction.atomic
     def post(self, request):
         usuario = request.user
-
-        if not usuario.is_superuser and getattr(usuario, 'tipo_usuario', '') != 'E':
-            return Response({
-                "success": False,
-                "detail": "No tiene permisos para realizar esta operación. Solo usuarios externos o administradores."
-            }, status=status.HTTP_403_FORBIDDEN)
 
         if not hasattr(usuario, 'persona') or not usuario.persona:
             return Response({
@@ -2779,13 +2760,6 @@ class CreateLiquidacionExternoView(APIView):
     def post(self, request, *args, **kwargs):
         usuario = request.user
 
-        # Validar que sea un usuario externo o superusuario
-        if not usuario.is_superuser and usuario.tipo_usuario != 'E': 
-            return Response({
-                'success': False,
-                'detail': "Solo los usuarios externos o superusuarios pueden realizar esta operación."
-            }, status=status.HTTP_403_FORBIDDEN)
-
         data = request.data
 
         # Paso 1: Validar los IDs de facturas
@@ -3023,13 +2997,6 @@ class CreateLiquidacionInternoView(APIView):
     @transaction.atomic  
     def post(self, request, *args, **kwargs):
         usuario = request.user
-
-        # Validar que sea un usuario externo o superusuario
-        if not usuario.is_superuser and usuario.tipo_usuario != 'I': 
-            return Response({
-                'success': False,
-                'detail': "Solo los usuarios externos o superusuarios pueden realizar esta operación."
-            }, status=status.HTTP_403_FORBIDDEN)
 
         data = request.data
 

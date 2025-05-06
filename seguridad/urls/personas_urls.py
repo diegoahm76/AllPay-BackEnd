@@ -18,6 +18,7 @@ urlpatterns = [
     path('tipos-documento/delete/<str:pk>/', views.DeleteTipoDocumento.as_view(), name='tipo-documento-delete'),
     path('tipos-documento/create/', views.RegisterTipoDocumento.as_view(), name='tipo-documento-register'),
     path('tipos-documento/update/<str:pk>/', views.UpdateTipoDocumento.as_view(), name='estado-civil-update'),
+    path('tipos-documento/get-list-register/', views.GetTipoDocumentoRegistro.as_view(), name='tipo-documento-get-register'),
 
     # Tipo Comprador
     path('tipos-comprador/get-list/', views.GetTipoComprador.as_view(), name="tipo-comprador-get"),

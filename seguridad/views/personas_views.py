@@ -188,7 +188,7 @@ class GetMunicipio(generics.GenericAPIView):
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated] 
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         active = request.query_params.get('activo')
@@ -201,7 +201,19 @@ class GetTipoDocumento(generics.GenericAPIView):
         else:
             return Response({'success': False, 'detail': 'No se encontraron tipos de documentos'}, status=status.HTTP_404_NOT_FOUND)
 
+class GetTipoDocumentoRegistro(generics.GenericAPIView):
+    serializer_class = TipoDocumentoSerializer
 
+    def get(self, request):
+        active = request.query_params.get('activo')
+        tipoDocumento = TipoDocumento.objects.filter(activo=active).order_by('cod_tipo_documento')
+
+        
+        if tipoDocumento.exists():
+            serializer = self.serializer_class(tipoDocumento, many=True)
+            return Response({'success': True, 'detail': 'Se encontraron los siguientes tipos de documentos', 'data': serializer.data}, status=status.HTTP_200_OK)
+        else:
+            return Response({'success': False, 'detail': 'No se encontraron tipos de documentos'}, status=status.HTTP_404_NOT_FOUND)
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
@@ -2692,7 +2704,6 @@ class GetRepresentantesLegalesView(generics.ListAPIView):
     
 
 class VerificarPersonaPorDocumentoView(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         tipo_documento = request.query_params.get('tipo_documento')

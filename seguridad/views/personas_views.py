@@ -255,7 +255,7 @@ class RegisterTipoDocumento(generics.CreateAPIView):
 class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
     serializer_class = TipoDocumentoPutSerializer
     queryset = TipoDocumento.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarDocumentosDeIdentificacion]
 
     def put(self, request, pk):
         tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=pk).first()

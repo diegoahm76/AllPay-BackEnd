@@ -227,8 +227,8 @@ class PersonasAAlertarView(generics.CreateAPIView):
         response_data = self.crear_persona_alerta(data_in)
         return response_data
     
-    def delete(self,request,pk):
-        persona = PersonasAAlertar.objects.filter(id_persona_alertar=pk).first()
+    def delete(self,request,cod):
+        persona = PersonasAAlertar.objects.filter(id_persona_alertar=cod).first()
         cambios_alergas_generadas={}
         programadas_actualizadas=[]
         if not persona:

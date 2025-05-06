@@ -12,6 +12,8 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoEliminarConfiguracionTiposCacao
+from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
@@ -64,7 +66,13 @@ def validate_file(file, allowed_extensions):
 #Tipos de cacao
 class TiposCacaoGetCreateView(generics.CreateAPIView):
     serializer_class = TiposCacaoSerializer
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        # Asignar permisos según el método HTTP
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), PermisoConsultarConfiguracionTiposCacao()]
+        elif self.request.method == 'POST':
+            return [IsAuthenticated(), PermisoCrearConfiguracionTiposCacao()]
+        return [IsAuthenticated()]
     
     #Obtener tipo de cacao
     def get(self, request):
@@ -161,7 +169,13 @@ class GetTiposCacaoActivosView(generics.ListAPIView):
 
 class UpdateDeleteTiposCacao(generics.GenericAPIView):
     serializer_class = TiposCacaoSerializer
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+        # Asignar permisos según el método HTTP
+        if self.request.method == 'PATCH':
+            return [IsAuthenticated(), PermisoActualizarConfiguracionTiposCacao()]
+        elif self.request.method == 'DELETE':
+            return [IsAuthenticated(), PermisoEliminarConfiguracionTiposCacao()]
+        return [IsAuthenticated()]
 
     #Eliminar tipo de cacao
     def delete(self, request, pk):
@@ -187,8 +201,6 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'detail': 'Tipo de cacao eliminado correctamente',
             'data': serializer.data
         }, status=status.HTTP_200_OK)
-
-    
 
     #Actualizar tipo de cacao
     def put(self, request, pk):
@@ -230,23 +242,23 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
         }, status=status.HTTP_200_OK)
     
 #Fecha de cierres
-class FechasCierreGetCreateView(generics.CreateAPIView):
-    serializer_class = FechasCierreSerializer
-    permission_classes = [IsAuthenticated]
+class FechasCierreGetCreateView(APIView):
+    def get_permissions(self):
+      
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), PermisoConsultarConfiguracionFechasLimite()]
+        elif self.request.method == 'POST':
+            return [IsAuthenticated(), PermisoCrearConfiguracionFechasLimite()]
+        return [IsAuthenticated()]
 
     #Obtener fechas de cierre
     def get(self, request):
         queryset = FechasCierre.objects.all()
-        
+
         usuario = request.user
-        if not usuario.is_superuser:
-            return Response({
-                'success': False,
-                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
-            }, status=status.HTTP_403_FORBIDDEN)
 
         if queryset.exists():
-            serializer = self.serializer_class(queryset, many=True)
+            serializer = FechasCierreSerializer(queryset, many=True)
             return Response({
                 'success': True,
                 'detail': 'Se encontraron fechas de cierre',
@@ -259,7 +271,7 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-    # Crear fecha de cierre
+    #CrearFechaCierre
     def post(self, request, *args, **kwargs):
         data = request.data.copy()
 
@@ -313,7 +325,7 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         # Guardar
-        serializer = self.serializer_class(data=data)
+        serializer = FechasCierreSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
@@ -326,7 +338,7 @@ class FechasCierreGetCreateView(generics.CreateAPIView):
     
 class UpdateFechasCierreView(generics.GenericAPIView):
     serializer_class = FechasCierreSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarConfiguracionFechasLimite]
 
     def get_object(self):
         try:
@@ -337,11 +349,6 @@ class UpdateFechasCierreView(generics.GenericAPIView):
     def patch(self, request, pk):
 
         usuario = request.user
-        if not usuario.is_superuser:
-            return Response({
-                'success': False,
-                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
-            }, status=status.HTTP_403_FORBIDDEN)
         
         instancia = self.get_object()
         if not instancia:
@@ -418,18 +425,19 @@ class FechasCierreGetView(generics.CreateAPIView):
 #Porcentajes de cobro
 class PorcentajesCobroGetCreateView(generics.CreateAPIView):
     serializer_class = PorcentajesCobroSerializer
-    permission_classes = [IsAuthenticated]
+    def get_permissions(self):
+
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), PermisoConsultarConfiguracionPorcentajesCobro()]
+        elif self.request.method == 'POST':
+            return [IsAuthenticated(), PermisoCrearConfiguracionPorcentajesCobro()]
+        return [IsAuthenticated()]
 
     # Obtener todos los porcentajes de cobro
     def get(self, request):
         queryset = PorcentajesCobro.objects.all()
 
         usuario = request.user
-        if not usuario.is_superuser:
-            return Response({
-                'success': False,
-                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
-            }, status=status.HTTP_403_FORBIDDEN)
 
         if queryset.exists():
             serializer = self.serializer_class(queryset, many=True)
@@ -490,7 +498,7 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
     
 class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
     serializer_class = PorcentajesCobroSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarConfiguracionPorcentajesCobro]
 
     # # Eliminar porcentaje de cobro
     # def delete(self, request, pk):
@@ -570,7 +578,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacaoInterno]
 
     # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
@@ -835,7 +843,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacao]
 
     # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
@@ -1605,7 +1613,7 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarRegistroCompraCacaoInterno]
 
     # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
@@ -1833,7 +1841,7 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarRegistroCompraCacao]
 
     # VALID_COMPRADOR_CODES = {'P', 'C', 'E'}
 
@@ -2764,7 +2772,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
     
 
 class CreateLiquidacionExternoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
     @transaction.atomic  
@@ -3009,7 +3017,7 @@ class CreateLiquidacionExternoView(APIView):
 
 
 class CreateLiquidacionInternoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
     @transaction.atomic  
@@ -3252,7 +3260,7 @@ class CreateLiquidacionInternoView(APIView):
         
 
 class GetLiquidacionDocumentoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultaLiquidacionCuotaFomento]
 
     def get(self, request, *args, **kwargs):
         try:
@@ -3426,7 +3434,7 @@ class GetLiquidacionDocumentoView(APIView):
 
 
 class GetDatosPersonaLogueadaView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
     def get(self, request):
         usuario = request.user

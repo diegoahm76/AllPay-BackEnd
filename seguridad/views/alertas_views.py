@@ -3,6 +3,7 @@ from rest_framework import generics
 from seguridad.serializers.alertas_serializers import BandejaAlertaPersonaGetSerializer, AlertasBandejaAlertaPersonaSerializer, ConfiguracionClaseAlertaGetSerializer, FechaClaseAlertaGetSerializer, FechaClaseAlertaPostSerializer, PersonasAAlertarGetSerializer, PersonasAAlertarPostSerializer
 from seguridad.models.alertas_models import AlertasProgramadas, BandejaAlertaPersona, AlertasBandejaAlertaPersona, ConfiguracionClaseAlerta, FechaClaseAlerta, PersonasAAlertar
 from rest_framework.permissions import IsAuthenticated
+from seguridad.choices.alertas_choices import cod_tipo_perfil_CHOICES
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
@@ -185,7 +186,7 @@ class PersonasAAlertarView(generics.CreateAPIView):
             raise ValidationError( e.detail)
         
     def get(self,request,cod):
-        perfiles=['Reca']
+        perfiles = cod_tipo_perfil_CHOICES
         
         personas_alertar = PersonasAAlertar.objects.filter(cod_clase_alerta=cod)
                 

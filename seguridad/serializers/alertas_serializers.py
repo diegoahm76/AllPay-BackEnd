@@ -70,7 +70,7 @@ class PersonasAAlertarGetSerializer(serializers.ModelSerializer):
         fields=('__all__')
 
     def get_nombre_completo(self, obj):
-        return f'{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}'
+        return f'{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}' if obj.id_persona else None
 
 
 class FechaClaseAlertaPostSerializer(serializers.ModelSerializer):

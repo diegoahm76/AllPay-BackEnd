@@ -232,3 +232,147 @@ class PermisoConsultarAdministracionUsuarios(BasePermission):
                 return True
         return False
     
+
+#CARGAR PLANTILLAS
+class PermisoCrearCargarPlantillas(BasePermission):
+    message = 'No tiene permiso para crear en cargar plantillas.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=88))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoConsultarCargarPlantillas(BasePermission):
+    message = 'No tiene permiso para consultar en cargar plantillas.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=89))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+
+#GENERADOR DE DOCUMENTOS
+class PermisoActualizarGeneradorDocumentos(BasePermission):
+    message = 'No tiene permiso para actualizar en generador de documentos.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=93))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoConsultarGeneradorDocumentos(BasePermission):
+    message = 'No tiene permiso para consultar en generador de documentos.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=94))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoEliminarGeneradorDocumentos(BasePermission):
+    message = 'No tiene permiso para eliminar en generador de documentos.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=95))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoCrearGeneradorDocumentos(BasePermission):
+    message = 'No tiene permiso para crear en generador de documentos.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=96))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+#CONFIGURACION DE TIPOS DE COMPRADOR
+
+class PermisoActualizarConfiguracionTiposDeComprador(BasePermission):
+    message = 'No tiene permiso para actualizar en configuración de tipos de comprador.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=107))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoConsultarConfiguracionTiposDeComprador(BasePermission):
+    message = 'No tiene permiso para consultar en configuración de tipos de comprador.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=108))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+
+class PermisoCrearConfiguracionTiposDeComprador(BasePermission):
+    message = 'No tiene permiso para crear en configuración de tipos de comprador.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=109))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoEliminarConfiguracionTiposDeComprador(BasePermission):
+    message = 'No tiene permiso para eliminar en configuración de tipos de comprador.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=110))
+            if permisos_modulo_rol:
+                return True
+
+        return False

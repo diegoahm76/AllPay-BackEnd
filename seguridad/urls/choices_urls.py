@@ -8,5 +8,8 @@ urlpatterns = [
     path('tipo-usuario/', views.TipoUsuarioChoices.as_view(), name='tipo-usuario'),
     path('tipo-comprador/', views.TipoCompradorChoices.as_view(), name='tipo-comprador'),
     # path('direcciones/', views.DireccionesChoices.as_view(), name='direcciones'),
-    path('cod-naturaleza-empresa/', views.CodNaturalezaEmpresaChoices.as_view(), name='cod-naturaleza-empresa')
+    path('cod-naturaleza-empresa/', views.CodNaturalezaEmpresaChoices.as_view(), name='cod-naturaleza-empresa'),
+
+    path('nivel-prioridad/', views.NivelPrioridadChoices.as_view(), name='nivel-prioridad'),
+    path('tipo-perfil/', views.CodTipoPerfilChoices.as_view(), name='tipo-perfil'),
 ]

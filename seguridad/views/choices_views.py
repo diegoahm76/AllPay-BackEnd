@@ -5,6 +5,7 @@ from seguridad.choices.tipo_persona_choices import tipo_persona_CHOICES
 from seguridad.choices.cod_naturaleza_empresa_choices import cod_naturaleza_empresa_CHOICES
 from seguridad.choices.tipo_direccion_choices import tipo_direccion_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
+from seguridad.choices.alertas_choices import COD_TIPOALERTAS_CHOICES, NIVEL_PRIORIDAD_CHOICES, cod_tipo_perfil_CHOICES, CATEGORIA_ALERTA_CHOICES
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -48,3 +49,16 @@ class TipoDireccionChoices(APIView):
     def get(self,request):
         choices = tipo_direccion_CHOICES
         return Response(choices)
+    
+
+
+class NivelPrioridadChoices(APIView):
+    def get(self,request):
+        choices = NIVEL_PRIORIDAD_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes niveles de prioridad', 'data': choices}, status=status.HTTP_200_OK)
+    
+
+class CodTipoPerfilChoices(APIView):
+    def get(self,request):
+        choices = cod_tipo_perfil_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes codigos de perfil', 'data': choices}, status=status.HTTP_200_OK)

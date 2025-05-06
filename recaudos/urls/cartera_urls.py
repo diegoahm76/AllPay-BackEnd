@@ -15,6 +15,7 @@ urlpatterns = [
     #Cartera
     path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
+    path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
 
     #Paz y Salvo
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),

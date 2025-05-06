@@ -188,7 +188,7 @@ class GetMunicipio(generics.GenericAPIView):
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
+    permission_classes = [IsAuthenticated] 
 
     def get(self, request):
         active = request.query_params.get('activo')
@@ -205,7 +205,7 @@ class GetTipoDocumento(generics.GenericAPIView):
 
 class GetTipoDocumentoById(generics.RetrieveAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarDocumentosDeIdentificacion] 
+    permission_classes = [IsAuthenticated] 
 
     def get(self, request, pk):
         if pk:
@@ -255,7 +255,7 @@ class RegisterTipoDocumento(generics.CreateAPIView):
 class UpdateTipoDocumento(generics.RetrieveUpdateAPIView):
     serializer_class = TipoDocumentoPutSerializer
     queryset = TipoDocumento.objects.all()
-    permission_classes = [IsAuthenticated, PermisoActualizarDocumentosDeIdentificacion]
+    permission_classes = [IsAuthenticated]
 
     def put(self, request, pk):
         tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=pk).first()

@@ -248,7 +248,7 @@ class PersonasAAlertarView(generics.CreateAPIView):
                 response_programada = Util.actualizar_alerta_programada(cambios_alergas_generadas,programada.id_alerta_programada)
                 if response_programada:
                     return response_programada
-                programadas_actualizadas.append(response_programada.data['data'])
+                programadas_actualizadas.append(response_programada)
  
         return Response({'success':True,'detail':'Se elimino la persona correctamente.','data':serializer.data},status=status.HTTP_200_OK)
 

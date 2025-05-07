@@ -44,6 +44,8 @@ def obtener_url_documento(request, id_plantilla, variables):
 
     fake_request = FakeRequest(request.user, variables, None)
 
+    #fad
+
     generador_documento = GeneradorDocumentosView()
     convertidor_documento = ConvertWordToPdfView()
     data_documento = generador_documento.borrador(fake_request)
@@ -954,8 +956,9 @@ class CarteraDownloadView(APIView):
         }
 
         # Obtener el archivo asociado a la factura
-        url_documento = obtener_url_documento(request, 32, variables)
-        archivo = Util.obtener_archivos(url_documento)
+        # url_documento = obtener_url_documento(request, 32, variables)
+
+        archivo = obtener_url_documento(request, 32, variables)
 
         if not archivo:
             return Response({

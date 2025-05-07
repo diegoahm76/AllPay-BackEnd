@@ -2937,7 +2937,7 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             identificaciones_temporales = identificaciones_temporales.filter(
                 fecha_creacion__gte=fecha_inicio,
                 fecha_creacion__lte=fecha_fin,
-            )
+            ).order_by('-fecha_creacion')
             if identificaciones_temporales.exists():
                 serializer = self.serializer_class(identificaciones_temporales, many=True)
                 return Response({

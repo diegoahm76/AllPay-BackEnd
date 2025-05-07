@@ -1,4 +1,5 @@
 from rest_framework.views import APIView
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
@@ -8,12 +9,14 @@ from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 
 
 class CodigoTipoCobro(APIView):
+    permission_classes = [IsAuthenticated]
     def get(self,request):
         choices = cod_tipo_cobro_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de cobros', 'data': choices}, status=status.HTTP_200_OK)
     
 
 class CodigoEstado(APIView):
+    permission_classes = [IsAuthenticated]
     def get(self,request):
         choices = cod_estado_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes codigos de estados', 'data': choices}, status=status.HTTP_200_OK)
@@ -21,6 +24,7 @@ class CodigoEstado(APIView):
 
 
 class CodigoTipoCargue(APIView):
+    permission_classes = [IsAuthenticated]
     def get(self,request):
         choices = cod_tipo_cargue_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de cargue', 'data': choices}, status=status.HTTP_200_OK)

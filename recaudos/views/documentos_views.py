@@ -463,7 +463,6 @@ class GeneradorDocumentosView(APIView):
     def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
         # Use treepoem for GS1-128
         import treepoem
-        buffer = BytesIO()
         
         # Generate GS1-128 barcode
         image = treepoem.generate_barcode(

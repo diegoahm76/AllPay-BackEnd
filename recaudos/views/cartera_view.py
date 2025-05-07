@@ -54,18 +54,19 @@ def obtener_url_documento(request, id_plantilla, variables):
         documento_generado_word = data_documento.data.get("documento_generado")
         post_request = FakeRequest(request.user, variables, id_documento_generado)     
         respuesta = convertidor_documento.post(post_request)
-        if respuesta.status_code == status.HTTP_200_OK:
+        if respuesta.status_code != status.HTTP_200_OK:
             # Obtener la URL del archivo PDF generado
-            url_documento_pdf = respuesta.data['data'].get("id_documento_generado")
-            if url_documento_pdf:
-                print("URL del documento PDF generado:", url_documento_pdf)
-                return url_documento_pdf
-            else:
-                raise ValidationError("No se pudo obtener la URL del documento PDF generado.")
+            # url_documento_pdf = respuesta.data['data'].get("id_documento_generado")
+            # if url_documento_pdf:
+            #     print("URL del documento PDF generado:", url_documento_pdf)
+            #     return url_documento_pdf
+            # else:
+            #     raise ValidationError("No se pudo obtener la URL del documento PDF generado.")
+            raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
 
         print("Documento generado:", documento_generado_word)
         print("ID Documento generado:", id_documento_generado)
-        return documento_generado_word
+        return id_documento_generado
 
     return "No se generó el documento"
 

@@ -387,6 +387,22 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                         'success': False,
                         'detail': f"El campo '{campo}' debe ser un número entero"
                     }, status=status.HTTP_400_BAD_REQUEST)
+                
+        # Validación: dias_pago_interes >= dias_pago
+        try:
+            dias_pago = int(data.get('dias_pago', instancia.dias_pago))
+            dias_pago_interes = int(data.get('dias_pago_interes', instancia.dias_pago_interes))
+
+            if dias_pago_interes < dias_pago:
+                return Response({
+                    'success': False,
+                    'detail': "El campo 'dias_pago_interes' no puede ser menor que 'dias_pago'"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError:
+            return Response({
+                'success': False,
+                'detail': "Los campos 'dias_pago' y 'dias_pago_interes' deben ser números enteros"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         data['id_persona_actualiza'] = request.user.persona.id_persona
 

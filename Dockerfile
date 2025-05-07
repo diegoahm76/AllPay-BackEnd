@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice \
     libpq-dev \
     build-essential \
+    ghostscript \
     && rm -rf /var/lib/apt/lists/*
 
 # Define una variable para la ruta de tu proyecto

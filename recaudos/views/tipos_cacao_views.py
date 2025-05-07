@@ -826,7 +826,6 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             if not doc_soporte:
                 raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
-            
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
 
@@ -2942,11 +2941,14 @@ class CreateLiquidacionExternoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -2958,6 +2960,7 @@ class CreateLiquidacionExternoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3219,11 +3222,14 @@ class CreateLiquidacionInternoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3235,6 +3241,7 @@ class CreateLiquidacionInternoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3516,11 +3523,14 @@ class GetLiquidacionDocumentoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3532,9 +3542,10 @@ class GetLiquidacionDocumentoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
-
+            
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date()  
             if fecha_actual > fecha_limite_pago_interes.date():
@@ -3575,7 +3586,7 @@ class GetLiquidacionDocumentoView(APIView):
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
             if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                persona_rl = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
+                persona_rl = recaudador.representante_legal
                 representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
 
             liquidaciones_creadas.append({
@@ -3589,6 +3600,7 @@ class GetLiquidacionDocumentoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3983,3 +3995,80 @@ class SolicitudAcuerdoPagoPreviewView(APIView):
                 "facturas_seleccionadas": facturas_ids
             }
         }, status=status.HTTP_200_OK)
+    
+
+class CreateSolicitudAcuerdoPagoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        persona = request.user.persona
+
+        observaciones = request.data.get('observaciones')
+        valor_total_pagar = request.data.get('valor_total_pagar')
+
+        if not observaciones:
+            return Response({
+                "success": False,
+                "detail": "El campo 'observaciones' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if len(observaciones) > 255:
+            return Response({
+                "success": False,
+                "detail": "El campo 'observaciones' no puede superar los 255 caracteres."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not valor_total_pagar:
+            return Response({
+                "success": False,
+                "detail": "El campo 'valor_total_pagar' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            valor_total_pagar = Decimal(valor_total_pagar)
+        except:
+            return Response({
+                "success": False,
+                "detail": "El valor proporcionado para 'valor_total_pagar' no es válido."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        doc_solicitud = request.FILES.get('doc_solicitud')
+        if not doc_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El archivo 'doc_solicitud' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_file(doc_solicitud, ALLOWED_DOCUMENT_EXTENSIONS)
+            doc_solicitud.name = f"{uuid.uuid4()}.{doc_solicitud.name.split('.')[-1]}"
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener número de solicitud
+        ultimo_nro = SolicitudAcuerdosPago.objects.aggregate(max_nro=Max('nro_solicitud'))['max_nro'] or 0
+        nro_solicitud = ultimo_nro + 1
+
+        solicitud = SolicitudAcuerdosPago.objects.create(
+            id_persona_solicita=persona,
+            nro_solicitud=nro_solicitud,
+            fecha_solicitud=timezone.now(),
+            valor_total_pagar=valor_total_pagar,
+            estado='S',  # Solicitado
+            observaciones=observaciones,
+            doc_solicitud=doc_solicitud
+        )
+
+        return Response({
+            "success": True,
+            "detail": "Solicitud de acuerdo de pago creada exitosamente.",
+            "data": {
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display()
+            }
+        }, status=status.HTTP_201_CREATED)

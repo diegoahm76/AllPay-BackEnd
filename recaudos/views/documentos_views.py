@@ -433,26 +433,53 @@ class GeneradorDocumentosView(APIView):
         
         return file
     
+    # def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
+    #     if tipo_codigo not in barcode.PROVIDED_BARCODES:
+    #         raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
+        
+    #     buffer = BytesIO()
+    #     codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
+    #     codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
+    #     # Ajustar configuración para mostrar código largo y reducir altura
+    #     codigo_barras.writer.set_options({
+    #         'module_width': 0.15,        # Barras más delgadas para códigos largos
+    #         'module_height': 5.0,        # Altura reducida
+    #         'quiet_zone': 15.0,          # Mayor espacio en los extremos
+    #         'font_size': 5,              # Tamaño de fuente adecuado
+    #         'text_distance': 0.5,        # Texto más cerca de las barras
+    #         'write_text': True,          # Mostrar texto del código
+    #         'text_line_spacing': 1,      # Espaciado de línea del texto
+    #         'dpi': 300                   # Resolución equilibrada
+    #     })
+    
+    #     codigo_barras.write(buffer)
+        
+    #     buffer.seek(0)
+    #     img_data = buffer.getvalue()
+    #     img_base64 = base64.b64encode(img_data).decode('utf-8')
+        
+    #     return img_base64
+
     def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
-        if tipo_codigo not in barcode.PROVIDED_BARCODES:
-            raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
+        # Use treepoem for GS1-128
+        import treepoem
         
-        buffer = BytesIO()
-        codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
-        codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
-        # Ajustar configuración para mostrar código largo y reducir altura
-        codigo_barras.writer.set_options({
-            'module_width': 0.25,         # Barras más anchas para mejor visualización
-            'module_height': 2.0,         # Altura reducida significativamente
-            'quiet_zone': 10.0,           # Mayor margen en los extremos
-            'font_size': 6,               # Fuente más pequeña para evitar recorte
-            'text_distance': 0.5,         # Menor distancia entre barras y texto
-            'write_text': True,           # Mostrar texto del código
-            'text_line_spacing': 1,       # Espaciado de línea del texto
-            'dpi': 400                    # Mayor resolución para mejor calidad
-        })
-        codigo_barras.write(buffer, {'write_text': True})
+        # Generate GS1-128 barcode
+        image = treepoem.generate_barcode(
+            barcode_type='gs1-128',
+            data=codigo,
+            options={
+                'includetext': True,
+                'textxalign': 'center',
+            }
+        )
         
+        # Convert to RGB (in case it's RGBA) and save as PNG
+        buffer = io.BytesIO()
+        image.convert('1').save(buffer, format='PNG', dpi=(400, 400), optimize=True)
+        buffer.seek(0)
+        
+        # Get base64 representation
         buffer.seek(0)
         img_data = buffer.getvalue()
         img_base64 = base64.b64encode(img_data).decode('utf-8')

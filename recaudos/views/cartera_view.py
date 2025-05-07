@@ -32,6 +32,16 @@ ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 
 factory = APIRequestFactory()
 
+def formato_peso(valor):
+    if valor is None:
+        valor = 0.0
+    try:
+        valor = float(valor)
+        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+        return valor_formateado
+    except (ValueError, TypeError):
+        raise ValidationError("El valor no es un número válido.")
+
 def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
     class FakeRequest:
@@ -601,288 +611,10 @@ class SicexResumenView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-# class CarteraInternoView(generics.ListAPIView):
-#     serializer_class = FacturasCarteraSerializer
-#     permission_classes = [IsAuthenticated]
-#     pagination_class = CustomPagination
-
-#     def get_totales(self, facturas_data):
-#         # Obtener los totales de las facturas
-#         total_cartera = {
-#             'total_kilos': 0,
-#             'total_cuota_fomento': 0,
-#             'total_interes': 0
-#         }
-#         for factura in facturas_data:
-#             # Sumar los valores de cada factura al total
-#             total_cartera['total_kilos'] += float(factura['total_kilos'])
-#             total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
-#             total_cartera['total_interes'] += float(factura['valor_intereses'])
-        
-#         print(total_cartera["total_kilos"])
-#         return total_cartera
-
-#     def get_facturas_pagadas(self):
-#         try:
-#             # Obtener las liquidaciones con estado "P" (Pagado)
-#             liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values('id_liq_factura_unica')
-
-#             # Obtener las facturas pagadas asociadas a esas liquidaciones
-#             facturas_pagadas = FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values('id_factura_unica')
-
-#             return facturas_pagadas
-#         except LiquidacionesFacturaUnica.DoesNotExist:
-#             return None
-#         except FacturaUnica.DoesNotExist:
-#             return None
-
-#     def get(self, request):
-
-#         # Obtener los parámetros de fecha de inicio y fin del request
-#         fecha_inicio = request.query_params.get('fecha_inicio')
-#         fecha_fin = request.query_params.get('fecha_fin')
-#         numero_documento = request.query_params.get('numero_documento')
-
-#         facturas_unicas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
-
-#         facturas_pagadas = self.get_facturas_pagadas()
-        
-#         if facturas_pagadas:
-#             facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
-
-#         try:
-#             if fecha_inicio and fecha_fin:
-#                 Utils.validador_dato_tipo("fecha", fecha_inicio)
-#                 Utils.validador_dato_tipo("fecha", fecha_fin)
-#                 if fecha_inicio > fecha_fin:
-#                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-#                 # Filtrar facturas por rango de fechas
-#                 facturas_unicas = facturas_unicas.filter(
-#                     fecha_compra__gte=fecha_inicio,
-#                     fecha_compra__lte=fecha_fin
-#                 )
-
-#                 if not facturas_unicas.exists():
-#                     return Response({
-#                         "success": False,
-#                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
-#                     }, status=status.HTTP_404_NOT_FOUND)
-                
-#             if numero_documento:
-#                 # Validar el número de documento
-#                 Utils.validador_dato_tipo("entero", numero_documento)
-
-#                 persona = Personas.objects.filter(numero_documento=numero_documento).first()
-#                 facturas_unicas = facturas_unicas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas_unicas.filter(id_persona_recaudador__isnull=True)
-
-#                 if not facturas_unicas.exists():
-#                     return Response({
-#                         "success": False,
-#                         "detail": "No se encontraron registros con el número de identificación especificado."
-#                     }, status=status.HTTP_404_NOT_FOUND)
-
-#         except ValueError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-#         except ValidationError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         serializer = self.serializer_class(facturas_unicas, many=True)
-#         data = serializer.data
-
-#         for item in data:
-#             item['archivo'] = Util.obtener_archivos("https://aws-fedecacao-2025.s3.sa-east-1.amazonaws.com/documentos_pdf/5a376ddb-8727-460f-9c93-1bf7c87aa082.pdf")
-            
-#          # Configurar la paginación
-#         paginator = PageNumberPagination()
-#         paginator.page_size = 10  # Número de elementos por página
-#         paginated_data = paginator.paginate_queryset(data, request)
-
-#         page = self.paginate_queryset(facturas_unicas)
-#         if page is not None:
-#             serializer = self.get_serializer(page, many=True)
-#             return self.get_paginated_response(serializer.data)
-
-#         serializer = self.get_serializer(facturas_unicas, many=True)
-
-#         return Response({
-#             'success': True,
-#             'detail': 'Se encontraron las siguientes facturas',
-#             'totales': self.get_totales(serializer.data),
-#             'data': serializer.data
-#         }, status=status.HTTP_200_OK)
-
-
-# class CarteraExternoView(APIView):
-#     serializer_class = FacturasCarteraSerializer
-#     permission_classes = [IsAuthenticated]
-
-#     def get_totales(self, facturas_data):
-#         # Obtener los totales de las facturas
-#         total_cartera = {
-#             'total_kilos': 0,
-#             'total_cuota_fomento': 0,
-#             'total_interes': 0
-#         }
-#         for factura in facturas_data:
-#             # Sumar los valores de cada factura al total
-#             total_cartera['total_kilos'] += float(factura['total_kilos'])
-#             total_cartera['total_cuota_fomento'] += float(factura['cuota_fomento'])
-#             total_cartera['total_interes'] += float(factura['valor_intereses'])
-        
-#         print(total_cartera["total_kilos"])
-#         return total_cartera
-
-#     def get_facturas_pagadas(self):
-#         try:
-#             # Obtener las liquidaciones con estado "P" (Pagado)
-#             liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values('id_liq_factura_unica')
-
-#             # Obtener las facturas pagadas asociadas a esas liquidaciones
-#             facturas_pagadas = FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values('id_factura_unica')
-
-#             return facturas_pagadas
-#         except LiquidacionesFacturaUnica.DoesNotExist:
-#             return None
-#         except FacturaUnica.DoesNotExist:
-#             return None
-
-#     def get(self, request):
-
-#         # Obtener los parámetros de fecha de inicio y fin del request
-#         fecha_inicio = request.query_params.get('fecha_inicio')
-#         fecha_fin = request.query_params.get('fecha_fin')
-        
-#         persona_id = request.user.persona.id_persona
-#         persona = Personas.objects.filter(id_persona=persona_id).first()
-
-#         facturas_unicas = FacturaUnica.objects.filter(id_persona_recaudador=persona.id_persona).filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
-
-#         if not facturas_unicas.exists():
-#             return Response({
-#                 "success": False,
-#                 "detail": "No se encontraron registros para el usuario."
-#             }, status=status.HTTP_404_NOT_FOUND)
-
-#         facturas_pagadas = self.get_facturas_pagadas()
-        
-#         if facturas_pagadas:
-#             facturas_unicas = facturas_unicas.exclude(id_factura_unica__in=facturas_pagadas)
-            
-
-#         try:
-#             if fecha_inicio or fecha_fin:
-#                 # Validar que las fechas sean correctas
-#                 for fecha in [fecha_inicio, fecha_fin]:
-#                     Utils.validador_dato_tipo("fecha", fecha)
-
-#                 # Validar rango correcto
-#                 if fecha_inicio > fecha_fin:
-#                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-
-#                 # Filtrar facturas por rango de fechas
-#                 facturas_unicas = facturas_unicas.filter(
-#                     fecha_compra__gte=fecha_inicio,
-#                     fecha_compra__lte=fecha_fin
-#                 )
-
-#                 if not facturas_unicas.exists():
-#                     return Response({
-#                         "success": False,
-#                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
-#                     }, status=status.HTTP_404_NOT_FOUND)
-
-#         except (ValueError, ValidationError) as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-
-
-#         serializer = self.serializer_class(facturas_unicas, many=True)
-#         if not serializer.data:
-#             return Response({
-#                 "success": False,
-#                 "detail": "No se encontraron registros."
-#             }, status=status.HTTP_404_NOT_FOUND)
-        
-#         data = serializer.data
-
-#         tasa_dian = '22.89'
-#         fecha_actual = now().date()
-        
-#         mes_actual_letra = datetime.now().strftime('%B').capitalize()
-#         meses_espanol = {
-#             'January': 'Enero', 'February': 'Febrero', 'March': 'Marzo', 'April': 'Abril',
-#             'May': 'Mayo', 'June': 'Junio', 'July': 'Julio', 'August': 'Agosto',
-#             'September': 'Septiembre', 'October': 'Octubre', 'November': 'Noviembre', 'December': 'Diciembre'
-#         }
-#         mes_actual_letra = meses_espanol.get(mes_actual_letra, mes_actual_letra)
-
-#         for item in data:
-#             print("Factura ID:", item['id_factura_unica'])
-
-#             dias_mora = item['dias_mora'] if item['dias_mora'] else 0
-#             meses_mora = dias_mora / 30 if dias_mora > 0 else 0
-#             agnos_mora = dias_mora / 365 if dias_mora > 0 else 0
-
-#             # Convertir la fecha de compra a un objeto datetime
-#             fecha_compra_str = item['fecha_compra'].split('T')[0] if item['fecha_compra'] else None
-#             fecha_compra = datetime.strptime(fecha_compra_str, '%Y-%m-%d').date() if fecha_compra_str else None
-           
-#             if fecha_compra is None:
-#                 raise ValidationError("La fecha de compra no es válida.")
-#             mes_compra = fecha_compra.month + 1 if fecha_compra.month < 12 else 1
-#             anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
-#             fecha_limite_pago = datetime(anio_compra, mes_compra, 10).date()
-
-#             variables = {
-#                 "fechadepago": str(fecha_actual),
-#                 "NOMBRERECAUDADOR": item["razon_social_recaudador"],
-#                 "fcompra": str(fecha_compra),
-#                 "tasa": tasa_dian,
-#                 "agnos": agnos_mora,
-#                 "VALORTOTALINTERESES": str(item["valor_intereses"]),
-#                 "valorcuota": str(item["cuota_fomento"]),
-#                 "numeromesesmora": str(meses_mora),
-#                 "ndias": str(dias_mora),
-#                 "nfactura": str(item["nro_factura_unica"]),
-#                 "fechadevencimiento": str(fecha_limite_pago),
-#                 "numerodiasmora": str(dias_mora),
-#                 "mesenletras": mes_actual_letra,
-#                 "Ndocumento": str(item["nro_documento_recaudador"]),
-#                 "valorinteres": str(item["valor_intereses"])
-#             }
-#             print(variables)
-#             url_documento = obtener_url_documento(request, 32, variables)
-#             item['archivo'] = Util.obtener_archivos(url_documento)
-
-            
-#         # Configurar la paginación
-#         paginator = PageNumberPagination()
-#         paginator.page_size = 10  # Número de elementos por página
-#         paginated_data = paginator.paginate_queryset(data, request)
-
-#         return paginator.get_paginated_response({
-#             'success': True,
-#             'detail': 'Se encontraron las siguientes facturas',
-#             'totales': self.get_totales(serializer.data),
-#             'data': paginated_data
-#         })
-
-
 class CarteraDownloadView(APIView):
     serializer_class = FacturasCarteraSerializer
 
     def get(self, request, factura_id, user_id, *args, **kwargs):
-        print("Factura ID:", factura_id)
-        print("Usuario:", user_id)
 
         # Validar el ID de la factura
         if not factura_id or not user_id:
@@ -922,11 +654,11 @@ class CarteraDownloadView(APIView):
 
         serializer = self.serializer_class(factura, many=False)
         data = serializer.data
-
  
         dias_mora = data['dias_mora'] or 0
-        meses_mora = dias_mora / 30
-        agnos_mora = dias_mora / 365
+        
+        meses_mora = int(dias_mora / 30)
+        agnos_mora = int(dias_mora / 365)
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
         fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
@@ -939,20 +671,20 @@ class CarteraDownloadView(APIView):
 
         variables = {
             "fechadepago": str(fecha_actual),
-            "NOMBRERECAUDADOR": data["razon_social_recaudador"],
+            "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": str(fecha_compra),
             "tasa": tasa_dian,
-            "agnos": agnos_mora,
-            "VALORTOTALINTERESES": str(data["valor_intereses"]),
-            "valorcuota": str(data["cuota_fomento"]),
+            "agnosmora": agnos_mora,
+            "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
             "ndias": str(dias_mora),
-            "nfactura": str(data["nro_factura_unica"]),
+            "agno": str(data["nro_factura_unica"]),
             "fechadevencimiento": str(fecha_limite),
             "numerodiasmora": str(dias_mora),
             "mesenletras": mes_actual_letra,
-            "Ndocumento": str(data["nro_documento_recaudador"]),
-            "valorinteres": str(data["valor_intereses"])
+            "numerodocumento": str(data["nro_documento_recaudador"]),
+            "valorinteres": formato_peso(str(data["valor_intereses"])),
+            "VALORTOTALINTERESES": formato_peso(str(data["valor_intereses"]))
         }
 
         # Obtener el archivo asociado a la factura

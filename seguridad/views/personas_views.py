@@ -9,6 +9,7 @@ import json
 import uuid
 from backend.settings import FRONTEND_URL
 from permissions.permissions_seguridad import PermisoActualizarAdministracionDeCargos, PermisoActualizarAdministracionUsuarios, PermisoActualizarDocumentosDeIdentificacion, PermisoConsultarAdministracionDeCargos, PermisoConsultarDocumentosDeIdentificacion, PermisoCrearAdministracionDeCargos, PermisoCrearDocumentosDeIdentificacion, PermisoCrearUsuarioInterno, PermisoEliminarAdministracionDeCargos, PermisoEliminarDocumentosDeIdentificacion
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from seguridad.utils import (
     convertir_valores_a_string,
     historico_direcciones_validacion,
@@ -2395,9 +2396,10 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             data_alerta['cod_clase_alerta'] = 'Com_RegRec'
             data_alerta['informacion_complemento_mensaje'] = "Tiene un nuevo registro de persona natural"
 
-            alerta_creada = Util.crear_alerta_evento_inmediato(data_alerta)
-            if not alerta_creada:
-                print("no se creo la alerta")
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta)
+
 
             return Response({'success': True, 'detail': 'Se creó la persona natural y el usuario correctamente', 'data': persona_creada}, status=status.HTTP_200_OK)
 
@@ -2772,8 +2774,24 @@ class ProovedorCreateView(generics.CreateAPIView):
         if not all([tipo_documento, numero_documento, email, direccion_notificaciones, cod_municipio_expedicion_id]):
             return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if Personas.objects.filter(numero_documento=numero_documento).exists():
-            return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+        persona_existente = Personas.objects.filter(
+            numero_documento=numero_documento,
+            tipo_documento_id=tipo_documento
+        ).first()
+
+        if persona_existente:
+            if not persona_existente.proveedor:
+                persona_existente.proveedor = True
+                persona_existente.save()
+                mensaje = "ya existía una persona registrada y fue actualizado como proveedor."
+            else:
+                mensaje = "ya era proveedor. No se hicieron cambios."
+
+            return Response({
+                "success": True,
+                "detail": f"La persona con documento {numero_documento} y tipo {tipo_documento} {mensaje}",
+                "data": ProveedorSerializer(persona_existente).data
+            }, status=status.HTTP_200_OK)
 
         # Persona Natural
         if tipo_persona == "N":

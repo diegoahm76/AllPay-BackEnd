@@ -2774,8 +2774,17 @@ class ProovedorCreateView(generics.CreateAPIView):
         if not all([tipo_documento, numero_documento, email, direccion_notificaciones, cod_municipio_expedicion_id]):
             return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if Personas.objects.filter(numero_documento=numero_documento).exists():
-            return Response({'success': False, 'detail': 'Ya existe una persona con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
+        persona_existente = Personas.objects.filter(numero_documento=numero_documento).first()
+        if persona_existente:
+            persona_existente.proveedor = True
+            persona_existente.save()
+
+            return Response({
+                "success": True,
+                "detail": f"La persona con documento {numero_documento} ya existía y fue actualizada como proveedor.",
+                "data": ProveedorSerializer(persona_existente).data
+            }, status=status.HTTP_200_OK)
+
 
         # Persona Natural
         if tipo_persona == "N":

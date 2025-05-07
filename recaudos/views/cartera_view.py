@@ -32,6 +32,16 @@ ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 
 factory = APIRequestFactory()
 
+def formato_peso(valor):
+    if valor is None:
+        valor = 0.0
+    try:
+        valor = float(valor)
+        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+        return valor_formateado
+    except (ValueError, TypeError):
+        raise ValidationError("El valor no es un número válido.")
+
 def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
     class FakeRequest:
@@ -605,8 +615,6 @@ class CarteraDownloadView(APIView):
     serializer_class = FacturasCarteraSerializer
 
     def get(self, request, factura_id, user_id, *args, **kwargs):
-        print("Factura ID:", factura_id)
-        print("Usuario:", user_id)
 
         # Validar el ID de la factura
         if not factura_id or not user_id:
@@ -646,11 +654,11 @@ class CarteraDownloadView(APIView):
 
         serializer = self.serializer_class(factura, many=False)
         data = serializer.data
-
  
         dias_mora = data['dias_mora'] or 0
-        meses_mora = dias_mora / 30
-        agnos_mora = dias_mora / 365
+        
+        meses_mora = int(dias_mora / 30)
+        agnos_mora = int(dias_mora / 365)
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
         fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
@@ -663,20 +671,20 @@ class CarteraDownloadView(APIView):
 
         variables = {
             "fechadepago": str(fecha_actual),
-            "NOMBRERECAUDADOR": data["razon_social_recaudador"],
+            "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": str(fecha_compra),
             "tasa": tasa_dian,
-            "agnos": agnos_mora,
-            "VALORTOTALINTERESES": str(data["valor_intereses"]),
-            "valorcuota": str(data["cuota_fomento"]),
+            "agnosmora": agnos_mora,
+            "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
             "ndias": str(dias_mora),
-            "nfactura": str(data["nro_factura_unica"]),
+            "agno": str(data["nro_factura_unica"]),
             "fechadevencimiento": str(fecha_limite),
             "numerodiasmora": str(dias_mora),
             "mesenletras": mes_actual_letra,
-            "Ndocumento": str(data["nro_documento_recaudador"]),
-            "valorinteres": str(data["valor_intereses"])
+            "numerodocumento": str(data["nro_documento_recaudador"]),
+            "valorinteres": formato_peso(str(data["valor_intereses"])),
+            "VALORTOTALINTERESES": formato_peso(str(data["valor_intereses"]))
         }
 
         # Obtener el archivo asociado a la factura

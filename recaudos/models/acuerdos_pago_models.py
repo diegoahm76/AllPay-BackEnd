@@ -11,7 +11,7 @@ class SolicitudAcuerdosPago(models.Model):
     valor_total_pagar = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorTotalPagar')
     estado = models.CharField(max_length=1, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
     observaciones = models.CharField(max_length=255, db_column='observaciones')
-    doc_solicitud = models.CharField(max_length=255, db_column='docSolicitud')
+    doc_solicitud = models.FileField( upload_to='doc_solicitud/', db_column='doc_solicitud')
     
     class Meta:
         db_table = 'SolicitudesAcuerdoPago'

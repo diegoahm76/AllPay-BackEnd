@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoEliminarConfiguracionTiposCacao
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
+from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
@@ -730,7 +731,43 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
             except Exception:
                 raise Exception("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
+            
+            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
+            fecha_creacion = fecha_compra
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()
 
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date()
+            if fecha_actual > fecha_limite:
+                raise Exception(
+                    f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
+                    f"(fecha límite: {fecha_limite})."
+                )
+            
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
@@ -976,7 +1013,6 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             else:
                 nro_factura_unica = 1
 
-
             # Validar que 'fecha_compra' no sea nulo o vacío
             fecha_compra = data.get('fecha_compra')
             if not fecha_compra:
@@ -990,6 +1026,42 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             except Exception:
                 raise Exception("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
 
+            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
+            fecha_creacion = fecha_compra
+            if isinstance(fecha_creacion, datetime):
+                fecha_creacion = fecha_creacion.date()
+
+            # Obtener el valor parametrizado
+            dias_registro_compra = FechasCierre.objects.filter(
+                cod_tipo_cobro_fecha='CF'
+            ).values_list('dias_registro_compra', flat=True).first()
+
+            if dias_registro_compra is None:
+                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+            # Calcular la fecha límite
+            if fecha_creacion.day <= dias_registro_compra:
+                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            else:
+                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+                mes_siguiente = fecha_creacion + relativedelta(months=1)
+                try:
+                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                except ValueError:
+                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
+
+            # Validación: comparar la fecha actual con la fecha límite
+            fecha_actual = timezone.now().date()
+            if fecha_actual > fecha_limite:
+                raise Exception(
+                    f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
+                    f"(fecha límite: {fecha_limite})."
+                )
+            
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
             if not fecha_doc_soporte:
@@ -2229,6 +2301,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
                 if not recaudador:
                     raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
+
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
@@ -2239,30 +2312,46 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
                 if not departamento:
                     raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+
                 municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
                 if not municipio:
                     raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
 
-                # tipo_comprador_raw = str(fila_referencia["tipo_comprador"])
-                # cod_tipo_comprador = self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
-
-                # fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
-                # Convertir fecha_compra a un objeto timezone-aware
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
+
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.date()
+
+                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                if dias_registro_compra is None:
+                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+                if fecha_compra.day <= dias_registro_compra:
+                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                else:
+                    mes_siguiente = fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                    except ValueError:
+                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+
+                fecha_actual = timezone.now().date()
+                if fecha_actual > fecha_limite:
+                    raise ValueError(
+                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                    )
 
                 nro_documento_soporte = fila_referencia["nro_documento_soporte"]
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
                     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
-    
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
-                    _ = index_df 
-
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
                     if not tipo_cacao:
@@ -2275,17 +2364,16 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     valor_bruto = float(fila["valor_bruto"])
                     cuota_fomento = float(fila["cuota_fomento"])
                     valor_neto = float(fila["valor_neto"])
-                    
-                    # Validación del valor de la cuota de fomento con base en el porcentaje configurado
+
                     valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
                     if round(cuota_fomento, 2) != valor_esperado:
-                        raise Exception(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide con el porcentaje configurado ({cuota_fomento_obj.valor * 100}%). Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
+                        raise ValueError(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
                     total_cuota_fomento += cuota_fomento
                     total_valor_neto += valor_neto
-                    
+
                     detalles.append(DetallesFacturaUnica(
                         nro_kilos=nro_kilos,
                         valor_kilo=valor_kilo,
@@ -2301,7 +2389,6 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     valor_bruto=total_valor_bruto,
                     cuota_fomento=total_cuota_fomento,
                     valor_neto=total_valor_neto,
-                    # cod_tipo_comprador=cod_tipo_comprador,
                     id_persona_proveedor=proveedor,
                     id_persona_recaudador=recaudador,
                     id_departamento_cacao=departamento,
@@ -2315,21 +2402,22 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 for detalle in detalles:
                     detalle.id_factura_unica = factura
                     detalle.save()
-                
+
                 total_kilos_reportados += total_kilos
 
-                
                 facturas_creadas.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "nro_factura_nuevo": nuevo_nro_factura
                 })
 
             except Exception as e:
-                transaction.set_rollback(True)
-                errores.append({"nro_factura_plantilla": int(nro_factura_plantilla),"error": str(e)})
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": str(e)
+                })
+                continue
 
         if errores:
-            errores = [e for e in errores if "An error occurred in the current transaction" not in e["error"]]
             return Response({
                 "success": False,
                 "detail": "Ocurrieron errores al procesar el archivo.",
@@ -2576,27 +2664,51 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             try:
+                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
+                if not recaudador:
+                    raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
+
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+
                 departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
                 if not departamento:
                     raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+
                 municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
                 if not municipio:
                     raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
 
-                # tipo_comprador_raw = str(fila_referencia["tipo_comprador"])
-                # cod_tipo_comprador = self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
-
-                # fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
-                # Convertir fecha_compra a un objeto timezone-aware
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
+
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.date()
+
+                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                if dias_registro_compra is None:
+                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+
+                if fecha_compra.day <= dias_registro_compra:
+                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                else:
+                    mes_siguiente = fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                    except ValueError:
+                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+
+                fecha_actual = timezone.now().date()
+                if fecha_actual > fecha_limite:
+                    raise ValueError(
+                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                    )
 
                 nro_documento_soporte = fila_referencia["nro_documento_soporte"]
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
@@ -2606,8 +2718,6 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
-                    _ = index_df 
-
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
                     if not tipo_cacao:
@@ -2621,10 +2731,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     cuota_fomento = float(fila["cuota_fomento"])
                     valor_neto = float(fila["valor_neto"])
 
-                    # Validación del valor de la cuota de fomento con base en el porcentaje configurado
                     valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
                     if round(cuota_fomento, 2) != valor_esperado:
-                        raise Exception(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide con el porcentaje configurado ({cuota_fomento_obj.valor * 100}%). Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
+                        raise ValueError(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -2646,13 +2755,12 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     valor_bruto=total_valor_bruto,
                     cuota_fomento=total_cuota_fomento,
                     valor_neto=total_valor_neto,
-                    # cod_tipo_comprador=cod_tipo_comprador,
                     id_persona_proveedor=proveedor,
                     id_persona_recaudador=recaudador,
                     id_departamento_cacao=departamento,
                     id_municipio_cacao=municipio,
                     id_porcentaje_cobro=cuota_fomento_obj,
-                    id_persona_crea=recaudador,
+                    id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
                     nro_documento_soporte=nro_documento_soporte
                 )
@@ -2661,23 +2769,27 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     detalle.id_factura_unica = factura
                     detalle.save()
 
+                total_kilos_reportados += total_kilos
+
                 facturas_creadas.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "nro_factura_nuevo": nuevo_nro_factura
                 })
 
             except Exception as e:
-                transaction.set_rollback(True)
-                errores.append({"nro_factura_plantilla": int(nro_factura_plantilla),"error": str(e)})
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": str(e)
+                })
+                continue
 
         if errores:
-            errores = [e for e in errores if "An error occurred in the current transaction" not in e["error"]]
             return Response({
                 "success": False,
                 "detail": "Ocurrieron errores al procesar el archivo.",
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+                
         # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
         recaudadores_kilos = {}
 
@@ -2790,6 +2902,7 @@ class CreateLiquidacionExternoView(APIView):
         cuota_fomento_total = 0
         intereses_total = 0
         liquidaciones_creadas = []
+        facturas_no_liquidables = []
 
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
@@ -2801,24 +2914,55 @@ class CreateLiquidacionExternoView(APIView):
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            if dias_pago is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Calcular la fecha límite
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
+            # Calcular la fecha límite de pago sin intereses
+            if factura.fecha_compra.day <= dias_pago:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
+            # Calcular la fecha límite de pago con intereses
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+
+            # Validar si la liquidación puede generarse
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite_pago_interes.date():
+                facturas_no_liquidables.append({
+                    "id_factura_unica": factura.id_factura_unica,
+                    "nro_factura_unica": factura.nro_factura_unica,
+                    "fecha_compra": factura.fecha_compra,
+                    "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+                })
+                continue  
+
             # Calcular días de mora
-            dias_mora = (timezone.now().date() - fecha_limite_pago.date()).days
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
             # Calcular los intereses individuales
             intereses_x_factura = 0
-            if dias_mora > 0:
+            if fecha_actual > fecha_limite_pago.date():
                 porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
                 if not porcentaje_cobro:
                     return Response({
@@ -2871,6 +3015,13 @@ class CreateLiquidacionExternoView(APIView):
                 
             })
 
+        if facturas_no_liquidables:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+                    "facturas_no_liquidables": facturas_no_liquidables
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
 
@@ -3028,7 +3179,8 @@ class CreateLiquidacionInternoView(APIView):
         cuota_fomento_total = 0
         intereses_total = 0
         liquidaciones_creadas = []
-
+        facturas_no_liquidables = []
+        
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
@@ -3039,24 +3191,55 @@ class CreateLiquidacionInternoView(APIView):
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            if dias_pago is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Calcular la fecha límite
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
+            # Calcular la fecha límite de pago sin intereses
+            if factura.fecha_compra.day <= dias_pago:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
+            # Calcular la fecha límite de pago con intereses
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+
+            # Validar si la liquidación puede generarse
+            fecha_actual = timezone.now().date() 
+            if fecha_actual > fecha_limite_pago_interes.date():
+                facturas_no_liquidables.append({
+                    "id_factura_unica": factura.id_factura_unica,
+                    "nro_factura_unica": factura.nro_factura_unica,
+                    "fecha_compra": factura.fecha_compra,
+                    "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+                })
+                continue  
+            
             # Calcular días de mora
-            dias_mora = (timezone.now().date() - fecha_limite_pago.date()).days
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
             # Calcular los intereses individuales
             intereses_x_factura = 0
-            if dias_mora > 0:
+            if fecha_actual > fecha_limite_pago.date():
                 porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
                 if not porcentaje_cobro:
                     return Response({
@@ -3091,7 +3274,7 @@ class CreateLiquidacionInternoView(APIView):
                 "fecha_creacion_factura": factura.fecha_creacion,
                 "fecha_compra": factura.fecha_compra,
                 "cuota_fomento": factura.cuota_fomento,
-                "intereses_x_factura": round(intereses_x_factura, 2),
+                "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
                 "recaudador_nombre": recaudador_nombre,
@@ -3107,6 +3290,13 @@ class CreateLiquidacionInternoView(APIView):
                     "valor_kilo": detalle.valor_kilo
                 } for detalle in detalles],
             })
+
+            if facturas_no_liquidables:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+                    "facturas_no_liquidables": facturas_no_liquidables
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -3168,7 +3358,7 @@ class CreateLiquidacionInternoView(APIView):
                     "nro_doc_pago": doc_pago.consecutivo,
                 })
                 
-            # Enviar correo y SMS por cada factura ===
+            # Enviar correo y SMS por cada factura
             fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
 
             for factura in facturas:
@@ -3269,6 +3459,10 @@ class GetLiquidacionDocumentoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Depuración: Verificar las facturas obtenidas
+        facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
+        print(f"Facturas obtenidas: {facturas_ids}") 
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -3282,34 +3476,67 @@ class GetLiquidacionDocumentoView(APIView):
         cuota_fomento_total = 0
         intereses_total = 0
         liquidaciones_creadas = []
+        facturas_no_liquidables = []
 
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(
-                cod_tipo_cobro_fecha="CF"
-            ).values_list('dias_pago_interes', flat=True).first()
-
+            # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
-                    'detail': "No se encontró configuración de 'dias_pago_interes'."
+                    'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            if dias_pago is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago_interes)
+            # Calcular la fecha límite de pago sin intereses
+            if factura.fecha_compra.day <= dias_pago:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago_interes)
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
-            dias_mora = (timezone.now().date() - fecha_limite_pago.date()).days
-            intereses_x_factura = 0
+            # Calcular la fecha límite de pago con intereses
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
-            if dias_mora > 0:
+            # Validar si la liquidación puede generarse
+            fecha_actual = timezone.now().date()  
+            if fecha_actual > fecha_limite_pago_interes.date():
+                facturas_no_liquidables.append({
+                    "id_factura_unica": factura.id_factura_unica,
+                    "nro_factura_unica": factura.nro_factura_unica,
+                    "fecha_compra": factura.fecha_compra,
+                    "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+                })
+                continue
+
+            # Calcular días de mora
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            
+            # Calcular los intereses individuales
+            intereses_x_factura = 0
+            if fecha_actual > fecha_limite_pago.date():
                 porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
                 if not porcentaje_cobro:
                     return Response({
@@ -3341,8 +3568,9 @@ class GetLiquidacionDocumentoView(APIView):
                 "numero_documento_proveedor": proveedor_documento,
                 "fecha_creacion_factura": factura.fecha_creacion,
                 "fecha_compra": factura.fecha_compra,
+                "fecha_actual": fecha_actual,
                 "cuota_fomento": factura.cuota_fomento,
-                "intereses_x_factura": round(intereses_x_factura, 2),
+                "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
                 "recaudador_nombre": recaudador_nombre,
@@ -3375,12 +3603,19 @@ class GetLiquidacionDocumentoView(APIView):
                 "codigo_barras": codigo_barras
             })
 
+        if facturas_no_liquidables:
+            return Response({
+                "success": False,
+                "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+                "facturas_no_liquidables": facturas_no_liquidables
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
         return Response({
             'success': True,
             'detail': "Vista previa de la liquidación generada.",
             'data': liquidaciones_creadas
         }, status=status.HTTP_200_OK)
-
 
 # class GetDatosPersonaLogueadaView(APIView):
 #     permission_classes = [IsAuthenticated]
@@ -3451,4 +3686,284 @@ class GetDatosPersonaLogueadaView(APIView):
             "success": True,
             "detail": "Datos obtenidos correctamente",
             "data": data
+        }, status=status.HTTP_200_OK)
+
+
+class FacturasNoPagadasView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+        nro_factura_unica = request.query_params.get('nro_factura_unica', None)
+
+        # Optimización de la consulta
+        facturas = FacturaUnica.objects.filter(
+            id_persona_recaudador=persona
+        ).select_related(
+            'id_persona_recaudador', 'id_persona_proveedor', 'id_liq_factura_unica'
+        ).prefetch_related(
+            'detallesfacturaunica_set'
+        ).order_by('nro_factura_unica')
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        # Paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(facturas, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas no pagadas."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        facturas_no_pagadas = []
+
+        for factura in page:
+            cod_estado = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
+            cod_estado_display = (
+                factura.id_liq_factura_unica.get_cod_estado_display()
+                if factura.id_liq_factura_unica and factura.id_liq_factura_unica.cod_estado
+                else None
+            )
+
+            # Excluir facturas completamente pagadas
+            if cod_estado == 'P':
+                continue
+
+            # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            if dias_pago_interes is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            if dias_pago is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Calcular la fecha límite de pago sin intereses
+            if factura.fecha_compra.day <= dias_pago:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            # Calcular la fecha límite de pago con intereses
+            if factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_actual = timezone.now().date()  
+           
+            # Calcular días de mora
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Calcular promedio valor kilo
+            detalles = factura.detallesfacturaunica_set.all()
+            promedio_valor_kilo = round(
+                sum(d.valor_kilo for d in detalles) / len(detalles), 2
+            ) if detalles else 0
+
+            recaudador = factura.id_persona_recaudador
+            proveedor = factura.id_persona_proveedor
+
+            facturas_no_pagadas.append({
+                'id_factura_unica': factura.id_factura_unica,
+                "tipo_documento_recaudador": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
+                "numero_documento_recaudador": recaudador.numero_documento,
+                "fecha_creacion": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "nro_factura_unica": factura.nro_factura_unica,
+                "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
+                "total_kilos": factura.total_kilos,
+                "cuota_fomento": float(factura.cuota_fomento),
+                "promedio_valor_kilo": promedio_valor_kilo,
+                "valor_bruto": float(factura.valor_bruto),
+                "dias_mora": dias_mora,
+                "estado_liquidacion_display": cod_estado_display
+            })
+
+        return paginator.get_paginated_response(facturas_no_pagadas)
+    
+
+class FacturasPagadasView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+        nro_factura_unica = request.query_params.get('nro_factura_unica', None)
+
+        facturas = FacturaUnica.objects.filter(
+            id_persona_recaudador=persona,
+            id_liq_factura_unica__cod_estado='P'  # Solo pagadas
+        ).select_related(
+            'id_persona_recaudador', 'id_persona_proveedor', 'id_liq_factura_unica'
+        ).prefetch_related(
+            'detallesfacturaunica_set'
+        ).order_by('nro_factura_unica')
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(facturas, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas pagadas."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        facturas_pagadas = []
+
+        # Obtener configuración de fechas
+        dias_pago_interes = FechasCierre.objects.filter(
+            cod_tipo_cobro_fecha="CF"
+        ).values_list('dias_pago_interes', flat=True).first()
+        dias_pago = FechasCierre.objects.filter(
+            cod_tipo_cobro_fecha="CF"
+        ).values_list('dias_pago', flat=True).first()
+
+        if dias_pago is None or dias_pago_interes is None:
+            return Response({
+                'success': False,
+                'detail': "No se encontró configuración de 'dias_pago' o 'dias_pago_interes'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        fecha_actual = timezone.now().date()
+
+        for factura in page:
+            fecha_compra = factura.fecha_compra.date() if isinstance(factura.fecha_compra, datetime) else factura.fecha_compra
+
+            # Calcular fecha límite sin intereses
+            if fecha_compra.day <= dias_pago:
+                fecha_limite_pago = fecha_compra.replace(day=dias_pago)
+            else:
+                mes_siguiente = fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            # Calcular fecha límite con intereses
+            if fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago_interes = fecha_compra.replace(day=dias_pago_interes)
+            else:
+                mes_siguiente = fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
+                except ValueError:
+                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+
+            dias_mora = max((fecha_actual - fecha_limite_pago).days, 0)
+
+            detalles = factura.detallesfacturaunica_set.all()
+            promedio_valor_kilo = round(
+                sum(d.valor_kilo for d in detalles) / len(detalles), 2
+            ) if detalles else 0
+
+            recaudador = factura.id_persona_recaudador
+            proveedor = factura.id_persona_proveedor
+            cod_estado_display = factura.id_liq_factura_unica.get_cod_estado_display() if factura.id_liq_factura_unica else None
+
+            facturas_pagadas.append({
+                'id_factura_unica': factura.id_factura_unica,
+                "tipo_documento_recaudador": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
+                "numero_documento_recaudador": recaudador.numero_documento,
+                "fecha_creacion": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "nro_factura_unica": factura.nro_factura_unica,
+                "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
+                "total_kilos": factura.total_kilos,
+                "cuota_fomento": float(factura.cuota_fomento),
+                "promedio_valor_kilo": promedio_valor_kilo,
+                "valor_bruto": float(factura.valor_bruto),
+                "dias_mora": dias_mora,
+                "estado_liquidacion_display": cod_estado_display
+            })
+
+        return paginator.get_paginated_response(facturas_pagadas)
+
+    
+
+class SolicitudAcuerdoPagoPreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+        id_facturas_raw = request.query_params.get('id_facturas')
+
+        if not id_facturas_raw:
+            return Response({
+                'success': False,
+                'detail': "El parámetro 'id_facturas' es obligatorio y debe ser una lista de IDs."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            id_facturas_list = json.loads(id_facturas_raw)
+            if not isinstance(id_facturas_list, list) or not all(isinstance(i, int) for i in id_facturas_list):
+                raise ValueError
+        except Exception:
+            return Response({
+                'success': False,
+                'detail': "El parámetro 'id_facturas' debe ser un arreglo válido de enteros, por ejemplo: [1, 2, 3]"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener facturas válidas del recaudador
+        facturas = FacturaUnica.objects.filter(
+            id_factura_unica__in=id_facturas_list,
+        )
+
+        # Depuración: Verificar las facturas obtenidas
+        facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
+        print(f"Facturas obtenidas: {facturas_ids}")  
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': "No se encontraron facturas válidas asociadas a su usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Sumar las cuotas de fomento de las facturas
+        valor_total_pagar = sum(f.cuota_fomento or Decimal("0") for f in facturas)
+
+        # Obtener la fecha actual
+        fecha_solicitud = timezone.now()
+
+        # Calcular el siguiente número de solicitud
+        ultimo_nro = SolicitudAcuerdosPago.objects.aggregate(
+            max_nro=Max('nro_solicitud')
+        )['max_nro'] or 0
+        nro_solicitud = ultimo_nro + 1
+
+        # Respuesta con los datos calculados
+        return Response({
+            "success": True,
+            "detail": "Vista previa generada correctamente.",
+            "data": {
+                "nro_solicitud": nro_solicitud,
+                "fecha_solicitud": fecha_solicitud,
+                "valor_total_pagar": float(valor_total_pagar),  
+                "estado": "Solicitado",
+                "facturas_seleccionadas": facturas_ids
+            }
         }, status=status.HTTP_200_OK)

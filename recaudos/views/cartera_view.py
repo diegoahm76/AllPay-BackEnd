@@ -64,7 +64,7 @@ def obtener_url_documento(request, id_plantilla, variables):
         print("Documento generado:", documento_generado_word)
         print("ID Documento generado:", id_documento_generado)
         # print("Respuesta de conversión:", respuesta)
-        return documento_generado_word
+        return url_documento_pdf
 
     return "No se generó el documento"
 

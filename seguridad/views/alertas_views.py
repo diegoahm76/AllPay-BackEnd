@@ -9,6 +9,7 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from django.db import transaction
 
 from seguridad.utils import Util
 
@@ -141,7 +142,7 @@ class PersonasAAlertarView(generics.CreateAPIView):
         if 'perfil_sistema' not in data_in:
             data_in['perfil_sistema'] = None   
 
-        if data_in['id_persona'] is None and data_in['perfil_sistema'] is None:
+        if not data_in['id_persona'] and not data_in['perfil_sistema']:
             raise ValidationError("Debe existir al menos un destinatario.")
 
         campos_no_nulos = sum([1 for campo in [data_in['id_persona'], data_in['perfil_sistema']] if campo])

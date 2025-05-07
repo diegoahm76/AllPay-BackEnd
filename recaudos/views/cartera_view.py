@@ -959,6 +959,7 @@ class CarteraDownloadView(APIView):
         # url_documento = obtener_url_documento(request, 32, variables)
 
         archivo = obtener_url_documento(request, 32, variables)
+        print(archivo)
 
         if not archivo:
             return Response({
@@ -967,9 +968,12 @@ class CarteraDownloadView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Devolver el archivo como respuesta
-        response = HttpResponse(archivo, content_type='application/pdf')
-        response['Content-Disposition'] = f'attachment; filename={factura.nro_factura_unica}.pdf'
-        return response
+
+        return Response({
+            "success": True,
+            "detail": "Archivo encontrado.",
+            "archivo": archivo
+        }, status=status.HTTP_200_OK)
 
 
 class BaseCarteraView:

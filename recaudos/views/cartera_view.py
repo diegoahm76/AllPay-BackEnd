@@ -21,6 +21,7 @@ from rest_framework.test import APIRequestFactory
 from requests import Request
 from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
+from recaudos.models.documento_models import PlantillasDoc
 from datetime import datetime, date
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
@@ -65,17 +66,7 @@ def obtener_url_documento(request, id_plantilla, variables):
         post_request = FakeRequest(request.user, variables, id_documento_generado)     
         respuesta = convertidor_documento.post(post_request)
         if respuesta.status_code != status.HTTP_201_CREATED:
-            # Obtener la URL del archivo PDF generado
-            # url_documento_pdf = respuesta.data['data'].get("id_documento_generado")
-            # if url_documento_pdf:
-            #     print("URL del documento PDF generado:", url_documento_pdf)
-            #     return url_documento_pdf
-            # else:
-            #     raise ValidationError("No se pudo obtener la URL del documento PDF generado.")
             raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
-
-        print("Documento generado:", documento_generado_word)
-        print("ID Documento generado:", id_documento_generado)
         return id_documento_generado
 
     return "No se generó el documento"
@@ -678,7 +669,7 @@ class CarteraDownloadView(APIView):
             "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
             "ndias": str(dias_mora),
-            "agno": str(data["nro_factura_unica"]),
+            "agno": now().year,
             "fechadevencimiento": str(fecha_limite),
             "numerodiasmora": str(dias_mora),
             "mesenletras": mes_actual_letra,
@@ -688,7 +679,10 @@ class CarteraDownloadView(APIView):
         }
 
         # Obtener el archivo asociado a la factura
-        url_documento = obtener_url_documento(request, 32, variables)
+        id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
+
+
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             return Response({
@@ -713,8 +707,8 @@ class CarteraDownloadView(APIView):
             "archivo": archivo
         }, status=status.HTTP_200_OK)
 
-
-class BaseCarteraView:
+class CarteraInternoView(generics.ListAPIView):
+    permission_classes = [IsAuthenticated]
     serializer_class = FacturasCarteraSerializer
 
     def get_totales(self, facturas_data):
@@ -723,28 +717,11 @@ class BaseCarteraView:
             'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
             'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
         }
-
+    
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
         return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
 
-    def procesar_facturas(self, request, facturas_queryset):
-
-        serializer = self.serializer_class(facturas_queryset, many=True)
-        data = serializer.data
-
-        for item in data:
-            item['archivo'] = request.build_absolute_uri(
-                    f"/api/cartera/cartera-consulta-download/{item['id_factura_unica']}/{request.user.id_usuario}/"
-                )
-            
-
-        return data
-
-
-class CarteraInternoView(generics.ListAPIView, BaseCarteraView):
-    permission_classes = [IsAuthenticated]
-    serializer_class = FacturasCarteraSerializer
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
@@ -777,40 +754,39 @@ class CarteraInternoView(generics.ListAPIView, BaseCarteraView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.serializer_class(facturas, many=True)
-        data = serializer.data
-        for item in data:
-            item['archivo'] = request.build_absolute_uri(
-                    f"/api/cartera/cartera-consulta-download/{item['id_factura_unica']}/{request.user.id_usuario}/"
-                )
-            
-         # Configurar la paginación
-#         paginator = PageNumberPagination()
-#         paginator.page_size = 10  # Número de elementos por página
-#         paginated_data = paginator.paginate_queryset(data, request)
-
-#         return paginator.get_paginated_response({
-#             'success': True,
-#             'detail': 'Se encontraron las siguientes facturas',
-#             'totales': self.get_totales(serializer.data),
-#             'data': paginated_data
-#         })
-            
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
-        paginated_data = paginator.paginate_queryset(data, request)
+
+        # Paginar el queryset primero
+        paginated_facturas = paginator.paginate_queryset(facturas, request)
+
+        # Serializar solo los resultados paginados
+        serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
+        data = serializer.data
 
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(data),
-            "data": paginated_data
+            "totales": self.get_totales(serializer.data),  # O usa `data` si prefieres
+            "data": data
         })
+
     
 
-class CarteraExternoView(APIView, BaseCarteraView):
+class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = FacturasCarteraSerializer
+
+    def get_totales(self, facturas_data):
+        return {
+            'total_kilos': sum(float(f['total_kilos']) for f in facturas_data),
+            'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
+            'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
+        }
+
+    def get_facturas_pagadas(self):
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
+        return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
@@ -843,22 +819,21 @@ class CarteraExternoView(APIView, BaseCarteraView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
-        serializer = self.serializer_class(facturas, many=True)
-        data = serializer.data
-        for item in data:
-            item['archivo'] = request.build_absolute_uri(
-                    f"/api/cartera/cartera-consulta-download/{item['id_factura_unica']}/{request.user.id_usuario}/"
-                )
-            
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
-        paginated_data = paginator.paginate_queryset(data, request)
+
+        # Paginar el queryset primero
+        paginated_facturas = paginator.paginate_queryset(facturas, request)
+
+        # Serializar solo los resultados paginados
+        serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
+        data = serializer.data
 
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(data),
-            "data": paginated_data
+            "totales": self.get_totales(serializer.data),  # O usa `data` si prefieres
+            "data": data
         })
 
 

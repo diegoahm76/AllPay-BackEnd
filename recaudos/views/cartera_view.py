@@ -54,7 +54,7 @@ def obtener_url_documento(request, id_plantilla, variables):
         documento_generado_word = data_documento.data.get("documento_generado")
         post_request = FakeRequest(request.user, variables, id_documento_generado)     
         respuesta = convertidor_documento.post(post_request)
-        if respuesta.status_code != status.HTTP_200_OK:
+        if respuesta.status_code != status.HTTP_201_CREATED:
             # Obtener la URL del archivo PDF generado
             # url_documento_pdf = respuesta.data['data'].get("id_documento_generado")
             # if url_documento_pdf:

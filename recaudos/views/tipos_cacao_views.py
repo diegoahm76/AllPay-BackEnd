@@ -14,7 +14,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoEliminarConfiguracionTiposCacao
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
-from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
@@ -2679,9 +2679,6 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             try:
-                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
-                if not recaudador:
-                    raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
 
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
@@ -4000,55 +3997,61 @@ class SolicitudAcuerdoPagoPreviewView(APIView):
 class CreateSolicitudAcuerdoPagoView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         persona = request.user.persona
 
         observaciones = request.data.get('observaciones')
         valor_total_pagar = request.data.get('valor_total_pagar')
+        id_facturas_raw = request.data.get('id_facturas')
 
+        # Validaciones generales
         if not observaciones:
-            return Response({
-                "success": False,
-                "detail": "El campo 'observaciones' es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response({"success": False, "detail": "El campo 'observaciones' es obligatorio."},
+                            status=status.HTTP_400_BAD_REQUEST)
         if len(observaciones) > 255:
-            return Response({
-                "success": False,
-                "detail": "El campo 'observaciones' no puede superar los 255 caracteres."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response({"success": False, "detail": "El campo 'observaciones' no puede superar los 255 caracteres."},
+                            status=status.HTTP_400_BAD_REQUEST)
         if not valor_total_pagar:
-            return Response({
-                "success": False,
-                "detail": "El campo 'valor_total_pagar' es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response({"success": False, "detail": "El campo 'valor_total_pagar' es obligatorio."},
+                            status=status.HTTP_400_BAD_REQUEST)
         try:
             valor_total_pagar = Decimal(valor_total_pagar)
         except:
-            return Response({
-                "success": False,
-                "detail": "El valor proporcionado para 'valor_total_pagar' no es válido."
-            }, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"success": False, "detail": "El valor proporcionado para 'valor_total_pagar' no es válido."},
+                            status=status.HTTP_400_BAD_REQUEST)
 
+        # Validación del archivo
         doc_solicitud = request.FILES.get('doc_solicitud')
         if not doc_solicitud:
-            return Response({
-                "success": False,
-                "detail": "El archivo 'doc_solicitud' es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response({"success": False, "detail": "El archivo 'doc_solicitud' es obligatorio."},
+                            status=status.HTTP_400_BAD_REQUEST)
         try:
             validate_file(doc_solicitud, ALLOWED_DOCUMENT_EXTENSIONS)
             doc_solicitud.name = f"{uuid.uuid4()}.{doc_solicitud.name.split('.')[-1]}"
         except Exception as e:
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validación de id_facturas
+        try:
+            id_facturas = json.loads(id_facturas_raw) if isinstance(id_facturas_raw, str) else id_facturas_raw
+            if not isinstance(id_facturas, list) or not all(isinstance(i, int) for i in id_facturas):
+                raise ValueError
+        except Exception:
             return Response({
                 "success": False,
-                "detail": str(e)
+                "detail": "El campo 'id_facturas' debe ser un arreglo válido de IDs de facturas. Ej: [1,2,3]"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Obtener número de solicitud
+        # Validar existencia de todas las facturas antes de crear la solicitud
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=id_facturas)
+        if facturas.count() != len(id_facturas):
+            return Response({
+                "success": False,
+                "detail": "Algunas de las facturas proporcionadas no existen. Operación cancelada."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Crear solicitud
         ultimo_nro = SolicitudAcuerdosPago.objects.aggregate(max_nro=Max('nro_solicitud'))['max_nro'] or 0
         nro_solicitud = ultimo_nro + 1
 
@@ -4057,18 +4060,27 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             nro_solicitud=nro_solicitud,
             fecha_solicitud=timezone.now(),
             valor_total_pagar=valor_total_pagar,
-            estado='S',  # Solicitado
+            estado='S',
             observaciones=observaciones,
             doc_solicitud=doc_solicitud
         )
 
+        # Crear los detalles
+        for factura in facturas:
+            DetalleAcuerdoPago.objects.create(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_factura_unica=factura,
+                id_cuota_acuerdo_pago=None
+            )
+
         return Response({
             "success": True,
-            "detail": "Solicitud de acuerdo de pago creada exitosamente.",
+            "detail": "Solicitud de acuerdo de pago y sus detalles fueron creados exitosamente.",
             "data": {
                 "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
                 "nro_solicitud": solicitud.nro_solicitud,
                 "fecha_solicitud": solicitud.fecha_solicitud,
-                "estado": solicitud.get_estado_display()
+                "estado": solicitud.get_estado_display(),
+                "facturas_asociadas": [f.id_factura_unica for f in facturas]
             }
         }, status=status.HTTP_201_CREATED)

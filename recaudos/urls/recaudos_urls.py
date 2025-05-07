@@ -52,6 +52,7 @@ urlpatterns = [
     path('acuerdos-pago/factura-no-pagadas/', views.FacturasNoPagadasView.as_view(), name='acuerdos-pago-factura-no-pagadas'),
     path('acuerdos-pago/factura-pagadas/', views.FacturasPagadasView.as_view(), name='acuerdos-pago-factura-pagadas'),
     path('acuerdos-pago/get/solicitud-acuerdo-pago/', views.SolicitudAcuerdoPagoPreviewView.as_view(), name='acuerdos-pago-solicitud-get'),
+    path('acuerdos-pago/create/solicitud-acuerdo-pago/', views.CreateSolicitudAcuerdoPagoView.as_view(), name='acuerdos-pago-solicitud-post'),
 
 
 ]

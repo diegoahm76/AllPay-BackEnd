@@ -964,7 +964,7 @@ class CarteraDownloadView(APIView):
                 "detail": "Documento no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        archivo = Util.obtener_archivos(documento_generado.documento_generado.path)
+        archivo = Util.obtener_archivos(documento_generado.documento_generado.name)
         print(archivo)
 
         if not archivo:

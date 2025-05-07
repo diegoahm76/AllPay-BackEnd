@@ -1,4 +1,5 @@
 import datetime
+from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
@@ -475,6 +476,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
     nro_acuerdo_pago = serializers.SerializerMethodField()
     valor_intereses = serializers.SerializerMethodField()
     estado_acuerdo_pago = serializers.SerializerMethodField()
+    archivo = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -482,7 +484,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         fields = ['id_factura_unica', 'nro_documento_recaudador', 'razon_social_recaudador','fecha_compra',
                   'nro_factura_unica', 'factura_proveedor', 'nit_proveedor', 'nombre_proveedor', 'nombre_municipio_cacao',
                   'nombre_departamento_cacao', 'total_kilos', 'valor_bruto', 'cuota_fomento', 'valor_neto',
-                  'dias_mora', 'nro_acuerdo_pago', 'valor_intereses', 'estado_acuerdo_pago',
+                  'dias_mora', 'nro_acuerdo_pago', 'valor_intereses', 'estado_acuerdo_pago', 'archivo',
                   'id_persona_recaudador', 'id_persona_proveedor', 'id_municipio_cacao', 'id_departamento_cacao']
 
     def get_razon_social_recaudador(self, obj):
@@ -519,7 +521,6 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         else:
             return None
 
-    
     def get_valor_intereses(self, obj):
         tasa_dian = '22.89'
         dias_mora = self.get_dias_mora(obj)
@@ -533,7 +534,6 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
                 return round(valor_intereses, 2)
             else:
                 return valor_intereses
-
     
     def get_estado_acuerdo_pago(self, obj):
         id_factura = obj.id_factura_unica
@@ -545,6 +545,15 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
                 return solicitudes.estado
         else:
             return None
+        
+    def get_archivo(self, obj):
+        request = self.context.get('request')
+        if request:
+            return request.build_absolute_uri(
+                f"/api/cartera/cartera-consulta-download/{obj.id_factura_unica}/{request.user.id_usuario}/"
+            )
+        return None
+
         
 
 class LiquidacionFacturaSerializer(serializers.ModelSerializer):

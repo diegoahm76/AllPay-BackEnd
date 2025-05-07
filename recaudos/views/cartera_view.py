@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer, DatosRecaudadorSerializer, PazySalvoSerializer
 from seguridad.models.seguridad_models import User
@@ -44,8 +45,6 @@ def obtener_url_documento(request, id_plantilla, variables):
 
     fake_request = FakeRequest(request.user, variables, None)
 
-    #fad
-
     generador_documento = GeneradorDocumentosView()
     convertidor_documento = ConvertWordToPdfView()
     data_documento = generador_documento.borrador(fake_request)
@@ -57,7 +56,7 @@ def obtener_url_documento(request, id_plantilla, variables):
         respuesta = convertidor_documento.post(post_request)
         if respuesta.status_code == status.HTTP_200_OK:
             # Obtener la URL del archivo PDF generado
-            url_documento_pdf = respuesta.data['data'].get("ruta_documento")
+            url_documento_pdf = respuesta.data['data'].get("id_documento_generado")
             if url_documento_pdf:
                 print("URL del documento PDF generado:", url_documento_pdf)
                 return url_documento_pdf
@@ -956,9 +955,15 @@ class CarteraDownloadView(APIView):
         }
 
         # Obtener el archivo asociado a la factura
-        # url_documento = obtener_url_documento(request, 32, variables)
-
-        archivo = obtener_url_documento(request, 32, variables)
+        url_documento = obtener_url_documento(request, 32, variables)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        if not documento_generado:
+            return Response({
+                "success": False,
+                "detail": "Documento no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        archivo = Util.obtener_archivos(documento_generado.documento_generado.path)
         print(archivo)
 
         if not archivo:

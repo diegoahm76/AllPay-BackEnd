@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
-from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer, DatosRecaudadorSerializer, PazySalvoSerializer
+from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer, DatosRecaudadorSerializer, FacturasCarteraTotalSerializer, PazySalvoSerializer
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from django.utils.timezone import now
@@ -678,6 +678,8 @@ class CarteraDownloadView(APIView):
             "VALORTOTALINTERESES": formato_peso(str(data["valor_intereses"]))
         }
 
+        print(variables)
+
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
@@ -710,6 +712,7 @@ class CarteraDownloadView(APIView):
 class CarteraInternoView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = FacturasCarteraSerializer
+    serializer_class_totales = FacturasCarteraTotalSerializer
 
     def get_totales(self, facturas_data):
         return {
@@ -753,6 +756,8 @@ class CarteraInternoView(generics.ListAPIView):
 
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer_totales = self.serializer_class_totales(facturas, many=True)
 
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
@@ -767,7 +772,7 @@ class CarteraInternoView(generics.ListAPIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer.data),  # O usa `data` si prefieres
+            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
 
@@ -776,6 +781,7 @@ class CarteraInternoView(generics.ListAPIView):
 class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = FacturasCarteraSerializer
+    serializer_class_totales = FacturasCarteraTotalSerializer
 
     def get_totales(self, facturas_data):
         return {
@@ -796,7 +802,7 @@ class CarteraExternoView(APIView):
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona_id,
             id_porcentaje_cobro=2
-        ).order_by('-fecha_creacion')
+        ).order_by('fecha_creacion')
 
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros para el usuario."}, status=status.HTTP_404_NOT_FOUND)
@@ -819,6 +825,8 @@ class CarteraExternoView(APIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
+        serializer_totales = self.serializer_class_totales(facturas, many=True)
+
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
 
@@ -832,7 +840,7 @@ class CarteraExternoView(APIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer.data),  # O usa `data` si prefieres
+            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
 

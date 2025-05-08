@@ -2969,25 +2969,31 @@ class IdentificacionTemporalView(generics.GenericAPIView):
                     "detail": "No se encontraron identificaciones temporales en el rango de fechas especificado."
                 }, status=status.HTTP_404_NOT_FOUND)
             
-        elif numero_documento and cod_tipo_documento:
+        elif numero_documento or cod_tipo_documento:
             
-            try:
-                cod_tipo_documento = TipoDocumento.objects.get(cod_tipo_documento=cod_tipo_documento)
-            except TipoDocumento.DoesNotExist:
-                return Response({
-                    "success": False,
-                    "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            if cod_tipo_documento != None:
+
+                try:
+                    cod_tipo_documento = TipoDocumento.objects.get(cod_tipo_documento=cod_tipo_documento)
+                except TipoDocumento.DoesNotExist:
+                    return Response({
+                        "success": False,
+                        "detail": f"El tipo de documento '{cod_tipo_documento}' no existe."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                
+                cod_tipo_documento = cod_tipo_documento.cod_tipo_documento
+
+
+                # Obtener la identificación temporal de la persona logueada
+                identificacion_temporal = identificaciones_temporales.filter(
+                    cod_tipo_documento=cod_tipo_documento
+                )
             
-            cod_tipo_documento = cod_tipo_documento.cod_tipo_documento
-
-            print(numero_documento)
-
-            # Obtener la identificación temporal de la persona logueada
-            identificacion_temporal = identificaciones_temporales.filter(
-                cod_tipo_documento=cod_tipo_documento,
-                numero_documento__contains=numero_documento
-            )
+            if numero_documento != None:
+                # Obtener la identificación temporal de la persona logueada
+                identificacion_temporal = identificaciones_temporales.filter(
+                    numero_documento=numero_documento
+                )
 
             if not identificacion_temporal:
                 return Response({
@@ -3034,10 +3040,12 @@ class IdentificacionTemporalView(generics.GenericAPIView):
 
         # Validar si la persona ya esta registrado
         
-        if Personas.objects.filter(numero_documento=data.get('numero_documento')).exists():
+        if Personas.objects.filter(numero_documento=data.get('numero_documento'), 
+                                   tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        if IdentificacionTemporal.objects.filter(numero_documento=data.get('numero_documento')).exists():
+        if IdentificacionTemporal.objects.filter(numero_documento=data.get('numero_documento'),
+                                    cod_tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una identificación temporal registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
         
         # Agregar codigo de recuperacion

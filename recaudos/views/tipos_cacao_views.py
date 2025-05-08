@@ -3661,7 +3661,7 @@ class GetLiquidacionDocumentoView(APIView):
 
 
 class GetDatosPersonaLogueadaView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         usuario = request.user
@@ -3987,7 +3987,7 @@ class SolicitudAcuerdoPagoPreviewView(APIView):
             "data": {
                 "nro_solicitud": nro_solicitud,
                 "fecha_solicitud": fecha_solicitud,
-                "valor_total_pagar": float(valor_total_pagar),  
+                "valor_total_pagar": round(float(valor_total_pagar), 5), 
                 "estado": "Solicitado",
                 "facturas_seleccionadas": facturas_ids
             }
@@ -4002,7 +4002,6 @@ class CreateSolicitudAcuerdoPagoView(APIView):
         persona = request.user.persona
 
         observaciones = request.data.get('observaciones')
-        valor_total_pagar = request.data.get('valor_total_pagar')
         id_facturas_raw = request.data.get('id_facturas')
 
         # Validaciones generales
@@ -4011,14 +4010,6 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                             status=status.HTTP_400_BAD_REQUEST)
         if len(observaciones) > 255:
             return Response({"success": False, "detail": "El campo 'observaciones' no puede superar los 255 caracteres."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if not valor_total_pagar:
-            return Response({"success": False, "detail": "El campo 'valor_total_pagar' es obligatorio."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        try:
-            valor_total_pagar = Decimal(valor_total_pagar)
-        except:
-            return Response({"success": False, "detail": "El valor proporcionado para 'valor_total_pagar' no es válido."},
                             status=status.HTTP_400_BAD_REQUEST)
 
         # Validación del archivo
@@ -4043,13 +4034,35 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                 "detail": "El campo 'id_facturas' debe ser un arreglo válido de IDs de facturas. Ej: [1,2,3]"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar existencia de todas las facturas antes de crear la solicitud
-        facturas = FacturaUnica.objects.filter(id_factura_unica__in=id_facturas)
-        if facturas.count() != len(id_facturas):
+        # Validar existencia de todas las facturas
+        facturas_existentes = FacturaUnica.objects.filter(id_factura_unica__in=id_facturas)
+        ids_existentes = set(facturas_existentes.values_list('id_factura_unica', flat=True))
+        ids_recibidos = set(id_facturas)
+        ids_faltantes = list(ids_recibidos - ids_existentes)
+
+        if ids_faltantes:
             return Response({
                 "success": False,
-                "detail": "Algunas de las facturas proporcionadas no existen. Operación cancelada."
+                "detail": "Las siguientes facturas no existen en el sistema.",
+                "facturas_no_encontradas": ids_faltantes
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Asignar el queryset filtrado a la variable 'facturas' para continuar
+        facturas = facturas_existentes
+
+        # Validar que ninguna factura ya esté asociada a un acuerdo de pago
+        facturas_con_acuerdo = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=id_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+
+        if facturas_con_acuerdo.exists():
+            return Response({
+                "success": False,
+                "detail": f"Las siguientes facturas ya están asociadas a una solicitud acuerdo de pago: {list(facturas_con_acuerdo)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Calcular el valor total a pagar: sumatoria de cuota_fomento
+        valor_total_pagar = sum(f.cuota_fomento or Decimal("0") for f in facturas)
 
         # Crear solicitud
         ultimo_nro = SolicitudAcuerdosPago.objects.aggregate(max_nro=Max('nro_solicitud'))['max_nro'] or 0
@@ -4081,6 +4094,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                 "nro_solicitud": solicitud.nro_solicitud,
                 "fecha_solicitud": solicitud.fecha_solicitud,
                 "estado": solicitud.get_estado_display(),
+                "valor_total_pagar": float(valor_total_pagar),
                 "facturas_asociadas": [f.id_factura_unica for f in facturas]
             }
         }, status=status.HTTP_201_CREATED)

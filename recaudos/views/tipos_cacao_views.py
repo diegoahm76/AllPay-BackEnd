@@ -14,15 +14,17 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoEliminarConfiguracionTiposCacao
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
-from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, SolicitudAcuerdoPagoSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
+from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
 from datetime import datetime
+from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from django.utils.timezone import now
 from django.db import transaction
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
@@ -825,7 +827,6 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
             if not doc_soporte:
                 raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
-            
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -2680,9 +2681,6 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             try:
-                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
-                if not recaudador:
-                    raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
 
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
@@ -2942,11 +2940,14 @@ class CreateLiquidacionExternoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -2958,6 +2959,7 @@ class CreateLiquidacionExternoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3002,9 +3004,12 @@ class CreateLiquidacionExternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -3028,7 +3033,6 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_kilos": detalle.nro_kilos,
                     "valor_kilo": detalle.valor_kilo
                 } for detalle in detalles],
-                
             })
 
         if facturas_no_liquidables:
@@ -3219,11 +3223,14 @@ class CreateLiquidacionInternoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3235,6 +3242,7 @@ class CreateLiquidacionInternoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3279,10 +3287,13 @@ class CreateLiquidacionInternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
-
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
+            
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -3307,7 +3318,7 @@ class CreateLiquidacionInternoView(APIView):
                 } for detalle in detalles],
             })
 
-            if facturas_no_liquidables:
+        if facturas_no_liquidables:
                 return Response({
                     "success": False,
                     "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
@@ -3516,11 +3527,14 @@ class GetLiquidacionDocumentoView(APIView):
             # Calcular la fecha límite de pago sin intereses
             if factura.fecha_compra.day <= dias_pago:
                 fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
+            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
+                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
             else:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
                     fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
@@ -3532,9 +3546,10 @@ class GetLiquidacionDocumentoView(APIView):
                 try:
                     fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
                 except ValueError:
+                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
-
+            
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date()  
             if fecha_actual > fecha_limite_pago_interes.date():
@@ -3574,9 +3589,12 @@ class GetLiquidacionDocumentoView(APIView):
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                persona_rl = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -3589,6 +3607,7 @@ class GetLiquidacionDocumentoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3652,7 +3671,7 @@ class GetLiquidacionDocumentoView(APIView):
 
 
 class GetDatosPersonaLogueadaView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         usuario = request.user
@@ -3978,8 +3997,171 @@ class SolicitudAcuerdoPagoPreviewView(APIView):
             "data": {
                 "nro_solicitud": nro_solicitud,
                 "fecha_solicitud": fecha_solicitud,
-                "valor_total_pagar": float(valor_total_pagar),  
+                "valor_total_pagar": round(float(valor_total_pagar), 5), 
                 "estado": "Solicitado",
                 "facturas_seleccionadas": facturas_ids
             }
         }, status=status.HTTP_200_OK)
+    
+
+class CreateSolicitudAcuerdoPagoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        persona = request.user.persona
+
+        observaciones = request.data.get('observaciones')
+        id_facturas_raw = request.data.get('id_facturas')
+
+        # Validaciones generales
+        if not observaciones:
+            return Response({"success": False, "detail": "El campo 'observaciones' es obligatorio."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(observaciones) > 255:
+            return Response({"success": False, "detail": "El campo 'observaciones' no puede superar los 255 caracteres."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # Validación del archivo
+        doc_solicitud = request.FILES.get('doc_solicitud')
+        if not doc_solicitud:
+            return Response({"success": False, "detail": "El archivo 'doc_solicitud' es obligatorio."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            validate_file(doc_solicitud, ALLOWED_DOCUMENT_EXTENSIONS)
+            doc_solicitud.name = f"{uuid.uuid4()}.{doc_solicitud.name.split('.')[-1]}"
+        except Exception as e:
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validación de id_facturas
+        try:
+            id_facturas = json.loads(id_facturas_raw) if isinstance(id_facturas_raw, str) else id_facturas_raw
+            if not isinstance(id_facturas, list) or not all(isinstance(i, int) for i in id_facturas):
+                raise ValueError
+        except Exception:
+            return Response({
+                "success": False,
+                "detail": "El campo 'id_facturas' debe ser un arreglo válido de IDs de facturas. Ej: [1,2,3]"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar existencia de todas las facturas
+        facturas_existentes = FacturaUnica.objects.filter(id_factura_unica__in=id_facturas)
+        ids_existentes = set(facturas_existentes.values_list('id_factura_unica', flat=True))
+        ids_recibidos = set(id_facturas)
+        ids_faltantes = list(ids_recibidos - ids_existentes)
+
+        if ids_faltantes:
+            return Response({
+                "success": False,
+                "detail": "Las siguientes facturas no existen en el sistema.",
+                "facturas_no_encontradas": ids_faltantes
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Asignar el queryset filtrado a la variable 'facturas' para continuar
+        facturas = facturas_existentes
+
+        # Validar que ninguna factura ya esté asociada a un acuerdo de pago
+        facturas_con_acuerdo = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=id_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+
+        if facturas_con_acuerdo.exists():
+            return Response({
+                "success": False,
+                "detail": f"Las siguientes facturas ya están asociadas a una solicitud acuerdo de pago: {list(facturas_con_acuerdo)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Calcular el valor total a pagar: sumatoria de cuota_fomento
+        valor_total_pagar = sum(f.cuota_fomento or Decimal("0") for f in facturas)
+
+        # Crear solicitud
+        ultimo_nro = SolicitudAcuerdosPago.objects.aggregate(max_nro=Max('nro_solicitud'))['max_nro'] or 0
+        nro_solicitud = ultimo_nro + 1
+
+        solicitud = SolicitudAcuerdosPago.objects.create(
+            id_persona_solicita=persona,
+            nro_solicitud=nro_solicitud,
+            fecha_solicitud=timezone.now(),
+            valor_total_pagar=valor_total_pagar,
+            estado='S',
+            observaciones=observaciones,
+            doc_solicitud=doc_solicitud
+        )
+
+        # Crear los detalles
+        for factura in facturas:
+            DetalleAcuerdoPago.objects.create(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_factura_unica=factura,
+                id_cuota_acuerdo_pago=None
+            )
+
+        return Response({
+            "success": True,
+            "detail": "Solicitud de acuerdo de pago y sus detalles fueron creados exitosamente.",
+            "data": {
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "valor_total_pagar": float(valor_total_pagar),
+                "facturas_asociadas": [f.id_factura_unica for f in facturas]
+            }
+        }, status=status.HTTP_201_CREATED)
+    
+
+
+class ConsultaSolicitudesAcuerdosPago(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination 
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+
+        # Obtener las solicitudes de acuerdo de pago
+        solicitudes = SolicitudAcuerdosPago.objects.filter(
+            id_persona_solicita=persona
+        ).select_related('id_persona_solicita').order_by('nro_solicitud')
+
+        # Aplicar filtros
+        estado = request.query_params.get('estado', None)
+        nro_solicitud = request.query_params.get('nro_solicitud', None)
+
+        # Validar que el estado sea válido
+        estados_validos = [choice[0] for choice in cod_estado_acuerdo_CHOICES]
+        if estado and estado not in estados_validos:
+            return Response({
+                "success": False,
+                "detail": f"El estado '{estado}' no es válido. Los estados válidos son: {', '.join(estados_validos)}."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if estado:
+            solicitudes = solicitudes.filter(estado=estado)
+
+        if nro_solicitud:
+            try:
+                nro_solicitud = int(nro_solicitud)
+                solicitudes = solicitudes.filter(nro_solicitud=nro_solicitud)
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(solicitudes, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron solicitudes de acuerdos de pago."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Serializar los datos
+        serializer = SolicitudAcuerdoPagoSerializer(page, many=True)
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Solicitudes encontradas correctamente.",
+            "data": serializer.data
+        })

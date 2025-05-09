@@ -4096,6 +4096,59 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                 id_cuota_acuerdo_pago=None
             )
 
+        # Enviar las notificaciones a los recaudadores
+        # Sumar los kilos de las facturas por recaudador
+        recaudadores_kilos = {}
+
+        for factura in facturas:
+            recaudador = factura.id_persona_recaudador
+            if recaudador not in recaudadores_kilos:
+                recaudadores_kilos[recaudador] = 0
+            recaudadores_kilos[recaudador] += factura.total_kilos
+
+        # Enviar notificaciones a cada recaudador
+        fecha_solicitud = timezone.now().strftime('%d-%b-%Y')
+        for recaudador, total_kilos in recaudadores_kilos.items():
+
+            recaudador = factura.id_persona_recaudador
+
+            # Nombre del recaudador (natural o jurídico)
+            if recaudador.tipo_persona == 'N':
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:
+                nombre_de_usuario = recaudador.razon_social
+
+            # Formatear los números con separadores de miles
+            total_kilos_formateado = f"{total_kilos:,.2f}"
+            total_pago_formateado = f"{valor_total_pagar:,.2f}"  
+
+            # Enviar el correo
+            subject = "Solicitud de Acuerdo de Pago Registrada"
+            template = "solicitud-acuerdo-pago.html"
+
+            # Enviar correo al recaudador
+            Util.notificacion(
+                recaudador,
+                subject,
+                template,
+                fecha_solicitud=fecha_solicitud,
+                numero_solicitud=nro_solicitud,
+                nombre_de_usuario=nombre_de_usuario,
+                total_cuota_fomento=total_pago_formateado  
+            )
+
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Solicitud pago creada con el numero de solicitud: {nro_solicitud}, "
+                f"Valor total a pagar: ${total_pago_formateado}."
+            )
+
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
+
+
         return Response({
             "success": True,
             "detail": "Solicitud de acuerdo de pago y sus detalles fueron creados exitosamente.",

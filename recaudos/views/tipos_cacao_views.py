@@ -4179,6 +4179,8 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
         # Aplicar filtros
         estado = request.query_params.get('estado', None)
         nro_solicitud = request.query_params.get('nro_solicitud', None)
+        fecha_desde = request.query_params.get('fecha_desde', None)
+        fecha_hasta = request.query_params.get('fecha_hasta', None)
 
         # Validar que el estado sea válido
         estados_validos = [choice[0] for choice in cod_estado_acuerdo_CHOICES]
@@ -4199,6 +4201,25 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
                 return Response({
                     "success": False,
                     "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Filtro por rango de fechas
+        if fecha_desde:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_desde'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_hasta'. Debe ser YYYY-MM-DD."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         # Aplicar paginación

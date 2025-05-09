@@ -384,6 +384,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'nombres',
             'apellidos',
             'razon_social',
+            'nombre_comercial',
             'tipo_persona',
             'email',
             'direccion_notificaciones',
@@ -607,4 +608,35 @@ class PazySalvoSerializer (serializers.ModelSerializer):
         model = PazYSalvo
         fields = '__all__'
 
+class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
+    tipo_documento = serializers.SerializerMethodField()
+    numero_documento = serializers.SerializerMethodField()
+    nombre_recaudador = serializers.SerializerMethodField()
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)  # Mostrar el display del estado
 
+    class Meta:
+        model = SolicitudAcuerdosPago
+        fields = [
+            "id_solicitud_acuerdo_pago",
+            "nro_solicitud",
+            "fecha_solicitud",
+            "valor_total_pagar",
+            "estado_display",
+            "estado",
+            "observaciones",
+            "tipo_documento",
+            "numero_documento",
+            "nombre_recaudador",
+        ]
+
+    def get_tipo_documento(self, obj):
+        return str(obj.id_persona_solicita.tipo_documento) if obj.id_persona_solicita.tipo_documento else None
+
+    def get_numero_documento(self, obj):
+        return obj.id_persona_solicita.numero_documento
+
+    def get_nombre_recaudador(self, obj):
+        persona = obj.id_persona_solicita
+        if persona.tipo_persona == 'N':
+            return f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
+        return persona.razon_social or ''

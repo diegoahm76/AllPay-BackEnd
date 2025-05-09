@@ -2784,14 +2784,17 @@ class ProovedorCreateView(generics.CreateAPIView):
                 persona_existente.proveedor = True
                 persona_existente.save()
                 mensaje = "ya existía una persona registrada y fue actualizado como proveedor."
+                return Response({
+                    "success": True,
+                    "detail": f"La persona con documento {numero_documento} y tipo {tipo_documento} {mensaje}",
+                    "data": ProveedorSerializer(persona_existente).data
+                }, status=status.HTTP_200_OK)
             else:
                 mensaje = "ya era proveedor. No se hicieron cambios."
-
-            return Response({
-                "success": True,
-                "detail": f"La persona con documento {numero_documento} y tipo {tipo_documento} {mensaje}",
-                "data": ProveedorSerializer(persona_existente).data
-            }, status=status.HTTP_200_OK)
+                return Response({
+                    "success": False,
+                    "detail": f"La persona con documento {numero_documento} y tipo {tipo_documento} {mensaje} Por favor, valide con otra solicitud."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Persona Natural
         if tipo_persona == "N":

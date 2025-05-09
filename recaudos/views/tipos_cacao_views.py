@@ -17,12 +17,14 @@ from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionC
 from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
-from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, SolicitudAcuerdoPagoSerializer, TiposCacaoSerializer, CargueSicexSerializer
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
+from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
 from django.db.models import Q
 from datetime import datetime
+from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from django.utils.timezone import now
 from django.db import transaction
 from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
@@ -3002,9 +3004,12 @@ class CreateLiquidacionExternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -3028,7 +3033,6 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_kilos": detalle.nro_kilos,
                     "valor_kilo": detalle.valor_kilo
                 } for detalle in detalles],
-                
             })
 
         if facturas_no_liquidables:
@@ -3283,10 +3287,13 @@ class CreateLiquidacionInternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
-
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
+            
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -3311,7 +3318,7 @@ class CreateLiquidacionInternoView(APIView):
                 } for detalle in detalles],
             })
 
-            if facturas_no_liquidables:
+        if facturas_no_liquidables:
                 return Response({
                     "success": False,
                     "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
@@ -3582,9 +3589,12 @@ class GetLiquidacionDocumentoView(APIView):
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                persona_rl = recaudador.representante_legal
-                representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -4098,3 +4108,60 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                 "facturas_asociadas": [f.id_factura_unica for f in facturas]
             }
         }, status=status.HTTP_201_CREATED)
+    
+
+
+class ConsultaSolicitudesAcuerdosPago(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination 
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+
+        # Obtener las solicitudes de acuerdo de pago
+        solicitudes = SolicitudAcuerdosPago.objects.filter(
+            id_persona_solicita=persona
+        ).select_related('id_persona_solicita').order_by('nro_solicitud')
+
+        # Aplicar filtros
+        estado = request.query_params.get('estado', None)
+        nro_solicitud = request.query_params.get('nro_solicitud', None)
+
+        # Validar que el estado sea válido
+        estados_validos = [choice[0] for choice in cod_estado_acuerdo_CHOICES]
+        if estado and estado not in estados_validos:
+            return Response({
+                "success": False,
+                "detail": f"El estado '{estado}' no es válido. Los estados válidos son: {', '.join(estados_validos)}."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if estado:
+            solicitudes = solicitudes.filter(estado=estado)
+
+        if nro_solicitud:
+            try:
+                nro_solicitud = int(nro_solicitud)
+                solicitudes = solicitudes.filter(nro_solicitud=nro_solicitud)
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(solicitudes, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron solicitudes de acuerdos de pago."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Serializar los datos
+        serializer = SolicitudAcuerdoPagoSerializer(page, many=True)
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Solicitudes encontradas correctamente.",
+            "data": serializer.data
+        })

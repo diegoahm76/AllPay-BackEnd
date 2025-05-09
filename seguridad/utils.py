@@ -443,7 +443,7 @@ class Util:
     @staticmethod
     def buscar_persona_perfil(cod_perfil):
         if cod_perfil == 'Reca':
-            ids_perfiles_alertar = User.objects.filter(tipo_usuario='E').exclude(persona__proveedor=True).values_list('persona__id_persona', flat=True)
+            ids_perfiles_alertar = list(User.objects.filter(tipo_usuario='E').exclude(persona__proveedor=True).values_list('persona__id_persona', flat=True))
         return ids_perfiles_alertar
 
     @staticmethod
@@ -490,7 +490,8 @@ class Util:
                 personas.append(persona.id_persona.id_persona)
             if persona.perfil_sistema:
                 id_persona = Util.buscar_persona_perfil(persona.perfil_sistema)
-                personas = personas + id_persona
+                personas = personas + list(id_persona) #TODO:Revizar el funcionamiento de esta parte
+
         
         if 'id_persona' in data_in and data_in['id_persona'] not in personas:
             personas.append(data_in['id_persona'])

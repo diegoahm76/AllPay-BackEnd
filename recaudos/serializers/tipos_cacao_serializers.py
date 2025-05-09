@@ -384,6 +384,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'nombres',
             'apellidos',
             'razon_social',
+            'nombre_comercial',
             'tipo_persona',
             'email',
             'direccion_notificaciones',
@@ -463,6 +464,38 @@ class CargueSicexSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
+    dias_mora = serializers.SerializerMethodField()
+    valor_intereses = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FacturaUnica
+        fields = ['id_factura_unica','fecha_compra', 'total_kilos',
+                  'cuota_fomento','dias_mora', 'valor_intereses']
+
+    
+    def get_dias_mora(self, obj):
+        mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
+        anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
+        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        dias_mora = (now().date() - fecha_limite_pago.date()).days
+        if dias_mora < 0:
+            dias_mora = 0
+        return dias_mora
+
+    def get_valor_intereses(self, obj):
+        tasa_dian = '22.89'
+        dias_mora = self.get_dias_mora(obj)
+        valor_intereses = 0.00
+        if dias_mora is None:
+            return valor_intereses
+        else:
+            cuota_fomento = obj.cuota_fomento
+            if cuota_fomento > 0:
+                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('36500')
+                return round(valor_intereses, 2)
+            else:
+                return valor_intereses
 
 class FacturasCarteraSerializer(serializers.ModelSerializer):
     nro_documento_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
@@ -575,4 +608,35 @@ class PazySalvoSerializer (serializers.ModelSerializer):
         model = PazYSalvo
         fields = '__all__'
 
+class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
+    tipo_documento = serializers.SerializerMethodField()
+    numero_documento = serializers.SerializerMethodField()
+    nombre_recaudador = serializers.SerializerMethodField()
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)  # Mostrar el display del estado
 
+    class Meta:
+        model = SolicitudAcuerdosPago
+        fields = [
+            "id_solicitud_acuerdo_pago",
+            "nro_solicitud",
+            "fecha_solicitud",
+            "valor_total_pagar",
+            "estado_display",
+            "estado",
+            "observaciones",
+            "tipo_documento",
+            "numero_documento",
+            "nombre_recaudador",
+        ]
+
+    def get_tipo_documento(self, obj):
+        return str(obj.id_persona_solicita.tipo_documento) if obj.id_persona_solicita.tipo_documento else None
+
+    def get_numero_documento(self, obj):
+        return obj.id_persona_solicita.numero_documento
+
+    def get_nombre_recaudador(self, obj):
+        persona = obj.id_persona_solicita
+        if persona.tipo_persona == 'N':
+            return f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
+        return persona.razon_social or ''

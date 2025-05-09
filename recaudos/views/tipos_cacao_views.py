@@ -3004,9 +3004,12 @@ class CreateLiquidacionExternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -3030,7 +3033,6 @@ class CreateLiquidacionExternoView(APIView):
                     "nro_kilos": detalle.nro_kilos,
                     "valor_kilo": detalle.valor_kilo
                 } for detalle in detalles],
-                
             })
 
         if facturas_no_liquidables:
@@ -3285,10 +3287,13 @@ class CreateLiquidacionInternoView(APIView):
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                representante_legal_persona = Personas.objects.filter(id_persona=recaudador.representante_legal).first()
-                representante_legal = f"{representante_legal_persona.primer_nombre} {representante_legal_persona.primer_apellido}" if representante_legal_persona else None
-
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
+            
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -3313,7 +3318,7 @@ class CreateLiquidacionInternoView(APIView):
                 } for detalle in detalles],
             })
 
-            if facturas_no_liquidables:
+        if facturas_no_liquidables:
                 return Response({
                     "success": False,
                     "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
@@ -3584,9 +3589,12 @@ class GetLiquidacionDocumentoView(APIView):
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
             direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
             representante_legal = None
-            if recaudador and recaudador.tipo_persona == 'J' and recaudador.representante_legal:
-                persona_rl = recaudador.representante_legal
-                representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,

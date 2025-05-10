@@ -542,11 +542,11 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
     def patch(self, request, pk):
 
         usuario = request.user
-        if not usuario.is_superuser:
-            return Response({
-                'success': False,
-                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
-            }, status=status.HTTP_403_FORBIDDEN)
+        # if not usuario.is_superuser:
+        #     return Response({
+        #         'success': False,
+        #         'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+        #     }, status=status.HTTP_403_FORBIDDEN)
         
         try:
             porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
@@ -631,9 +631,9 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
             nro_documento_soporte = data.get('nro_documento_soporte')
             
-            # Validación de 'nro_documento_soporte'
-            if not nro_documento_soporte:
-                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
+            # # Validación de 'nro_documento_soporte'
+            # if not nro_documento_soporte:
+            #     raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
             # # Validación de 'cod_tipo_comprador'
             # if not cod_tipo_comprador:
@@ -788,8 +788,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
-            if not fecha_doc_soporte:
-                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
+            # if not fecha_doc_soporte:
+            #     raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -825,8 +825,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
-            if not doc_soporte:
-                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
+            # if not doc_soporte:
+            #     raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -929,9 +929,9 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
             nro_documento_soporte = data.get('nro_documento_soporte')
             
-            # Validación de 'nro_documento_soporte'
-            if not nro_documento_soporte:
-                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
+            # # Validación de 'nro_documento_soporte'
+            # if not nro_documento_soporte:
+            #     raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
             # Validación de 'cod_tipo_comprador'
             # cod_tipo_comprador = data.get('cod_tipo_comprador')
@@ -1081,8 +1081,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
-            if not fecha_doc_soporte:
-                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
+            # if not fecha_doc_soporte:
+            #     raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -1119,8 +1119,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
-            if not doc_soporte:
-                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
+            # if not doc_soporte:
+            #     raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte

@@ -3,16 +3,23 @@ from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
-from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer, FacturasCarteraSerializer, DatosRecaudadorSerializer, FacturasCarteraTotalSerializer, PazySalvoSerializer
+from recaudos.serializers.tipos_cacao_serializers import (
+    CargueSicexSerializer, 
+    FacturasCarteraSerializer, 
+    DatosRecaudadorSerializer, 
+    FacturasCarteraTotalSerializer, 
+    FacturasPagadasSerializer, 
+    PazySalvoSerializer, 
+    PuertosExportacionSerializer
+)
 from seguridad.models.seguridad_models import User
-from seguridad.models.transversal_models import Departamento, Municipio, Personas
+from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
-from django.db.models import Max, Min, Count, Sum
+from django.db.models import Max, Min, Count
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -25,8 +32,6 @@ from recaudos.models.documento_models import PlantillasDoc
 from datetime import datetime, date
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
-
-from seguridad.views.personas_views import CustomPagination
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -868,7 +873,70 @@ class DatosRecaudadorView(APIView):
         }, status=status.HTTP_200_OK)
     
 
-class PazySalvoView(APIView):
+class PuertosExportacionView(APIView):
+    serializer_class = PuertosExportacionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        puertos = PuertosExportacion.objects.all()
+        serializer = self.serializer_class(puertos, many=True)
+        return Response({
+            "success": True,
+            "detail": "Puertos de exportación",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        usuario = request.user
+        data = request.data
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        data['id_persona_crea'] = persona.id_persona
+
+        serializer = self.serializer_class(data=data)
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
+                "success": True,
+                "detail": "Puerto de exportación creado correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_201_CREATED)
+        
+        return Response({
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    def put(self, request, pk):
+        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=pk).first()
+        if not puerto:
+            return Response({
+                "success": False,
+                "detail": "Puerto no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(puerto, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
+                "success": True,
+                "detail": "Puerto de exportación actualizado correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+        
+        return Response({
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+
+class PazySalvoGetView(APIView):
     serializer_class = PazySalvoSerializer
     permission_classes = [IsAuthenticated]
 
@@ -878,7 +946,7 @@ class PazySalvoView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
-        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha')
+        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
 
         try:
             if fecha_inicio and fecha_fin:
@@ -890,7 +958,7 @@ class PazySalvoView(APIView):
                 paz_y_salvo = paz_y_salvo.filter(
                     fecha_generacion__gte=fecha_inicio,
                     fecha_generacion__lte=fecha_fin
-                ).order_by('-fecha')
+                ).order_by('-fecha_generacion')
 
                 if not paz_y_salvo.exists():
                     return Response({
@@ -904,16 +972,103 @@ class PazySalvoView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
         
+        serializer = self.serializer_class(paz_y_salvo, many=True)
+        if not serializer.data:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
         return Response({
             "success": True,
             "detail": "Paz y salvo generado correctamente.",
-            "data": {
-                "nombre_recaudador": persona.nombre,
-                "documento_recaudador": persona.numero_documento,
-                # Agrega más campos según sea necesario
-            }
+            "data": serializer.data
         }, status=status.HTTP_200_OK)
     
+
+class FacturasPagadasView(APIView):
+    serializer_class = FacturasPagadasSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        facturas_pagadas = self.obtener_facturas_pagadas(persona)
+        
+        if not facturas_pagadas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(facturas_pagadas, many=True)
+
+        return Response({
+            "success": True,
+            "detail": "Facturas pagadas",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+    def obtener_facturas_pagadas(self, persona):
+        facturas_pagadas = FacturaUnica.objects.filter(
+            id_persona_recaudador=persona.id_persona,
+            id_porcentaje_cobro=2
+        )
+
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(
+            cod_estado="P"
+        ).values_list('id_liq_factura_unica', flat=True)
+
+        facturas_ids = facturas_pagadas.filter(
+            id_liq_factura_unica__in=liquidaciones
+        ).values_list('id_factura_unica', flat=True)
+
+        return FacturaUnica.objects.filter(id_factura_unica__in=facturas_ids)
+
+    
+
+class PazySalvoCreateView(APIView):
+    serializer_class = PazySalvoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_nro_paz_y_salvo(self):
+        try:
+            ultimo_paz_y_salvo = PazYSalvo.objects.latest('nro_paz_y_salvo')
+            return ultimo_paz_y_salvo.nro_paz_y_salvo + 1
+        except PazYSalvo.DoesNotExist:
+            return 1
+
+
+    def crear_paz_y_salvo(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(data=request.data)
+        serializer.initial_data['nro_paz_y_salvo'] = self.get_nro_paz_y_salvo()
+        if serializer.is_valid():
+            serializer.save(id_persona_genera=persona)
+            return Response({
+                "success": True,
+                "detail": "Paz y salvo generado correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_201_CREATED)
+        
+        return Response({
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     def post(self, request):
         usuario = request.user
@@ -925,20 +1080,10 @@ class PazySalvoView(APIView):
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        serializer = self.serializer_class(data=request.data)
-        if serializer.is_valid():
-            serializer.save(id_persona_genera=persona.id_persona)
+        try:
+            return self.crear_paz_y_salvo(request)
+        except Exception as e:
             return Response({
-                "success": True,
-                "detail": "Paz y salvo generado correctamente.",
-                "data": serializer.data
-            }, status=status.HTTP_201_CREATED)
-        
-        return Response({
-            "success": False,
-            "detail": serializer.errors
-        }, status=status.HTTP_400_BAD_REQUEST)
-    
-
-
-    
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

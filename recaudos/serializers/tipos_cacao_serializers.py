@@ -99,7 +99,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     def get_nombre_persona_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
         if recaudador.tipo_persona == 'N':
-            return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            return f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
     
@@ -128,7 +128,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     def get_nombre_persona_proveedor(self, obj):
         proveedor = obj.id_persona_proveedor
         if proveedor.tipo_persona == 'N':
-            return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido}"
+            return f"{proveedor.primer_nombre} {proveedor.segundo_nombre} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
         else:
             return proveedor.razon_social or proveedor.nombre_comercial
         
@@ -304,7 +304,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     def get_nombre_completo_o_comercial(self, proveedor):
         # Retornar nombre completo si es persona natural, o nombre comercial si es jurídica
         if proveedor.tipo_persona == 'N':  # Persona natural
-            return f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+            return f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
         else:  # Persona jurídica
             return proveedor.nombre_comercial if proveedor.nombre_comercial else proveedor.razon_social
 
@@ -640,3 +640,31 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
         if persona.tipo_persona == 'N':
             return f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
         return persona.razon_social or ''
+    
+
+class FacturasPagadasSerializer(serializers.ModelSerializer):
+    nombre_municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
+    nombre_departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nit_proveedor = serializers.ReadOnlyField(source='id_factura_unica.id_persona_proveedor.numero_documento')
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'id_factura_unica',
+            'fecha_creacion',
+            'nro_factura_unica',
+            'nombre_departamento',
+            'nombre_municipio',
+            'nit_proveedor',
+            'fecha_compra',
+            'total_kilos',
+            'cuota_fomento',
+            'valor_neto',
+            'id_persona_proveedor'
+        ]
+
+class PuertosExportacionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PuertosExportacion
+        fields = '__all__'
+        read_only_fields = ['id_puerto_exportacion', 'fecha_creacion']

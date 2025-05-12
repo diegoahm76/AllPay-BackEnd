@@ -542,11 +542,11 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
     def patch(self, request, pk):
 
         usuario = request.user
-        if not usuario.is_superuser:
-            return Response({
-                'success': False,
-                'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
-            }, status=status.HTTP_403_FORBIDDEN)
+        # if not usuario.is_superuser:
+        #     return Response({
+        #         'success': False,
+        #         'detail': 'Solo los usuarios administradores pueden crear fechas de cierre.'
+        #     }, status=status.HTTP_403_FORBIDDEN)
         
         try:
             porcentaje_cobro = PorcentajesCobro.objects.get(pk=pk)
@@ -631,9 +631,9 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
             nro_documento_soporte = data.get('nro_documento_soporte')
             
-            # Validación de 'nro_documento_soporte'
-            if not nro_documento_soporte:
-                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
+            # # Validación de 'nro_documento_soporte'
+            # if not nro_documento_soporte:
+            #     raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
             # # Validación de 'cod_tipo_comprador'
             # if not cod_tipo_comprador:
@@ -788,8 +788,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
-            if not fecha_doc_soporte:
-                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
+            # if not fecha_doc_soporte:
+            #     raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -825,8 +825,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
-            if not doc_soporte:
-                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
+            # if not doc_soporte:
+            #     raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -929,9 +929,9 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             id_porcentaje_cobro = data.get('id_porcentaje_cobro')
             nro_documento_soporte = data.get('nro_documento_soporte')
             
-            # Validación de 'nro_documento_soporte'
-            if not nro_documento_soporte:
-                raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
+            # # Validación de 'nro_documento_soporte'
+            # if not nro_documento_soporte:
+            #     raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
             
             # Validación de 'cod_tipo_comprador'
             # cod_tipo_comprador = data.get('cod_tipo_comprador')
@@ -1081,8 +1081,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
-            if not fecha_doc_soporte:
-                raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
+            # if not fecha_doc_soporte:
+            #     raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
 
             # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
             try:
@@ -1119,8 +1119,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 validate_file(doc_soporte, ALLOWED_DOCUMENT_EXTENSIONS)
                 doc_soporte.name = f"{uuid.uuid4()}.{doc_soporte.name.split('.')[-1]}"
 
-            if not doc_soporte:
-                raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
+            # if not doc_soporte:
+            #     raise Exception("El archivo de soporte (doc_soporte) es obligatorio.")
             
             # Asignar archivos a la factura
             factura.doc_soporte = doc_soporte
@@ -2211,7 +2211,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         df = df.rename(columns={
             "NIT RECAUDADOR": "nit_recaudador",
+            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
+            "NOMBRE PROVEEDOR": "nombre_proveedor",
             "No FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
@@ -2228,9 +2230,10 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_recaudador", "nit_proveedor", "nro_factura_unica", "departamento",
+            "nit_recaudador","nombre_recaudador", "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
+            # "nro_documento_soporte",
             # "tipo_comprador"
         ]
 
@@ -2250,7 +2253,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         total_kilos_reportados = 0
 
         # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nit_proveedor", "nro_documento_soporte",  
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nombre_recaudador", "nombre_proveedor", "nit_proveedor", "nro_documento_soporte",  
                         # "tipo_comprador"
                         ]
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -2315,25 +2318,69 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             try:
+                # Validar recaudador
                 recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
                 if not recaudador:
                     raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
 
+                # Comparar nombre del recaudador
+                nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
+                nombre_recaudador_bd = normalizar_texto(
+                    f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
+                    if recaudador.tipo_persona == "N"
+                    else recaudador.razon_social
+                )
+                if nombre_recaudador_excel != nombre_recaudador_bd:
+                    raise ValueError(
+                        f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
+                        f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
+                    )
+
+                # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                nombre_proveedor_bd = normalizar_texto(
+                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
+                    if proveedor.tipo_persona == "N"
+                    else proveedor.razon_social
+                )
+                if nombre_proveedor_excel != nombre_proveedor_bd:
+                    raise ValueError(
+                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                    )
+                
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
+                # Validar si el departamento existe
+                departamento = next(
+                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                    None
+                )
                 if not departamento:
-                    raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
 
-                municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
+                # Validar si el municipio existe
+                municipio_existe = next(
+                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
+                if not municipio_existe:
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
+
+                # Validar si el municipio pertenece al departamento
+                municipio = next(
+                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
                 if not municipio:
-                    raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
-
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
+                
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
@@ -2361,9 +2408,13 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
                     )
 
-                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+
+                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+                    nro_documento_soporte = None  
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
@@ -2578,6 +2629,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         df = df.rename(columns={
             "NIT PROVEEDOR": "nit_proveedor",
+            "NOMBRE PROVEEDOR": "nombre_proveedor",
             "No FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
@@ -2594,9 +2646,10 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_proveedor", "nro_factura_unica", "departamento",
+            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
+            # "nro_documento_soporte",
             # "tipo_comprador"
         ]
         
@@ -2616,7 +2669,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         total_kilos_reportados = 0
 
         # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nro_documento_soporte",  
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte",  
                         # "tipo_comprador"
                         ]
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -2682,20 +2735,50 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             fila_referencia = grupo.iloc[0]
             try:
 
+                # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                nombre_proveedor_bd = normalizar_texto(
+                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
+                    if proveedor.tipo_persona == "N"
+                    else proveedor.razon_social
+                )
+                if nombre_proveedor_excel != nombre_proveedor_bd:
+                    raise ValueError(
+                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                    )
+
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
+                # Validar si el departamento existe
+                departamento = next(
+                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                    None
+                )
                 if not departamento:
-                    raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
 
-                municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
+                # Validar si el municipio existe
+                municipio_existe = next(
+                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
+                if not municipio_existe:
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
+
+                # Validar si el municipio pertenece al departamento
+                municipio = next(
+                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
                 if not municipio:
-                    raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
@@ -2724,9 +2807,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
                     )
 
-                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+                    nro_documento_soporte = None
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
@@ -4096,6 +4179,59 @@ class CreateSolicitudAcuerdoPagoView(APIView):
                 id_cuota_acuerdo_pago=None
             )
 
+        # Enviar las notificaciones a los recaudadores
+        # Sumar los kilos de las facturas por recaudador
+        recaudadores_kilos = {}
+
+        for factura in facturas:
+            recaudador = factura.id_persona_recaudador
+            if recaudador not in recaudadores_kilos:
+                recaudadores_kilos[recaudador] = 0
+            recaudadores_kilos[recaudador] += factura.total_kilos
+
+        # Enviar notificaciones a cada recaudador
+        fecha_solicitud = timezone.now().strftime('%d-%b-%Y')
+        for recaudador, total_kilos in recaudadores_kilos.items():
+
+            recaudador = factura.id_persona_recaudador
+
+            # Nombre del recaudador (natural o jurídico)
+            if recaudador.tipo_persona == 'N':
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:
+                nombre_de_usuario = recaudador.razon_social
+
+            # Formatear los números con separadores de miles
+            total_kilos_formateado = f"{total_kilos:,.2f}"
+            total_pago_formateado = f"{valor_total_pagar:,.2f}"  
+
+            # Enviar el correo
+            subject = "Solicitud de Acuerdo de Pago Registrada"
+            template = "solicitud-acuerdo-pago.html"
+
+            # Enviar correo al recaudador
+            Util.notificacion(
+                recaudador,
+                subject,
+                template,
+                fecha_solicitud=fecha_solicitud,
+                numero_solicitud=nro_solicitud,
+                nombre_de_usuario=nombre_de_usuario,
+                total_cuota_fomento=total_pago_formateado  
+            )
+
+            # Enviar SMS de notificación
+            sms = (
+                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                f"Solicitud pago creada con el numero de solicitud: {nro_solicitud}, "
+                f"Valor total a pagar: ${total_pago_formateado}."
+            )
+
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                Util.send_sms(telefono_recaudador, sms)
+
+
         return Response({
             "success": True,
             "detail": "Solicitud de acuerdo de pago y sus detalles fueron creados exitosamente.",
@@ -4126,6 +4262,8 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
         # Aplicar filtros
         estado = request.query_params.get('estado', None)
         nro_solicitud = request.query_params.get('nro_solicitud', None)
+        fecha_desde = request.query_params.get('fecha_desde', None)
+        fecha_hasta = request.query_params.get('fecha_hasta', None)
 
         # Validar que el estado sea válido
         estados_validos = [choice[0] for choice in cod_estado_acuerdo_CHOICES]
@@ -4146,6 +4284,25 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
                 return Response({
                     "success": False,
                     "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Filtro por rango de fechas
+        if fecha_desde:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_desde'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_hasta'. Debe ser YYYY-MM-DD."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         # Aplicar paginación

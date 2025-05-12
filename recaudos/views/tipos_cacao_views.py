@@ -2211,7 +2211,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         df = df.rename(columns={
             "NIT RECAUDADOR": "nit_recaudador",
+            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
+            "NOMBRE PROVEEDOR": "nombre_proveedor",
             "No FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
@@ -2228,7 +2230,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_recaudador", "nit_proveedor", "nro_factura_unica", "departamento",
+            "nit_recaudador","nombre_recaudador", "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
             "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
             # "tipo_comprador"
@@ -2250,7 +2252,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         total_kilos_reportados = 0
 
         # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nit_proveedor", "nro_documento_soporte",  
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nombre_recaudador", "nombre_proveedor", "nit_proveedor", "nro_documento_soporte",  
                         # "tipo_comprador"
                         ]
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -2315,25 +2317,69 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             try:
+                # Validar recaudador
                 recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
                 if not recaudador:
                     raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
 
+                # Comparar nombre del recaudador
+                nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
+                nombre_recaudador_bd = normalizar_texto(
+                    f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
+                    if recaudador.tipo_persona == "N"
+                    else recaudador.razon_social
+                )
+                if nombre_recaudador_excel != nombre_recaudador_bd:
+                    raise ValueError(
+                        f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
+                        f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
+                    )
+
+                # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                nombre_proveedor_bd = normalizar_texto(
+                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
+                    if proveedor.tipo_persona == "N"
+                    else proveedor.razon_social
+                )
+                if nombre_proveedor_excel != nombre_proveedor_bd:
+                    raise ValueError(
+                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                    )
+                
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
+                # Validar si el departamento existe
+                departamento = next(
+                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                    None
+                )
                 if not departamento:
-                    raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
 
-                municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
+                # Validar si el municipio existe
+                municipio_existe = next(
+                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
+                if not municipio_existe:
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
+
+                # Validar si el municipio pertenece al departamento
+                municipio = next(
+                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
                 if not municipio:
-                    raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
-
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
+                
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
@@ -2578,6 +2624,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         df = df.rename(columns={
             "NIT PROVEEDOR": "nit_proveedor",
+            "NOMBRE PROVEEDOR": "nombre_proveedor",
             "No FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
@@ -2594,7 +2641,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_proveedor", "nro_factura_unica", "departamento",
+            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
             "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
             # "tipo_comprador"
@@ -2616,7 +2663,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         total_kilos_reportados = 0
 
         # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nro_documento_soporte",  
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte",  
                         # "tipo_comprador"
                         ]
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -2682,20 +2729,50 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             fila_referencia = grupo.iloc[0]
             try:
 
+                # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                nombre_proveedor_bd = normalizar_texto(
+                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
+                    if proveedor.tipo_persona == "N"
+                    else proveedor.razon_social
+                )
+                if nombre_proveedor_excel != nombre_proveedor_bd:
+                    raise ValueError(
+                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                    )
+
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next((d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento), None)
+                # Validar si el departamento existe
+                departamento = next(
+                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                    None
+                )
                 if not departamento:
-                    raise ValueError(f"Departamento '{fila_referencia['departamento']}' no encontrado.")
+                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
 
-                municipio = next((m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio), None)
+                # Validar si el municipio existe
+                municipio_existe = next(
+                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
+                if not municipio_existe:
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
+
+                # Validar si el municipio pertenece al departamento
+                municipio = next(
+                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
                 if not municipio:
-                    raise ValueError(f"Municipio '{fila_referencia['municipio']}' no encontrado.")
+                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):

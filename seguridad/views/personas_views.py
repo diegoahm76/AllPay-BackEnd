@@ -2145,6 +2145,15 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         template = "email-register-persona-juridica.html"
         Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
 
+        #Crear alerta de evento inmediato
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_RegRec'
+        data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta)
+
         # SERIALIZAR RESPUESTA DE LA PERSONA CREADA
         persona_response_data = self.serializer_class(serializador).data
 
@@ -2394,11 +2403,11 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-            data_alerta['informacion_complemento_mensaje'] = "Tiene un nuevo registro de persona natural"
+            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
-                Util.crear_alerta_evento_inmediato(data_alerta)
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
 
             return Response({'success': True, 'detail': 'Se creó la persona natural y el usuario correctamente', 'data': persona_creada}, status=status.HTTP_200_OK)
@@ -3021,9 +3030,15 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         
     def post(self, request, *args, **kwargs):
         data = request.data
+        cod_tipo_documento = data.get('cod_tipo_documento') if data.get('cod_tipo_documento') != '' else None
+        numero_documento = data.get('numero_documento') if data.get('numero_documento') != '' else None
+        tel_celular = data.get('tel_celular') if data.get('tel_celular') != '' else None
+        numero_documento_contacto = data.get('numero_documento_contacto') if data.get('numero_documento_contacto') != '' else None
 
         try:
-            cod_tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=data['cod_tipo_documento']).first()
+            if cod_tipo_documento:
+                tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=cod_tipo_documento).first()
+                cod_tipo_documento = tipo_documento.cod_tipo_documento
         except TipoDocumento.DoesNotExist:
             return Response({
                 "success": False,
@@ -3031,10 +3046,10 @@ class IdentificacionTemporalView(generics.GenericAPIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
-            Utils.validador_dato_tipo("entero", data.get('numero_documento'))
-            Utils.validador_dato_tipo("entero", data.get('tel_celular'))
-            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
+            Utils.validador_dato_tipo("texto", cod_tipo_documento) if cod_tipo_documento  else None
+            Utils.validador_dato_tipo("entero", numero_documento) if numero_documento else None
+            Utils.validador_dato_tipo("entero", tel_celular) if tel_celular else None
+            Utils.validador_dato_tipo("entero", numero_documento_contacto) if numero_documento_contacto else None
         except ValueError as e:
             return Response({
                 "success": False,
@@ -3044,11 +3059,11 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         # Validar si la persona ya esta registrado
         
         if Personas.objects.filter(numero_documento=data.get('numero_documento'), 
-                                   tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
+                                   tipo_documento=cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
         
         if IdentificacionTemporal.objects.filter(numero_documento=data.get('numero_documento'),
-                                    cod_tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
+                                    cod_tipo_documento=cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una identificación temporal registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
         
         # Agregar codigo de recuperacion
@@ -3067,29 +3082,28 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
         identificacion_temporal = serializer.save()
-
         
-        # Notificación SMS Identificacion
-        telefono_a_usar = identificacion_temporal.tel_celular
+        # # Notificación SMS Identificacion
+        # telefono_a_usar = identificacion_temporal.tel_celular
 
-        if telefono_a_usar:
-            mensaje_sms = (
-                f"FEDECACAO: Bienvenido {identificacion_temporal.nombre}. "
-                f"Regístrese para acceder a beneficios. Más info: www.fedecacao.com.co, PBX: +57(601)3273000 o visite la oficina más cercana."
-            )
+        # if telefono_a_usar:
+        #     mensaje_sms = (
+        #         f"FEDECACAO: Bienvenido {identificacion_temporal.nombre}. "
+        #         f"Regístrese para acceder a beneficios. Más info: www.fedecacao.com.co, PBX: +57(601)3273000 o visite la oficina más cercana."
+        #     )
 
-            Util.send_sms(telefono_a_usar, mensaje_sms)
+        #     Util.send_sms(telefono_a_usar, mensaje_sms)
 
-        email = identificacion_temporal.email
-        # Enviar correo de notificación
-        if email:
-            template_name = "email-identificacion-temporal.html"
-            context = {'nombre': identificacion_temporal.nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': email, 'codigo_recuperacion': identificacion_temporal.cod_recuperacion}
-            template = render_to_string((template_name), context)
-            subject = "FEDCACAO: Bienvenido a la plataforma de Fedecacao"
-            # Enviar el correo
-            email_data = {'template': template, 'email_subject': subject, 'to_email': email}
-            Util.send_email(email_data)
+        # email = identificacion_temporal.email
+        # # Enviar correo de notificación
+        # if email:
+        #     template_name = "email-identificacion-temporal.html"
+        #     context = {'nombre': identificacion_temporal.nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': email, 'codigo_recuperacion': identificacion_temporal.cod_recuperacion}
+        #     template = render_to_string((template_name), context)
+        #     subject = "FEDCACAO: Bienvenido a la plataforma de Fedecacao"
+        #     # Enviar el correo
+        #     email_data = {'template': template, 'email_subject': subject, 'to_email': email}
+        #     Util.send_email(email_data)
 
         return Response({
             "success": True,
@@ -3135,7 +3149,6 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
         if Personas.objects.filter(numero_documento=data.get('numero_documento'), 
                                    tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
-        
 
         #Actualizar los datos
         serializer = self.serializer_class(identificacion_temporal, data=data, partial=True)

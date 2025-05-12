@@ -2232,7 +2232,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         columnas_requeridas = [
             "nit_recaudador","nombre_recaudador", "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
+            # "nro_documento_soporte",
             # "tipo_comprador"
         ]
 
@@ -2407,9 +2408,13 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
                     )
 
-                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+
+                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+                    nro_documento_soporte = None  
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
@@ -2643,7 +2648,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         columnas_requeridas = [
             "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "nro_documento_soporte",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
+            # "nro_documento_soporte",
             # "tipo_comprador"
         ]
         
@@ -2801,9 +2807,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
                     )
 
-                nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
+                    nro_documento_soporte = None
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []

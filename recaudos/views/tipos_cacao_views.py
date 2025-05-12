@@ -2388,25 +2388,25 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 if isinstance(fecha_compra, pd.Timestamp):
                     fecha_compra = fecha_compra.date()
 
-                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                if dias_registro_compra is None:
-                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                # if dias_registro_compra is None:
+                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-                if fecha_compra.day <= dias_registro_compra:
-                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                else:
-                    mes_siguiente = fecha_compra + relativedelta(months=1)
-                    try:
-                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                    except ValueError:
-                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+                # if fecha_compra.day <= dias_registro_compra:
+                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                # else:
+                #     mes_siguiente = fecha_compra + relativedelta(months=1)
+                #     try:
+                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                #     except ValueError:
+                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
 
-                fecha_actual = timezone.now().date()
-                if fecha_actual > fecha_limite:
-                    raise ValueError(
-                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                    )
+                # fecha_actual = timezone.now().date()
+                # if fecha_actual > fecha_limite:
+                #     raise ValueError(
+                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                #     )
 
                 # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
                 # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":

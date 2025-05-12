@@ -17,10 +17,17 @@ urlpatterns = [
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
     path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
 
+    # Puertos de exportación
+    path('puertos-exportacion/', views.PuertosExportacionView.as_view(), name='puertos-exportacion'),
+    path('puertos-exportacion/create/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-create'),
+    path('puertos-exportacion/update/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-update'),
+
     #Paz y Salvo
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
-    path('paz-salvo-lista/', views.PazySalvoView.as_view(), name='paz-salvo-lista'),
-    path('paz-salvo-crear/', views.PazySalvoView.as_view(), name='paz-salvo-crear'),
+    path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
+    path('facturas-pagadas/', views.FacturasPagadasView.as_view(), name='facturas-pagadas'),
+    path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-crear'),
+
 
 
 

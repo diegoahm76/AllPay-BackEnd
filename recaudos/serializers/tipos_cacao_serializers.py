@@ -640,3 +640,31 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
         if persona.tipo_persona == 'N':
             return f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
         return persona.razon_social or ''
+    
+
+class FacturasPagadasSerializer(serializers.ModelSerializer):
+    nombre_municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
+    nombre_departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nit_proveedor = serializers.ReadOnlyField(source='id_factura_unica.id_persona_proveedor.numero_documento')
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'id_factura_unica',
+            'fecha_creacion',
+            'nro_factura_unica',
+            'nombre_departamento',
+            'nombre_municipio',
+            'nit_proveedor',
+            'fecha_compra',
+            'total_kilos',
+            'cuota_fomento',
+            'valor_neto',
+            'id_persona_proveedor'
+        ]
+
+class PuertosExportacionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PuertosExportacion
+        fields = '__all__'
+        read_only_fields = ['id_puerto_exportacion', 'fecha_creacion']

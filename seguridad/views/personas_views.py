@@ -2145,6 +2145,15 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         template = "email-register-persona-juridica.html"
         Util.notificacion(serializador, subject, template, nombre_de_usuario=nombre_de_usuario)
 
+        #Crear alerta de evento inmediato
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_RegRec'
+        data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta)
+
         # SERIALIZAR RESPUESTA DE LA PERSONA CREADA
         persona_response_data = self.serializer_class(serializador).data
 
@@ -2394,11 +2403,11 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-            data_alerta['informacion_complemento_mensaje'] = "Tiene un nuevo registro de persona natural"
+            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
-                Util.crear_alerta_evento_inmediato(data_alerta)
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
 
             return Response({'success': True, 'detail': 'Se creó la persona natural y el usuario correctamente', 'data': persona_creada}, status=status.HTTP_200_OK)

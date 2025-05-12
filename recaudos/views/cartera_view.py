@@ -904,7 +904,7 @@ class PuertosExportacionView(APIView):
             serializer.save()
             return Response({
                 "success": True,
-                "detail": "Puerto de exportación creado correctamente.",
+                "detail": "Puerto de exportación registrado correctamente.",
                 "data": serializer.data
             }, status=status.HTTP_201_CREATED)
         

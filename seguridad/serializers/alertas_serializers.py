@@ -18,7 +18,8 @@ class AlertasGeneradasSerializer(serializers.ModelSerializer):
 
 
 class AlertasBandejaAlertaPersonaSerializer(serializers.ModelSerializer):
-        alerta = AlertasGeneradasSerializer(many=False, read_only=True)
+        id_alerta_generada = AlertasGeneradasSerializer(many=False, read_only=True)
+        modulo_destino = serializers.ReadOnlyField(source='id_alerta_generada.id_modulo_destino.ruta_formulario', default=None)
         class Meta:
             model=AlertasBandejaAlertaPersona
             fields= '__all__'

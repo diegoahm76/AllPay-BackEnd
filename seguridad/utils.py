@@ -447,10 +447,10 @@ class Util:
         return ids_perfiles_alertar
 
     @staticmethod
-    def crear_alerta_evento_inmediato(data_in):
+    def crear_alerta_evento_inmediato(data_in, programada):
         data_alerga_generada={}
 
-        programada = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta']).first()
+        #programada = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_in['cod_clase_alerta']).first()
 
         if not programada:
             raise NotFound("No existe la alerta") 

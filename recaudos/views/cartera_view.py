@@ -907,17 +907,11 @@ class PuertosExportacionView(APIView):
         }, status=status.HTTP_200_OK)
     
     def post(self, request):
-        usuario = request.user
         data = request.data
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        data['id_persona_crea'] = persona.id_persona
-
+        # Agregar persona que crea
+        user_id = request.user.id_usuario 
+        usuario = User.objects.filter(id_usuario=user_id).first()
+        data['id_persona_crea'] = usuario.persona.id_persona
         serializer = self.serializer_class(data=data)
 
         if serializer.is_valid():
@@ -940,6 +934,12 @@ class PuertosExportacionView(APIView):
                 "success": False,
                 "detail": "Puerto no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        data = request.data
+        # Agregar persona que actualiza
+        user_id = request.user.id_usuario
+        usuario = User.objects.filter(id_usuario=user_id).first()
+        data['id_persona_crea'] = usuario.persona.id_persona
         
         serializer = self.serializer_class(puerto, data=request.data)
         if serializer.is_valid():

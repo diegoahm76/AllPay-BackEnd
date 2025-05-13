@@ -33,7 +33,7 @@ class FechasCierreAllSerializer(serializers.ModelSerializer):
             'id_fecha_cierre',
             'cod_tipo_cobro_fecha',
             'cod_tipo_cobro_fecha_display', 
-            'dias_registro_compra',
+            # 'dias_registro_compra',
             'dias_pago',
             'dias_pago_interes'
         ]

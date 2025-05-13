@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.documento_models import DocumentosGenerados
-from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
+from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, PorcentajesCobro
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer, 
     FacturasCarteraSerializer, 
@@ -638,7 +638,7 @@ class CarteraDownloadView(APIView):
                 "detail": "Factura no encontrada."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        tasa_dian = '22.89'
+        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
         fecha_actual = now().date()
         mes_actual_letra = datetime.now().strftime('%B')
         meses_es = {
@@ -669,7 +669,7 @@ class CarteraDownloadView(APIView):
             "fechadepago": str(fecha_actual),
             "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": str(fecha_compra),
-            "tasa": tasa_dian,
+            "tasa": (tasa_dian.valor*100) if tasa_dian else 0,
             "agnosmora": agnos_mora,
             "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
@@ -907,17 +907,11 @@ class PuertosExportacionView(APIView):
         }, status=status.HTTP_200_OK)
     
     def post(self, request):
-        usuario = request.user
         data = request.data
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        data['id_persona_crea'] = persona.id_persona
-
+        # Agregar persona que crea
+        user_id = request.user.id_usuario 
+        usuario = User.objects.filter(id_usuario=user_id).first()
+        data['id_persona_crea'] = usuario.persona.id_persona
         serializer = self.serializer_class(data=data)
 
         if serializer.is_valid():
@@ -940,6 +934,12 @@ class PuertosExportacionView(APIView):
                 "success": False,
                 "detail": "Puerto no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        data = request.data
+        # Agregar persona que actualiza
+        user_id = request.user.id_usuario
+        usuario = User.objects.filter(id_usuario=user_id).first()
+        data['id_persona_crea'] = usuario.persona.id_persona
         
         serializer = self.serializer_class(puerto, data=request.data)
         if serializer.is_valid():

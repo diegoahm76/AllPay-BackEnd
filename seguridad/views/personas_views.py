@@ -3118,9 +3118,16 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
 
     def put(self, request, pk):
         data = request.data
-        
+        data = request.data
+        cod_tipo_documento = data.get('cod_tipo_documento') if data.get('cod_tipo_documento') != '' else None
+        numero_documento = data.get('numero_documento') if data.get('numero_documento') != '' else None
+        tel_celular = data.get('tel_celular') if data.get('tel_celular') != '' else None
+        numero_documento_contacto = data.get('numero_documento_contacto') if data.get('numero_documento_contacto') != '' else None
+
         try:
-            cod_tipo_documento = TipoDocumento.objects.get(cod_tipo_documento=data.get('cod_tipo_documento'))
+            if cod_tipo_documento:
+                tipo_documento = TipoDocumento.objects.filter(cod_tipo_documento=cod_tipo_documento).first()
+                cod_tipo_documento = tipo_documento.cod_tipo_documento
         except TipoDocumento.DoesNotExist:
             return Response({
                 "success": False,
@@ -3128,10 +3135,10 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Validar los datos de entrada
-            Utils.validador_dato_tipo("texto", data.get('cod_tipo_documento'))
-            Utils.validador_dato_tipo("entero", data.get('numero_documento'))
-            Utils.validador_dato_tipo("entero", data.get('numero_documento_contacto'))
+            Utils.validador_dato_tipo("texto", cod_tipo_documento) if cod_tipo_documento  else None
+            Utils.validador_dato_tipo("entero", numero_documento) if numero_documento else None
+            Utils.validador_dato_tipo("entero", tel_celular) if tel_celular else None
+            Utils.validador_dato_tipo("entero", numero_documento_contacto) if numero_documento_contacto else None
         except ValueError as e:
             return Response({
                 "success": False,

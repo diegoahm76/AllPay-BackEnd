@@ -186,6 +186,8 @@ class PuertosExportacion(models.Model):
     id_puerto_exportacion = models.AutoField(primary_key=True, editable=False, db_column='IdPuertoExportacion')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCrea')
 

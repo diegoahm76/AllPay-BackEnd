@@ -3154,7 +3154,7 @@ class UpdateIdentificacionTemporalView(generics.RetrieveUpdateAPIView):
         
         # Validar si la persona ya esta registrado
         if Personas.objects.filter(numero_documento=data.get('numero_documento'), 
-                                   tipo_documento=cod_tipo_documento.cod_tipo_documento).exists():
+                                   tipo_documento=cod_tipo_documento).exists():
             return Response({'success': False, 'detail': 'Ya existe una persona registrada con este documento.'}, status=status.HTTP_400_BAD_REQUEST)
 
         #Actualizar los datos

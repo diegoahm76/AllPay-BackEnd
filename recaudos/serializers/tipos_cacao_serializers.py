@@ -555,7 +555,8 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             return None
 
     def get_valor_intereses(self, obj):
-        tasa_dian = '22.89'
+        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_dian = tasa_dian.valor if tasa_dian else 0
         dias_mora = self.get_dias_mora(obj)
         valor_intereses = 0.00
         if dias_mora is None:
@@ -563,7 +564,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         else:
             cuota_fomento = obj.cuota_fomento
             if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('36500')
+                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
                 return round(valor_intereses, 2)
             else:
                 return valor_intereses

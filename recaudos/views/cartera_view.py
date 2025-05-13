@@ -4,7 +4,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.documento_models import DocumentosGenerados
-from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
+from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, PorcentajesCobro
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer, 
     FacturasCarteraSerializer, 
@@ -638,7 +638,7 @@ class CarteraDownloadView(APIView):
                 "detail": "Factura no encontrada."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        tasa_dian = '22.89'
+        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
         fecha_actual = now().date()
         mes_actual_letra = datetime.now().strftime('%B')
         meses_es = {
@@ -669,7 +669,7 @@ class CarteraDownloadView(APIView):
             "fechadepago": str(fecha_actual),
             "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": str(fecha_compra),
-            "tasa": tasa_dian,
+            "tasa": (tasa_dian.valor*100) if tasa_dian else 0,
             "agnosmora": agnos_mora,
             "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),

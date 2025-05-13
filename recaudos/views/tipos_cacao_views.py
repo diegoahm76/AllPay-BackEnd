@@ -2325,17 +2325,27 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 # Comparar nombre del recaudador
                 nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
-                nombre_recaudador_bd = normalizar_texto(
-                    f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
-                    if recaudador.tipo_persona == "N"
-                    else recaudador.razon_social
-                )
+                if recaudador.tipo_persona == "N":
+                    # Construir el nombre completo del recaudador eliminando valores vacíos
+                    nombre_recaudador_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            recaudador.primer_nombre,
+                            recaudador.segundo_nombre,
+                            recaudador.primer_apellido,
+                            recaudador.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_recaudador_excel != nombre_recaudador_bd:
                     raise ValueError(
                         f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
                         f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
                     )
-
+                
                 # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
@@ -2343,11 +2353,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 # Comparar nombre del proveedor
                 nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                nombre_proveedor_bd = normalizar_texto(
-                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
-                    if proveedor.tipo_persona == "N"
-                    else proveedor.razon_social
-                )
+                if proveedor.tipo_persona == "N":
+                    # Construir el nombre completo del proveedor eliminando valores vacíos
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_proveedor_excel != nombre_proveedor_bd:
                     raise ValueError(
                         f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
@@ -2740,13 +2760,23 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
-                # Comparar nombre del proveedor
+               # Comparar nombre del proveedor
                 nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                nombre_proveedor_bd = normalizar_texto(
-                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
-                    if proveedor.tipo_persona == "N"
-                    else proveedor.razon_social
-                )
+                if proveedor.tipo_persona == "N":
+                    # Construir el nombre completo del proveedor eliminando valores vacíos
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_proveedor_excel != nombre_proveedor_bd:
                     raise ValueError(
                         f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
@@ -2787,25 +2817,29 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 if isinstance(fecha_compra, pd.Timestamp):
                     fecha_compra = fecha_compra.date()
 
-                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                if dias_registro_compra is None:
-                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                # if dias_registro_compra is None:
+                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-                if fecha_compra.day <= dias_registro_compra:
-                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                else:
-                    mes_siguiente = fecha_compra + relativedelta(months=1)
-                    try:
-                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                    except ValueError:
-                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+                # if fecha_compra.day <= dias_registro_compra:
+                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                # else:
+                #     mes_siguiente = fecha_compra + relativedelta(months=1)
+                #     try:
+                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                #     except ValueError:
+                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
 
-                fecha_actual = timezone.now().date()
-                if fecha_actual > fecha_limite:
-                    raise ValueError(
-                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                    )
+                # fecha_actual = timezone.now().date()
+                # if fecha_actual > fecha_limite:
+                #     raise ValueError(
+                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                #     )
+
+                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":

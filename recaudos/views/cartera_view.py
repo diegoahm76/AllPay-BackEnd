@@ -878,7 +878,27 @@ class PuertosExportacionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        activo = request.query_params.get('activo')
+        activo = activo if activo != '' else None
         puertos = PuertosExportacion.objects.all()
+        if activo:
+            Utils.validador_dato_tipo("booleano", activo)
+            if activo.lower() == 'true':
+                puertos = puertos.filter(activo=True)
+            elif activo.lower() == 'false':
+                puertos = puertos.filter(activo=False)
+            else:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+
+        if not puertos.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron puertos de exportación."
+            }, status=status.HTTP_404_NOT_FOUND)
         serializer = self.serializer_class(puertos, many=True)
         return Response({
             "success": True,
@@ -934,6 +954,46 @@ class PuertosExportacionView(APIView):
             "success": False,
             "detail": serializer.errors
         }, status=status.HTTP_400_BAD_REQUEST)
+    
+    def delete(self, request, pk):
+        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=pk).first()
+        if not puerto:
+            return Response({
+                "success": False,
+                "detail": "Puerto no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        if puerto.item_ya_usado:
+            return Response({
+                "success": False,
+                "detail": "No se puede eliminar el puerto de exportación porque ya ha sido utilizado."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        puerto.delete()
+        return Response({
+            "success": True,
+            "detail": "Puerto de exportación eliminado correctamente."
+        }, status=status.HTTP_204_NO_CONTENT)
+    
+
+class PuertosExportacionDetailView(APIView):
+    serializer_class = PuertosExportacionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=pk).first()
+        if not puerto:
+            return Response({
+                "success": False,
+                "detail": "Puerto no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(puerto)
+        return Response({
+            "success": True,
+            "detail": "Puerto de exportación encontrado.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
     
 
 class PazySalvoGetView(APIView):

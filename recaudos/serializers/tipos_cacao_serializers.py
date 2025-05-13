@@ -667,4 +667,4 @@ class PuertosExportacionSerializer(serializers.ModelSerializer):
     class Meta:
         model = PuertosExportacion
         fields = '__all__'
-        read_only_fields = ['id_puerto_exportacion', 'fecha_creacion']
+        read_only_fields = ['id_puerto_exportacion', 'fecha_creacion', 'id_persona_crea']

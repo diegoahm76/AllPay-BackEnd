@@ -673,7 +673,45 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
 
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        porcentaje = serializer.save()
+
+        # Auditoría
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se creo un nuevo porcentaje de cobro",
+            "TipoCobro": porcentaje.cod_tipo_cobro,
+            "Valor": str(porcentaje.valor),
+            "Creado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "CodTipoCobro": porcentaje.cod_tipo_cobro,
+                    "Valor": str(porcentaje.valor),
+                    "FechaActualizacion": porcentaje.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 46, 
+            "cod_permiso": "CR",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -722,6 +760,12 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
                 'success': False,
                 'detail': 'El porcentaje de cobro no existe'
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Capturar valores antes de actualizar
+        valores_anteriores = {
+            "Valor": str(porcentaje_cobro.valor),
+            "FechaActualizacion": porcentaje_cobro.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje_cobro.fecha_actualizacion else None
+        }
 
         data = request.data.copy()
         data.pop('cod_tipo_cobro', None)
@@ -729,7 +773,44 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 
         serializer = self.serializer_class(porcentaje_cobro, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        porcentaje_actualizado = serializer.save()
+
+        # Auditoría
+        persona = usuario.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se actualizo un porcentaje de cobro",
+            "TipoCobro": porcentaje_actualizado.cod_tipo_cobro,
+            "Actualizado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "update": {
+                "Anterior": valores_anteriores,
+                "Nuevo": {
+                    "Valor": str(porcentaje_actualizado.valor),
+                    "FechaActualizacion": porcentaje_actualizado.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje_actualizado.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": usuario.id_usuario,
+            "id_modulo": 43,  
+            "cod_permiso": "AC",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,

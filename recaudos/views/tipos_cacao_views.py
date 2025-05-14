@@ -3872,6 +3872,49 @@ class CreateLiquidacionExternoView(APIView):
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
                 Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+            # Auditoria
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Liquidación creada externamente",
+                "NroDocPago": liquidacion.nro_doc_pago,
+                "ValorPagar": float(liquidacion.valor_pagar),
+                "ValorIntereses": float(liquidacion.valor_intereses),
+                "Facturas": [f.nro_factura_unica for f in facturas],
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroDocPago": liquidacion.nro_doc_pago,
+                        "ValorPagar": float(liquidacion.valor_pagar),
+                        "ValorIntereses": float(liquidacion.valor_intereses),
+                        "FechaLiquidacion": liquidacion.fecha_liquidacion.strftime('%Y-%m-%d %H:%M:%S'),
+                        "Facturas": [f.id_factura_unica for f in facturas]
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 11,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
                     
             return Response({
                 'success': True,
@@ -4148,6 +4191,49 @@ class CreateLiquidacionInternoView(APIView):
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
                 if telefono_recaudador:
                     Util.send_sms(telefono_recaudador, sms)
+
+            # Auditoria
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Liquidacion creada internamente",
+                "NroDocPago": liquidacion.nro_doc_pago,
+                "ValorPagar": float(liquidacion.valor_pagar),
+                "ValorIntereses": float(liquidacion.valor_intereses),
+                "Facturas": [f.nro_factura_unica for f in facturas],
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroDocPago": liquidacion.nro_doc_pago,
+                        "ValorPagar": float(liquidacion.valor_pagar),
+                        "ValorIntereses": float(liquidacion.valor_intereses),
+                        "FechaLiquidacion": liquidacion.fecha_liquidacion.strftime('%Y-%m-%d %H:%M:%S'),
+                        "Facturas": [f.id_factura_unica for f in facturas]
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 11, 
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
 
             return Response({
                 'success': True,

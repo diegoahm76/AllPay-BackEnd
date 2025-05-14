@@ -3002,6 +3002,53 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 for detalle in detalles:
                     detalle.id_factura_unica = factura
                     detalle.save()
+                
+                #Auditoria 
+                persona = request.user.persona
+                nombre_persona = (
+                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                    if persona and persona.tipo_persona == 'N'
+                    else persona.razon_social if persona and persona.tipo_persona == 'J'
+                    else "Usuario desconocido"
+                )
+
+                descripcion = {
+                    "Mensaje": "Factura creada por carga masiva",
+                    "NumeroFactura": factura.nro_factura_unica,
+                    "Proveedor": str(proveedor),
+                    "Recaudador": str(recaudador),
+                    "Registrado por": nombre_persona
+                }
+
+                valores_actualizados = {
+                    "create": {
+                        "Nuevo": {
+                            "NroFacturaUnica": factura.nro_factura_unica,
+                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                            "TotalKilos": factura.total_kilos,
+                            "ValorBruto": str(factura.valor_bruto),
+                            "CuotaFomento": str(factura.cuota_fomento),
+                            "ValorNeto": str(factura.valor_neto),
+                            "Proveedor": proveedor.id_persona,
+                            "Recaudador": recaudador.id_persona,
+                            "Departamento": departamento.cod_departamento,
+                            "Municipio": municipio.cod_municipio,
+                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                        }
+                    }
+                }
+
+                auditoria_data = {
+                    "id_usuario": request.user.id_usuario,
+                    "id_modulo": 18,  
+                    "cod_permiso": "CR",
+                    "subsistema": "GERE",
+                    "dirip": Util.get_client_ip(request),
+                    "descripcion": json.dumps(descripcion),
+                    "valores_actualizados": json.dumps(valores_actualizados)
+                }
+
+                Util.save_auditoria(auditoria_data)
 
                 total_kilos_reportados += total_kilos
 
@@ -3411,6 +3458,54 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 for detalle in detalles:
                     detalle.id_factura_unica = factura
                     detalle.save()
+
+                # Auditoria
+                persona = request.user.persona
+                nombre_persona = (
+                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                    if persona and persona.tipo_persona == 'N'
+                    else persona.razon_social if persona and persona.tipo_persona == 'J'
+                    else "Usuario desconocido"
+                )
+
+                descripcion = {
+                    "Mensaje": "Factura creada por carga masiva externa",
+                    "NumeroFactura": factura.nro_factura_unica,
+                    "Proveedor": str(proveedor),
+                    "Recaudador": str(recaudador),
+                    "Registrado por": nombre_persona
+                }
+
+                valores_actualizados = {
+                    "create": {
+                        "Nuevo": {
+                            "NroFacturaUnica": factura.nro_factura_unica,
+                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                            "TotalKilos": factura.total_kilos,
+                            "ValorBruto": str(factura.valor_bruto),
+                            "CuotaFomento": str(factura.cuota_fomento),
+                            "ValorNeto": str(factura.valor_neto),
+                            "Proveedor": proveedor.id_persona,
+                            "Recaudador": recaudador.id_persona,
+                            "Departamento": departamento.cod_departamento,
+                            "Municipio": municipio.cod_municipio,
+                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                        }
+                    }
+                }
+
+                auditoria_data = {
+                    "id_usuario": request.user.id_usuario,
+                    "id_modulo": 9,  
+                    "cod_permiso": "CR",
+                    "subsistema": "RECA",
+                    "dirip": Util.get_client_ip(request),
+                    "descripcion": json.dumps(descripcion),
+                    "valores_actualizados": json.dumps(valores_actualizados)
+                }
+
+                Util.save_auditoria(auditoria_data)
+
 
                 total_kilos_reportados += total_kilos
 

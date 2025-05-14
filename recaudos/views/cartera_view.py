@@ -12,7 +12,8 @@ from recaudos.serializers.tipos_cacao_serializers import (
     FacturasCarteraTotalSerializer, 
     FacturasPagadasSerializer, 
     PazySalvoSerializer, 
-    PuertosExportacionSerializer
+    PuertosExportacionSerializer,
+    PazYSalvoFacturasSerializer
 )
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
@@ -32,6 +33,7 @@ from recaudos.models.documento_models import PlantillasDoc
 from datetime import datetime, date
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
+from django.db import transaction
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -669,7 +671,7 @@ class CarteraDownloadView(APIView):
             "fechadepago": str(fecha_actual),
             "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": str(fecha_compra),
-            "tasa": (tasa_dian.valor*100) if tasa_dian else 0,
+            "tasa": str((tasa_dian.valor*100) if tasa_dian else 0),
             "agnosmora": agnos_mora,
             "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
@@ -1095,55 +1097,129 @@ class FacturasPagadasView(APIView):
 
 class PazySalvoCreateView(APIView):
     serializer_class = PazySalvoSerializer
+    serializer_class_detalle = PazYSalvoFacturasSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_nro_paz_y_salvo(self):
+    def get_consecutivo_paz_y_salvo(self):
+        """
+        Genera el consecutivo de Paz y Salvo en formato 'NNN-YYYY'.
+        """
+        current_year = now().year
+        ultimo = PazYSalvo.objects.order_by('-nro_paz_y_salvo').first()
+        
+        if not ultimo or not ultimo.nro_paz_y_salvo:
+            return f"001-{current_year}"
+        
         try:
-            ultimo_paz_y_salvo = PazYSalvo.objects.latest('nro_paz_y_salvo')
-            return ultimo_paz_y_salvo.nro_paz_y_salvo + 1
+            ultimo_num, _ = ultimo.nro_paz_y_salvo.split('-')
+            nuevo_num = int(ultimo_num) + 1
+            return f"{nuevo_num:03d}-{current_year}"
+        except (ValueError, AttributeError):
+            # Si el formato del último consecutivo no es válido, reiniciar.
+            return f"001-{current_year}"
+        
+    def relacionar_factura(self, id_factura, id_paz_y_salvo, kilos_reportar):
+        """
+        Relaciona una factura con un Paz y Salvo.
+        """
+        try:
+            factura = FacturaUnica.objects.get(id_factura_unica=id_factura)
+        except FacturaUnica.DoesNotExist:
+            raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
+        except Exception as e:
+            raise ValidationError(f"Error al buscar la factura: {str(e)}")
+        
+        try:
+            paz_y_salvo = PazYSalvo.objects.get(id_paz_y_salvo=id_paz_y_salvo)
         except PazYSalvo.DoesNotExist:
-            return 1
+            raise ValidationError(f"Paz y Salvo con ID {id_paz_y_salvo} no encontrado.")
+        except Exception as e:
+            raise ValidationError(f"Error al buscar el Paz y Salvo: {str(e)}")
+        
+        if not kilos_reportar:
+            raise ValidationError("Los kilos a reportar son obligatorios.")
+        
+        try:
+            Utils.validador_dato_tipo("entero", kilos_reportar)
+        except ValueError:
+            raise ValidationError("Los kilos a reportar deben ser un número entero.")
+        
+        # Obtener kilos reportados de la factura
+        paz_y_salvo_registrados = PazYSalvoFacturas.objects.filter(
+            id_factura_unica=factura.id_factura_unica
+        )
+        kilos_factura_pendientes = factura.total_kilos - sum(
+            detalle.kilos_reportados for detalle in paz_y_salvo_registrados
+        )
 
-
+        if kilos_reportar > kilos_factura_pendientes:
+            raise ValidationError(f"Los kilos a reportar no deben superar los {kilos_factura_pendientes} kilos restantes de la factura.")
+       
+        try:
+            detalle = self.serializer_class_detalle(data={
+                'id_factura_unica': factura.id_factura_unica,
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'kilos_reportados': kilos_reportar,
+            })
+            if detalle.is_valid():
+                detalle.save()
+            else:
+                raise ValidationError(f"Error al relacionar la factura: {detalle.errors}")
+        except Exception as e:
+            raise ValidationError(f"Error al relacionar la factura: {str(e)}")
+        
+    @transaction.atomic
     def crear_paz_y_salvo(self, request):
         usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
+        persona = getattr(usuario, 'persona', None)
+
         if not persona:
             return Response({
                 "success": False,
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
-        
-        serializer = self.serializer_class(data=request.data)
-        serializer.initial_data['nro_paz_y_salvo'] = self.get_nro_paz_y_salvo()
+
+        data = request.data.copy()
+        data['id_persona_genera'] = persona.id_persona
+        data['nro_paz_y_salvo'] = self.get_consecutivo_paz_y_salvo()
+
+        serializer = self.serializer_class(data=data)
         if serializer.is_valid():
-            serializer.save(id_persona_genera=persona)
+            serializer.save()
+            id_paz_y_salvo = serializer.data['id_paz_y_salvo']
+            facturas = request.data.get('facturas', [])
+
+            # Marcar puerto como usado
+            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
+            if puerto:
+                puerto.item_ya_usado = True
+                puerto.save()
+
+            # Relacionar facturas
+            for factura in facturas:
+                id_factura = factura.get('id_factura')
+                kilos_reportados = factura.get('kilos_reportar')
+                if id_factura and kilos_reportados:
+                    try:
+                        self.relacionar_factura(id_factura, id_paz_y_salvo, kilos_reportados)
+                    except ValidationError as e:
+                        # Deshacer cambios si hay un error
+                        transaction.set_rollback(True)
+                        return Response({
+                            "success": False,
+                            "detail": e.message
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
             return Response({
                 "success": True,
                 "detail": "Paz y salvo generado correctamente.",
                 "data": serializer.data
             }, status=status.HTTP_201_CREATED)
-        
+
         return Response({
             "success": False,
             "detail": serializer.errors
         }, status=status.HTTP_400_BAD_REQUEST)
 
     def post(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        try:
-            return self.crear_paz_y_salvo(request)
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self.crear_paz_y_salvo(request)

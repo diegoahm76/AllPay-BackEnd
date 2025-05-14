@@ -414,6 +414,47 @@ class FechasCierreGetCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
+        # Auditoría
+        fecha_cierre = serializer.instance
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se crea una nueva fecha de cierre",
+            "TipoCobro": fecha_cierre.cod_tipo_cobro_fecha,
+            "Días de Pago": fecha_cierre.dias_pago,
+            "Días de Interés": fecha_cierre.dias_pago_interes,
+            "Creado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "CodTipoCobroFecha": fecha_cierre.cod_tipo_cobro_fecha,
+                    "DiasPago": fecha_cierre.dias_pago,
+                    "DiasPagoInteres": fecha_cierre.dias_pago_interes,
+                    "FechaActualizacion": fecha_cierre.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S')
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 45,
+            "cod_permiso": "CR",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
+
         return Response({
             'success': True,
             'detail': 'Fecha de cierre creada correctamente',
@@ -432,10 +473,9 @@ class UpdateFechasCierreView(generics.GenericAPIView):
             return None
 
     def patch(self, request, pk):
-
         usuario = request.user
-        
         instancia = self.get_object()
+
         if not instancia:
             return Response({
                 'success': False,
@@ -450,13 +490,13 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                 'detail': 'No se permite modificar el campo cod_tipo_cobro_fecha'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        if not hasattr(request.user, 'persona') or request.user.persona is None:
+        if not hasattr(usuario, 'persona') or usuario.persona is None:
             return Response({
                 'success': False,
                 'detail': 'El usuario no tiene una persona asociada'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validación: días válidos de mes (1 - 31)
+        # Validación de días del mes
         for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
             if campo in data:
                 try:
@@ -471,12 +511,11 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                         'success': False,
                         'detail': f"El campo '{campo}' debe ser un número entero"
                     }, status=status.HTTP_400_BAD_REQUEST)
-                
+
         # Validación: dias_pago_interes >= dias_pago
         try:
             dias_pago = int(data.get('dias_pago', instancia.dias_pago))
             dias_pago_interes = int(data.get('dias_pago_interes', instancia.dias_pago_interes))
-
             if dias_pago_interes < dias_pago:
                 return Response({
                     'success': False,
@@ -488,11 +527,57 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                 'detail': "Los campos 'dias_pago' y 'dias_pago_interes' deben ser números enteros"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        data['id_persona_actualiza'] = request.user.persona.id_persona
+        data['id_persona_actualiza'] = usuario.persona.id_persona
 
+        # Capturar los valores anteriores
+        valores_anteriores = {
+            "DiasPago": instancia.dias_pago,
+            "DiasPagoInteres": instancia.dias_pago_interes,
+            "FechaActualizacion": instancia.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if instancia.fecha_actualizacion else None
+        }
+
+        # Actualizar con el serializer
         serializer = self.serializer_class(instancia, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        fecha_cierre_actualizada = serializer.save()
+
+        # Auditoría
+        persona = usuario.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se actualizo una configuracion de fecha de cierre",
+            "TipoCobro": fecha_cierre_actualizada.cod_tipo_cobro_fecha,
+            "Actualizado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "update": {
+                "Anterior": valores_anteriores,
+                "Nuevo": {
+                    "DiasPago": fecha_cierre_actualizada.dias_pago,
+                    "DiasPagoInteres": fecha_cierre_actualizada.dias_pago_interes,
+                    "FechaActualizacion": fecha_cierre_actualizada.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if fecha_cierre_actualizada.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": usuario.id_usuario,
+            "id_modulo": 42, 
+            "cod_permiso": "AC",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,

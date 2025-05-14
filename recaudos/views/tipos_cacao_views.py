@@ -4441,7 +4441,51 @@ class GetLiquidacionDocumentoView(APIView):
                 "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
                 "facturas_no_liquidables": facturas_no_liquidables
             }, status=status.HTTP_400_BAD_REQUEST)
+        
 
+        # Auditoria
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        facturas_info = [
+            {
+                "id_factura_unica": f.id_factura_unica,
+                "nro_factura_unica": f.nro_factura_unica
+            } for f in facturas
+        ]
+
+        descripcion = {
+            "Mensaje": "Simulacion de liquidacion de facturas (vista previa)",
+            "Facturas": facturas_info,
+            "FechaConsulta": timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
+            "Simulado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "preview": {
+                "Facturas": facturas_info,
+                "ValorCuotaTotal": float(cuota_fomento_total),
+                "ValorInteresesTotal": float(intereses_total),
+                "ValorTotalAPagar": float(valor_a_pagar)
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 11,
+            "cod_permiso": "CO",
+            "subsistema": "RECA",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,

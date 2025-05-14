@@ -3264,6 +3264,15 @@ class CreateLiquidacionExternoView(APIView):
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
                 if telefono_recaudador:
                     Util.send_sms(telefono_recaudador, sms)
+
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_LiqCof'
+            data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
                     
             return Response({
                 'success': True,

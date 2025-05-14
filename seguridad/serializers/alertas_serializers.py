@@ -18,20 +18,20 @@ class AlertasGeneradasSerializer(serializers.ModelSerializer):
 
 
 class AlertasBandejaAlertaPersonaSerializer(serializers.ModelSerializer):
-        id_alerta_generada = AlertasGeneradasSerializer(many=False, read_only=True)
-        modulo_destino = serializers.ReadOnlyField(source='id_alerta_generada.id_modulo_destino.ruta_formulario', default=None)
-        class Meta:
-            model=AlertasBandejaAlertaPersona
-            fields= '__all__'
+    id_alerta_generada = AlertasGeneradasSerializer(many=False, read_only=True)
+    modulo_destino = serializers.ReadOnlyField(source='id_alerta_generada.id_modulo_destino.ruta_formulario', default=None)
+    class Meta:
+        model=AlertasBandejaAlertaPersona
+        fields= '__all__'
 
 
 class ConfiguracionClaseAlertaGetSerializer(serializers.ModelSerializer):
-        nombre_subsistema=serializers.ReadOnlyField(source='id_modulo_generador.subsistema', default=None)
-        cod_categoria_clase_alerta_display = serializers.CharField(source='get_cod_categoria_clase_alerta_display', read_only=True)
-        nivel_prioridad_display = serializers.CharField(source='get_nivel_prioridad_display', read_only=True)
-        class Meta:
-            model=ConfiguracionClaseAlerta
-            fields='__all__'
+    nombre_subsistema=serializers.ReadOnlyField(source='id_modulo_generador.subsistema', default=None)
+    cod_categoria_clase_alerta_display = serializers.CharField(source='get_cod_categoria_clase_alerta_display', read_only=True)
+    nivel_prioridad_display = serializers.CharField(source='get_nivel_prioridad_display', read_only=True)
+    class Meta:
+        model=ConfiguracionClaseAlerta
+        fields='__all__'
 
 
 class AlertasProgramadasUpdateSerializer(serializers.ModelSerializer):

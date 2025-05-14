@@ -10,4 +10,5 @@ urlpatterns = [
     path('personas-a-alertar/<str:cod>/', views.PersonasAAlertarView.as_view(),name='actualizar-personas-a-alertar'),
     path('fecha-clase-alerta/', views.FechaClaseAlertaView.as_view(),name='crear-fecha-clase-alerta'),
     path('fecha-clase-alerta/<str:cod>/', views.FechaClaseAlertaView.as_view(),name='actualizar-fecha-clase-alerta'),
+    path('marcar-alertas-como-leidas/', views.MarcarAlertasComoLeidas.as_view(),name='marcar-alertas-como-leidas'),
 ]

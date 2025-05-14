@@ -755,36 +755,36 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date()
 
-            # Obtener el valor parametrizado
-            dias_registro_compra = FechasCierre.objects.filter(
-                cod_tipo_cobro_fecha='CF'
-            ).values_list('dias_registro_compra', flat=True).first()
+            # # Obtener el valor parametrizado
+            # dias_registro_compra = FechasCierre.objects.filter(
+            #     cod_tipo_cobro_fecha='CF'
+            # ).values_list('dias_registro_compra', flat=True).first()
 
-            if dias_registro_compra is None:
-                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+            # if dias_registro_compra is None:
+            #     raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-            # Calcular la fecha límite
-            if fecha_creacion.day <= dias_registro_compra:
-                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
-                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
-            else:
-                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
-                mes_siguiente = fecha_creacion + relativedelta(months=1)
-                try:
-                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                except ValueError:
-                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
-                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
+            # # Calcular la fecha límite
+            # if fecha_creacion.day <= dias_registro_compra:
+            #     # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+            #     fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            # else:
+            #     # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+            #     mes_siguiente = fecha_creacion + relativedelta(months=1)
+            #     try:
+            #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+            #     except ValueError:
+            #         # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+            #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+            #         ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+            #         fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
 
-            # Validación: comparar la fecha actual con la fecha límite
-            fecha_actual = timezone.now().date()
-            if fecha_actual > fecha_limite:
-                raise Exception(
-                    f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
-                    f"(fecha límite: {fecha_limite})."
-                )
+            # # Validación: comparar la fecha actual con la fecha límite
+            # fecha_actual = timezone.now().date()
+            # if fecha_actual > fecha_limite:
+            #     raise Exception(
+            #         f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
+            #         f"(fecha límite: {fecha_limite})."
+            #     )
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
@@ -1048,36 +1048,36 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date()
 
-            # Obtener el valor parametrizado
-            dias_registro_compra = FechasCierre.objects.filter(
-                cod_tipo_cobro_fecha='CF'
-            ).values_list('dias_registro_compra', flat=True).first()
+            # # Obtener el valor parametrizado
+            # dias_registro_compra = FechasCierre.objects.filter(
+            #     cod_tipo_cobro_fecha='CF'
+            # ).values_list('dias_registro_compra', flat=True).first()
 
-            if dias_registro_compra is None:
-                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+            # if dias_registro_compra is None:
+            #     raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-            # Calcular la fecha límite
-            if fecha_creacion.day <= dias_registro_compra:
-                # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
-                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
-            else:
-                # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
-                mes_siguiente = fecha_creacion + relativedelta(months=1)
-                try:
-                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                except ValueError:
-                    # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
-                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
+            # # Calcular la fecha límite
+            # if fecha_creacion.day <= dias_registro_compra:
+            #     # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
+            #     fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+            # else:
+            #     # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
+            #     mes_siguiente = fecha_creacion + relativedelta(months=1)
+            #     try:
+            #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+            #     except ValueError:
+            #         # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
+            #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+            #         ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
+            #         fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
 
-            # Validación: comparar la fecha actual con la fecha límite
-            fecha_actual = timezone.now().date()
-            if fecha_actual > fecha_limite:
-                raise Exception(
-                    f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
-                    f"(fecha límite: {fecha_limite})."
-                )
+            # # Validación: comparar la fecha actual con la fecha límite
+            # fecha_actual = timezone.now().date()
+            # if fecha_actual > fecha_limite:
+            #     raise Exception(
+            #         f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
+            #         f"(fecha límite: {fecha_limite})."
+            #     )
             
             # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
@@ -1743,39 +1743,39 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
+            # Validación de fecha límite para edición basada en la paramétrica 'dias_pago'
             fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date() 
 
             # Obtener el valor parametrizado
-            dias_registro_compra = FechasCierre.objects.filter(
+            dias_pago = FechasCierre.objects.filter(
                 cod_tipo_cobro_fecha='CF'
-            ).values_list('dias_registro_compra', flat=True).first()
+            ).values_list('dias_pago', flat=True).first()
 
-            if dias_registro_compra is None:
-                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+            if dias_pago is None:
+                raise Exception("No se encontró la configuración de 'dias_pago' para el tipo de cobro 'CF'.")
 
             # Calcular la fecha límite
-            if fecha_creacion.day <= dias_registro_compra:
+            if fecha_creacion.day <= dias_pago:
                 # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
-                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+                fecha_limite = fecha_creacion.replace(day=dias_pago)
             else:
                 # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
                 mes_siguiente = fecha_creacion + relativedelta(months=1)
                 try:
-                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                    fecha_limite = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
                     # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
-                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_pago)   
 
             # Validación: comparar la fecha actual con la fecha límite
             fecha_actual = timezone.now().date() 
             if fecha_actual > fecha_limite:
                 raise Exception(
-                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"La factura solo puede editarse hasta el día {dias_pago} del mes siguiente a su creación "
                     f"(fecha límite: {fecha_limite})."
                 )
 
@@ -1967,39 +1967,39 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-           # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
+           # Validación de fecha límite para edición basada en la paramétrica 'dias_pago'
             fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
                 fecha_creacion = fecha_creacion.date()
 
             # Obtener el valor parametrizado
-            dias_registro_compra = FechasCierre.objects.filter(
+            dias_pago = FechasCierre.objects.filter(
                 cod_tipo_cobro_fecha='CF'
-            ).values_list('dias_registro_compra', flat=True).first()
+            ).values_list('dias_pago', flat=True).first()
 
-            if dias_registro_compra is None:
-                raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+            if dias_pago is None:
+                raise Exception("No se encontró la configuración de 'dias_pago' para el tipo de cobro 'CF'.")
 
             # Calcular la fecha límite
-            if fecha_creacion.day <= dias_registro_compra:
+            if fecha_creacion.day <= dias_pago:
                 # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
-                fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
+                fecha_limite = fecha_creacion.replace(day=dias_pago)
             else:
                 # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
                 mes_siguiente = fecha_creacion + relativedelta(months=1)
                 try:
-                    fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                    fecha_limite = mes_siguiente.replace(day=dias_pago)
                 except ValueError:
                     # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
-                    fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)   
+                    fecha_limite = ultima_fecha_mes.replace(day=dias_pago)   
 
             # Validación: comparar la fecha actual con la fecha límite
             fecha_actual = timezone.now().date() 
             if fecha_actual > fecha_limite:
                 raise Exception(
-                    f"La factura solo puede editarse hasta el día {dias_registro_compra} del mes siguiente a su creación "
+                    f"La factura solo puede editarse hasta el día {dias_pago} del mes siguiente a su creación "
                     f"(fecha límite: {fecha_limite})."
                 )
             
@@ -2325,17 +2325,27 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 # Comparar nombre del recaudador
                 nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
-                nombre_recaudador_bd = normalizar_texto(
-                    f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
-                    if recaudador.tipo_persona == "N"
-                    else recaudador.razon_social
-                )
+                if recaudador.tipo_persona == "N":
+                    # Construir el nombre completo del recaudador eliminando valores vacíos
+                    nombre_recaudador_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            recaudador.primer_nombre,
+                            recaudador.segundo_nombre,
+                            recaudador.primer_apellido,
+                            recaudador.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_recaudador_excel != nombre_recaudador_bd:
                     raise ValueError(
                         f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
                         f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
                     )
-
+                
                 # Validar proveedor
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 if not proveedor:
@@ -2343,11 +2353,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 # Comparar nombre del proveedor
                 nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                nombre_proveedor_bd = normalizar_texto(
-                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
-                    if proveedor.tipo_persona == "N"
-                    else proveedor.razon_social
-                )
+                if proveedor.tipo_persona == "N":
+                    # Construir el nombre completo del proveedor eliminando valores vacíos
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_proveedor_excel != nombre_proveedor_bd:
                     raise ValueError(
                         f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
@@ -2388,25 +2408,25 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 if isinstance(fecha_compra, pd.Timestamp):
                     fecha_compra = fecha_compra.date()
 
-                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                if dias_registro_compra is None:
-                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                # if dias_registro_compra is None:
+                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-                if fecha_compra.day <= dias_registro_compra:
-                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                else:
-                    mes_siguiente = fecha_compra + relativedelta(months=1)
-                    try:
-                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                    except ValueError:
-                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+                # if fecha_compra.day <= dias_registro_compra:
+                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                # else:
+                #     mes_siguiente = fecha_compra + relativedelta(months=1)
+                #     try:
+                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                #     except ValueError:
+                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
 
-                fecha_actual = timezone.now().date()
-                if fecha_actual > fecha_limite:
-                    raise ValueError(
-                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                    )
+                # fecha_actual = timezone.now().date()
+                # if fecha_actual > fecha_limite:
+                #     raise ValueError(
+                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                #     )
 
                 # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
                 # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
@@ -2740,13 +2760,23 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 if not proveedor:
                     raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
 
-                # Comparar nombre del proveedor
+               # Comparar nombre del proveedor
                 nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                nombre_proveedor_bd = normalizar_texto(
-                    f"{proveedor.primer_nombre} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido} {proveedor.segundo_apellido or ''}".strip()
-                    if proveedor.tipo_persona == "N"
-                    else proveedor.razon_social
-                )
+                if proveedor.tipo_persona == "N":
+                    # Construir el nombre completo del proveedor eliminando valores vacíos
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                else:
+                    # Usar la razón social para personas jurídicas
+                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+
+                # Comparar los nombres
                 if nombre_proveedor_excel != nombre_proveedor_bd:
                     raise ValueError(
                         f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
@@ -2787,25 +2817,29 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 if isinstance(fecha_compra, pd.Timestamp):
                     fecha_compra = fecha_compra.date()
 
-                dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                if dias_registro_compra is None:
-                    raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
+                # if dias_registro_compra is None:
+                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
 
-                if fecha_compra.day <= dias_registro_compra:
-                    fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                else:
-                    mes_siguiente = fecha_compra + relativedelta(months=1)
-                    try:
-                        fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                    except ValueError:
-                        primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                        fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+                # if fecha_compra.day <= dias_registro_compra:
+                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
+                # else:
+                #     mes_siguiente = fecha_compra + relativedelta(months=1)
+                #     try:
+                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
+                #     except ValueError:
+                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
 
-                fecha_actual = timezone.now().date()
-                if fecha_actual > fecha_limite:
-                    raise ValueError(
-                        f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                    )
+                # fecha_actual = timezone.now().date()
+                # if fecha_actual > fecha_limite:
+                #     raise ValueError(
+                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
+                #     )
+
+                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
+                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
@@ -3021,30 +3055,22 @@ class CreateLiquidacionExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite de pago sin intereses
-            if factura.fecha_compra.day <= dias_pago:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
@@ -3304,30 +3330,22 @@ class CreateLiquidacionInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite de pago sin intereses
-            if factura.fecha_compra.day <= dias_pago:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
@@ -3608,30 +3626,22 @@ class GetLiquidacionDocumentoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite de pago sin intereses
-            if factura.fecha_compra.day <= dias_pago:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            elif dias_pago < factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
-                except ValueError:
-                    # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
             
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date()  

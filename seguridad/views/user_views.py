@@ -921,7 +921,7 @@ class RegisterView(generics.CreateAPIView):
 
         Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
 
-        return Response({'success':True, 'detail':'Usuario creado exitosamente, se ha enviado un correo a ' + persona.email + ', con la información para la activación del usuario en el sistema', 'data': serializer.data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Usuario registrado exitosamente, se ha enviado un correo a ' + persona.email + ', con la información para la activación del usuario en el sistema', 'data': serializer.data}, status=status.HTTP_201_CREATED)
 
 class RegisterExternoView(generics.CreateAPIView):
     serializer_class = RegisterExternoSerializer
@@ -1012,7 +1012,7 @@ class RegisterExternoView(generics.CreateAPIView):
 
         Util.notificacion(persona,subject,template,absurl=absurl)
     
-        return Response({'success':True, 'detail':'Usuario creado exitosamente, se ha enviado un correo', 'data':user_data}, status=status.HTTP_201_CREATED)
+        return Response({'success':True, 'detail':'Usuario registrado exitosamente, se ha enviado un correo', 'data':user_data}, status=status.HTTP_201_CREATED)
 
 class Verify(views.APIView):
 

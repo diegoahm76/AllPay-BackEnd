@@ -11,7 +11,6 @@ from django.utils.timezone import now
 
 
 class PorcentajesCobro(models.Model):
-
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
@@ -136,7 +135,7 @@ class ConfiguracionConsecutivo(models.Model):
 class FechasCierre(models.Model):
     id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
     cod_tipo_cobro_fecha = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobroFecha')
-    dias_registro_compra = models.SmallIntegerField(db_column='diasRegistroCompra')
+    # dias_registro_compra = models.SmallIntegerField(db_column='diasRegistroCompra')
     dias_pago = models.SmallIntegerField(db_column='diasPago')
     dias_pago_interes = models.SmallIntegerField(db_column='diasPagoInteres')
     fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
@@ -187,6 +186,8 @@ class PuertosExportacion(models.Model):
     id_puerto_exportacion = models.AutoField(primary_key=True, editable=False, db_column='IdPuertoExportacion')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCrea')
 

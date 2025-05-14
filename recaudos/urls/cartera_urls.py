@@ -18,9 +18,11 @@ urlpatterns = [
     path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
 
     # Puertos de exportación
+    path('puertos-exportacion/detalle/<int:pk>/', views.PuertosExportacionDetailView.as_view(), name='puertos-exportacion-detail'),
     path('puertos-exportacion/', views.PuertosExportacionView.as_view(), name='puertos-exportacion'),
     path('puertos-exportacion/create/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-create'),
     path('puertos-exportacion/update/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-update'),
+    path('puertos-exportacion/delete/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-delete'),
 
     #Paz y Salvo
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),

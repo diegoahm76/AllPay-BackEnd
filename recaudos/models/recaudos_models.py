@@ -213,7 +213,7 @@ class PazYSalvo (models.Model):
     razon_social = models.CharField(max_length=255, db_column='razonSocial')
     id_tipo_doc_id = models.ForeignKey(TipoDocumento, on_delete=models.CASCADE, db_column='Id_TipoDocID')
     nro_doc_id = models.IntegerField(db_column='nroDocID')
-    doc_paz_y_salvo = models.FileField(upload_to='doc_paz_y_salvo/', db_column='docPazYSalvo')
+    doc_paz_y_salvo = models.ForeignKey(DocumentosGenerados, on_delete=models.CASCADE, db_column='docPazYSalvo')
 
     class Meta:
         db_table = 'PazYSalvo'
@@ -225,6 +225,7 @@ class PazYSalvoFacturas(models.Model):
     id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
     id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
+    kilos_reportados = models.BigIntegerField(db_column='kilosReportados')
 
     class Meta:
         db_table = 'PazYSalvo_Facturas'

@@ -609,6 +609,12 @@ class PazySalvoSerializer (serializers.ModelSerializer):
         model = PazYSalvo
         fields = '__all__'
 
+class PazYSalvoFacturasSerializer (serializers.ModelSerializer):
+    class Meta:
+        model = PazYSalvoFacturas
+        fields = '__all__'
+
+
 class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
     tipo_documento = serializers.SerializerMethodField()
     numero_documento = serializers.SerializerMethodField()

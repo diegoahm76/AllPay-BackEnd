@@ -18,6 +18,7 @@ from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAc
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, SolicitudAcuerdoPagoSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 from seguridad.utils import Util
@@ -1171,6 +1172,14 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_RegCom'
+            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             return Response({
                 'success': True,

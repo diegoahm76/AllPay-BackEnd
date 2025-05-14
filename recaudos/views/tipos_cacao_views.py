@@ -66,6 +66,18 @@ def validate_file(file, allowed_extensions):
     if extension not in allowed_extensions:
         raise ValidationError(f"Formato de archivo no permitido para {file.name}. Extensiones permitidas: {', '.join(allowed_extensions)}")
     
+#Funcion para formatear fecha
+def formatear_fecha(fecha):
+    if isinstance(fecha, datetime):
+        return fecha.strftime('%d-%m-%Y')
+    elif isinstance(fecha, str):
+        try:
+            fecha = datetime.strptime(fecha, '%Y-%m-%d')
+            return fecha.strftime('%d-%m-%Y')
+        except ValueError:
+            return fecha
+    return None
+
 
 #Tipos de cacao
 class TiposCacaoGetCreateView(generics.CreateAPIView):
@@ -3073,13 +3085,13 @@ class CreateLiquidacionExternoView(APIView):
                 fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
             try:
-                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+                fecha_limite_pago_interes = fecha_limite_pago + timedelta(days=dias_pago_interes)
             except ValueError:
-                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
-                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+                # Si el cálculo excede el mes, ajustar al último día del mes siguiente
+                fecha_limite_pago_interes = fecha_limite_pago + relativedelta(days=dias_pago_interes)
+                if fecha_limite_pago_interes.day < fecha_limite_pago.day:
+                    fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
@@ -3133,12 +3145,13 @@ class CreateLiquidacionExternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": factura.fecha_creacion,
-                "fecha_compra": factura.fecha_compra,
+                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
+                "fecha_compra": formatear_fecha (factura.fecha_compra),
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 2),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
+                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3166,9 +3179,9 @@ class CreateLiquidacionExternoView(APIView):
         # Actualizar los valores globales en cada factura
         for liquidacion in liquidaciones_creadas:
             liquidacion.update({
-                "valor_intereses_total": round(intereses_total, 2),
-                "cuota_fomento_total": round(cuota_fomento_total, 2),
-                "valor_a_pagar": round(valor_a_pagar, 2),
+                "valor_intereses_total": round(intereses_total),
+                "cuota_fomento_total": round(cuota_fomento_total),
+                "valor_a_pagar": round(valor_a_pagar),
                 "fecha_liquidacion": timezone.now(),
             })
 
@@ -3348,13 +3361,13 @@ class CreateLiquidacionInternoView(APIView):
                 fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
             try:
-                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+                fecha_limite_pago_interes = fecha_limite_pago + timedelta(days=dias_pago_interes)
             except ValueError:
-                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
-                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+                # Si el cálculo excede el mes, ajustar al último día del mes siguiente
+                fecha_limite_pago_interes = fecha_limite_pago + relativedelta(days=dias_pago_interes)
+                if fecha_limite_pago_interes.day < fecha_limite_pago.day:
+                    fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
@@ -3408,12 +3421,13 @@ class CreateLiquidacionInternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": factura.fecha_creacion,
-                "fecha_compra": factura.fecha_compra,
+                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
+                "fecha_compra": formatear_fecha (factura.fecha_compra),
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
+                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3441,9 +3455,9 @@ class CreateLiquidacionInternoView(APIView):
         # Actualizar los valores globales en cada factura
         for liquidacion in liquidaciones_creadas:
             liquidacion.update({
-                "valor_intereses_total": round(intereses_total, 2),
-                "cuota_fomento_total": round(cuota_fomento_total, 2),
-                "valor_a_pagar": round(valor_a_pagar, 2),
+                "valor_intereses_total": round(intereses_total),
+                "cuota_fomento_total": round(cuota_fomento_total),
+                "valor_a_pagar": round(valor_a_pagar),
                 "fecha_liquidacion": timezone.now(),
             })
 
@@ -3644,13 +3658,13 @@ class GetLiquidacionDocumentoView(APIView):
                 fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            mes_siguiente_interes = factura.fecha_compra + relativedelta(months=1)
             try:
-                fecha_limite_pago_interes = mes_siguiente_interes.replace(day=dias_pago_interes)
+                fecha_limite_pago_interes = fecha_limite_pago + timedelta(days=dias_pago_interes)
             except ValueError:
-                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
-                primer_dia_siguiente_mes = (mes_siguiente_interes + relativedelta(months=1)).replace(day=1)
-                fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+                # Si el cálculo excede el mes, ajustar al último día del mes siguiente
+                fecha_limite_pago_interes = fecha_limite_pago + relativedelta(days=dias_pago_interes)
+                if fecha_limite_pago_interes.day < fecha_limite_pago.day:
+                    fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
             
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date()  
@@ -3702,14 +3716,14 @@ class GetLiquidacionDocumentoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": factura.fecha_creacion,
-                "fecha_compra": factura.fecha_compra,
-                "fecha_actual": fecha_actual,
+                "fecha_creacion_factura": formatear_fecha(factura.fecha_creacion),
+                "fecha_compra": formatear_fecha(factura.fecha_compra),
+                "fecha_actual": formatear_fecha(timezone.now()),
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": fecha_limite_pago,
-                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
+                "fecha_limite_pago": formatear_fecha(fecha_limite_pago),
+                "fecha_limite_pago_intereses": formatear_fecha(fecha_limite_pago_interes),
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3732,10 +3746,10 @@ class GetLiquidacionDocumentoView(APIView):
 
         for liquidacion in liquidaciones_creadas:
             liquidacion.update({
-                "valor_intereses_total": round(intereses_total, 2),
-                "cuota_fomento_total": round(cuota_fomento_total, 2),
-                "valor_a_pagar": round(valor_a_pagar, 2),
-                "fecha_liquidacion": timezone.now(),
+                "valor_intereses_total": round(intereses_total),
+                "cuota_fomento_total": round(cuota_fomento_total),
+                "valor_a_pagar": round(valor_a_pagar),
+                "fecha_liquidacion": formatear_fecha(timezone.now()),
                 "nro_doc_pago": doc_pago_id,
                 "codigo_barras": codigo_barras
             })
@@ -3886,26 +3900,22 @@ class FacturasNoPagadasView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular la fecha límite de pago sin intereses
-            if factura.fecha_compra.day <= dias_pago:
-                fecha_limite_pago = factura.fecha_compra.replace(day=dias_pago)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
 
             # Calcular la fecha límite de pago con intereses
-            if factura.fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago_interes = factura.fecha_compra.replace(day=dias_pago_interes)
-            else:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago_interes = mes_siguiente.replace(day=dias_pago_interes)
-                except ValueError:
-                    primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+            try:
+                fecha_limite_pago_interes = fecha_limite_pago + timedelta(days=dias_pago_interes)
+            except ValueError:
+                # Si el cálculo excede el mes, ajustar al último día del mes siguiente
+                fecha_limite_pago_interes = fecha_limite_pago + relativedelta(days=dias_pago_interes)
+                if fecha_limite_pago_interes.day < fecha_limite_pago.day:
+                    fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
 
             fecha_actual = timezone.now().date()  
            
@@ -3926,8 +3936,10 @@ class FacturasNoPagadasView(APIView):
                 'id_factura_unica': factura.id_factura_unica,
                 "tipo_documento_recaudador": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
                 "numero_documento_recaudador": recaudador.numero_documento,
-                "fecha_creacion": factura.fecha_creacion,
-                "fecha_compra": factura.fecha_compra,
+                "fecha_creacion": formatear_fecha (factura.fecha_creacion),
+                "fecha_compra": formatear_fecha (factura.fecha_compra),
+                "fecha_limite_pago":formatear_fecha (fecha_limite_pago),
+                "fecha_limite_pago_interes":formatear_fecha(fecha_limite_pago_interes),
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
                 "total_kilos": factura.total_kilos,
@@ -4168,9 +4180,14 @@ class CreateSolicitudAcuerdoPagoView(APIView):
         ).values_list('id_factura_unica', flat=True).distinct()
 
         if facturas_con_acuerdo.exists():
+            # Obtener los números de factura asociados a los IDs
+            nro_facturas_con_acuerdo = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_acuerdo
+            ).values_list('nro_factura_unica', flat=True)
+
             return Response({
                 "success": False,
-                "detail": f"Las siguientes facturas ya están asociadas a una solicitud acuerdo de pago: {list(facturas_con_acuerdo)}"
+                "detail": f"Las siguientes facturas ya están asociadas a una solicitud acuerdo de pago:  Numero de factura {list(nro_facturas_con_acuerdo)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Calcular el valor total a pagar: sumatoria de cuota_fomento

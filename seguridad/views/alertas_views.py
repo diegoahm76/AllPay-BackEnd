@@ -317,3 +317,45 @@ class FechaClaseAlertaView(generics.CreateAPIView):
             fecha.delete()
         
         return Response({'success':True,'detail':'Se elimino la fecha correctamente.','data':serializer.data},status=status.HTTP_200_OK)
+
+
+
+class MarcarAlertasComoLeidas(generics.UpdateAPIView):
+    serializer_class = AlertasBandejaAlertaPersonaSerializer
+    permission_classes = [IsAuthenticated]
+    
+    def put(self, request):
+        try:
+            marcar_todos = request.data.get('marcar_todos', False)
+            pk = request.data.get('pk', None)
+            if marcar_todos:    
+                print("entre aqui")
+                alertas = AlertasBandejaAlertaPersona.objects.filter(id_bandeja_alerta_persona=pk)
+                if not alertas:
+                    raise NotFound("No se encontraron alertas para marcar como leídas.")
+                
+                for alerta in alertas:
+                    alerta.leido = True
+                    alerta.fecha_leido = datetime.now()
+                    alerta.save()
+                
+                alerta = alertas.first()
+                alerta.id_bandeja_alerta_persona.pendientes_leer = False
+                alerta.id_bandeja_alerta_persona.save()
+            else:
+                print("entre aqui 2")
+                alerta = AlertasBandejaAlertaPersona.objects.filter(id_alerta_bandeja_alerta_persona=pk).first()
+                alerta.leido = True
+                alerta.fecha_leido = datetime.now()
+                alerta.save()
+
+                alertas = AlertasBandejaAlertaPersona.objects.filter(id_bandeja_alerta_persona=alerta.id_bandeja_alerta_persona.id_bandeja_alerta)
+                if not alertas.filter(leido=False).exists():
+                    print(alerta)
+                    alerta.id_bandeja_alerta_persona.pendientes_leer = False
+                    alerta.id_bandeja_alerta_persona.save()
+                
+
+            return Response({'success': True, 'detail': 'Se marcaron las alertas como leídas correctamente.'}, status=status.HTTP_200_OK)
+        except Exception as e:
+            raise ValidationError(str(e))

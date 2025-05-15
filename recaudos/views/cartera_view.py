@@ -998,7 +998,7 @@ class PuertosExportacionDetailView(APIView):
             "data": serializer.data
         }, status=status.HTTP_200_OK)
     
-class GenerarPazYSalvoView(APIView):
+class PazYSalvoGenerarDocumentoView(APIView):
     serializer_class = PazySalvoSerializer
     permission_classes = [IsAuthenticated]
 

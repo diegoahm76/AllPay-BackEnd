@@ -3586,6 +3586,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
+        facturas = []
         for factura_creada in facturas_creadas:
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             factura_data = FacturaUnicaSerializer(factura).data
@@ -3593,7 +3594,16 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             factura_data["detalles"] = detalles_data
             factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
             factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas.append(factura.nro_factura_unica)
             facturas_serializadas.append(factura_data)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_CarMas'
+        data_alerta['informacion_complemento_mensaje'] = f"Las facturas son: {', '.join(str(numero) for numero in facturas)}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
             "success": True,
@@ -3731,13 +3741,13 @@ class CreateLiquidacionExternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 2),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4059,13 +4069,13 @@ class CreateLiquidacionInternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4397,14 +4407,14 @@ class GetLiquidacionDocumentoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha(factura.fecha_creacion),
-                "fecha_compra": formatear_fecha(factura.fecha_compra),
-                "fecha_actual": formatear_fecha(timezone.now()),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "fecha_actual": timezone.now(),
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha(fecha_limite_pago),
-                "fecha_limite_pago_intereses": formatear_fecha(fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4430,7 +4440,7 @@ class GetLiquidacionDocumentoView(APIView):
                 "valor_intereses_total": round(intereses_total),
                 "cuota_fomento_total": round(cuota_fomento_total),
                 "valor_a_pagar": round(valor_a_pagar),
-                "fecha_liquidacion": formatear_fecha(timezone.now()),
+                "fecha_liquidacion": timezone.now(),
                 "nro_doc_pago": doc_pago_id,
                 "codigo_barras": codigo_barras
             })
@@ -4661,10 +4671,10 @@ class FacturasNoPagadasView(APIView):
                 'id_factura_unica': factura.id_factura_unica,
                 "tipo_documento_recaudador": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
                 "numero_documento_recaudador": recaudador.numero_documento,
-                "fecha_creacion": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
-                "fecha_limite_pago":formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes":formatear_fecha(fecha_limite_pago_interes),
+                "fecha_creacion": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "fecha_limite_pago":fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
                 "total_kilos": factura.total_kilos,

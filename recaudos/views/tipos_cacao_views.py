@@ -3000,6 +3000,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
+        facturas = []
         for factura_creada in facturas_creadas:
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             factura_data = FacturaUnicaSerializer(factura).data
@@ -3007,7 +3008,16 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             factura_data["detalles"] = detalles_data
             factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
             factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            facturas.append(factura.nro_factura_unica)
             facturas_serializadas.append(factura_data)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_CarMas'
+        data_alerta['informacion_complemento_mensaje'] = f"Las facturas son: {', '.join(str(numero) for numero in facturas)}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
             "success": True,

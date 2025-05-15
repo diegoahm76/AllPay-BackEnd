@@ -3105,6 +3105,14 @@ class IdentificacionTemporalView(generics.GenericAPIView):
         #     email_data = {'template': template, 'email_subject': subject, 'to_email': email}
         #     Util.send_email(email_data)
 
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_IdeRec'
+        data_alerta['informacion_complemento_mensaje'] = f"Se ha creado una identificación temporal con el número de documento {numero_documento} y el tipo de documento {cod_tipo_documento}."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
         return Response({
             "success": True,
             "detail": "Identificación temporal creada correctamente.",

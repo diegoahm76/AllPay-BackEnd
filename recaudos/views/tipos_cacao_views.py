@@ -5018,7 +5018,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
     
 
 
-class ConsultaSolicitudesAcuerdosPago(APIView):
+class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination 
 
@@ -5093,3 +5093,81 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
             "detail": "Solicitudes encontradas correctamente.",
             "data": serializer.data
         })
+    
+class ConsultaDetallesAcuerdoPago(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+
+        if not id_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
+                .get(id_solicitud_acuerdo_pago=id_solicitud)
+        except SolicitudAcuerdosPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la solicitud con el ID proporcionado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        persona = solicitud.id_persona_solicita
+        nombre_recaudador = (
+            f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
+            if persona.tipo_persona == 'N' else persona.razon_social
+        )
+
+        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+        numero_documento = persona.numero_documento
+
+        # Obtener número de cuotas desde cualquier detalle con cuota
+        nro_cuotas = None
+        for d in detalles:
+            if d.id_cuota_acuerdo_pago and d.id_cuota_acuerdo_pago.id_plan_pago:
+                nro_cuotas = d.id_cuota_acuerdo_pago.id_plan_pago.nro_cuotas
+                break
+
+        # Arreglo 1: Solicitud de acuerdo de pago (cabecera)
+        cabecera = {
+            "nro_solicitud": solicitud.nro_solicitud,
+            "fecha_solicitud": solicitud.fecha_solicitud,
+            "estado": solicitud.get_estado_display(),
+            "observaciones": solicitud.observaciones,
+            "numero_cuotas": nro_cuotas,
+            "doc_solicitud": Util.obtener_archivos(solicitud.doc_solicitud.name) if solicitud.doc_solicitud else None
+
+        }
+
+        # Arreglo 2: Detalles del plan de pago
+        detalles_plan = []
+        for detalle in detalles:
+            cuota = detalle.id_cuota_acuerdo_pago
+            plan = cuota.id_plan_pago if cuota else None
+
+            detalles_plan.append({
+                "nro_solicitud": solicitud.nro_solicitud,
+                "tipo_documento": tipo_documento,
+                "numero_documento": numero_documento,
+                "nombre_recaudador": nombre_recaudador,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "numero_cuota": cuota.nro_cuota if cuota else None,
+                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "numero_factura": detalle.id_factura_unica.nro_factura_unica,
+                "valor_factura": float(detalle.id_factura_unica.cuota_fomento)
+            })
+
+        return Response({
+            "success": True,
+            "detail": "Datos consultados correctamente.",
+            "solicitud_acuerdo_pago": cabecera,
+            "detalle_plan_pago": detalles_plan
+        }, status=status.HTTP_200_OK)

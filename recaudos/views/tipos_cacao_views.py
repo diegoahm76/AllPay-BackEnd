@@ -132,33 +132,45 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
         if tipo_cacao_data.get('item_ya_usado'):
             TiposCacao.objects.filter(id_tipo_cacao=tipo_cacao.id_tipo_cacao).update(item_ya_usado=True)
 
-        # # Auditoría (Descomentarlo si es necesario)
-        # usuario = request.user.id_usuario
-        # descripcion = {
-        #     "Mensaje": "Se crea un nuevo tipo de cacao",
-        #     "Nombre": str(tipo_cacao.nombre),
-        #     "Activo": tipo_cacao.activo
-        # }
-        # direccion = Util.get_client_ip(request)
-        # valores_actualizados = {
-        #     "create": {
-        #         "Nuevo": {
-        #             "Nombre": str(tipo_cacao.nombre),
-        #             "Activo": tipo_cacao.activo
-        #         }
-        #     }
-        # }
+        # Auditoría 
+        usuario = request.user.id_usuario
+        persona = request.user.persona 
+        nombre_persona = None
+        if persona:
+            if persona.tipo_persona == 'N':  # Persona Natural
+                nombre_persona = (
+                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                )
+            elif persona.tipo_persona == 'J':  # Persona Jurídica
+                nombre_persona = persona.razon_social or "Razón social no especificada"
+        else:
+            nombre_persona = "Usuario desconocido"
 
-        # auditoria_data = {
-        #     "id_usuario": usuario,
-        #     "id_modulo": 2,  # pediente
-        #     "cod_permiso": "CR",
-        #     "subsistema": 'RECA',  # pediente
-        #     "dirip": direccion,
-        #     "descripcion": json.dumps(descripcion),
-        #     "valores_actualizados": json.dumps(valores_actualizados)
-        # }
-        # Util.save_auditoria(auditoria_data)
+        descripcion = {
+            "Mensaje": "Se crea un nuevo tipo de cacao",
+            "Nombre": str(tipo_cacao.nombre),
+            "Activo": tipo_cacao.activo,
+            "Creado por": nombre_persona 
+        }
+        direccion = Util.get_client_ip(request)
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "Nombre": str(tipo_cacao.nombre),
+                    "Activo": tipo_cacao.activo
+                }
+            }
+        }
+        auditoria_data = {
+            "id_usuario": usuario,
+            "id_modulo": 44,
+            "cod_permiso": "CR",
+            "subsistema": 'GEDE',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -185,6 +197,7 @@ class GetTiposCacaoActivosView(generics.ListAPIView):
 
 class UpdateDeleteTiposCacao(generics.GenericAPIView):
     serializer_class = TiposCacaoSerializer
+
     def get_permissions(self):
         # Asignar permisos según el método HTTP
         if self.request.method == 'PATCH':
@@ -193,7 +206,7 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             return [IsAuthenticated(), PermisoEliminarConfiguracionTiposCacao()]
         return [IsAuthenticated()]
 
-    #Eliminar tipo de cacao
+    # Eliminar tipo de cacao
     def delete(self, request, pk):
         try:
             tipo_cacao = TiposCacao.objects.get(pk=pk)
@@ -209,6 +222,38 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 'detail': 'No se puede eliminar el tipo de cacao porque ya ha sido utilizado.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Auditoría para eliminación
+        usuario = request.user.id_usuario
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+        descripcion = {
+            "Mensaje": "Se elimino un tipo de cacao",
+            "Nombre": str(tipo_cacao.nombre),
+            "Activo": tipo_cacao.activo,
+            "Eliminado por": nombre_persona
+        }
+        direccion = Util.get_client_ip(request)
+        valores_actualizados = {
+            "Nombre": str(tipo_cacao.nombre),
+            "Activo": tipo_cacao.activo,
+            "FechaCreacion": tipo_cacao.fecha_creacion.strftime('%Y-%m-%d %H:%M:%S') if tipo_cacao.fecha_creacion else None
+        }
+        auditoria_data = {
+            "id_usuario": usuario,
+            "id_modulo": 44,
+            "cod_permiso": "BO",
+            "subsistema": 'GEDE',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+        Util.save_auditoria(auditoria_data)
+
         serializer = self.serializer_class(tipo_cacao)
         tipo_cacao.delete()
 
@@ -218,26 +263,7 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
             'data': serializer.data
         }, status=status.HTTP_200_OK)
 
-    #Actualizar tipo de cacao
-    def put(self, request, pk):
-        try:
-            tipo_cacao = TiposCacao.objects.get(pk=pk)
-        except TiposCacao.DoesNotExist:
-            return Response({
-                'success': False,
-                'detail': 'El tipo de cacao no existe'
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        serializer = self.serializer_class(tipo_cacao, data=request.data, partial=False)
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-
-        return Response({
-            'success': True,
-            'detail': 'Tipo de cacao actualizado correctamente',
-            'data': serializer.data
-        }, status=status.HTTP_200_OK)
-
+    # Actualizar tipo de cacao
     def patch(self, request, pk):
         try:
             tipo_cacao = TiposCacao.objects.get(pk=pk)
@@ -247,9 +273,52 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 'detail': 'El tipo de cacao no existe'
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Capturar los valores anteriores antes de actualizar
+        valores_anteriores = {
+            "Nombre": str(tipo_cacao.nombre),
+            "Activo": tipo_cacao.activo
+        }
+
+        # Aplicar los cambios con el serializer
         serializer = self.serializer_class(tipo_cacao, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        tipo_cacao_actualizado = serializer.save()
+
+        # Auditoría para actualización
+        usuario = request.user.id_usuario
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+        descripcion = {
+            "Mensaje": "Se actualizo un tipo de cacao",
+            "Nombre": str(tipo_cacao_actualizado.nombre),
+            "Activo": tipo_cacao_actualizado.activo,
+            "Actualizado por": nombre_persona
+        }
+        direccion = Util.get_client_ip(request)
+        valores_actualizados = {
+            "update": {
+                "Anterior": valores_anteriores,  
+                "Nuevo": {
+                    "Nombre": str(tipo_cacao_actualizado.nombre),
+                    "Activo": tipo_cacao_actualizado.activo
+                }
+            }
+        }
+        auditoria_data = {
+            "id_usuario": usuario,
+            "id_modulo": 44,
+            "cod_permiso": "AC",
+            "subsistema": 'GEDE',
+            "dirip": direccion,
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -345,6 +414,47 @@ class FechasCierreGetCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
+        # Auditoría
+        fecha_cierre = serializer.instance
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se crea una nueva fecha de cierre",
+            "TipoCobro": fecha_cierre.cod_tipo_cobro_fecha,
+            "Días de Pago": fecha_cierre.dias_pago,
+            "Días de Interés": fecha_cierre.dias_pago_interes,
+            "Creado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "CodTipoCobroFecha": fecha_cierre.cod_tipo_cobro_fecha,
+                    "DiasPago": fecha_cierre.dias_pago,
+                    "DiasPagoInteres": fecha_cierre.dias_pago_interes,
+                    "FechaActualizacion": fecha_cierre.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S')
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 42,
+            "cod_permiso": "CR",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
+
         return Response({
             'success': True,
             'detail': 'Fecha de cierre creada correctamente',
@@ -363,10 +473,9 @@ class UpdateFechasCierreView(generics.GenericAPIView):
             return None
 
     def patch(self, request, pk):
-
         usuario = request.user
-        
         instancia = self.get_object()
+
         if not instancia:
             return Response({
                 'success': False,
@@ -381,13 +490,13 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                 'detail': 'No se permite modificar el campo cod_tipo_cobro_fecha'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        if not hasattr(request.user, 'persona') or request.user.persona is None:
+        if not hasattr(usuario, 'persona') or usuario.persona is None:
             return Response({
                 'success': False,
                 'detail': 'El usuario no tiene una persona asociada'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validación: días válidos de mes (1 - 31)
+        # Validación de días del mes
         for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
             if campo in data:
                 try:
@@ -402,12 +511,11 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                         'success': False,
                         'detail': f"El campo '{campo}' debe ser un número entero"
                     }, status=status.HTTP_400_BAD_REQUEST)
-                
+
         # Validación: dias_pago_interes >= dias_pago
         try:
             dias_pago = int(data.get('dias_pago', instancia.dias_pago))
             dias_pago_interes = int(data.get('dias_pago_interes', instancia.dias_pago_interes))
-
             if dias_pago_interes < dias_pago:
                 return Response({
                     'success': False,
@@ -419,11 +527,57 @@ class UpdateFechasCierreView(generics.GenericAPIView):
                 'detail': "Los campos 'dias_pago' y 'dias_pago_interes' deben ser números enteros"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        data['id_persona_actualiza'] = request.user.persona.id_persona
+        data['id_persona_actualiza'] = usuario.persona.id_persona
 
+        # Capturar los valores anteriores
+        valores_anteriores = {
+            "DiasPago": instancia.dias_pago,
+            "DiasPagoInteres": instancia.dias_pago_interes,
+            "FechaActualizacion": instancia.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if instancia.fecha_actualizacion else None
+        }
+
+        # Actualizar con el serializer
         serializer = self.serializer_class(instancia, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        fecha_cierre_actualizada = serializer.save()
+
+        # Auditoría
+        persona = usuario.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se actualizo una configuracion de fecha de cierre",
+            "TipoCobro": fecha_cierre_actualizada.cod_tipo_cobro_fecha,
+            "Actualizado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "update": {
+                "Anterior": valores_anteriores,
+                "Nuevo": {
+                    "DiasPago": fecha_cierre_actualizada.dias_pago,
+                    "DiasPagoInteres": fecha_cierre_actualizada.dias_pago_interes,
+                    "FechaActualizacion": fecha_cierre_actualizada.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if fecha_cierre_actualizada.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": usuario.id_usuario,
+            "id_modulo": 42, 
+            "cod_permiso": "AC",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -519,7 +673,45 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
 
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        porcentaje = serializer.save()
+
+        # Auditoría
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se creo un nuevo porcentaje de cobro",
+            "TipoCobro": porcentaje.cod_tipo_cobro,
+            "Valor": str(porcentaje.valor),
+            "Creado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "CodTipoCobro": porcentaje.cod_tipo_cobro,
+                    "Valor": str(porcentaje.valor),
+                    "FechaActualizacion": porcentaje.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 43, 
+            "cod_permiso": "CR",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -568,6 +760,12 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
                 'success': False,
                 'detail': 'El porcentaje de cobro no existe'
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Capturar valores antes de actualizar
+        valores_anteriores = {
+            "Valor": str(porcentaje_cobro.valor),
+            "FechaActualizacion": porcentaje_cobro.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje_cobro.fecha_actualizacion else None
+        }
 
         data = request.data.copy()
         data.pop('cod_tipo_cobro', None)
@@ -575,7 +773,44 @@ class UpdateDeletePorcentajesCobro(generics.GenericAPIView):
 
         serializer = self.serializer_class(porcentaje_cobro, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        porcentaje_actualizado = serializer.save()
+
+        # Auditoría
+        persona = usuario.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Se actualizo un porcentaje de cobro",
+            "TipoCobro": porcentaje_actualizado.cod_tipo_cobro,
+            "Actualizado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "update": {
+                "Anterior": valores_anteriores,
+                "Nuevo": {
+                    "Valor": str(porcentaje_actualizado.valor),
+                    "FechaActualizacion": porcentaje_actualizado.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if porcentaje_actualizado.fecha_actualizacion else None
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": usuario.id_usuario,
+            "id_modulo": 43,  
+            "cod_permiso": "AC",
+            "subsistema": "GEDE",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,
@@ -892,6 +1127,54 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
+            # Auditoría
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Se registro una factura unica",
+                "NumeroFactura": factura.nro_factura_unica,
+                "Proveedor": str(factura.id_persona_proveedor),
+                "Recaudador": str(factura.id_persona_recaudador),
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroFacturaUnica": factura.nro_factura_unica,
+                        "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                        "TotalKilos": factura.total_kilos,
+                        "ValorBruto": str(factura.valor_bruto),
+                        "CuotaFomento": str(factura.cuota_fomento),
+                        "ValorNeto": str(factura.valor_neto),
+                        "PersonaProveedor": factura.id_persona_proveedor.id_persona,
+                        "PersonaRecaudador": factura.id_persona_recaudador.id_persona,
+                        "Departamento": factura.id_departamento_cacao.cod_departamento,
+                        "Municipio": factura.id_municipio_cacao.cod_municipio,
+                        "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 18,  
+                "cod_permiso": "CR",
+                "subsistema": "GERE",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
+
             return Response({
                 'success': True,
                 'detail': 'Factura y detalles creados correctamente',
@@ -1192,6 +1475,53 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
                 Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+            # Auditoría
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Se registro una factura unica",
+                "NumeroFactura": factura.nro_factura_unica,
+                "Proveedor": str(factura.id_persona_proveedor),
+                "Recaudador": str(factura.id_persona_recaudador),
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroFacturaUnica": factura.nro_factura_unica,
+                        "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                        "TotalKilos": factura.total_kilos,
+                        "ValorBruto": str(factura.valor_bruto),
+                        "CuotaFomento": str(factura.cuota_fomento),
+                        "ValorNeto": str(factura.valor_neto),
+                        "PersonaProveedor": factura.id_persona_proveedor.id_persona,
+                        "PersonaRecaudador": factura.id_persona_recaudador.id_persona,
+                        "Departamento": factura.id_departamento_cacao.cod_departamento,
+                        "Municipio": factura.id_municipio_cacao.cod_municipio,
+                        "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 9,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
 
             return Response({
                 'success': True,
@@ -1764,6 +2094,31 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
+            #Captura de valores anteriores para auditoría
+            valores_anteriores = {
+                "Proveedor": factura.id_persona_proveedor_id,
+                "Recaudador": factura.id_persona_recaudador_id,
+                "Departamento": factura.id_departamento_cacao_id,
+                "Municipio": factura.id_municipio_cacao_id,
+                "PorcentajeCobro": factura.id_porcentaje_cobro_id,
+                "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else None,
+                "FechaDocSoporte": factura.fecha_doc_soporte.strftime('%Y-%m-%d') if factura.fecha_doc_soporte else None,
+                "DocumentoSoporte": factura.nro_documento_soporte,
+                "TotalKilos": factura.total_kilos,
+                "DocumentoDeSoporte": str(factura.doc_soporte.name) if factura.doc_soporte else None,
+                "DetallesFactura": [
+                    {
+                        "id_detalle": d.id_detalle_factura_unica,
+                        "id_tipo_cacao": d.id_tipo_cacao_id,
+                        "nro_kilos": d.nro_kilos,
+                        "valor_kilo": str(d.valor_kilo)
+                    }
+                    for d in factura.detallesfacturaunica_set.all()
+                ]
+            }
+
+
+            
             # Validación de fecha límite para edición basada en la paramétrica 'dias_pago'
             fecha_creacion = factura.fecha_compra
             if isinstance(fecha_creacion, datetime):
@@ -1930,6 +2285,63 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 factura.detallesfacturaunica_set.all(), many=True
             ).data
 
+            # Auditoria
+            persona = usuario.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Se actualizo una factura unica",
+                "NumeroFactura": factura.nro_factura_unica,
+                "Actualizado por": nombre_persona
+            }
+
+            valores_nuevos = {
+                "Proveedor": factura.id_persona_proveedor_id,
+                "Recaudador": factura.id_persona_recaudador_id,
+                "Departamento": factura.id_departamento_cacao_id,
+                "Municipio": factura.id_municipio_cacao_id,
+                "PorcentajeCobro": factura.id_porcentaje_cobro_id,
+                "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else None,
+                "FechaDocSoporte": factura.fecha_doc_soporte.strftime('%Y-%m-%d') if factura.fecha_doc_soporte else None,
+                "NroDocumentoSoporte": factura.nro_documento_soporte,
+                "TotalKilos": factura.total_kilos,
+                "DocumentoDeSoporte": str(factura.doc_soporte.name) if factura.doc_soporte else None,
+                "DetallesFactura": [
+                    {
+                        "id_detalle": d.id_detalle_factura_unica,
+                        "id_tipo_cacao": d.id_tipo_cacao_id,
+                        "nro_kilos": d.nro_kilos,
+                        "valor_kilo": str(d.valor_kilo)
+                    }
+                    for d in factura.detallesfacturaunica_set.all()
+                ]
+            }
+
+            valores_actualizados = {
+                "update": {
+                    "Anterior": valores_anteriores,
+                    "Nuevo": valores_nuevos
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": usuario.id_usuario,
+                "id_modulo": 18,
+                "cod_permiso": "AC",
+                "subsistema": "GERE",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
+
             return Response({
                 'success': True,
                 'detail': 'Factura y detalles actualizados correctamente.',
@@ -1987,6 +2399,29 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     'success': False,
                     'detail': 'No se puede editar una factura que ya está liquidada o pagada.'
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            #Captura de valores anteriores para auditoría
+            valores_anteriores = {
+                "Proveedor": factura.id_persona_proveedor_id,
+                "Recaudador": factura.id_persona_recaudador_id,
+                "Departamento": factura.id_departamento_cacao_id,
+                "Municipio": factura.id_municipio_cacao_id,
+                "PorcentajeCobro": factura.id_porcentaje_cobro_id,
+                "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else None,
+                "FechaDocSoporte": factura.fecha_doc_soporte.strftime('%Y-%m-%d') if factura.fecha_doc_soporte else None,
+                "DocumentoSoporte": factura.nro_documento_soporte,
+                "TotalKilos": factura.total_kilos,
+                "DocumentoDeSoporte": str(factura.doc_soporte.name) if factura.doc_soporte else None,
+                "DetallesFactura": [
+                    {
+                        "id_detalle": d.id_detalle_factura_unica,
+                        "id_tipo_cacao": d.id_tipo_cacao_id,
+                        "nro_kilos": d.nro_kilos,
+                        "valor_kilo": str(d.valor_kilo)
+                    }
+                    for d in factura.detallesfacturaunica_set.all()
+                ]
+            }
 
            # Validación de fecha límite para edición basada en la paramétrica 'dias_pago'
             fecha_creacion = factura.fecha_compra
@@ -2148,6 +2583,62 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(
                 factura.detallesfacturaunica_set.all(), many=True
             ).data
+
+            # Auditoria
+            persona = usuario.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Se actualizo una factura unica",
+                "NumeroFactura": factura.nro_factura_unica,
+                "Actualizado por": nombre_persona
+            }
+
+            valores_nuevos = {
+                "Proveedor": factura.id_persona_proveedor_id,
+                "Recaudador": factura.id_persona_recaudador_id,
+                "Departamento": factura.id_departamento_cacao_id,
+                "Municipio": factura.id_municipio_cacao_id,
+                "PorcentajeCobro": factura.id_porcentaje_cobro_id,
+                "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else None,
+                "FechaDocSoporte": factura.fecha_doc_soporte.strftime('%Y-%m-%d') if factura.fecha_doc_soporte else None,
+                "NroDocumentoSoporte": factura.nro_documento_soporte,
+                "TotalKilos": factura.total_kilos,
+                "DocumentoDeSoporte": str(factura.doc_soporte.name) if factura.doc_soporte else None,
+                "DetallesFactura": [
+                    {
+                        "id_detalle": d.id_detalle_factura_unica,
+                        "id_tipo_cacao": d.id_tipo_cacao_id,
+                        "nro_kilos": d.nro_kilos,
+                        "valor_kilo": str(d.valor_kilo)
+                    }
+                    for d in factura.detallesfacturaunica_set.all()
+                ]
+            }
+
+            valores_actualizados = {
+                "update": {
+                    "Anterior": valores_anteriores,
+                    "Nuevo": valores_nuevos
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": usuario.id_usuario,
+                "id_modulo": 9,
+                "cod_permiso": "AC",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
 
             return Response({
                 'success': True,
@@ -2511,6 +3002,53 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 for detalle in detalles:
                     detalle.id_factura_unica = factura
                     detalle.save()
+                
+                #Auditoria 
+                persona = request.user.persona
+                nombre_persona = (
+                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                    if persona and persona.tipo_persona == 'N'
+                    else persona.razon_social if persona and persona.tipo_persona == 'J'
+                    else "Usuario desconocido"
+                )
+
+                descripcion = {
+                    "Mensaje": "Factura creada por carga masiva",
+                    "NumeroFactura": factura.nro_factura_unica,
+                    "Proveedor": str(proveedor),
+                    "Recaudador": str(recaudador),
+                    "Registrado por": nombre_persona
+                }
+
+                valores_actualizados = {
+                    "create": {
+                        "Nuevo": {
+                            "NroFacturaUnica": factura.nro_factura_unica,
+                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                            "TotalKilos": factura.total_kilos,
+                            "ValorBruto": str(factura.valor_bruto),
+                            "CuotaFomento": str(factura.cuota_fomento),
+                            "ValorNeto": str(factura.valor_neto),
+                            "Proveedor": proveedor.id_persona,
+                            "Recaudador": recaudador.id_persona,
+                            "Departamento": departamento.cod_departamento,
+                            "Municipio": municipio.cod_municipio,
+                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                        }
+                    }
+                }
+
+                auditoria_data = {
+                    "id_usuario": request.user.id_usuario,
+                    "id_modulo": 18,  
+                    "cod_permiso": "CR",
+                    "subsistema": "GERE",
+                    "dirip": Util.get_client_ip(request),
+                    "descripcion": json.dumps(descripcion),
+                    "valores_actualizados": json.dumps(valores_actualizados)
+                }
+
+                Util.save_auditoria(auditoria_data)
 
                 total_kilos_reportados += total_kilos
 
@@ -2921,6 +3459,54 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     detalle.id_factura_unica = factura
                     detalle.save()
 
+                # Auditoria
+                persona = request.user.persona
+                nombre_persona = (
+                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                    if persona and persona.tipo_persona == 'N'
+                    else persona.razon_social if persona and persona.tipo_persona == 'J'
+                    else "Usuario desconocido"
+                )
+
+                descripcion = {
+                    "Mensaje": "Factura creada por carga masiva externa",
+                    "NumeroFactura": factura.nro_factura_unica,
+                    "Proveedor": str(proveedor),
+                    "Recaudador": str(recaudador),
+                    "Registrado por": nombre_persona
+                }
+
+                valores_actualizados = {
+                    "create": {
+                        "Nuevo": {
+                            "NroFacturaUnica": factura.nro_factura_unica,
+                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                            "TotalKilos": factura.total_kilos,
+                            "ValorBruto": str(factura.valor_bruto),
+                            "CuotaFomento": str(factura.cuota_fomento),
+                            "ValorNeto": str(factura.valor_neto),
+                            "Proveedor": proveedor.id_persona,
+                            "Recaudador": recaudador.id_persona,
+                            "Departamento": departamento.cod_departamento,
+                            "Municipio": municipio.cod_municipio,
+                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                        }
+                    }
+                }
+
+                auditoria_data = {
+                    "id_usuario": request.user.id_usuario,
+                    "id_modulo": 9,  
+                    "cod_permiso": "CR",
+                    "subsistema": "RECA",
+                    "dirip": Util.get_client_ip(request),
+                    "descripcion": json.dumps(descripcion),
+                    "valores_actualizados": json.dumps(valores_actualizados)
+                }
+
+                Util.save_auditoria(auditoria_data)
+
+
                 total_kilos_reportados += total_kilos
 
                 facturas_creadas.append({
@@ -3296,6 +3882,49 @@ class CreateLiquidacionExternoView(APIView):
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
                 Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+            # Auditoria
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Liquidación creada externamente",
+                "NroDocPago": liquidacion.nro_doc_pago,
+                "ValorPagar": float(liquidacion.valor_pagar),
+                "ValorIntereses": float(liquidacion.valor_intereses),
+                "Facturas": [f.nro_factura_unica for f in facturas],
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroDocPago": liquidacion.nro_doc_pago,
+                        "ValorPagar": float(liquidacion.valor_pagar),
+                        "ValorIntereses": float(liquidacion.valor_intereses),
+                        "FechaLiquidacion": liquidacion.fecha_liquidacion.strftime('%Y-%m-%d %H:%M:%S'),
+                        "Facturas": [f.id_factura_unica for f in facturas]
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 11,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
                     
             return Response({
                 'success': True,
@@ -3573,6 +4202,49 @@ class CreateLiquidacionInternoView(APIView):
                 if telefono_recaudador:
                     Util.send_sms(telefono_recaudador, sms)
 
+            # Auditoria
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
+
+            descripcion = {
+                "Mensaje": "Liquidacion creada internamente",
+                "NroDocPago": liquidacion.nro_doc_pago,
+                "ValorPagar": float(liquidacion.valor_pagar),
+                "ValorIntereses": float(liquidacion.valor_intereses),
+                "Facturas": [f.nro_factura_unica for f in facturas],
+                "Registrado por": nombre_persona
+            }
+
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroDocPago": liquidacion.nro_doc_pago,
+                        "ValorPagar": float(liquidacion.valor_pagar),
+                        "ValorIntereses": float(liquidacion.valor_intereses),
+                        "FechaLiquidacion": liquidacion.fecha_liquidacion.strftime('%Y-%m-%d %H:%M:%S'),
+                        "Facturas": [f.id_factura_unica for f in facturas]
+                    }
+                }
+            }
+
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 11, 
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
+
+            Util.save_auditoria(auditoria_data)
+
+
             return Response({
                 'success': True,
                 'detail': "Liquidación creada correctamente para las facturas.",
@@ -3779,7 +4451,51 @@ class GetLiquidacionDocumentoView(APIView):
                 "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
                 "facturas_no_liquidables": facturas_no_liquidables
             }, status=status.HTTP_400_BAD_REQUEST)
+        
 
+        # Auditoria
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        facturas_info = [
+            {
+                "id_factura_unica": f.id_factura_unica,
+                "nro_factura_unica": f.nro_factura_unica
+            } for f in facturas
+        ]
+
+        descripcion = {
+            "Mensaje": "Simulacion de liquidacion de facturas (vista previa)",
+            "Facturas": facturas_info,
+            "FechaConsulta": timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
+            "Simulado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "preview": {
+                "Facturas": facturas_info,
+                "ValorCuotaTotal": float(cuota_fomento_total),
+                "ValorInteresesTotal": float(intereses_total),
+                "ValorTotalAPagar": float(valor_a_pagar)
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 11,
+            "cod_permiso": "CO",
+            "subsistema": "RECA",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
 
         return Response({
             'success': True,

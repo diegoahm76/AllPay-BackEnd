@@ -3978,7 +3978,7 @@ class CreateLiquidacionInternoView(APIView):
         cuota_fomento_total = 0
         intereses_total = 0
         liquidaciones_creadas = []
-        facturas_no_liquidables = []
+        # facturas_no_liquidables = []
         
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
@@ -4019,14 +4019,14 @@ class CreateLiquidacionInternoView(APIView):
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
-            if fecha_actual > fecha_limite_pago_interes.date():
-                facturas_no_liquidables.append({
-                    "id_factura_unica": factura.id_factura_unica,
-                    "nro_factura_unica": factura.nro_factura_unica,
-                    "fecha_compra": factura.fecha_compra,
-                    "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
-                })
-                continue  
+            # if fecha_actual > fecha_limite_pago_interes.date():
+            #     facturas_no_liquidables.append({
+            #         "id_factura_unica": factura.id_factura_unica,
+            #         "nro_factura_unica": factura.nro_factura_unica,
+            #         "fecha_compra": factura.fecha_compra,
+            #         "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+            #     })
+            #     continue  
             
             # Calcular días de mora
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
@@ -4090,12 +4090,12 @@ class CreateLiquidacionInternoView(APIView):
                 } for detalle in detalles],
             })
 
-        if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+        # if facturas_no_liquidables:
+        #         return Response({
+        #             "success": False,
+        #             "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+        #             "facturas_no_liquidables": facturas_no_liquidables
+        #         }, status=status.HTTP_400_BAD_REQUEST)
 
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total

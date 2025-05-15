@@ -54,7 +54,8 @@ urlpatterns = [
     path('acuerdos-pago/create/solicitud-acuerdo-pago/', views.CreateSolicitudAcuerdoPagoView.as_view(), name='acuerdos-pago-solicitud-post'),
 
     #Consulta de acuerdo de pago
-    path('acuerdos-pago/externo/consulta-acuerdo-pago/', views.ConsultaSolicitudesAcuerdosPago.as_view(), name='consulta-acuerdos-pago-externo'),#externo
+    path('acuerdos-pago/externo/consulta-acuerdo-pago/', views.ConsultaSolicitudesAcuerdosPagoExterno.as_view(), name='consulta-acuerdos-pago-externo'),#externo
+    path('acuerdos-pago/externo/detalles-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/',views.ConsultaDetallesAcuerdoPago.as_view(),name='detalles-acuerdos-pago-externo'),    
 
 
 

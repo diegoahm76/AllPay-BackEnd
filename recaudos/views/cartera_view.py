@@ -477,7 +477,7 @@ class SicexCargueDownloadView(APIView):
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
                     cargue.empresa_importador,
-                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.fecha.strftime('%d-%m-%Y'),
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
@@ -503,7 +503,7 @@ class SicexCargueDownloadView(APIView):
                     cargue.departamento_destino,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
-                    cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.fecha.strftime('%d-%m-%Y'),
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
@@ -644,7 +644,7 @@ class CarteraDownloadView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-        fecha_actual = now().date()
+        fecha_actual = now().date().strftime('%d-%m-%Y')
         mes_actual_letra = datetime.now().strftime('%B')
         meses_es = {
             'January': 'Enero', 'February': 'Febrero', 'March': 'Marzo', 'April': 'Abril',
@@ -662,13 +662,14 @@ class CarteraDownloadView(APIView):
         agnos_mora = int(dias_mora / 365)
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
-        fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
+        fecha_compra = datetime.strptime(fecha_str, '%d-%m-%Y').date() if fecha_str else None
+        dia_limite = 10
         if not fecha_compra:
             raise ValidationError("La fecha de compra no es válida.")
 
         mes_compra = fecha_compra.month + 1 if fecha_compra.month < 12 else 1
         anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
-        fecha_limite = datetime(anio_compra, mes_compra, 10).date()
+        fecha_limite = datetime(anio_compra, mes_compra, dia_limite).date()
 
         variables = {
             "fechadepago": str(fecha_actual),

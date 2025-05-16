@@ -25,11 +25,12 @@ urlpatterns = [
     path('puertos-exportacion/delete/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-delete'),
 
     #Paz y Salvo
+    path('consecutivo-paz-salvo/', views.ConsecutivoPazySalvoView.as_view(), name='consecutivo-paz-salvo'),
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
     path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
     path('facturas-pagadas/', views.FacturasPagadasView.as_view(), name='facturas-pagadas'),
     path('paz-salvo-visualizar/', views.PazYSalvoGenerarDocumentoView.as_view(), name='paz-salvo-visualizar'),
-    path('paz-salvo-generar/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
+    path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
 
 
 

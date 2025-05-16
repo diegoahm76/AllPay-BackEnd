@@ -658,7 +658,6 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
 
-
     class Meta:
         model = FacturaUnica
         fields = [
@@ -684,11 +683,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 precio_kilo += detalle.valor_kilo
-            # Calcular el precio por kilo
             precio_kilo = precio_kilo / detalle_factura.count()
-        else:
-            # Si no hay detalles, el precio por kilo es 0
-            precio_kilo = 0
         return precio_kilo
     
     def get_kilos_paz_y_salvo(self, obj):

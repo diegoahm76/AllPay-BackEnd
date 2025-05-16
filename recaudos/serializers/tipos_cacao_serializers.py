@@ -9,6 +9,7 @@ from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
 from django.utils.timezone import now
+from django.db.models import Sum
 
 from seguridad.utils import Util
 
@@ -653,6 +654,10 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
     nombre_departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
     nit_proveedor = serializers.ReadOnlyField(source='id_factura_unica.id_persona_proveedor.numero_documento')
+    fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
+    precio_kilo = serializers.SerializerMethodField()
+    kilos_paz_y_salvo = serializers.SerializerMethodField()
+
 
     class Meta:
         model = FacturaUnica
@@ -665,10 +670,34 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             'nit_proveedor',
             'fecha_compra',
             'total_kilos',
+            'precio_kilo',
             'cuota_fomento',
-            'valor_neto',
+            'fecha_pago',
+            'kilos_paz_y_salvo',
             'id_persona_proveedor'
         ]
+
+    def get_precio_kilo(self, obj):
+        detalle_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica)
+        precio_kilo = 0
+        
+        if detalle_factura.exists():
+            for detalle in detalle_factura:
+                precio_kilo += detalle.valor_kilo
+            # Calcular el precio por kilo
+            precio_kilo = precio_kilo / detalle_factura.count()
+        else:
+            # Si no hay detalles, el precio por kilo es 0
+            precio_kilo = 0
+        return precio_kilo
+    
+    def get_kilos_paz_y_salvo(self, obj):
+        detalle_factura = PazYSalvoFacturas.objects.filter(id_factura_unica=obj.id_factura_unica)
+        kilos_paz_y_salvo = 0
+        if detalle_factura.exists():
+            for detalle in detalle_factura:
+                kilos_paz_y_salvo += detalle.kilos_reportados
+        return kilos_paz_y_salvo
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):
     class Meta:

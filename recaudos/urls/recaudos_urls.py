@@ -45,6 +45,7 @@ urlpatterns = [
     path('liquidacion-compras-interno/', views.CreateLiquidacionInternoView.as_view(), name='liquidacion-compras-interno'),
     path('liquidacion-compras-externo/', views.CreateLiquidacionExternoView.as_view(), name='liquidacion-compras-externo'),
     path('liquidacion-documento/', views.GetLiquidacionDocumentoView.as_view(), name='liquidacion-documento'), 
+    path('liquidacion-documento-interno/', views.GetLiquidacionDocumentoInternoView.as_view(), name='liquidacion-documento'), 
 
     #Acuerdos de pago
     path('acuerdos-pago/usuario-logueado/', views.GetDatosPersonaLogueadaView.as_view(), name='acuerdos-pago-usuario-logueado'),
@@ -54,7 +55,8 @@ urlpatterns = [
     path('acuerdos-pago/create/solicitud-acuerdo-pago/', views.CreateSolicitudAcuerdoPagoView.as_view(), name='acuerdos-pago-solicitud-post'),
 
     #Consulta de acuerdo de pago
-    path('acuerdos-pago/externo/consulta-acuerdo-pago/', views.ConsultaSolicitudesAcuerdosPago.as_view(), name='consulta-acuerdos-pago-externo'),#externo
+    path('acuerdos-pago/externo/consulta-acuerdo-pago/', views.ConsultaSolicitudesAcuerdosPagoExterno.as_view(), name='consulta-acuerdos-pago-externo'),#externo
+    path('acuerdos-pago/externo/detalles-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/',views.ConsultaDetallesAcuerdoPago.as_view(),name='detalles-acuerdos-pago-externo'),    
 
 
 

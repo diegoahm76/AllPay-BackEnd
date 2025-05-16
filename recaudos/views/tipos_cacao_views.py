@@ -3741,13 +3741,13 @@ class CreateLiquidacionExternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 2),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -3978,7 +3978,7 @@ class CreateLiquidacionInternoView(APIView):
         cuota_fomento_total = 0
         intereses_total = 0
         liquidaciones_creadas = []
-        facturas_no_liquidables = []
+        # facturas_no_liquidables = []
         
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
@@ -4019,14 +4019,14 @@ class CreateLiquidacionInternoView(APIView):
 
             # Validar si la liquidación puede generarse
             fecha_actual = timezone.now().date() 
-            if fecha_actual > fecha_limite_pago_interes.date():
-                facturas_no_liquidables.append({
-                    "id_factura_unica": factura.id_factura_unica,
-                    "nro_factura_unica": factura.nro_factura_unica,
-                    "fecha_compra": factura.fecha_compra,
-                    "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
-                })
-                continue  
+            # if fecha_actual > fecha_limite_pago_interes.date():
+            #     facturas_no_liquidables.append({
+            #         "id_factura_unica": factura.id_factura_unica,
+            #         "nro_factura_unica": factura.nro_factura_unica,
+            #         "fecha_compra": factura.fecha_compra,
+            #         "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+            #     })
+            #     continue  
             
             # Calcular días de mora
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
@@ -4069,13 +4069,13 @@ class CreateLiquidacionInternoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes": formatear_fecha (fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4090,12 +4090,12 @@ class CreateLiquidacionInternoView(APIView):
                 } for detalle in detalles],
             })
 
-        if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+        # if facturas_no_liquidables:
+        #         return Response({
+        #             "success": False,
+        #             "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+        #             "facturas_no_liquidables": facturas_no_liquidables
+        #         }, status=status.HTTP_400_BAD_REQUEST)
 
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -4407,14 +4407,14 @@ class GetLiquidacionDocumentoView(APIView):
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor_documento,
-                "fecha_creacion_factura": formatear_fecha(factura.fecha_creacion),
-                "fecha_compra": formatear_fecha(factura.fecha_compra),
-                "fecha_actual": formatear_fecha(timezone.now()),
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "fecha_actual": timezone.now(),
                 "cuota_fomento": factura.cuota_fomento,
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
-                "fecha_limite_pago": formatear_fecha(fecha_limite_pago),
-                "fecha_limite_pago_intereses": formatear_fecha(fecha_limite_pago_interes),
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4440,7 +4440,7 @@ class GetLiquidacionDocumentoView(APIView):
                 "valor_intereses_total": round(intereses_total),
                 "cuota_fomento_total": round(cuota_fomento_total),
                 "valor_a_pagar": round(valor_a_pagar),
-                "fecha_liquidacion": formatear_fecha(timezone.now()),
+                "fecha_liquidacion": timezone.now(),
                 "nro_doc_pago": doc_pago_id,
                 "codigo_barras": codigo_barras
             })
@@ -4502,6 +4502,253 @@ class GetLiquidacionDocumentoView(APIView):
             'detail': "Vista previa de la liquidación generada.",
             'data': liquidaciones_creadas
         }, status=status.HTTP_200_OK)
+    
+
+class GetLiquidacionDocumentoInternoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultaLiquidacionCuotaFomento]
+
+    def get(self, request, *args, **kwargs):
+        try:
+            id_facturas_raw = request.query_params.get('id_facturas', '[]')
+            id_facturas_list = json.loads(id_facturas_raw)
+            if not isinstance(id_facturas_list, list):
+                raise ValueError
+            id_facturas_list = [int(x) for x in id_facturas_list]
+        except (json.JSONDecodeError, ValueError, TypeError):
+            return Response({
+                'success': False,
+                'detail': "El parámetro 'id_facturas' debe ser un arreglo válido de enteros, por ejemplo: [33,34,35]"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        request._full_data = {
+            'id_facturas': id_facturas_list,
+            'doc_pago_id': request.query_params.get('doc_pago_id'),
+            'codigo_barras': request.query_params.get('codigo_barras')
+        }
+
+        return self.post(request)
+
+    def post(self, request, *args, **kwargs):
+        data = getattr(request, '_full_data', request.data)
+
+        ids_facturas = data.get('id_facturas', [])
+        doc_pago_id = data.get('doc_pago_id')
+        codigo_barras = data.get('codigo_barras')
+
+        if not ids_facturas:
+            return Response({
+                'success': False,
+                'detail': "Se deben proporcionar IDs de facturas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': "No se encontraron las facturas proporcionadas."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Depuración: Verificar las facturas obtenidas
+        facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
+        print(f"Facturas obtenidas: {facturas_ids}") 
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        cuota_fomento_total = 0
+        intereses_total = 0
+        liquidaciones_creadas = []
+        # facturas_no_liquidables = []
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            if dias_pago_interes is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            if dias_pago is None:
+                return Response({
+                    'success': False,
+                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Calcular la fecha límite de pago sin intereses
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej. 31 de febrero), usar el último día válido
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            # Calcular la fecha límite de pago con intereses
+            try:
+                fecha_limite_pago_interes = fecha_limite_pago + timedelta(days=dias_pago_interes)
+            except ValueError:
+                # Si el cálculo excede el mes, ajustar al último día del mes siguiente
+                fecha_limite_pago_interes = fecha_limite_pago + relativedelta(days=dias_pago_interes)
+                if fecha_limite_pago_interes.day < fecha_limite_pago.day:
+                    fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
+            
+            # # Validar si la liquidación puede generarse
+            fecha_actual = timezone.now().date()  
+            # if fecha_actual > fecha_limite_pago_interes.date():
+            #     facturas_no_liquidables.append({
+            #         "id_factura_unica": factura.id_factura_unica,
+            #         "nro_factura_unica": factura.nro_factura_unica,
+            #         "fecha_compra": factura.fecha_compra,
+            #         "fecha_limite_pago_interes": fecha_limite_pago_interes.date()
+            #     })
+            #     continue
+
+            # Calcular días de mora
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            
+            # Calcular los intereses individuales
+            intereses_x_factura = 0
+            if fecha_actual > fecha_limite_pago.date():
+                porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+                if not porcentaje_cobro:
+                    return Response({
+                        'success': False,
+                        'detail': "No se encontró la tasa de interés de la DIAN."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                tasa_interes_dian = porcentaje_cobro.valor
+                intereses_x_factura = (factura.cuota_fomento * tasa_interes_dian * dias_mora) / 365
+
+            intereses_total += intereses_x_factura
+
+            detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
+            recaudador = factura.id_persona_recaudador
+            proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
+            numero_documento_recaudador = recaudador.numero_documento if recaudador else None
+            telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
+            direccion = recaudador.direccion_residencia if recaudador and recaudador.tipo_persona == "N" else recaudador.direccion_laboral if recaudador else None
+            representante_legal = None
+            if recaudador and recaudador.tipo_persona == 'J':
+                if recaudador.representante_legal:
+                    persona_rl = recaudador.representante_legal
+                    representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
+                else:
+                    representante_legal = persona_rl.razon_social
+
+            liquidaciones_creadas.append({
+                "id_factura_unica": factura.id_factura_unica,
+                "nro_factura_unica": factura.nro_factura_unica,
+                "numero_documento_proveedor": proveedor_documento,
+                "fecha_creacion_factura": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "fecha_actual": timezone.now(),
+                "cuota_fomento": factura.cuota_fomento,
+                "intereses_x_factura": round(intereses_x_factura, 6),
+                "dias_mora": dias_mora,
+                "fecha_limite_pago": fecha_limite_pago,
+                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
+                "recaudador_nombre": recaudador_nombre,
+                "tipo_documento_recaudador": tipo_documento_recaudador,
+                "numero_documento_recaudador": numero_documento_recaudador,
+                "telefono_recaudador": telefono,
+                "direccion_recaudador": direccion,
+                "representante_legal": representante_legal,
+                "total_kilos": factura.total_kilos,
+                "promedio_valor_kilo": round(
+                    sum(detalle.valor_kilo for detalle in detalles) / len(detalles), 2
+                ) if detalles else 0,
+                "detalles": [
+                    {
+                        "nro_kilos": detalle.nro_kilos,
+                        "valor_kilo": detalle.valor_kilo
+                    } for detalle in detalles
+                ]
+            })
+
+        valor_a_pagar = cuota_fomento_total + intereses_total
+
+        for liquidacion in liquidaciones_creadas:
+            liquidacion.update({
+                "valor_intereses_total": round(intereses_total),
+                "cuota_fomento_total": round(cuota_fomento_total),
+                "valor_a_pagar": round(valor_a_pagar),
+                "fecha_liquidacion": timezone.now(),
+                "nro_doc_pago": doc_pago_id,
+                "codigo_barras": codigo_barras
+            })
+
+        # if facturas_no_liquidables:
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se puede generar la liquidación. Las siguientes facturas superaron la fecha límite con intereses.",
+        #         "facturas_no_liquidables": facturas_no_liquidables
+        #     }, status=status.HTTP_400_BAD_REQUEST)
+        
+
+        # Auditoria
+        persona = request.user.persona
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        facturas_info = [
+            {
+                "id_factura_unica": f.id_factura_unica,
+                "nro_factura_unica": f.nro_factura_unica
+            } for f in facturas
+        ]
+
+        descripcion = {
+            "Mensaje": "Simulacion de liquidacion de facturas (vista previa)",
+            "Facturas": facturas_info,
+            "FechaConsulta": timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
+            "Simulado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "preview": {
+                "Facturas": facturas_info,
+                "ValorCuotaTotal": float(cuota_fomento_total),
+                "ValorInteresesTotal": float(intereses_total),
+                "ValorTotalAPagar": float(valor_a_pagar)
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 11,
+            "cod_permiso": "CO",
+            "subsistema": "RECA",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
+
+        return Response({
+            'success': True,
+            'detail': "Vista previa de la liquidación generada.",
+            'data': liquidaciones_creadas
+        }, status=status.HTTP_200_OK)
+
 
 # class GetDatosPersonaLogueadaView(APIView):
 #     permission_classes = [IsAuthenticated]
@@ -4671,10 +4918,10 @@ class FacturasNoPagadasView(APIView):
                 'id_factura_unica': factura.id_factura_unica,
                 "tipo_documento_recaudador": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
                 "numero_documento_recaudador": recaudador.numero_documento,
-                "fecha_creacion": formatear_fecha (factura.fecha_creacion),
-                "fecha_compra": formatear_fecha (factura.fecha_compra),
-                "fecha_limite_pago":formatear_fecha (fecha_limite_pago),
-                "fecha_limite_pago_interes":formatear_fecha(fecha_limite_pago_interes),
+                "fecha_creacion": factura.fecha_creacion,
+                "fecha_compra": factura.fecha_compra,
+                "fecha_limite_pago":fecha_limite_pago,
+                "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
                 "total_kilos": factura.total_kilos,
@@ -5018,7 +5265,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
     
 
 
-class ConsultaSolicitudesAcuerdosPago(APIView):
+class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination 
 
@@ -5093,3 +5340,81 @@ class ConsultaSolicitudesAcuerdosPago(APIView):
             "detail": "Solicitudes encontradas correctamente.",
             "data": serializer.data
         })
+    
+class ConsultaDetallesAcuerdoPago(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+
+        if not id_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
+                .get(id_solicitud_acuerdo_pago=id_solicitud)
+        except SolicitudAcuerdosPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la solicitud con el ID proporcionado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        persona = solicitud.id_persona_solicita
+        nombre_recaudador = (
+            f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
+            if persona.tipo_persona == 'N' else persona.razon_social
+        )
+
+        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+        numero_documento = persona.numero_documento
+
+        # Obtener número de cuotas desde cualquier detalle con cuota
+        nro_cuotas = None
+        for d in detalles:
+            if d.id_cuota_acuerdo_pago and d.id_cuota_acuerdo_pago.id_plan_pago:
+                nro_cuotas = d.id_cuota_acuerdo_pago.id_plan_pago.nro_cuotas
+                break
+
+        # Arreglo 1: Solicitud de acuerdo de pago (cabecera)
+        cabecera = {
+            "nro_solicitud": solicitud.nro_solicitud,
+            "fecha_solicitud": solicitud.fecha_solicitud,
+            "estado": solicitud.get_estado_display(),
+            "observaciones": solicitud.observaciones,
+            "numero_cuotas": nro_cuotas,
+            "doc_solicitud": Util.obtener_archivos(solicitud.doc_solicitud.name) if solicitud.doc_solicitud else None
+
+        }
+
+        # Arreglo 2: Detalles del plan de pago
+        detalles_plan = []
+        for detalle in detalles:
+            cuota = detalle.id_cuota_acuerdo_pago
+            plan = cuota.id_plan_pago if cuota else None
+
+            detalles_plan.append({
+                "nro_solicitud": solicitud.nro_solicitud,
+                "tipo_documento": tipo_documento,
+                "numero_documento": numero_documento,
+                "nombre_recaudador": nombre_recaudador,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "numero_cuota": cuota.nro_cuota if cuota else None,
+                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "numero_factura": detalle.id_factura_unica.nro_factura_unica,
+                "valor_factura": float(detalle.id_factura_unica.cuota_fomento)
+            })
+
+        return Response({
+            "success": True,
+            "detail": "Datos consultados correctamente.",
+            "solicitud_acuerdo_pago": cabecera,
+            "detalle_plan_pago": detalles_plan
+        }, status=status.HTTP_200_OK)

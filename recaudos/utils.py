@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework import status
 from django.forms import ValidationError
+from num2words import num2words
 
 
 # Definir tamaño máximo de archivos (10MB)
@@ -88,5 +89,17 @@ class Utils:
                 raise ValueError("Tipo de dato no soportado")
         except ValueError:
             raise ValueError(f"Formato de {tipo} inválido")
+        
+
+    def convertir_numeros_a_letras(numero):
+        """
+        Convierte un número a su representación en texto.
+        :param numero: Número a convertir.
+        :return: Representación en letras del número.
+        """
+        
+        # Convertir el número a su representación en texto
+        numero_en_letras = num2words(numero, lang='es')
+        return numero_en_letras
 
 

@@ -4,7 +4,16 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.documento_models import DocumentosGenerados
-from recaudos.models.recaudos_models import FacturaUnica, CargueSicex, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, PorcentajesCobro
+from recaudos.models.recaudos_models import (
+    FacturaUnica,
+    CargueSicex,
+    LiquidacionesFacturaUnica,
+    PazYSalvo,
+    PazYSalvoFacturas,
+    PuertosExportacion,
+    PorcentajesCobro,
+    ConfiguracionConsecutivo
+    )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer, 
     FacturasCarteraSerializer, 
@@ -477,7 +486,7 @@ class SicexCargueDownloadView(APIView):
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
                     cargue.empresa_importador,
-                    cargue.fecha.strftime('%d-%m-%Y'),
+                    cargue.fecha.strftime('%Y-%m-%d'),
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
@@ -503,7 +512,7 @@ class SicexCargueDownloadView(APIView):
                     cargue.departamento_destino,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
-                    cargue.fecha.strftime('%d-%m-%Y'),
+                    cargue.fecha.strftime('%Y-%m-%d'),
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
@@ -644,7 +653,7 @@ class CarteraDownloadView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-        fecha_actual = now().date().strftime('%d-%m-%Y')
+        fecha_actual = now().date().strftime('%Y-%m-%d')
         mes_actual_letra = datetime.now().strftime('%B')
         meses_es = {
             'January': 'Enero', 'February': 'Febrero', 'March': 'Marzo', 'April': 'Abril',
@@ -662,7 +671,7 @@ class CarteraDownloadView(APIView):
         agnos_mora = int(dias_mora / 365)
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
-        fecha_compra = datetime.strptime(fecha_str, '%d-%m-%Y').date() if fecha_str else None
+        fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
         dia_limite = 10
         if not fecha_compra:
             raise ValidationError("La fecha de compra no es válida.")
@@ -852,29 +861,6 @@ class CarteraExternoView(APIView):
             "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
-
-
-class DatosRecaudadorView(APIView):
-    serializer_class = DatosRecaudadorSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        serializer = self.serializer_class(persona)
-
-        return Response({
-            "success": True,
-            "detail": "Datos del recaudador",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
     
 
 class PuertosExportacionView(APIView):
@@ -998,8 +984,32 @@ class PuertosExportacionDetailView(APIView):
             "detail": "Puerto de exportación encontrado.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
+
+
+class DatosRecaudadorView(APIView):
+    serializer_class = DatosRecaudadorSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(persona)
+
+        return Response({
+            "success": True,
+            "detail": "Datos del recaudador",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
     
-class PazYSalvoGenerarDocumentoView(APIView):
+
+class ConsecutivoPazySalvoView(APIView):
     serializer_class = PazySalvoSerializer
     permission_classes = [IsAuthenticated]
 
@@ -1007,19 +1017,37 @@ class PazYSalvoGenerarDocumentoView(APIView):
         """
         Genera el consecutivo de Paz y Salvo en formato 'NNN-YYYY'.
         """
-        current_year = now().year
-        ultimo = PazYSalvo.objects.order_by('-nro_paz_y_salvo').first()
-        
-        if not ultimo or not ultimo.nro_paz_y_salvo:
-            return f"001-{current_year}"
+        consecutivo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
+        if not consecutivo:
+            raise ValidationError("No se encontró el consecutivo de Paz y Salvo.")
         
         try:
-            ultimo_num, _ = ultimo.nro_paz_y_salvo.split('-')
+            ultimo_num = consecutivo.consecutivo_actual
             nuevo_num = int(ultimo_num) + 1
-            return f"{nuevo_num:03d}-{current_year}"
+            agno = consecutivo.anio_consecutivo
+            cantidad_digitos = consecutivo.cantidad_digitos
+            return f"{nuevo_num:0{cantidad_digitos}}-{agno}"
         except (ValueError, AttributeError):
-            # Si el formato del último consecutivo no es válido, reiniciar.
-            return f"001-{current_year}"
+            return Response({
+                "success": False,
+                "detail": "Error al generar el consecutivo de Paz y Salvo."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+    def get(self, request):
+        """
+        Genera el consecutivo de Paz y Salvo.
+        """
+        consecutivo = self.get_consecutivo_paz_y_salvo()
+        return Response({
+            "success": True,
+            "detail": "Consecutivo generado correctamente.",
+            "consecutivo": consecutivo
+        }, status=status.HTTP_200_OK)
+        
+
+class PazYSalvoGenerarDocumentoView(APIView):
+    serializer_class = PazySalvoSerializer
+    permission_classes = [IsAuthenticated]
 
     def generar_paz_y_salvo(self, request, data):
 
@@ -1030,9 +1058,16 @@ class PazYSalvoGenerarDocumentoView(APIView):
             'September': 'SEPTIEMBRE', 'October': 'OCTUBRE', 'November': 'NOVIEMBRE', 'December': 'DICIEMBRE'
         }
         mes_actual_letra = meses_es.get(mes_actual_letra, mes_actual_letra)
+        instance_consecutivo = ConsecutivoPazySalvoView()
+        consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+        if not consecutivo:
+            return Response({
+                "success": False,
+                "detail": "Error al generar el consecutivo de Paz y Salvo."
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         variables = {
-            "consepaz": self.get_consecutivo_paz_y_salvo(),
+            "consepaz": f'EX {consecutivo}',
             "razonsocial": data["razon_social_recaudador"],
             "documento": str(data['documento_recaudador']),
             "totalvalorcuotaletras": Utils.convertir_numeros_a_letras(data["cuota_fomento"]),
@@ -1077,9 +1112,6 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def post(self, request):
         data = request.data
-        # Validar el ID de la factura
-        # Relacionar facturas
-
         grupo_departamento = ""
         total_kilos_paz = 0
         cuota_fomento = 0
@@ -1122,7 +1154,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         data_generar_paz_y_salvo["total_kilos"] = total_kilos_paz
         data_generar_paz_y_salvo["cuota_fomento"] = cuota_fomento
         data_generar_paz_y_salvo["grupo_departamento"] = grupo_departamento
-        
+
 
 class PazySalvoGetView(APIView):
     serializer_class = PazySalvoSerializer
@@ -1177,32 +1209,6 @@ class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        facturas_pagadas = self.obtener_facturas_pagadas(persona)
-        
-        if not facturas_pagadas.exists():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        serializer = self.serializer_class(facturas_pagadas, many=True)
-
-        return Response({
-            "success": True,
-            "detail": "Facturas pagadas",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
-
     def obtener_facturas_pagadas(self, persona):
         facturas_pagadas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona.id_persona,
@@ -1218,6 +1224,58 @@ class FacturasPagadasView(APIView):
         ).values_list('id_factura_unica', flat=True)
 
         return FacturaUnica.objects.filter(id_factura_unica__in=facturas_ids)
+
+    def get(self, request):
+        usuario = request.user
+        # Obtener la persona asociada al usuario autenticaDO
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        facturas_pagadas = self.obtener_facturas_pagadas(persona)
+
+        if fecha_inicio and fecha_fin:
+            try:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                facturas_pagadas = facturas_pagadas.filter(id_liq_factura_unica__fecha_pago__range=[fecha_inicio, fecha_fin])
+                if not facturas_pagadas.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+            except (ValueError, ValidationError) as e:
+                return Response({
+                    "success": False,
+                    "detail": str(e)
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not facturas_pagadas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(facturas_pagadas, many=True)
+
+        return Response({
+            "success": True,
+            "detail": "Facturas pagadas",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+    
 
 
 class PazySalvoCreateView(APIView):

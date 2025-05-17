@@ -8,9 +8,11 @@ from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleA
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
+from datetime import timedelta, datetime
+from django.utils import timezone
+from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum
-
 from seguridad.utils import Util
 
 
@@ -478,7 +480,7 @@ class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
     def get_dias_mora(self, obj):
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0
@@ -538,7 +540,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
     def get_dias_mora(self, obj):
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0
@@ -620,7 +622,9 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
     tipo_documento = serializers.SerializerMethodField()
     numero_documento = serializers.SerializerMethodField()
     nombre_recaudador = serializers.SerializerMethodField()
-    estado_display = serializers.CharField(source='get_estado_display', read_only=True)  # Mostrar el display del estado
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)
+    valor_total_pagar = serializers.SerializerMethodField()
+    cuota_fomento_total = serializers.SerializerMethodField()
 
     class Meta:
         model = SolicitudAcuerdosPago
@@ -629,6 +633,7 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
             "nro_solicitud",
             "fecha_solicitud",
             "valor_total_pagar",
+            "cuota_fomento_total",
             "estado_display",
             "estado",
             "observaciones",
@@ -636,6 +641,106 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
             "numero_documento",
             "nombre_recaudador",
         ]
+
+class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
+    tipo_documento = serializers.SerializerMethodField()
+    numero_documento = serializers.SerializerMethodField()
+    nombre_recaudador = serializers.SerializerMethodField()
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)
+    valor_total_pagar = serializers.SerializerMethodField()
+    cuota_fomento_total = serializers.SerializerMethodField()
+    dias_mora = serializers.SerializerMethodField()
+    intereses_total = serializers.SerializerMethodField() 
+
+    class Meta:
+        model = SolicitudAcuerdosPago
+        fields = [
+            "id_solicitud_acuerdo_pago",
+            "nro_solicitud",
+            "fecha_solicitud",
+            "valor_total_pagar",
+            "cuota_fomento_total",
+            "intereses_total", 
+            "dias_mora",
+            "estado_display",
+            "estado",
+            "observaciones",
+            "tipo_documento",
+            "numero_documento",
+            "nombre_recaudador",
+        ]
+
+    def _calcular_totales(self, obj):
+        from django.utils.timezone import now
+
+        cuota_fomento_total = Decimal("0")
+        intereses_total = Decimal("0")
+        dias_mora_max = 0
+        fecha_actual = now().date()
+
+        # Obtener facturas desde DetalleAcuerdoPago
+        factura_ids = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=obj
+        ).values_list('id_factura_unica', flat=True)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=factura_ids)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago_interes', flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        if dias_pago is None or dias_pago_interes is None:
+            return {
+                "cuota_fomento_total": Decimal("0"),
+                "valor_total_pagar": Decimal("0"),
+                "intereses_total": Decimal("0"),
+                "dias_mora": 0
+            }
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+
+            intereses = Decimal("0")
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            intereses_total += intereses
+
+        valor_total_pagar = cuota_fomento_total + intereses_total
+
+        return {
+            "cuota_fomento_total": round(cuota_fomento_total, 5),
+            "valor_total_pagar": round(valor_total_pagar, 5),
+            "intereses_total": round(intereses_total, 5),
+            "dias_mora": dias_mora_max
+        }
+
+    def get_valor_total_pagar(self, obj):
+        return self._calcular_totales(obj)["valor_total_pagar"]
+
+    def get_cuota_fomento_total(self, obj):
+        return self._calcular_totales(obj)["cuota_fomento_total"]
+
+    def get_intereses_total(self, obj): 
+        return self._calcular_totales(obj)["intereses_total"]
+
+    def get_dias_mora(self, obj):
+        return self._calcular_totales(obj)["dias_mora"]
 
     def get_tipo_documento(self, obj):
         return str(obj.id_persona_solicita.tipo_documento) if obj.id_persona_solicita.tipo_documento else None
@@ -646,9 +751,10 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
     def get_nombre_recaudador(self, obj):
         persona = obj.id_persona_solicita
         if persona.tipo_persona == 'N':
-            return f"{persona.primer_nombre or ''} {persona.primer_apellido or ''}".strip()
+            return f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} {persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
         return persona.razon_social or ''
-    
+
+
 
 class FacturasPagadasSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
@@ -657,7 +763,6 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
-
 
     class Meta:
         model = FacturaUnica
@@ -684,11 +789,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 precio_kilo += detalle.valor_kilo
-            # Calcular el precio por kilo
             precio_kilo = precio_kilo / detalle_factura.count()
-        else:
-            # Si no hay detalles, el precio por kilo es 0
-            precio_kilo = 0
         return precio_kilo
     
     def get_kilos_paz_y_salvo(self, obj):

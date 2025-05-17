@@ -480,7 +480,7 @@ class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
     def get_dias_mora(self, obj):
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0
@@ -540,7 +540,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
     def get_dias_mora(self, obj):
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime.datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0

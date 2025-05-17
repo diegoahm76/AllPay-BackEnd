@@ -49,6 +49,15 @@ ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 
 factory = APIRequestFactory()
 
+def formatear_fecha(fecha_str):
+    if fecha_str is None:
+        return None
+    try:
+        fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
+        return fecha.strftime("%d/%m/%Y")
+    except ValueError:
+        raise ValidationError("La fecha no es válida.")
+
 def formato_peso(valor):
     if valor is None:
         valor = 0.0
@@ -680,17 +689,18 @@ class CarteraDownloadView(APIView):
         anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
         fecha_limite = datetime(anio_compra, mes_compra, dia_limite).date()
 
+
         variables = {
-            "fechadepago": str(fecha_actual),
+            "fechadepago": formatear_fecha(str(fecha_actual)),
             "nombrerecaudador": data["razon_social_recaudador"],
-            "fcompra": str(fecha_compra),
+            "fcompra": formatear_fecha(str(fecha_compra)),
             "tasa": str((tasa_dian.valor*100) if tasa_dian else 0),
             "agnosmora": agnos_mora,
             "valorcuota": formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
             "ndias": str(dias_mora),
             "agno": now().year,
-            "fechadevencimiento": str(fecha_limite),
+            "fechadevencimiento": formatear_fecha(str(fecha_limite)),
             "numerodiasmora": str(dias_mora),
             "mesenletras": mes_actual_letra,
             "numerodocumento": str(data["nro_documento_recaudador"]),
@@ -794,7 +804,6 @@ class CarteraInternoView(generics.ListAPIView):
             "data": data
         })
 
-    
 
 class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1049,7 +1058,43 @@ class PazYSalvoGenerarDocumentoView(APIView):
     serializer_class = PazySalvoSerializer
     permission_classes = [IsAuthenticated]
 
-    def generar_paz_y_salvo(self, request, data):
+    def generar_paz_y_salvo(self, request):
+        data = request.data
+        total_kilos_paz = 0
+        cuota_fomento = 0
+        grupo_departamento = ""
+        tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
+        #Validar el tipo de Paz y Salvo
+        if tipo_paz_y_salvo not in ['PP', 'PT', 'PD']:
+            raise ValidationError("El tipo de Paz y Salvo no es válido.")
+        
+        # Validar el puerto de exportación
+        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
+        if not puerto:
+            raise ValidationError("El puerto de exportación no existe.")
+        
+        # Obtener consecutivo de Paz y Salvo
+        instance_consecutivo = ConsecutivoPazySalvoView()
+        consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+        if not consecutivo:
+            raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
+        
+        facturas = data.get('facturas', [])
+        if not facturas:
+            raise ValidationError("No se encontraron facturas para generar el Paz y Salvo.")
+
+        for factura in facturas:
+            id_factura = factura.get('id_factura')
+            kilos_reportados = factura.get('kilos_reportar')
+            if id_factura and kilos_reportados:
+                factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
+                if not factura_obj:
+                    raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
+                
+                total_kilos_paz += kilos_reportados
+                cuota_fomento += factura_obj.cuota_fomento
+                grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
+
 
         mes_actual_letra = datetime.now().strftime('%B')
         meses_es = {
@@ -1058,13 +1103,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             'September': 'SEPTIEMBRE', 'October': 'OCTUBRE', 'November': 'NOVIEMBRE', 'December': 'DICIEMBRE'
         }
         mes_actual_letra = meses_es.get(mes_actual_letra, mes_actual_letra)
-        instance_consecutivo = ConsecutivoPazySalvoView()
-        consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
-        if not consecutivo:
-            return Response({
-                "success": False,
-                "detail": "Error al generar el consecutivo de Paz y Salvo."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        
         
         variables = {
             "consepaz": f'EX {consecutivo}',
@@ -1072,14 +1111,15 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "documento": str(data['documento_recaudador']),
             "totalvalorcuotaletras": Utils.convertir_numeros_a_letras(data["cuota_fomento"]),
             "totalvalorcuotapesos": formato_peso(str(data["cuota_fomento"])),
-            "totalkilospaz": str(data["total_kilos"]),
-            "gruponombredepartamento": data["grupo_departamento"],
-            "nombrepuerto": data["nombre_puerto"],
+            "totalkilospaz": str(total_kilos_paz),
+            "gruponombredepartamento": grupo_departamento,
+            "nombrepuerto": str(puerto.nombre),
             "dia": str(now().day),
             "mes": mes_actual_letra,
             "agno": str(now().year),
             "qrimagen": "QR"
         }
+        print(variables)
 
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
@@ -1087,73 +1127,41 @@ class PazYSalvoGenerarDocumentoView(APIView):
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
-            return Response({
-                "success": False,
-                "detail": "Documento no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
+            raise ValidationError("Documento no encontrado.")
         
         archivo = Util.obtener_archivos(documento_generado.documento_generado.name)
         print(archivo)
 
         if not archivo:
-            return Response({
-                "success": False,
-                "detail": "Archivo no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        # Devolver el archivo como respuesta
-
-        return Response({
-            "success": True,
-            "detail": "Archivo encontrado.",
-            "archivo": archivo
-        }, status=status.HTTP_200_OK)
+            raise ValidationError("Archivo no encontrado.")
+        
+        return archivo
 
 
     def post(self, request):
-        data = request.data
-        grupo_departamento = ""
-        total_kilos_paz = 0
-        cuota_fomento = 0
-        
-        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data.get('id_puerto_exportacion')).first()
-        if not puerto:
+        # Generar el documento de Paz y Salvo
+        try:
+            archivo = self.generar_paz_y_salvo(request)
+            if not archivo:
+                return Response({
+                    "success": False,
+                    "detail": "Error al generar el documento de Paz y Salvo."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            return Response({
+                "success": True,
+                "detail": "Documento de Paz y Salvo generado correctamente.",
+                "archivo": archivo
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
             return Response({
                 "success": False,
-                "detail": "Puerto no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        data_generar_paz_y_salvo = {
-            "razon_social_recaudador": data.get('razon_social_recaudador'),
-            "documento_recaudador": data.get('documento_recaudador'),
-            "nombre_puerto": puerto.nombre
-        }
-
-        facturas = request.data.get('facturas', [])
-        if not facturas:
-            return Response({
-                "success": False,
-                "detail": "El campo 'facturas' es obligatorio."
+                "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-
-        for factura in facturas:
-            id_factura = factura.get('id_factura')
-            kilos_reportados = factura.get('kilos_reportar')
-            if id_factura and kilos_reportados:
-                factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
-                if not factura_obj:
-                    return Response({
-                        "success": False,
-                        "detail": f"Factura con ID {id_factura} no encontrada."
-                    }, status=status.HTTP_404_NOT_FOUND)
-                
-                total_kilos_paz += kilos_reportados
-                cuota_fomento += factura_obj.cuota_fomento
-                grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
-
-        data_generar_paz_y_salvo["total_kilos"] = total_kilos_paz
-        data_generar_paz_y_salvo["cuota_fomento"] = cuota_fomento
-        data_generar_paz_y_salvo["grupo_departamento"] = grupo_departamento
+        
+        
+        # data_generar_paz_y_salvo["total_kilos"] = total_kilos_paz
+        # data_generar_paz_y_salvo["cuota_fomento"] = cuota_fomento
+        # data_generar_paz_y_salvo["grupo_departamento"] = grupo_departamento
 
 
 class PazySalvoGetView(APIView):
@@ -1274,8 +1282,6 @@ class FacturasPagadasView(APIView):
             "detail": "Facturas pagadas",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
-
-    
 
 
 class PazySalvoCreateView(APIView):

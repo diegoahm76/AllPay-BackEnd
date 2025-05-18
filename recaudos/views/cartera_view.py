@@ -1053,8 +1053,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
         cuota_fomento = 0
         grupo_departamento = ""
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
-        #Validar el tipo de Paz y Salvo
-        if tipo_paz_y_salvo not in ['PP', 'PT', 'PD']:
+        #Validar el tipo de Paz y Salvo con choices
+        if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
             raise ValidationError("El tipo de Paz y Salvo no es válido.")
         
         # Validar el puerto de exportación
@@ -1085,26 +1085,36 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
         mes_actual_letra = Utils.mes_en_letras(now().date().strftime('%Y-%m-%d'))
+        dia_valido = 10
+        valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
         
         
         variables = {
             "consepaz": consecutivo,
             "razonsocial": data["razon_social_recaudador"],
             "documento": str(data['documento_recaudador']),
-            "totalvalorcuotaletras": Utils.convertir_numeros_a_letras(cuota_fomento),
+            "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
             "totalkilospaz": str(total_kilos_paz),
             "gruponombredepartamento": grupo_departamento,
-            "nombrepuerto": str(puerto.nombre),
             "dia": str(now().day),
             "mes": mes_actual_letra,
             "agno": str(now().year),
+            "diavalido": str(dia_valido),
             "qrimagen": "QR"
         }
-        print(variables)
 
-        # Obtener el archivo asociado a la factura
-        id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
+        # Obtener el archivo asociado a la factura 
+        if tipo_paz_y_salvo == 'PP':
+            variables['nombrepuerto'] = str(puerto.nombre).upper()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
+        elif tipo_paz_y_salvo == 'PT':
+            variables['nombrepuerto'] = str(puerto.nombre).upper()
+            variables['razonsocialtercero'] = data["razon_social_tercero"]
+            variables['documentotercero'] = str(data['documento_tercero'])
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO TERCERO").first()
+        elif tipo_paz_y_salvo == 'PV':
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
@@ -1130,6 +1140,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 "documento_generado": documento.documento_generado.name,
                 "archivo": Util.obtener_archivos(documento.documento_generado.name)
             }
+            
             if id_documento_anterior is not None:
                 eliminar_documento(id_documento_anterior)
             
@@ -1270,23 +1281,6 @@ class PazySalvoCreateView(APIView):
     serializer_class_detalle = PazYSalvoFacturasSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_consecutivo_paz_y_salvo(self):
-        """
-        Genera el consecutivo de Paz y Salvo en formato 'NNN-YYYY'.
-        """
-        current_year = now().year
-        ultimo = PazYSalvo.objects.order_by('-nro_paz_y_salvo').first()
-        
-        if not ultimo or not ultimo.nro_paz_y_salvo:
-            return f"001-{current_year}"
-        
-        try:
-            ultimo_num, _ = ultimo.nro_paz_y_salvo.split('-')
-            nuevo_num = int(ultimo_num) + 1
-            return f"{nuevo_num:03d}-{current_year}"
-        except (ValueError, AttributeError):
-            # Si el formato del último consecutivo no es válido, reiniciar.
-            return f"001-{current_year}"
         
     def relacionar_factura(self, id_factura, id_paz_y_salvo, kilos_reportar):
         """
@@ -1351,7 +1345,14 @@ class PazySalvoCreateView(APIView):
 
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
-        data['nro_paz_y_salvo'] = self.get_consecutivo_paz_y_salvo()
+
+        # Obtener consecutivo de Paz y Salvo
+        instance_consecutivo = ConsecutivoPazySalvoView()
+        consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+        if not consecutivo:
+            raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
+        
+        data['nro_paz_y_salvo'] = consecutivo
 
         serializer = self.serializer_class(data=data)
         if serializer.is_valid():
@@ -1364,6 +1365,11 @@ class PazySalvoCreateView(APIView):
             if puerto:
                 puerto.item_ya_usado = True
                 puerto.save()
+
+            consecutivo_nuevo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
+            if consecutivo_nuevo:
+                consecutivo_nuevo.consecutivo_actual = int(consecutivo_nuevo.consecutivo_actual) + 1
+                consecutivo_nuevo.save()
 
             # Relacionar facturas
             for factura in facturas:

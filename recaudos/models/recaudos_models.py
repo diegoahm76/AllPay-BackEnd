@@ -7,6 +7,7 @@ from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
+from recaudos.choices.cod_estado_pago_choices import cod_estado_pagos_CHOICES
 from django.utils.timezone import now
 
 
@@ -231,6 +232,24 @@ class PazYSalvoFacturas(models.Model):
         db_table = 'PazYSalvo_Facturas'
         verbose_name = 'Paz y Salvo de Factura'
         verbose_name_plural = 'Paz y Salvos de Facturas'
+
+
+class Pagos(models.Model):
+    id_pago = models.AutoField(primary_key=True, editable=False, db_column='IdPago')
+    cod_pago_realizado = models.CharField(max_length=100, db_column='codPagoRealizado')
+    id_liquidacion_pago = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.CASCADE, db_column='Id_LiquidacionPago')
+    cod_estado_pago = models.CharField(max_length=2, choices=cod_estado_pagos_CHOICES, db_column='codEstadoPago')
+    valor_pagado = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorPagado')    
+    fecha_pago = models.DateTimeField(null=True, blank=True, db_column='fechaPago')    
+    id_persona_pago = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaPago')
+
+    def __str__(self):
+        return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"
+    
+    class Meta:
+        db_table= 'Pagos'
+        verbose_name = 'Pago'
+        verbose_name_plural = 'Pagos'
 
 
 

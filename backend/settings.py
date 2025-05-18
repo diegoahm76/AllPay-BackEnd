@@ -241,6 +241,12 @@ EMAIL_HOST_USER = os.environ.get('FEDECACAO_EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.environ.get('FEDECACAO_EMAIL_HOST_PASSWORD')
 
 
+# OPENPAY
+OPENPAY_MERCHANT_ID = os.environ.get('OPENPAY_MERCHANT_ID')
+OPENPAY_PRIVATE_API_KEY = os.environ.get('OPENPAY_PRIVATE_API_KEY')
+OPENPAY_BASE_URL = os.environ.get('OPENPAY_BASE_URL')
+
+
 AUTH_USER_MODEL = 'seguridad.User'
 
 # Default primary key field type

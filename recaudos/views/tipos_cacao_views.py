@@ -500,17 +500,13 @@ class UpdateFechasCierreView(generics.GenericAPIView):
         for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
             if campo in data:
                 try:
-                    valor = int(data[campo])
-                    if valor < 1 or valor > 31:
-                        return Response({
-                            'success': False,
-                            'detail': f"El campo '{campo}' debe tener un valor entre 1 y 31"
-                        }, status=status.HTTP_400_BAD_REQUEST)
+                    int(data[campo])  # Solo valida que sea un entero
                 except ValueError:
                     return Response({
                         'success': False,
                         'detail': f"El campo '{campo}' debe ser un número entero"
                     }, status=status.HTTP_400_BAD_REQUEST)
+
 
         # Validación: dias_pago_interes >= dias_pago
         try:

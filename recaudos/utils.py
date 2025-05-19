@@ -101,5 +101,65 @@ class Utils:
         # Convertir el número a su representación en texto
         numero_en_letras = num2words(numero, lang='es')
         return numero_en_letras
+    
+    def formatear_fecha(fecha_str):
+        """
+        Formatea una fecha en el formato 'YYYY-MM-DD' a 'DD/MM/YYYY'.
+        :param fecha: Fecha en formato 'YYYY-MM-DD'.
+        :return: Fecha formateada en 'DD/MM/YYYY'.
+        """
+
+        if fecha_str is None:
+            return None
+        try:
+            fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
+            return fecha.strftime("%d-%m-%Y")
+        except ValueError:
+            raise ValidationError("La fecha no es válida.")
+        
+    def mes_en_letras(mes):
+        """
+        Convierte un número de mes (1-12) a su representación en letras.
+        :param mes: Número de mes (1-12).
+        :return: Nombre del mes en letras.
+        """
+        if mes is None:
+            return None
+        
+        if str(mes).count("-") > 0:
+            mes = str(mes).split("-")[1]
+        try:
+            mes = int(mes)
+        except ValueError:
+            raise ValidationError("El mes debe ser un número entero.")
+        if mes < 1 or mes > 12:
+            raise ValidationError("El mes debe estar entre 1 y 12.")
+        
+        # Diccionario para mapear números de mes a nombres
+        meses = {
+            1: "ENERO",
+            2: "FEBRERO",
+            3: "MARZO",
+            4: "ABRIL",
+            5: "MAYO",
+            6: "JUNIO",
+            7: "JULIO",
+            8: "AGOSTO",
+            9: "SEPTIEMBRE",
+            10: "OCTUBRE",
+            11: "NOVIEMBRE",
+            12: "DICIEMBRE"
+        }
+        return meses.get(mes, None)
+    
+    def formato_peso(valor):
+        if valor is None:
+            valor = 0.0
+        try:
+            valor = float(valor)
+            valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+            return valor_formateado
+        except (ValueError, TypeError):
+            raise ValidationError("El valor no es un número válido.")
 
 

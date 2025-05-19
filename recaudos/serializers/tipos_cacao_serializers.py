@@ -14,6 +14,7 @@ from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum
 from seguridad.utils import Util
+from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 
 
 class FechasCierreSerializer(serializers.ModelSerializer):
@@ -591,7 +592,6 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             )
         return None
 
-        
 
 class LiquidacionFacturaSerializer(serializers.ModelSerializer):
     class Meta:
@@ -607,10 +607,19 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
 
 
 class PazySalvoSerializer (serializers.ModelSerializer):
+    nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
+    nombre_puerto = serializers.ReadOnlyField(source='id_puerto_exportacion.nombre')
 
     class Meta:
         model = PazYSalvo
         fields = '__all__'
+
+    def get_nombre_tipo_paz_y_salvo(self, obj):
+        tipo_paz_y_salvo = obj.tipo_paz_y_salvo
+        if tipo_paz_y_salvo:
+            nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
+            return nombre_tipo_paz_y_salvo
+        return None
 
 class PazYSalvoFacturasSerializer (serializers.ModelSerializer):
     class Meta:

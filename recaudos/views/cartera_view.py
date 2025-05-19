@@ -46,27 +46,7 @@ from django.db import transaction
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
-
 factory = APIRequestFactory()
-
-def formatear_fecha(fecha_str):
-    if fecha_str is None:
-        return None
-    try:
-        fecha = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-        return fecha.strftime("%d/%m/%Y")
-    except ValueError:
-        raise ValidationError("La fecha no es válida.")
-
-def formato_peso(valor):
-    if valor is None:
-        valor = 0.0
-    try:
-        valor = float(valor)
-        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
-        return valor_formateado
-    except (ValueError, TypeError):
-        raise ValidationError("El valor no es un número válido.")
 
 def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
@@ -78,9 +58,6 @@ def obtener_url_documento(request, id_plantilla, variables):
                 "variables": variables,
                 "documento_generado": id_documento
             }
-    
-    print(request.user)
-    print("Usuario:", request.user.id_usuario)
 
     fake_request = FakeRequest(request.user, variables, None)
 
@@ -90,7 +67,8 @@ def obtener_url_documento(request, id_plantilla, variables):
 
     if data_documento:
         id_documento_generado = data_documento.data.get("id_documento_generado")
-        documento_generado_word = data_documento.data.get("documento_generado")
+        if not id_documento_generado:
+            raise ValidationError("No se pudo generar el documento.")
         post_request = FakeRequest(request.user, variables, id_documento_generado)     
         respuesta = convertidor_documento.post(post_request)
         if respuesta.status_code != status.HTTP_201_CREATED:
@@ -98,6 +76,22 @@ def obtener_url_documento(request, id_plantilla, variables):
         return id_documento_generado
 
     return "No se generó el documento"
+
+def eliminar_documento(id_documento):
+    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento).first()
+    if not documento:
+        return Response({
+            "success": False,
+            "detail": "El documento no existe."
+        }, status=status.HTTP_404_NOT_FOUND)
+    # Eliminar el documento anterior si existe
+    try:
+        documento.delete()
+    except Exception as e:
+        return Response({
+            "success": False,
+            "detail": str(e)
+        }, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CargueMasivoSicexValidate(APIView):
@@ -663,13 +657,7 @@ class CarteraDownloadView(APIView):
         
         tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
         fecha_actual = now().date().strftime('%Y-%m-%d')
-        mes_actual_letra = datetime.now().strftime('%B')
-        meses_es = {
-            'January': 'Enero', 'February': 'Febrero', 'March': 'Marzo', 'April': 'Abril',
-            'May': 'Mayo', 'June': 'Junio', 'July': 'Julio', 'August': 'Agosto',
-            'September': 'Septiembre', 'October': 'Octubre', 'November': 'Noviembre', 'December': 'Diciembre'
-        }
-        mes_actual_letra = meses_es.get(mes_actual_letra, mes_actual_letra)
+        mes_actual_letra = Utils.mes_en_letras(fecha_actual)
 
         serializer = self.serializer_class(factura, many=False)
         data = serializer.data
@@ -691,22 +679,24 @@ class CarteraDownloadView(APIView):
 
 
         variables = {
-            "fechadepago": formatear_fecha(str(fecha_actual)),
+            "fechadepago": Utils.formatear_fecha(str(fecha_actual)),
             "nombrerecaudador": data["razon_social_recaudador"],
-            "fcompra": formatear_fecha(str(fecha_compra)),
+            "fcompra": Utils.formatear_fecha(str(fecha_compra)),
             "tasa": str((tasa_dian.valor*100) if tasa_dian else 0),
             "agnosmora": agnos_mora,
-            "valorcuota": formato_peso(str(data["cuota_fomento"])),
+            "valorcuota": Utils.formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),
             "ndias": str(dias_mora),
             "agno": now().year,
-            "fechadevencimiento": formatear_fecha(str(fecha_limite)),
+            "fechadevencimiento": Utils.formatear_fecha(str(fecha_limite)),
             "numerodiasmora": str(dias_mora),
             "mesenletras": mes_actual_letra,
             "numerodocumento": str(data["nro_documento_recaudador"]),
-            "valorinteres": formato_peso(str(data["valor_intereses"])),
-            "VALORTOTALINTERESES": formato_peso(str(data["valor_intereses"]))
+            "valorinteres": Utils.formato_peso(str(data["valor_intereses"])),
+            "VALORTOTALINTERESES": Utils.formato_peso(str(data["valor_intereses"]))
         }
+
+        print("Variables para el documento:", variables)
 
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
@@ -1055,7 +1045,6 @@ class ConsecutivoPazySalvoView(APIView):
         
 
 class PazYSalvoGenerarDocumentoView(APIView):
-    serializer_class = PazySalvoSerializer
     permission_classes = [IsAuthenticated]
 
     def generar_paz_y_salvo(self, request):
@@ -1064,8 +1053,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
         cuota_fomento = 0
         grupo_departamento = ""
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
-        #Validar el tipo de Paz y Salvo
-        if tipo_paz_y_salvo not in ['PP', 'PT', 'PD']:
+        #Validar el tipo de Paz y Salvo con choices
+        if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
             raise ValidationError("El tipo de Paz y Salvo no es válido.")
         
         # Validar el puerto de exportación
@@ -1095,73 +1084,76 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 cuota_fomento += factura_obj.cuota_fomento
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
-
-        mes_actual_letra = datetime.now().strftime('%B')
-        meses_es = {
-            'January': 'ENERO', 'February': 'FEBRERO', 'March': 'MARZO', 'April': 'ABRIL',
-            'May': 'MAYO', 'June': 'JUNIO', 'July': 'JULIO', 'August': 'AGOSTO',
-            'September': 'SEPTIEMBRE', 'October': 'OCTUBRE', 'November': 'NOVIEMBRE', 'December': 'DICIEMBRE'
-        }
-        mes_actual_letra = meses_es.get(mes_actual_letra, mes_actual_letra)
+        mes_actual_letra = Utils.mes_en_letras(now().date().strftime('%Y-%m-%d'))
+        dia_valido = 10
+        valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
         
         
         variables = {
-            "consepaz": f'EX {consecutivo}',
+            "consepaz": consecutivo,
             "razonsocial": data["razon_social_recaudador"],
             "documento": str(data['documento_recaudador']),
-            "totalvalorcuotaletras": Utils.convertir_numeros_a_letras(data["cuota_fomento"]),
-            "totalvalorcuotapesos": formato_peso(str(data["cuota_fomento"])),
+            "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
+            "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
             "totalkilospaz": str(total_kilos_paz),
             "gruponombredepartamento": grupo_departamento,
-            "nombrepuerto": str(puerto.nombre),
             "dia": str(now().day),
             "mes": mes_actual_letra,
             "agno": str(now().year),
+            "diavalido": str(dia_valido),
             "qrimagen": "QR"
         }
-        print(variables)
 
-        # Obtener el archivo asociado a la factura
-        id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
+        # Obtener el archivo asociado a la factura 
+        if tipo_paz_y_salvo == 'PP':
+            variables['nombrepuerto'] = str(puerto.nombre).upper()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
+        elif tipo_paz_y_salvo == 'PT':
+            variables['nombrepuerto'] = str(puerto.nombre).upper()
+            variables['razonsocialtercero'] = data["razon_social_tercero"]
+            variables['documentotercero'] = str(data['documento_tercero'])
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO TERCERO").first()
+        elif tipo_paz_y_salvo == 'PV':
+            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
         
-        archivo = Util.obtener_archivos(documento_generado.documento_generado.name)
-        print(archivo)
-
-        if not archivo:
-            raise ValidationError("Archivo no encontrado.")
-        
-        return archivo
+        return documento_generado.id_documento_generado
 
 
     def post(self, request):
+
+        id_documento_anterior = request.data.get('id_documento_anterior') if request.data.get('id_documento_anterior') != '' else None
+
         # Generar el documento de Paz y Salvo
         try:
-            archivo = self.generar_paz_y_salvo(request)
-            if not archivo:
-                return Response({
-                    "success": False,
-                    "detail": "Error al generar el documento de Paz y Salvo."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            documento_id = self.generar_paz_y_salvo(request)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
+            
+            data_response = {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name)
+            }
+            
+            if id_documento_anterior is not None:
+                eliminar_documento(id_documento_anterior)
+            
             return Response({
                 "success": True,
                 "detail": "Documento de Paz y Salvo generado correctamente.",
-                "archivo": archivo
+                "data": data_response
             }, status=status.HTTP_200_OK)
-        except Exception as e:
+        except ValidationError as e:
             return Response({
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-        
-        # data_generar_paz_y_salvo["total_kilos"] = total_kilos_paz
-        # data_generar_paz_y_salvo["cuota_fomento"] = cuota_fomento
-        # data_generar_paz_y_salvo["grupo_departamento"] = grupo_departamento
 
 
 class PazySalvoGetView(APIView):
@@ -1289,23 +1281,6 @@ class PazySalvoCreateView(APIView):
     serializer_class_detalle = PazYSalvoFacturasSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_consecutivo_paz_y_salvo(self):
-        """
-        Genera el consecutivo de Paz y Salvo en formato 'NNN-YYYY'.
-        """
-        current_year = now().year
-        ultimo = PazYSalvo.objects.order_by('-nro_paz_y_salvo').first()
-        
-        if not ultimo or not ultimo.nro_paz_y_salvo:
-            return f"001-{current_year}"
-        
-        try:
-            ultimo_num, _ = ultimo.nro_paz_y_salvo.split('-')
-            nuevo_num = int(ultimo_num) + 1
-            return f"{nuevo_num:03d}-{current_year}"
-        except (ValueError, AttributeError):
-            # Si el formato del último consecutivo no es válido, reiniciar.
-            return f"001-{current_year}"
         
     def relacionar_factura(self, id_factura, id_paz_y_salvo, kilos_reportar):
         """
@@ -1370,7 +1345,14 @@ class PazySalvoCreateView(APIView):
 
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
-        data['nro_paz_y_salvo'] = self.get_consecutivo_paz_y_salvo()
+
+        # Obtener consecutivo de Paz y Salvo
+        instance_consecutivo = ConsecutivoPazySalvoView()
+        consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+        if not consecutivo:
+            raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
+        
+        data['nro_paz_y_salvo'] = consecutivo
 
         serializer = self.serializer_class(data=data)
         if serializer.is_valid():
@@ -1383,6 +1365,11 @@ class PazySalvoCreateView(APIView):
             if puerto:
                 puerto.item_ya_usado = True
                 puerto.save()
+
+            consecutivo_nuevo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
+            if consecutivo_nuevo:
+                consecutivo_nuevo.consecutivo_actual = int(consecutivo_nuevo.consecutivo_actual) + 1
+                consecutivo_nuevo.save()
 
             # Relacionar facturas
             for factura in facturas:

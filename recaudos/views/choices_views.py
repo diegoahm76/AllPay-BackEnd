@@ -6,6 +6,7 @@ from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
+from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 
 
 
@@ -36,3 +37,10 @@ class CodigoTipoPazySalvo(APIView):
     def get(self,request):
         choices = cod_tipo_paz_y_salvo_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de paz y salvo', 'data': choices}, status=status.HTTP_200_OK)
+    
+
+class CodigoEstadoAcuerdoPago(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self,request):
+        choices = cod_estado_acuerdo_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes estados de acuerdos de pago', 'data': choices}, status=status.HTTP_200_OK)

@@ -12,7 +12,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoEliminarConfiguracionTiposCacao
+from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
@@ -5154,10 +5154,8 @@ class SolicitudAcuerdoPagoPreviewView(APIView):
             }
         }, status=status.HTTP_200_OK)
 
-    
-
 class CreateSolicitudAcuerdoPagoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearSolicitudAcuerdosDePago]
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
@@ -5323,6 +5321,48 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
             if telefono_recaudador:
                 Util.send_sms(telefono_recaudador, sms)
+
+        # Auditoría
+        nombre_persona = (
+            f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+            if persona and persona.tipo_persona == 'N'
+            else persona.razon_social if persona and persona.tipo_persona == 'J'
+            else "Usuario desconocido"
+        )
+
+        descripcion = {
+            "Mensaje": "Creación de solicitud de acuerdo de pago",
+            "NroSolicitud": nro_solicitud,
+            "ValorTotalPagar": float(valor_total_pagar),
+            "FacturasAsociadas": [f.nro_factura_unica for f in facturas],
+            "Observaciones": observaciones,
+            "Registrado por": nombre_persona
+        }
+
+        valores_actualizados = {
+            "create": {
+                "Nuevo": {
+                    "IdSolicitud": solicitud.id_solicitud_acuerdo_pago,
+                    "NroSolicitud": nro_solicitud,
+                    "Estado": solicitud.get_estado_display(),
+                    "ValorTotalPagar": float(valor_total_pagar),
+                    "FacturasAsociadas": [f.id_factura_unica for f in facturas]
+                }
+            }
+        }
+
+        auditoria_data = {
+            "id_usuario": request.user.id_usuario,
+            "id_modulo": 15,  
+            "cod_permiso": "CR", 
+            "subsistema": "RECA",
+            "dirip": Util.get_client_ip(request),
+            "descripcion": json.dumps(descripcion),
+            "valores_actualizados": json.dumps(valores_actualizados)
+        }
+
+        Util.save_auditoria(auditoria_data)
+
 
         return Response({
             "success": True,
@@ -5850,6 +5890,17 @@ class DocumentoDetallesPlanesPagoExterno(APIView):
             "valor_a_pagar": round(valor_total, 5)
         }
 
+        fecha_actual = now().date()
+        # Enviar SMS (si tiene teléfono)
+        sms = (
+            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+            f"Recaudador: {nombre_recaudador}, se ha generado consulta de acuerdo de pago, el {fecha_actual} "
+        )
+
+        telefono_recaudador = telefono_recaudador
+        if telefono_recaudador:
+            Util.send_sms(telefono_recaudador, sms)
+
         return Response({
             "success": True,
             "detail": "Planes de pago consultados correctamente.",
@@ -5926,4 +5977,142 @@ class ConsultaSolicitudesAcuerdosPagoInterno(APIView):
             "success": True,
             "detail": "Acuerdos de pago encontrados correctamente.",
             "data": serializer.data
+        })
+
+
+
+class ConsultaPlanesPagoInterno(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, id_persona_solicita, *args, **kwargs):
+        try:
+            persona = Personas.objects.get(pk=id_persona_solicita)
+        except Personas.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "La persona solicitante no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Filtros
+        nro_solicitud = request.query_params.get('nro_solicitud', None)
+        fecha_desde = request.query_params.get('fecha_desde', None)
+        fecha_hasta = request.query_params.get('fecha_hasta', None)
+        estado = request.query_params.get('estado', None)
+
+        solicitudes = SolicitudAcuerdosPago.objects.filter(
+            id_persona_solicita=persona
+        ).select_related('id_persona_solicita').order_by('nro_solicitud')
+
+        estados_validos = [choice[0] for choice in cod_estado_acuerdo_CHOICES]
+        if estado and estado not in estados_validos:
+            return Response({
+                "success": False,
+                "detail": f"El estado '{estado}' no es válido. Los estados válidos son: {', '.join(estados_validos)}."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if estado:
+            solicitudes = solicitudes.filter(estado=estado)
+
+        if nro_solicitud:
+            try:
+                solicitudes = solicitudes.filter(nro_solicitud=int(nro_solicitud))
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_desde:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_desde'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_hasta'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(solicitudes, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron planes de pago para los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        resultado = []
+        fecha_actual = now().date()
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list("dias_pago", flat=True).first()
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        for solicitud in page:
+            detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+                .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+            tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+            numero_documento = persona.numero_documento
+            nombre_recaudador = (
+                f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+                f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+                if persona.tipo_persona == 'N' else persona.razon_social
+            )
+
+            relacion_facturas = set()
+            cuota_total = Decimal("0")
+            valor_total = Decimal("0")
+
+            for detalle in detalles:
+                factura = detalle.id_factura_unica
+                if not factura:
+                    continue
+
+                relacion_facturas.add(str(factura.nro_factura_unica))
+                cuota_fomento = factura.cuota_fomento
+                cuota_total += cuota_fomento
+
+                # Calcular intereses
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                except ValueError:
+                    primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+                dias_mora = max((fecha_actual - fecha_limite_pago.date()).days, 0)
+                intereses = Decimal("0")
+                if dias_mora > 0 and tasa_interes_dian:
+                    intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+                valor_total += cuota_fomento + intereses
+
+            resultado.append({
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "tipo_documento_recaudador": tipo_documento,
+                "numero_documento_recaudador": numero_documento,
+                "nombre_recaudador": nombre_recaudador,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "relacion_facturas_unicas": "-".join(sorted(relacion_facturas)),
+                "cuota_fomento": round(cuota_total, 5),
+                "valor_factura": round(valor_total, 5),
+                "id_persona_solicita": solicitud.id_persona_solicita.id_persona,
+            })
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Planes de pago consultados correctamente.",
+            "data": resultado
         })

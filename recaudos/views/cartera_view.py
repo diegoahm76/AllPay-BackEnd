@@ -25,7 +25,8 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PazySalvoGetSerializer, 
     PazySalvoSerializer, 
     PuertosExportacionSerializer,
-    PazYSalvoFacturasSerializer
+    PazYSalvoFacturasSerializer,
+    UpdatePazYSalvoSerializer
 )
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
@@ -46,6 +47,8 @@ from datetime import datetime, date
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
+
+from seguridad.views.personas_views import CustomPagination
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -1094,7 +1097,6 @@ class PazYSalvoGenerarDocumentoView(APIView):
         dia_valido = fecha.dias_pago
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
         
-        
         variables = {
             "consepaz": consecutivo,
             "razonsocial": data["razon_social_recaudador"],
@@ -1165,6 +1167,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
 class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get_persona(self, user):
         """Obtiene la persona asociada al usuario autenticado."""
@@ -1237,13 +1240,20 @@ class FacturasPagadasView(APIView):
                     "success": False,
                     "detail": str(e)
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(facturas_pagadas, request)
+        
+        # Serializar resultados
+        serializer = self.serializer_class(page, many=True)
 
-        serializer = self.serializer_class(facturas_pagadas, many=True)
-        return Response({
+        return paginator.get_paginated_response({
             "success": True,
-            "detail": "Facturas pagadas",
+            "detail": "Acuerdos de pago encontrados correctamente.",
             "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        })
+
 
 class FacturasPagadasSeleccionadasView(APIView):
     serializer_class = FacturasPagadasSerializer
@@ -1445,6 +1455,7 @@ class PazySalvoCreateView(APIView):
 class PazySalvoGetView(APIView):
     serializer_class = PazySalvoGetSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get(self, request):
         usuario = request.user
@@ -1478,17 +1489,23 @@ class PazySalvoGetView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        serializer = self.serializer_class(paz_y_salvo, many=True)
-        if not serializer.data:
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(paz_y_salvo, request)
+        if not page:
             return Response({
                 "success": False,
                 "detail": "No se encontraron registros."
             }, status=status.HTTP_404_NOT_FOUND)
-        return Response({
+        
+        # Serializar resultados
+        serializer = self.serializer_class(page, many=True)
+
+        return paginator.get_paginated_response({
             "success": True,
-            "detail": "Paz y salvo generado correctamente.",
+            "detail": "Acuerdos de pago encontrados correctamente.",
             "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        })
 
 
 class PazySalvoDetailView(APIView):
@@ -1521,6 +1538,7 @@ class PazySalvoDetailView(APIView):
 class PazySalvoInternoView(APIView):
     serializer_class = PazySalvoGetSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get(self, request):
         usuario = request.user
@@ -1573,14 +1591,113 @@ class PazySalvoInternoView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        serializer = self.serializer_class(paz_y_salvo, many=True)
-        if not serializer.data:
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(paz_y_salvo, request)
+        if not page:
             return Response({
                 "success": False,
                 "detail": "No se encontraron registros."
             }, status=status.HTTP_404_NOT_FOUND)
-        return Response({
+        
+        # Serializar resultados
+        serializer = self.serializer_class(page, many=True)
+
+        return paginator.get_paginated_response({
             "success": True,
-            "detail": "Paz y salvo generado correctamente.",
+            "detail": "Acuerdos de pago encontrados correctamente.",
             "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        })
+
+
+
+class PazySalvoUpdateView(APIView):
+    serializer_class = UpdatePazYSalvoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, pk):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        facturas = []
+
+        facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
+        if not facturas_paz_y_salvo.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas asociadas al Paz y Salvo."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        for factura in facturas_paz_y_salvo:
+            facturas.append({
+                'id_factura': factura.id_factura_unica,
+                'kilos_reportar': factura.kilos_reportados
+            })
+        
+        # Obtener fecha de actualización
+        fecha_actualizacion = request.data.get('fecha_actualizacion')
+
+        request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+        request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
+        request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
+        request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
+        request.data["documento_recaudador"] = persona.numero_documento
+        request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
+        request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+        request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+        request.data["facturas"] = facturas
+
+
+
+        # Generar el documento de Paz y Salvo
+        instance_documento = PazYSalvoGenerarDocumentoView()
+        documento_id = instance_documento.generar_paz_y_salvo(request)
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+        if not documento:
+            raise ValidationError("No se encontró el documento generado.")
+
+        data = {
+            'fecha_generacion': fecha_actualizacion,
+            'es_actualizacion': True,
+            'aprueba_actualizacion': True,
+            'doc_paz_y_salvo': documento.id_documento_generado,
+        }
+        serializer = self.serializer_class(paz_y_salvo, data=data)
+        if serializer.is_valid():
+            serializer.save()
+            # Generar el nuevo documento de Paz y Salvo
+            instance_documento = PazYSalvoGenerarDocumentoView()
+            documento_id = instance_documento.generar_paz_y_salvo(request)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
+            data_response = {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name)
+            }
+            return Response({
+                "success": True,
+                "detail": "Paz y Salvo actualizado correctamente.",
+                "data": data_response
+            }, status=status.HTTP_200_OK)
+        
+        return Response({
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+
+

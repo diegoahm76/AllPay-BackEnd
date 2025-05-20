@@ -883,3 +883,8 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
             nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
             return nombre_tipo_paz_y_salvo
         return None
+    
+class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PazYSalvo
+        fields = ['fecha_generacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 

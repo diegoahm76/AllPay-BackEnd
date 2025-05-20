@@ -33,6 +33,8 @@ urlpatterns = [
     path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
     path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
     path('paz-salvo-detalle/<int:pk>/', views.PazySalvoDetailView.as_view(), name='paz-salvo-detalle'),
+    path('paz-salvo-update/<int:pk>/', views.PazySalvoUpdateView.as_view(), name='paz-salvo-update'),
+    path('paz-salvo-lista-interno/', views.PazySalvoInternoView.as_view(), name='paz-salvo-lista-interno'),
 
 
 

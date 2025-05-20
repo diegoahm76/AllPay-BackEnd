@@ -12,14 +12,17 @@ from recaudos.models.recaudos_models import (
     PazYSalvoFacturas,
     PuertosExportacion,
     PorcentajesCobro,
-    ConfiguracionConsecutivo
+    ConfiguracionConsecutivo,
+    FechasCierre
     )
 from recaudos.serializers.tipos_cacao_serializers import (
-    CargueSicexSerializer, 
+    CargueSicexSerializer,
+    DetallePazYSalvoSerializer, 
     FacturasCarteraSerializer, 
     DatosRecaudadorSerializer, 
     FacturasCarteraTotalSerializer, 
-    FacturasPagadasSerializer, 
+    FacturasPagadasSerializer,
+    PazySalvoGetSerializer, 
     PazySalvoSerializer, 
     PuertosExportacionSerializer,
     PazYSalvoFacturasSerializer
@@ -29,7 +32,7 @@ from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
-from django.db.models import Max, Min, Count
+from django.db.models import Max, Min, Count, Sum
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -1085,7 +1088,10 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
         mes_actual_letra = Utils.mes_en_letras(now().date().strftime('%Y-%m-%d'))
-        dia_valido = 10
+        fecha = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PS').first()
+        if not fecha:
+            raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
+        dia_valido = fecha.dias_pago
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
         
         
@@ -1154,79 +1160,108 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-
-
-class PazySalvoGetView(APIView):
-    serializer_class = PazySalvoSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        fecha_inicio = request.query_params.get('fecha_inicio')
-        fecha_fin = request.query_params.get('fecha_fin')
-
-        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
-
-        try:
-            if fecha_inicio and fecha_fin:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
-                if fecha_inicio > fecha_fin:
-                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-                paz_y_salvo = paz_y_salvo.filter(
-                    fecha_generacion__gte=fecha_inicio,
-                    fecha_generacion__lte=fecha_fin
-                ).order_by('-fecha_generacion')
-
-                if not paz_y_salvo.exists():
-                    return Response({
-                        "success": False,
-                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
-                
-        except (ValueError, ValidationError) as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        serializer = self.serializer_class(paz_y_salvo, many=True)
-        if not serializer.data:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
-        return Response({
-            "success": True,
-            "detail": "Paz y salvo generado correctamente.",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
     
 
 class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_persona(self, user):
+        """Obtiene la persona asociada al usuario autenticado."""
+        return getattr(user, 'persona', None)
+
     def obtener_facturas_pagadas(self, persona):
-        facturas_pagadas = FacturaUnica.objects.filter(
+        """Obtiene facturas pagadas filtrando por estado y kilos reportados."""
+        # Filtrar por recaudador y porcentaje de cobro
+        facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona.id_persona,
-            id_porcentaje_cobro=2
-        )
+            id_porcentaje_cobro=2,
+            id_liq_factura_unica__cod_estado='P'  # Liquidación pagada
+        ).select_related('id_liq_factura_unica')
 
-        liquidaciones = LiquidacionesFacturaUnica.objects.filter(
-            cod_estado="P"
-        ).values_list('id_liq_factura_unica', flat=True)
+        # Filtrar las que aún tienen kilos por reportar
+        facturas_filtradas = [
+            factura for factura in facturas
+            if factura.total_kilos > (
+                PazYSalvoFacturas.objects.filter(id_factura_unica=factura.id_factura_unica)
+                .aggregate(Sum('kilos_reportados'))['kilos_reportados__sum'] or 0
+            )
+        ]
 
-        facturas_ids = facturas_pagadas.filter(
-            id_liq_factura_unica__in=liquidaciones
-        ).values_list('id_factura_unica', flat=True)
-
-        return FacturaUnica.objects.filter(id_factura_unica__in=facturas_ids)
+        return facturas_filtradas
 
     def get(self, request):
         usuario = request.user
+        persona = self.get_persona(usuario)
+
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener facturas válidas
+        facturas_pagadas = self.obtener_facturas_pagadas(persona)
+
+        if not facturas_pagadas:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Filtrado por rango de fechas
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if fecha_inicio and fecha_fin:
+            try:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+
+                facturas_pagadas = [
+                    factura for factura in facturas_pagadas
+                    if fecha_inicio <= str(factura.id_liq_factura_unica.fecha_pago) <= fecha_fin
+                ]
+
+                if not facturas_pagadas:
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+            except (ValueError, ValidationError) as e:
+                return Response({
+                    "success": False,
+                    "detail": str(e)
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = self.serializer_class(facturas_pagadas, many=True)
+        return Response({
+            "success": True,
+            "detail": "Facturas pagadas",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+class FacturasPagadasSeleccionadasView(APIView):
+    serializer_class = FacturasPagadasSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        ids_facturas_str = request.query_params.getlist('ids_facturas')
+        if ids_facturas_str is None or not ids_facturas_str:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas seleccionadas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        ids_facturas = [id_factura.split(',') for id_factura in ids_facturas_str]
+        ids_facturas = [int(id_factura) for sublist in ids_facturas for id_factura in sublist]
+        ids_facturas = list(set(ids_facturas))
+
         # Obtener la persona asociada al usuario autenticaDO
         persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
         
@@ -1236,36 +1271,10 @@ class FacturasPagadasView(APIView):
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        fecha_inicio = request.query_params.get('fecha_inicio')
-        fecha_fin = request.query_params.get('fecha_fin')
-
-        facturas_pagadas = self.obtener_facturas_pagadas(persona)
-
-        if fecha_inicio and fecha_fin:
-            try:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
-                if fecha_inicio > fecha_fin:
-                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-                
-                facturas_pagadas = facturas_pagadas.filter(id_liq_factura_unica__fecha_pago__range=[fecha_inicio, fecha_fin])
-                if not facturas_pagadas.exists():
-                    return Response({
-                        "success": False,
-                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
-                
-            except (ValueError, ValidationError) as e:
-                return Response({
-                    "success": False,
-                    "detail": str(e)
-                }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if not facturas_pagadas.exists():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
+        # Filtrar las facturas pagadas por el usuario
+        facturas_pagadas = FacturaUnica.objects.filter(
+            id_factura_unica__in=ids_facturas
+        )
 
         serializer = self.serializer_class(facturas_pagadas, many=True)
 
@@ -1334,18 +1343,27 @@ class PazySalvoCreateView(APIView):
         
     @transaction.atomic
     def crear_paz_y_salvo(self, request):
+
         usuario = request.user
-        persona = getattr(usuario, 'persona', None)
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
 
         if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
+            raise ValidationError("No se encontraron datos del recaudador.")
 
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
 
+        if data['razon_social'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+            raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
+        
+        if data['nro_doc_id'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+            raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
+
+        if data['tipo_paz_y_salvo'] != 'PT':
+            data['razon_social'] = str(persona.razon_social).upper()
+            data['id_tipo_doc_id'] = persona.tipo_documento.cod_tipo_documento
+            data['nro_doc_id'] = persona.numero_documento
+            
         # Obtener consecutivo de Paz y Salvo
         instance_consecutivo = ConsecutivoPazySalvoView()
         consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
@@ -1354,7 +1372,23 @@ class PazySalvoCreateView(APIView):
         
         data['nro_paz_y_salvo'] = consecutivo
 
+       
+        request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
+        request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
+        request.data["documento_recaudador"] = persona.numero_documento
+        request.data["razon_social_tercero"] = data['razon_social'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        request.data["documento_tercero"] = data['nro_doc_id'] if data['tipo_paz_y_salvo'] == 'PT' else None
+
+        # Generar el documento de Paz y Salvo
+        instance_documento = PazYSalvoGenerarDocumentoView()
+        documento_id = instance_documento.generar_paz_y_salvo(request)
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+        if not documento:
+            raise ValidationError("No se encontró el documento generado.")
+        data['doc_paz_y_salvo'] = documento.id_documento_generado
+
         serializer = self.serializer_class(data=data)
+
         if serializer.is_valid():
             serializer.save()
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
@@ -1381,21 +1415,172 @@ class PazySalvoCreateView(APIView):
                     except ValidationError as e:
                         # Deshacer cambios si hay un error
                         transaction.set_rollback(True)
-                        return Response({
-                            "success": False,
-                            "detail": e.message
-                        }, status=status.HTTP_400_BAD_REQUEST)
+                        raise ValidationError(f"Error al relacionar la factura: {str(e)}")
 
-            return Response({
-                "success": True,
-                "detail": "Paz y salvo generado correctamente.",
-                "data": serializer.data
-            }, status=status.HTTP_201_CREATED)
+            return serializer.data
 
-        return Response({
-            "success": False,
-            "detail": serializer.errors
-        }, status=status.HTTP_400_BAD_REQUEST)
+        raise ValidationError(f"Error al crear el Paz y Salvo: {serializer.errors}")
+    
 
     def post(self, request):
-        return self.crear_paz_y_salvo(request)
+        try:
+            data = self.crear_paz_y_salvo(request)
+            return Response({
+                "success": True,
+                "detail": "Paz y Salvo creado correctamente.",
+                "data": data
+            }, status=status.HTTP_201_CREATED)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": e.message
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PazySalvoGetView(APIView):
+    serializer_class = PazySalvoGetSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                paz_y_salvo = paz_y_salvo.filter(
+                    fecha_generacion__gte=fecha_inicio,
+                    fecha_generacion__lte=fecha_fin
+                ).order_by('-fecha_generacion')
+
+                if not paz_y_salvo.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+        except (ValueError, ValidationError) as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        serializer = self.serializer_class(paz_y_salvo, many=True)
+        if not serializer.data:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        return Response({
+            "success": True,
+            "detail": "Paz y salvo generado correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+class PazySalvoDetailView(APIView):
+    serializer_class = DetallePazYSalvoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        paz_y_salvo_facturas = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
+        if not paz_y_salvo_facturas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas asociadas al Paz y Salvo."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(paz_y_salvo_facturas, many=True)
+        return Response({
+            "success": True,
+            "detail": "Paz y Salvo encontrado.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+
+class PazySalvoInternoView(APIView):
+    serializer_class = PazySalvoGetSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        nro_documento = request.query_params.get('nro_documento') if request.query_params.get('nro_documento') != '' else None
+        fecha_inicio = request.query_params.get('fecha_inicio') if request.query_params.get('fecha_inicio') != '' else None
+        fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None
+        persona = Personas.objects.filter(numero_documento=nro_documento).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
+
+        try:
+            if nro_documento:
+                Utils.validador_dato_tipo("entero", nro_documento)
+                if not persona:
+                    raise ValidationError("El número de documento no es válido.")
+                paz_y_salvo = paz_y_salvo.filter(
+                    id_persona_genera=persona.id_persona
+                ).order_by('-fecha_generacion')
+                if not paz_y_salvo.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                
+                paz_y_salvo = paz_y_salvo.filter(
+                    fecha_generacion__gte=fecha_inicio,
+                    fecha_generacion__lte=fecha_fin
+                ).order_by('-fecha_generacion')
+
+                if not paz_y_salvo.exists():
+                    return Response({
+                        "success": False,
+                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                
+        except (ValueError, ValidationError) as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        serializer = self.serializer_class(paz_y_salvo, many=True)
+        if not serializer.data:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        return Response({
+            "success": True,
+            "detail": "Paz y salvo generado correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)

@@ -500,17 +500,13 @@ class UpdateFechasCierreView(generics.GenericAPIView):
         for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
             if campo in data:
                 try:
-                    valor = int(data[campo])
-                    if valor < 1 or valor > 31:
-                        return Response({
-                            'success': False,
-                            'detail': f"El campo '{campo}' debe tener un valor entre 1 y 31"
-                        }, status=status.HTTP_400_BAD_REQUEST)
+                    int(data[campo])  # Solo valida que sea un entero
                 except ValueError:
                     return Response({
                         'success': False,
                         'detail': f"El campo '{campo}' debe ser un número entero"
                     }, status=status.HTTP_400_BAD_REQUEST)
+
 
         # Validación: dias_pago_interes >= dias_pago
         try:
@@ -3747,7 +3743,7 @@ class CreateLiquidacionExternoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 2),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
-                "fecha_limite_pago_interes": fecha_limite_pago_interes,
+                "fecha_limite_pago_intereses": timezone.now() if intereses_x_factura > 0 else fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4075,7 +4071,7 @@ class CreateLiquidacionInternoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
-                "fecha_limite_pago_interes": fecha_limite_pago_interes,
+                "fecha_limite_pago_intereses": timezone.now() if intereses_x_factura > 0 else fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4414,7 +4410,7 @@ class GetLiquidacionDocumentoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
-                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
+                "fecha_limite_pago_intereses": timezone.now() if intereses_x_factura > 0 else fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -4660,7 +4656,7 @@ class GetLiquidacionDocumentoInternoView(APIView):
                 "intereses_x_factura": round(intereses_x_factura, 6),
                 "dias_mora": dias_mora,
                 "fecha_limite_pago": fecha_limite_pago,
-                "fecha_limite_pago_intereses": fecha_limite_pago_interes,
+                "fecha_limite_pago_intereses": timezone.now() if intereses_x_factura > 0 else fecha_limite_pago_interes,
                 "recaudador_nombre": recaudador_nombre,
                 "tipo_documento_recaudador": tipo_documento_recaudador,
                 "numero_documento_recaudador": numero_documento_recaudador,
@@ -5625,3 +5621,73 @@ class ConsultaPlanesPagoExterno(APIView):
             "detail": "Planes de pago consultados correctamente.",
             "data": resultado
         }, status=status.HTTP_200_OK)
+
+
+class ConsultaSolicitudesAcuerdosPagoInterno(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        numero_documento = request.query_params.get('numero_documento')
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        estado = request.query_params.get('estado', None)
+        nro_solicitud = request.query_params.get('nro_solicitud', None)
+
+        # Obtener orden
+        solicitudes = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita').all().order_by('nro_solicitud')
+
+        if estado:
+            solicitudes = solicitudes.filter(estado=estado)
+
+        if nro_solicitud:
+            try:
+                nro_solicitud = int(nro_solicitud)
+                solicitudes = solicitudes.filter(nro_solicitud=nro_solicitud)
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'nro_solicitud' debe ser un número entero."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Filtro por número de documento del recaudador
+        if numero_documento:
+            solicitudes = solicitudes.filter(id_persona_solicita__numero_documento=numero_documento)
+
+        # Filtro por fecha de inicio
+        if fecha_inicio:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__gte=parse_date(fecha_inicio))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_inicio'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Filtro por fecha de fin
+        if fecha_fin:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__lte=parse_date(fecha_fin))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_fin'. Debe ser YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(solicitudes, request)
+        if page is None:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron acuerdos de pago para los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Serializar resultados
+        serializer = SolicitudAcuerdoPagoSerializer(page, many=True)
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Acuerdos de pago encontrados correctamente.",
+            "data": serializer.data
+        })

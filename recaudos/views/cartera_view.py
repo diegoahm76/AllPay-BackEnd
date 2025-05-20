@@ -1055,6 +1055,11 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def generar_paz_y_salvo(self, request):
         data = request.data
+        usuario = request.user
+        # Obtener datos del recaudador
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            raise ValidationError("No se encontraron datos del recaudador.")
         total_kilos_paz = 0
         cuota_fomento = 0
         grupo_departamento = ""
@@ -1099,8 +1104,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
         
         variables = {
             "consepaz": consecutivo,
-            "razonsocial": data["razon_social_recaudador"],
-            "documento": str(data['documento_recaudador']),
+            "razonsocial": str(persona.razon_social).upper(),
+            "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
             "totalkilospaz": str(total_kilos_paz),
@@ -1381,11 +1386,8 @@ class PazySalvoCreateView(APIView):
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
         data['nro_paz_y_salvo'] = consecutivo
-
-       
+ 
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
-        request.data["documento_recaudador"] = persona.numero_documento
         request.data["razon_social_tercero"] = data['razon_social'] if data['tipo_paz_y_salvo'] == 'PT' else None
         request.data["documento_tercero"] = data['nro_doc_id'] if data['tipo_paz_y_salvo'] == 'PT' else None
 

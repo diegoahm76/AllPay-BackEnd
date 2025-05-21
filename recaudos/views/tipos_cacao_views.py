@@ -6116,3 +6116,100 @@ class ConsultaPlanesPagoInterno(APIView):
             "detail": "Planes de pago consultados correctamente.",
             "data": resultado
         })
+
+
+class ConsultaSolicitudesGestionar(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, id_persona_solicita, *args, **kwargs):
+        estado = request.query_params.get("estado")
+        nro_solicitud = request.query_params.get("nro_solicitud")
+        fecha_desde = request.query_params.get("fecha_desde")
+        fecha_hasta = request.query_params.get("fecha_hasta")
+
+        solicitudes = SolicitudAcuerdosPago.objects.filter(id_persona_solicita=id_persona_solicita)
+
+        if estado:
+            solicitudes = solicitudes.filter(estado=estado)
+
+        if nro_solicitud:
+            solicitudes = solicitudes.filter(nro_solicitud=nro_solicitud)
+
+        if fecha_desde:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_desde'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                solicitudes = solicitudes.filter(fecha_solicitud__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_hasta'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(solicitudes.order_by("-fecha_solicitud"), request)
+        if page is None:
+            return paginator.get_paginated_response([])
+
+        data = []
+        tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list("dias_pago", flat=True).first()
+        fecha_actual = timezone.now().date()
+
+        for solicitud in page:
+            persona = solicitud.id_persona_solicita
+            detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+                .select_related('id_factura_unica')
+
+            valor_total = Decimal("0")
+
+            for detalle in detalles:
+                factura = detalle.id_factura_unica
+                if not factura:
+                    continue
+
+                cuota_fomento = factura.cuota_fomento
+                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                try:
+                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                except ValueError:
+                    primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+                dias_mora = max((fecha_actual - fecha_limite_pago.date()).days, 0)
+                intereses = (cuota_fomento * tasa_interes * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
+
+                valor_total += cuota_fomento + intereses
+
+            data.append({
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.estado,
+                "estado_display": solicitud.get_estado_display(),
+                "tipo_documento": str(persona.tipo_documento) if persona.tipo_documento else None,
+                "numero_documento": persona.numero_documento,
+                "nombre_recaudador": (
+                    f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+                    f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+                    if persona.tipo_persona == 'N' else persona.razon_social or ''
+                ),
+                "observaciones": solicitud.observaciones,
+                "valor_a_pagar": round(valor_total, 5)
+            })
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Solicitudes consultadas correctamente.",
+            "data": data
+        })

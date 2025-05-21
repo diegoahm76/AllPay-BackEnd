@@ -889,4 +889,11 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
 class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
     class Meta:
         model = PazYSalvo
-        fields = ['fecha_generacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+
+
+
+class FechasVigenciaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FechasVigencia
+        fields = '__all__'

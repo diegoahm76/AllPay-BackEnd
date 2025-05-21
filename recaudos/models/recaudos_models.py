@@ -207,6 +207,7 @@ class PazYSalvo (models.Model):
     es_actualizacion = models.BooleanField(null=True, blank=True, db_column='esActualizacion')
     aprueba_actualizacion = models.BooleanField(null=True, blank=True, db_column='apruebaActualizacion')
     fecha_generacion = models.DateTimeField(auto_now_add=True, db_column='fechaGeneracion')
+    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
     total_kilos_paz_y_salvo = models.SmallIntegerField(db_column='totalKilosPazYSalvo')
     id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
@@ -252,5 +253,18 @@ class Pagos(models.Model):
         verbose_name_plural = 'Pagos'
 
 
+class FechasVigencia(models.Model):
+    id_fecha_vigencia = models.AutoField(primary_key=True, editable=False, db_column='IdFechaVigencia')
+    cod_tipo_fecha = models.CharField(max_length=2, db_column='CodTipoCobro')
+    dias_vigencia = models.SmallIntegerField(db_column='diasVigencia')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
+    id_persona_actualiza = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaActualiza')
 
+    def __str__(self):
+        return f"{self.cod_tipo_fecha} - Días de Vigencia: {self.cod_tipo_fecha}"
+    
+    class Meta:
+        db_table= 'FechasVigencia'
+        verbose_name = 'Fecha de Vigencia'
+        verbose_name_plural = 'Fechas de Vigencia'
 

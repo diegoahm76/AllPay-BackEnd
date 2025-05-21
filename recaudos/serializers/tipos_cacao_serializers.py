@@ -3,7 +3,7 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -601,9 +601,11 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
 
 class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
+    tipo_documento = serializers.ReadOnlyField(source='tipo_documento.cod_tipo_documento')
+    nombre_documento = serializers.ReadOnlyField(source='tipo_documento.nombre')
     class Meta:
         model = Personas
-        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio']
+        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
 
 class PazySalvoSerializer (serializers.ModelSerializer):
@@ -648,10 +650,10 @@ class PazySalvoGetSerializer (serializers.ModelSerializer):
     def get_estado(self, obj):
         if obj.fecha_generacion:
             fecha_actual = now().date()
-            fecha = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PS').first()
+            fecha = FechasVigencia.objects.filter(cod_tipo_fecha='PS').first()
             if not fecha:
                 return "No hay fecha de cierre configurada"
-            dias_vigente = fecha.dias_pago
+            dias_vigente = fecha.dias_vigencia
             fecha_generacion = obj.fecha_generacion.date() if isinstance(obj.fecha_generacion, datetime) else obj.fecha_generacion
 
             fecha_limite_vigente = fecha_generacion + timedelta(days=dias_vigente)
@@ -883,3 +885,8 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
             nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
             return nombre_tipo_paz_y_salvo
         return None
+    
+class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PazYSalvo
+        fields = ['fecha_generacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 

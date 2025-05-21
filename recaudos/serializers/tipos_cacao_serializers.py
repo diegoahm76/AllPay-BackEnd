@@ -378,7 +378,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     nombre_municipio_residencial_laboral = serializers.SerializerMethodField()
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
-
+    tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
     class Meta:
         model = Personas
         fields = [
@@ -390,6 +390,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'razon_social',
             'nombre_comercial',
             'tipo_persona',
+            'tipo_persona_display',
             'email',
             'direccion_notificaciones',
             'proveedor',

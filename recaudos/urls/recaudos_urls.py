@@ -67,8 +67,10 @@ urlpatterns = [
     path('acuerdos-pago/interno/consulta-planes-pago/<id_persona_solicita>/',views.ConsultaPlanesPagoInterno.as_view(), name='consulta-planes-pago-interno'),#interno
     path('acuerdos-pago/interno/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoExterno.as_view(), name='documento-planes-pago-externo'),#interno
 
-   
+    #Gestionar acuerdo de pago
+    path('acuerdos-pago/interno/gestionar-acuerdo-pago/<int:id_persona_solicita>/',views.ConsultaSolicitudesGestionar.as_view(),name='gestionar-acuerdo-pago-interno'),
 
 
 
+    
 ]

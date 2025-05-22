@@ -184,7 +184,8 @@ class FechasVigenciaDetailView(APIView):
     serializer_class = FechasVigenciaSerializer
 
     def get(self, request, pk):
-        fecha_vigente = FechasVigencia.objects.filter(pk=pk).first()
+        
+        fecha_vigente = FechasVigencia.objects.filter(cod_tipo_fecha=pk).first()
         if not fecha_vigente:
             return Response({
                 "success": False,

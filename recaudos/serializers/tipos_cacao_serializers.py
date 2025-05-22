@@ -378,7 +378,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     nombre_municipio_residencial_laboral = serializers.SerializerMethodField()
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
-
+    tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
     class Meta:
         model = Personas
         fields = [
@@ -390,6 +390,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'razon_social',
             'nombre_comercial',
             'tipo_persona',
+            'tipo_persona_display',
             'email',
             'direccion_notificaciones',
             'proveedor',
@@ -889,4 +890,11 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
 class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
     class Meta:
         model = PazYSalvo
-        fields = ['fecha_generacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+
+
+
+class FechasVigenciaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FechasVigencia
+        fields = '__all__'

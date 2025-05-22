@@ -7,6 +7,7 @@ from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import (
     FacturaUnica,
     CargueSicex,
+    FechasVigencia,
     LiquidacionesFacturaUnica,
     PazYSalvo,
     PazYSalvoFacturas,
@@ -26,7 +27,8 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PazySalvoSerializer, 
     PuertosExportacionSerializer,
     PazYSalvoFacturasSerializer,
-    UpdatePazYSalvoSerializer
+    UpdatePazYSalvoSerializer,
+    FechasVigenciaSerializer
 )
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
@@ -98,7 +100,104 @@ def eliminar_documento(id_documento):
             "success": False,
             "detail": str(e)
         }, status=status.HTTP_400_BAD_REQUEST)
+    
 
+class FechasVigenciaView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = FechasVigenciaSerializer
+
+    def get(self, request):
+        fechas_vigentes = FechasVigencia.objects.all()
+        serializer = self.serializer_class(fechas_vigentes, many=True)
+        return Response({
+            "success": True,
+            "detail": "Fechas de vigencia obtenidas correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        data = request.data
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la persona asociada al usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
+        data['id_persona_actualiza'] = persona.id_persona
+
+        try:
+            serializer = self.serializer_class(data=data)
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    "success": True,
+                    "detail": "Fecha de vigencia creada correctamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    "success": False,
+                    "detail": serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+    def put(self, request, pk):
+        data = request.data
+        fecha_vigente = FechasVigencia.objects.filter(pk=pk).first()
+        if not fecha_vigente:
+            return Response({
+                "success": False,
+                "detail": "Fecha de vigencia no encontrada."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la persona asociada al usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
+        data['id_persona_actualiza'] = persona.id_persona
+
+        serializer = self.serializer_class(fecha_vigente, data=data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
+                "success": True,
+                "detail": "Fecha de vigencia actualizada correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                "success": False,
+                "detail": serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+
+class FechasVigenciaDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = FechasVigenciaSerializer
+
+    def get(self, request, pk):
+        fecha_vigente = FechasVigencia.objects.filter(pk=pk).first()
+        if not fecha_vigente:
+            return Response({
+                "success": False,
+                "detail": "Fecha de cierre no encontrada."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.serializer_class(fecha_vigente)
+        return Response({
+            "success": True,
+            "detail": "Fecha de cierre obtenida correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+            
 
 class CargueMasivoSicexValidate(APIView):
     permission_classes = [IsAuthenticated]
@@ -1633,67 +1732,35 @@ class PazySalvoUpdateView(APIView):
                 "detail": "Paz y Salvo no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        facturas = []
-
-        facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
-        if not facturas_paz_y_salvo.exists():
+        fecha_actualizacion = request.data.get('fecha_actualizacion')
+        if not fecha_actualizacion:
             return Response({
                 "success": False,
-                "detail": "No se encontraron facturas asociadas al Paz y Salvo."
-            }, status=status.HTTP_404_NOT_FOUND)
+                "detail": "La fecha de actualización es obligatoria."
+            }, status=status.HTTP_400_BAD_REQUEST)
         
-        for factura in facturas_paz_y_salvo:
-            facturas.append({
-                'id_factura': factura.id_factura_unica,
-                'kilos_reportar': factura.kilos_reportados
-            })
-        
-        # Obtener fecha de actualización
-        fecha_actualizacion = request.data.get('fecha_actualizacion')
-
-        request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
-        request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
-        request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
-        request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
-        request.data["documento_recaudador"] = persona.numero_documento
-        request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-        request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-        request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-        request.data["facturas"] = facturas
-
-
-
-        # Generar el documento de Paz y Salvo
-        instance_documento = PazYSalvoGenerarDocumentoView()
-        documento_id = instance_documento.generar_paz_y_salvo(request)
-        documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-        if not documento:
-            raise ValidationError("No se encontró el documento generado.")
+        try:
+            Utils.validador_dato_tipo("fecha", fecha_actualizacion)
+        except ValueError:
+            return Response({
+                "success": False,
+                "detail": "La fecha de actualización no es válida."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         data = {
-            'fecha_generacion': fecha_actualizacion,
+            'fecha_actualizacion': fecha_actualizacion,
             'es_actualizacion': True,
-            'aprueba_actualizacion': True,
-            'doc_paz_y_salvo': documento.id_documento_generado,
+            'aprueba_actualizacion': False,
+            'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
         }
+
         serializer = self.serializer_class(paz_y_salvo, data=data)
+
         if serializer.is_valid():
             serializer.save()
-            # Generar el nuevo documento de Paz y Salvo
-            instance_documento = PazYSalvoGenerarDocumentoView()
-            documento_id = instance_documento.generar_paz_y_salvo(request)
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-            if not documento:
-                raise ValidationError("No se encontró el documento generado.")
-            data_response = {
-                "id_documento_generado": documento.id_documento_generado,
-                "documento_generado": documento.documento_generado.name,
-                "archivo": Util.obtener_archivos(documento.documento_generado.name)
-            }
             return Response({
                 "success": True,
-                "detail": "Paz y Salvo actualizado correctamente.",
-                "data": data_response
+                "detail": "Paz y Salvo actualizado correctamente."
             }, status=status.HTTP_200_OK)
         
         return Response({
@@ -1701,5 +1768,111 @@ class PazySalvoUpdateView(APIView):
             "detail": serializer.errors
         }, status=status.HTTP_400_BAD_REQUEST)
 
+
+class PazySalvoAprobarView(APIView):
+    serializer_class = PazySalvoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def put(self, request, pk):
+        es_aprobacion = request.data.get('es_aprobacion')
+        if es_aprobacion is None:
+            return Response({
+                "success": False,
+                "detail": "El campo 'es_aprobacion' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+        paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
+
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+
+
+        # facturas = []
+
+        # facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
+        # if not facturas_paz_y_salvo.exists():
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se encontraron facturas asociadas al Paz y Salvo."
+        #     }, status=status.HTTP_404_NOT_FOUND)
+        
+        # for factura in facturas_paz_y_salvo:
+        #     facturas.append({
+        #         'id_factura': factura.id_factura_unica,
+        #         'kilos_reportar': factura.kilos_reportados
+        #     })
+        
+        # # Obtener fecha de actualización
+        # request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+        # request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
+        # request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
+        # request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
+        # request.data["documento_recaudador"] = persona.numero_documento
+        # request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
+        # request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+        # request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+        # request.data["facturas"] = facturas
+
+        # # Generar el documento de Paz y Salvo
+        # instance_documento = PazYSalvoGenerarDocumentoView()
+        # documento_id = instance_documento.generar_paz_y_salvo(request)
+        # documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+        # if not documento:
+        #     raise ValidationError("No se encontró el documento generado.")
+
+        try:
+            Utils.validador_dato_tipo("booleano", es_aprobacion)
+        except ValueError:
+            return Response({
+                "success": False,
+                "detail": "El campo 'es_aprobacion' no es válido."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if paz_y_salvo.es_actualizacion == False or paz_y_salvo.es_actualizacion == None:
+                return Response({
+                    "success": False,
+                    "detail": "El Paz y Salvo no es una actualización."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        data_aprobacion = {}
+        
+        if es_aprobacion:
+            if paz_y_salvo.aprueba_actualizacion:
+                return Response({
+                    "success": False,
+                    "detail": "El Paz y Salvo ya ha sido aprobado."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            data_aprobacion = {
+                'fecha_generacion': paz_y_salvo.fecha_actualizacion,
+                'fecha_actualizacion': None,
+                'es_actualizacion': False,
+                'aprueba_actualizacion': True
+            }
+
+        else: 
+            data_aprobacion = {
+                'fecha_generacion': paz_y_salvo.fecha_generacion,
+                'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
+                'es_actualizacion': False,
+                'aprueba_actualizacion': False
+            }
+            
+        serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
+                "success": True,
+                "detail": "Paz y Salvo aprobado correctamente."
+            }, status=status.HTTP_200_OK)
+        
+        return Response({
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
 
 

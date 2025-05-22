@@ -163,6 +163,7 @@ class FechasVigenciaView(APIView):
                 "detail": "No se encontró la persona asociada al usuario."
             }, status=status.HTTP_404_NOT_FOUND)
         data['id_persona_actualiza'] = persona.id_persona
+        data['cod_tipo_fecha'] = cod
 
         serializer = self.serializer_class(fecha_vigente, data=data)
         if serializer.is_valid():

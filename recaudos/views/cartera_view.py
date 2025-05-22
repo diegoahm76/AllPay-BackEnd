@@ -13,8 +13,7 @@ from recaudos.models.recaudos_models import (
     PazYSalvoFacturas,
     PuertosExportacion,
     PorcentajesCobro,
-    ConfiguracionConsecutivo,
-    FechasCierre
+    ConfiguracionConsecutivo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -1159,7 +1158,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         total_kilos_paz = 0
         cuota_fomento = 0
         grupo_departamento = ""
-        fecha_generacion = now().date().strftime('%Y-%m-%d')
+        fecha_generacion = now().date()
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
 
         # Obtener datos del recaudador
@@ -1176,8 +1175,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         if not puerto:
             raise ValidationError("El puerto de exportación no existe.")
               
-        if data['fecha_generacion']:
-            fecha_generacion = datetime.strptime(data['fecha_generacion'], '%Y-%m-%d').date()
+        if 'fecha_generacion' in data:
             if fecha_generacion > now().date():
                 raise ValidationError("La fecha de generación no puede ser mayor a la fecha actual.")
         
@@ -1502,7 +1500,7 @@ class PazySalvoCreateView(APIView):
 
         # Generar el documento de Paz y Salvo
         instance_documento = PazYSalvoGenerarDocumentoView()
-        documento_id = instance_documento.generar_paz_y_salvo(request)
+        documento_id = instance_documento.generar_paz_y_salvo(request, persona.id_persona)
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
         if not documento:
             raise ValidationError("No se encontró el documento generado.")
@@ -1721,7 +1719,6 @@ class PazySalvoInternoView(APIView):
         })
 
 
-
 class PazySalvoUpdateView(APIView):
     serializer_class = UpdatePazYSalvoSerializer
     permission_classes = [IsAuthenticated]
@@ -1798,41 +1795,6 @@ class PazySalvoAprobarView(APIView):
                 "success": False,
                 "detail": "Paz y Salvo no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
-        
-
-
-        # facturas = []
-
-        # facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
-        # if not facturas_paz_y_salvo.exists():
-        #     return Response({
-        #         "success": False,
-        #         "detail": "No se encontraron facturas asociadas al Paz y Salvo."
-        #     }, status=status.HTTP_404_NOT_FOUND)
-        
-        # for factura in facturas_paz_y_salvo:
-        #     facturas.append({
-        #         'id_factura': factura.id_factura_unica,
-        #         'kilos_reportar': factura.kilos_reportados
-        #     })
-        
-        # # Obtener fecha de actualización
-        # request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
-        # request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
-        # request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
-        # request.data["razon_social_recaudador"] = str(persona.razon_social).upper()
-        # request.data["documento_recaudador"] = persona.numero_documento
-        # request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-        # request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-        # request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-        # request.data["facturas"] = facturas
-
-        # # Generar el documento de Paz y Salvo
-        # instance_documento = PazYSalvoGenerarDocumentoView()
-        # documento_id = instance_documento.generar_paz_y_salvo(request)
-        # documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-        # if not documento:
-        #     raise ValidationError("No se encontró el documento generado.")
 
         try:
             Utils.validador_dato_tipo("booleano", es_aprobacion)
@@ -1856,6 +1818,38 @@ class PazySalvoAprobarView(APIView):
                     "success": False,
                     "detail": "El Paz y Salvo ya ha sido aprobado."
                 }, status=status.HTTP_400_BAD_REQUEST)
+            
+            facturas = []
+
+            facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
+            if not facturas_paz_y_salvo.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron facturas asociadas al Paz y Salvo."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            for factura in facturas_paz_y_salvo:
+                facturas.append({
+                    'id_factura': factura.id_factura_unica.id_factura_unica,
+                    'kilos_reportar': factura.kilos_reportados
+                })
+                   
+            # Obtener fecha de actualización
+            request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+            request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
+            request.data["fecha_generacion"] = paz_y_salvo.fecha_actualizacion
+            request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
+            request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["facturas"] = facturas
+
+            # Generar el documento de Paz y Salvo
+            instance_documento = PazYSalvoGenerarDocumentoView()
+            documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
             
             data_aprobacion = {
                 'fecha_generacion': paz_y_salvo.fecha_actualizacion,

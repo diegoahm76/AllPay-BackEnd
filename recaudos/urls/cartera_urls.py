@@ -5,10 +5,10 @@ from recaudos.views import cartera_view as views
 urlpatterns = [
 
     # Fechas vigentes
-    path('fechas-vigentes/<int:pk>/', views.FechasVigenciaDetailView.as_view(), name='fechas-vigentes'),
+    path('fechas-vigentes/<str:cod>/', views.FechasVigenciaDetailView.as_view(), name='fechas-vigentes'),
     path('fechas-vigentes-list/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-list'),
     path('fechas-vigentes-create/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-create'),
-    path('fechas-vigentes-update/<int:pk>/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-update'),
+    path('fechas-vigentes-update/<str:cod>/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-update'),
 
     # SICEX
     path('sicex-cargue/validate/', views.CargueMasivoSicexValidate.as_view(), name='sicex-validate'),

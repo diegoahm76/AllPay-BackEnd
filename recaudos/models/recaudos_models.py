@@ -256,6 +256,7 @@ class Pagos(models.Model):
 class FechasVigencia(models.Model):
     id_fecha_vigencia = models.AutoField(primary_key=True, editable=False, db_column='IdFechaVigencia')
     cod_tipo_fecha = models.CharField(max_length=2, db_column='CodTipoCobro')
+    descripcion = models.CharField(max_length=255, db_column='descripcion')
     dias_vigencia = models.SmallIntegerField(db_column='diasVigencia')
     fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
     id_persona_actualiza = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaActualiza')

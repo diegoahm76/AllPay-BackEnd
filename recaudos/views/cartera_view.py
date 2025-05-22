@@ -1662,7 +1662,7 @@ class PazySalvoInternoView(APIView):
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
+        paz_y_salvo = PazYSalvo.objects.all()
 
         try:
             if nro_documento:
@@ -1675,7 +1675,7 @@ class PazySalvoInternoView(APIView):
                 if not paz_y_salvo.exists():
                     return Response({
                         "success": False,
-                        "detail": "No se encontraron registros dentro del rango de fechas especificado."
+                        "detail": "No se encontraron registros para el número de documento especificado."
                     }, status=status.HTTP_404_NOT_FOUND)
 
             if fecha_inicio and fecha_fin:
@@ -1698,7 +1698,7 @@ class PazySalvoInternoView(APIView):
         except (ValueError, ValidationError) as e:
             return Response({
                 "success": False,
-                "detail": str(e)
+                "detail": e.message
             }, status=status.HTTP_400_BAD_REQUEST)
         
         # Aplicar paginación

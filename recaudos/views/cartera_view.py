@@ -1773,7 +1773,7 @@ class PazySalvoUpdateView(APIView):
 
 
 class PazySalvoAprobarView(APIView):
-    serializer_class = PazySalvoSerializer
+    serializer_class = UpdatePazYSalvoSerializer
     permission_classes = [IsAuthenticated]
 
     def put(self, request, pk):

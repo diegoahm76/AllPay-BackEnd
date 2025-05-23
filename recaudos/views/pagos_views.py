@@ -2,31 +2,48 @@ from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
-from recaudos.models import Pagos
+from recaudos.models.recaudos_models import Pagos
 from recaudos.serializers.pagos_serializer import PagosSerializer
 
-class PagosListCreateView(generics.GenericAPIView):
+class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()
     serializer_class = PagosSerializer
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, *args, **kwargs):
+    def get(self, request):
         queryset = self.get_queryset()
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
-    
-    def obtener_bancos_openpay(self, request):
-        """
-        Método para obtener los bancos de OpenPay.
-        """
-        # Aquí deberías implementar la lógica para obtener los bancos de OpenPay
-        # y devolverlos en la respuesta.
 
-        
-        pass    
+    def post(self, request):
+        data = request.data
+        data_in = {}
+        pago = self.get_queryset().filter(id_liquidacion_pago__nro_doc_pago=data.get('transaction').get('order_id')).first()
 
-    def post(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
+        match(data.get('type')):
+            case 'charge.created':
+                if not pago:
+                    liquidacion = LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=data.get('transaction').get('order_id')).first()
+                    data_in['cod_estado_pago'] = 'PE'
+                    data_in['id_liquidacion_pago'] = liquidacion.id_liq_factura_unica
+                    data_in['cod_medio_pago'] = 'bank_account'
+                    data_in['fecha_estado_pago'] = data.get('event_date')
+            case 'charge.cancelled':
+                data['cod_estado_pago'] = 'CA'
+                data_in['fecha_estado_pago'] = data.get('event_date')
+            case 'charge.failed':
+                data['cod_estado_pago'] = 'FA'
+                data_in['fecha_estado_pago'] = data.get('event_date')
+            case 'charge.succeeded':
+                data['cod_estado_pago'] = 'AP'
+                data_in['fecha_estado_pago'] = data.get('event_date')
+                data_in['valor_pagado'] = data.get('transaction').get('amount')
+                data_in['fecha_pago'] = data.get('event_date')
+            case _:
+                return Response({'error': 'Tipo de pago no válido'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+        serializer = self.get_serializer(data=data_in)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED)

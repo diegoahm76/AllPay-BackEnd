@@ -1,5 +1,6 @@
 cod_estado_pagos_CHOICES = (
     ("PE", "Pendiente"),
-    ("PA", "Pagado"),
-    ("RE", "Rechazado")
+    ("AP", "Aprobado"),
+    ("FA", "FALLO"),
+    ("CA", "CANCELADO"),
 )

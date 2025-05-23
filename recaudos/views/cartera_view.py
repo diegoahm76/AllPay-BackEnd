@@ -1651,22 +1651,17 @@ class PazySalvoInternoView(APIView):
     pagination_class = CustomPagination
 
     def get(self, request):
-        usuario = request.user
         nro_documento = request.query_params.get('nro_documento') if request.query_params.get('nro_documento') != '' else None
         fecha_inicio = request.query_params.get('fecha_inicio') if request.query_params.get('fecha_inicio') != '' else None
-        fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None
-        persona = Personas.objects.filter(numero_documento=nro_documento).first()
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
+        fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None   
         paz_y_salvo = PazYSalvo.objects.all()
 
         try:
             if nro_documento:
                 Utils.validador_dato_tipo("entero", nro_documento)
+                persona = Personas.objects.filter(
+                    numero_documento=nro_documento
+                ).first()
                 if not persona:
                     raise ValidationError("El número de documento no es válido.")
                 paz_y_salvo = paz_y_salvo.filter(

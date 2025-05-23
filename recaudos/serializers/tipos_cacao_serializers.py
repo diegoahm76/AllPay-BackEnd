@@ -3,7 +3,7 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -14,6 +14,7 @@ from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum
 from seguridad.utils import Util
+from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 
 
 class FechasCierreSerializer(serializers.ModelSerializer):
@@ -377,7 +378,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     nombre_municipio_residencial_laboral = serializers.SerializerMethodField()
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
-
+    tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
     class Meta:
         model = Personas
         fields = [
@@ -389,6 +390,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             'razon_social',
             'nombre_comercial',
             'tipo_persona',
+            'tipo_persona_display',
             'email',
             'direccion_notificaciones',
             'proveedor',
@@ -591,7 +593,6 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             )
         return None
 
-        
 
 class LiquidacionFacturaSerializer(serializers.ModelSerializer):
     class Meta:
@@ -601,16 +602,67 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
 
 class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
+    tipo_documento = serializers.ReadOnlyField(source='tipo_documento.cod_tipo_documento')
+    nombre_documento = serializers.ReadOnlyField(source='tipo_documento.nombre')
     class Meta:
         model = Personas
-        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio']
+        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
 
 class PazySalvoSerializer (serializers.ModelSerializer):
+    nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
+    nombre_puerto = serializers.ReadOnlyField(source='id_puerto_exportacion.nombre')
 
     class Meta:
         model = PazYSalvo
         fields = '__all__'
+
+    def get_nombre_tipo_paz_y_salvo(self, obj):
+        tipo_paz_y_salvo = obj.tipo_paz_y_salvo
+        if tipo_paz_y_salvo:
+            nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
+            return nombre_tipo_paz_y_salvo
+        return None
+    
+
+class PazySalvoGetSerializer (serializers.ModelSerializer):
+    nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
+    nombre_puerto = serializers.ReadOnlyField(source='id_puerto_exportacion.nombre')
+    archivo = serializers.SerializerMethodField()
+    estado = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PazYSalvo
+        fields = '__all__'
+
+    def get_nombre_tipo_paz_y_salvo(self, obj):
+        tipo_paz_y_salvo = obj.tipo_paz_y_salvo
+        if tipo_paz_y_salvo:
+            nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
+            return nombre_tipo_paz_y_salvo
+        return None
+    
+    def get_archivo(self, obj):
+        if obj.doc_paz_y_salvo:
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=obj.doc_paz_y_salvo.id_documento_generado).first()
+            if documento and documento.documento_generado:
+                return Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+            
+    def get_estado(self, obj):
+        if obj.fecha_generacion:
+            fecha_actual = now().date()
+            fecha = FechasVigencia.objects.filter(cod_tipo_fecha='PS').first()
+            if not fecha:
+                return "No hay fecha de cierre configurada"
+            dias_vigente = fecha.dias_vigencia
+            fecha_generacion = obj.fecha_generacion.date() if isinstance(obj.fecha_generacion, datetime) else obj.fecha_generacion
+
+            fecha_limite_vigente = fecha_generacion + timedelta(days=dias_vigente)
+            if fecha_limite_vigente < fecha_actual:
+                return "EXPIRADO"
+            else:
+                return "VIGENTE"
+
 
 class PazYSalvoFacturasSerializer (serializers.ModelSerializer):
     class Meta:
@@ -757,9 +809,9 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
 
 
 class FacturasPagadasSerializer(serializers.ModelSerializer):
-    nombre_municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
-    nombre_departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
-    nit_proveedor = serializers.ReadOnlyField(source='id_factura_unica.id_persona_proveedor.numero_documento')
+    nombre_municipio = serializers.ReadOnlyField(source='id_municipio_cacao.nombre')
+    nombre_departamento = serializers.ReadOnlyField(source='id_departamento_cacao.nombre')
+    nit_proveedor = serializers.ReadOnlyField(source='id_persona_proveedor.numero_documento')
     fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
@@ -805,3 +857,44 @@ class PuertosExportacionSerializer(serializers.ModelSerializer):
         model = PuertosExportacion
         fields = '__all__'
         read_only_fields = ['id_puerto_exportacion', 'fecha_creacion']
+
+    
+class DetallePazYSalvoSerializer(serializers.ModelSerializer):
+    numero_paz_y_salvo = serializers.ReadOnlyField(source='id_paz_y_salvo.numero_paz_y_salvo')
+    fecha_generacion = serializers.ReadOnlyField(source='id_paz_y_salvo.fecha_generacion')
+    nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
+    nombre_puerto = serializers.ReadOnlyField(source='id_paz_y_salvo.id_puerto_exportacion.nombre')
+    fecha_registro_factura = serializers.ReadOnlyField(source='id_factura_unica.fecha_creacion')
+    numero_factura = serializers.ReadOnlyField(source='id_factura_unica.nro_factura_unica')
+    departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
+    municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
+    fecha_compra = serializers.ReadOnlyField(source='id_factura_unica.fecha_compra')
+    kilos_reportados = serializers.ReadOnlyField(source='id_factura_unica.total_kilos')
+    cuota_fomento = serializers.ReadOnlyField(source='id_factura_unica.cuota_fomento')
+    kilos_con_paz_y_salvo = serializers.ReadOnlyField(source='kilos_reportados')
+    razon_social_tercero = serializers.ReadOnlyField(source='id_paz_y_salvo.razon_social')
+    tipo_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.id_tipo_doc_id.cod_tipo_documento')
+    numero_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.nro_doc_id')
+
+    class Meta:
+        model = PazYSalvoFacturas
+        fields = '__all__'
+
+    def get_nombre_tipo_paz_y_salvo(self, obj):
+        tipo_paz_y_salvo = obj.id_paz_y_salvo.tipo_paz_y_salvo
+        if tipo_paz_y_salvo:
+            nombre_tipo_paz_y_salvo = dict(cod_tipo_paz_y_salvo_CHOICES).get(tipo_paz_y_salvo)
+            return nombre_tipo_paz_y_salvo
+        return None
+    
+class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PazYSalvo
+        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+
+
+
+class FechasVigenciaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FechasVigencia
+        fields = '__all__'

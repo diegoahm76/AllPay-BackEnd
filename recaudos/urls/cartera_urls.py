@@ -4,7 +4,13 @@ from recaudos.views import cartera_view as views
 
 urlpatterns = [
 
-    #SICEX
+    # Fechas vigentes
+    path('fechas-vigentes/<str:cod>/', views.FechasVigenciaDetailView.as_view(), name='fechas-vigentes'),
+    path('fechas-vigentes-list/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-list'),
+    path('fechas-vigentes-create/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-create'),
+    path('fechas-vigentes-update/<str:cod>/', views.FechasVigenciaView.as_view(), name='fechas-vigentes-update'),
+
+    # SICEX
     path('sicex-cargue/validate/', views.CargueMasivoSicexValidate.as_view(), name='sicex-validate'),
     path('sicex-cargue/create/', views.CargueMasivoSicexView.as_view(), name='sicex-create'),
     path('sicex-cargue/resumen/', views.SicexResumenView.as_view(), name='sicex-resumen'),
@@ -12,7 +18,7 @@ urlpatterns = [
     path('sicex-cargue/list/<int:consecutivo>/', views.SicexListView.as_view(), name='sicex-list'),
     path('sicex-cargue/update/<int:consecutivo>/', views.UpdateCargueMasivoSicexView.as_view(), name='sicex-update'),
 
-    #Cartera
+    # Cartera
     path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
     path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
@@ -24,13 +30,18 @@ urlpatterns = [
     path('puertos-exportacion/update/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-update'),
     path('puertos-exportacion/delete/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-delete'),
 
-    #Paz y Salvo
+    # Paz y Salvo
     path('consecutivo-paz-salvo/', views.ConsecutivoPazySalvoView.as_view(), name='consecutivo-paz-salvo'),
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
-    path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
     path('facturas-pagadas/', views.FacturasPagadasView.as_view(), name='facturas-pagadas'),
+    path('facturas-pagadas-seleccionadas/', views.FacturasPagadasSeleccionadasView.as_view(), name='facturas-pagadas-seleccionadas'),
     path('paz-salvo-visualizar/', views.PazYSalvoGenerarDocumentoView.as_view(), name='paz-salvo-visualizar'),
     path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
+    path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
+    path('paz-salvo-detalle/<int:pk>/', views.PazySalvoDetailView.as_view(), name='paz-salvo-detalle'),
+    path('paz-salvo-update/<int:pk>/', views.PazySalvoUpdateView.as_view(), name='paz-salvo-update'),
+    path('paz-salvo-lista-interno/', views.PazySalvoInternoView.as_view(), name='paz-salvo-lista-interno'),
+    path('paz-salvo-aprobar/<int:pk>/', views.PazySalvoAprobarView.as_view(), name='paz-salvo-aprobar'),
 
 
 

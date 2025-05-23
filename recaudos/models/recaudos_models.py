@@ -8,7 +8,7 @@ from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 from recaudos.choices.cod_estado_pago_choices import cod_estado_pagos_CHOICES
-from recaudos.choices.cod_medio_pago_choices import cod_medio_pago_CHOICES
+from recaudos.choices.cod_medio_pago_choices import cod_medio_pagos_CHOICES
 from django.utils.timezone import now
 
 
@@ -242,7 +242,7 @@ class Pagos(models.Model):
     id_liquidacion_pago = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.CASCADE, db_column='Id_LiquidacionPago')
     cod_estado_pago = models.CharField(max_length=2, choices=cod_estado_pagos_CHOICES, db_column='codEstadoPago')
     fecha_estado_pago = models.DateTimeField(null=True, blank=True, db_column='fechaEstadoPago')
-    cod_medio_pago = models.CharField(max_length=2, choices=cod_medio_pago_CHOICES, db_column='codMedioPago')
+    cod_medio_pago = models.CharField(max_length=12, choices=cod_medio_pagos_CHOICES, db_column='codMedioPago')
     valor_pagado = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorPagado')    
     fecha_pago = models.DateTimeField(null=True, blank=True, db_column='fechaPago')    
     id_persona_pago = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaPago')

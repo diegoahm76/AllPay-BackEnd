@@ -1,5 +1,6 @@
 from django.urls import path
 from recaudos.views import recaudos_views as views
+from recaudos.views import pagos_views as views_pagos
 
 
 urlpatterns = [
@@ -74,7 +75,7 @@ urlpatterns = [
     path('acuerdos-pago/crear-plan-acuerdo-pago/<int:id_solicitud>/',views.CrearPlanDePagoView.as_view(),name='crear-acuerdo-pago-post'),
 
     #Pagos por PSE
-    path('pagos/webhook/', views.PagosWebhookView.as_view(), name='pagos-webhook'), 
+    path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
 
     
 ]

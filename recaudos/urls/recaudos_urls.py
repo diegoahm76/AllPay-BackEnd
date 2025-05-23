@@ -70,9 +70,11 @@ urlpatterns = [
 
     #Gestionar acuerdo de pago
     path('acuerdos-pago/gestionar-acuerdo-pago/<int:id_persona_solicita>/',views.ConsultaSolicitudesGestionar.as_view(),name='gestionar-acuerdo-pago'),
-    path('acuerdos-pago/info-acuerdo-pago/<int:id_solicitud>/',views.InfoPlanDePagoGet.as_view(),name='info-acuerdo-pago-interno-get'),
+    path('acuerdos-pago/info-acuerdo-pago-actual/<int:id_solicitud>/',views.InfoPlanDePagoActualGet.as_view(),name='info-acuerdo-pago-actual-get'),
+    path('acuerdos-pago/info-acuerdo-pago-futuro/<int:id_solicitud>/',views.InfoPlanDePagoFuturosGet.as_view(),name='info-acuerdo-pago-futuro-get'),
     path('acuerdos-pago/facturas-x-solicitud/<int:id_solicitud>/',views.FacturasPorSolicitudView.as_view(),name='gestionar-acuerdo-pago-factura'),
     path('acuerdos-pago/crear-plan-acuerdo-pago/<int:id_solicitud>/',views.CrearPlanDePagoView.as_view(),name='crear-acuerdo-pago-post'),
+    path('acuerdos-pago/obtener-plan-acuerdo-pago-por-solicitud/<int:id_solicitud_acuerdo_pago>/',views.GetPlanesPagoPorSolicitudView.as_view(),name='obtener-plan-pago-por-solicitud-get'),
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 

@@ -1,5 +1,6 @@
 from django.db import models
-from recaudos.models.recaudos_models import FacturaUnica
+from recaudos.models.documento_models import DocumentosGenerados
+from recaudos.models.recaudos_models import FacturaUnica, LiquidacionesFacturaUnica
 from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 from seguridad.models.transversal_models import Personas
 
@@ -38,8 +39,8 @@ class PlanesPago(models.Model):
     nro_cuotas = models.SmallIntegerField(db_column='nroCuotas')
     valor_total_pagar = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorTotalPagar')
     estado = models.CharField(max_length=1, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
-    fecha_notificacion = models.DateTimeField(db_column='fechaNotificacion')
-    doc_acuerdo_pago = models.CharField(max_length=255, db_column='docAcuerdoPago')
+    fecha_notificacion = models.DateTimeField(db_column='fechaNotificacion', null=True, blank=True)
+    doc_acuerdo_pago = models.ForeignKey(DocumentosGenerados,  on_delete=models.SET_NULL,null=True, blank=True, related_name='doc_acuerdo_pago', db_column='doc_acuerdo_pago')
     
     class Meta:
         db_table = 'PlanesPago'
@@ -54,9 +55,9 @@ class CuotasAcuerdoPago(models.Model):
     nro_cuota = models.IntegerField(db_column='nroCuota')
     fecha_vencimiento = models.DateTimeField(db_column='fechaVencimiento')
     valor_cuota = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorCuota')
-    pagada = models.BooleanField(db_column='pagada')
+    pagada = models.BooleanField(db_column='pagada', default=False)
     fecha_pago = models.DateTimeField(db_column='fechaPago', null=True, blank=True)
-    doc_pago = models.CharField(max_length=255, db_column='docPago')
+    id_liquidacion = models.ForeignKey(LiquidacionesFacturaUnica,  on_delete=models.CASCADE, related_name='id_liquidacion', db_column='id_liquidacion')
 
     class Meta:
         db_table = 'CuotasAcuerdoPago'

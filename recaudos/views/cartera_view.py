@@ -13,7 +13,8 @@ from recaudos.models.recaudos_models import (
     PazYSalvoFacturas,
     PuertosExportacion,
     PorcentajesCobro,
-    ConfiguracionConsecutivo
+    ConfiguracionConsecutivo,
+    HistorialPazYSalvo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -1788,6 +1789,7 @@ class PazySalvoAprobarView(APIView):
 
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
+        observacion = request.data.get('observacion', None)
         if es_aprobacion is None:
             return Response({
                 "success": False,
@@ -1817,6 +1819,7 @@ class PazySalvoAprobarView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
         
         data_aprobacion = {}
+        data_historial = {}
         
         if es_aprobacion:
             if paz_y_salvo.aprueba_actualizacion:
@@ -1865,6 +1868,18 @@ class PazySalvoAprobarView(APIView):
                 'doc_paz_y_salvo': documento.id_documento_generado
             }
 
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Aprobación de Paz y Salvo",
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': 'APROBADO',
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
+
+            # Guardar el historial de cambios
+            historial = HistorialPazYSalvo.objects.create(**data_historial)
+
         else: 
             data_aprobacion = {
                 'fecha_generacion': paz_y_salvo.fecha_generacion,
@@ -1873,6 +1888,17 @@ class PazySalvoAprobarView(APIView):
                 'aprueba_actualizacion': False,
                 'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
             }
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': 'RECHAZADO',
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
+
+            historial = HistorialPazYSalvo.objects.create(**data_historial)
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():

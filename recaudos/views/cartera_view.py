@@ -13,7 +13,8 @@ from recaudos.models.recaudos_models import (
     PazYSalvoFacturas,
     PuertosExportacion,
     PorcentajesCobro,
-    ConfiguracionConsecutivo
+    ConfiguracionConsecutivo,
+    HistorialPazYSalvo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -48,8 +49,16 @@ from datetime import datetime, date
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
-
 from seguridad.views.personas_views import CustomPagination
+from permissions.permissions_gestor_de_recaudadores import (
+    PermisoConsultarCartera,
+)
+from permissions.permissions_gestor_de_recaudo import (
+    PermisoCrearGenerarPazYSalvo,
+    PermisoConsultarGenerarPazYSalvo,
+    PermisoActualizarAdministracionPazYSalvo,
+)
+
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -733,6 +742,7 @@ class SicexResumenView(APIView):
 
 class CarteraDownloadView(APIView):
     serializer_class = FacturasCarteraSerializer
+    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
 
     def get(self, request, factura_id, user_id, *args, **kwargs):
 
@@ -835,7 +845,7 @@ class CarteraDownloadView(APIView):
         }, status=status.HTTP_200_OK)
 
 class CarteraInternoView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
     serializer_class = FacturasCarteraSerializer
     serializer_class_totales = FacturasCarteraTotalSerializer
 
@@ -903,7 +913,7 @@ class CarteraInternoView(generics.ListAPIView):
 
 
 class CarteraExternoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
     serializer_class = FacturasCarteraSerializer
     serializer_class_totales = FacturasCarteraTotalSerializer
 
@@ -1152,7 +1162,7 @@ class ConsecutivoPazySalvoView(APIView):
         
 
 class PazYSalvoGenerarDocumentoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearGenerarPazYSalvo]
 
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
@@ -1166,6 +1176,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         persona = Personas.objects.filter(id_persona=id_recaudador).first()
         if not persona:
             raise ValidationError("No se encontraron datos del recaudador.")
+        
         
         #Validar el tipo de Paz y Salvo con choices
         if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
@@ -1411,7 +1422,7 @@ class FacturasPagadasSeleccionadasView(APIView):
 class PazySalvoCreateView(APIView):
     serializer_class = PazySalvoSerializer
     serializer_class_detalle = PazYSalvoFacturasSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoCrearGenerarPazYSalvo]
 
         
     def relacionar_factura(self, id_factura, id_paz_y_salvo, kilos_reportar):
@@ -1564,7 +1575,7 @@ class PazySalvoCreateView(APIView):
 
 class PazySalvoGetView(APIView):
     serializer_class = PazySalvoGetSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated,PermisoConsultarGenerarPazYSalvo]
     pagination_class = CustomPagination
 
     def get(self, request):
@@ -1620,7 +1631,7 @@ class PazySalvoGetView(APIView):
 
 class PazySalvoDetailView(APIView):
     serializer_class = DetallePazYSalvoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarGenerarPazYSalvo]
 
     def get(self, request, pk):
         paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
@@ -1647,7 +1658,7 @@ class PazySalvoDetailView(APIView):
 
 class PazySalvoInternoView(APIView):
     serializer_class = PazySalvoGetSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarGenerarPazYSalvo]
     pagination_class = CustomPagination
 
     def get(self, request):
@@ -1710,14 +1721,14 @@ class PazySalvoInternoView(APIView):
 
         return paginator.get_paginated_response({
             "success": True,
-            "detail": "Acuerdos de pago encontrados correctamente.",
+            "detail": "Paz y salvos encontrados correctamente.",
             "data": serializer.data
         })
 
 
 class PazySalvoUpdateView(APIView):
     serializer_class = UpdatePazYSalvoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionPazYSalvo]
 
     def put(self, request, pk):
         usuario = request.user
@@ -1774,10 +1785,11 @@ class PazySalvoUpdateView(APIView):
 
 class PazySalvoAprobarView(APIView):
     serializer_class = UpdatePazYSalvoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoActualizarAdministracionPazYSalvo]
 
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
+        observacion = request.data.get('observacion', None)
         if es_aprobacion is None:
             return Response({
                 "success": False,
@@ -1807,6 +1819,7 @@ class PazySalvoAprobarView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
         
         data_aprobacion = {}
+        data_historial = {}
         
         if es_aprobacion:
             if paz_y_salvo.aprueba_actualizacion:
@@ -1851,16 +1864,41 @@ class PazySalvoAprobarView(APIView):
                 'fecha_generacion': paz_y_salvo.fecha_actualizacion,
                 'fecha_actualizacion': None,
                 'es_actualizacion': False,
-                'aprueba_actualizacion': True
+                'aprueba_actualizacion': True,
+                'doc_paz_y_salvo': documento.id_documento_generado
             }
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Aprobación de Paz y Salvo",
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': 'APROBADO',
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
+
+            # Guardar el historial de cambios
+            historial = HistorialPazYSalvo.objects.create(**data_historial)
 
         else: 
             data_aprobacion = {
                 'fecha_generacion': paz_y_salvo.fecha_generacion,
                 'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
                 'es_actualizacion': False,
-                'aprueba_actualizacion': False
+                'aprueba_actualizacion': False,
+                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
             }
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': 'RECHAZADO',
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
+
+            historial = HistorialPazYSalvo.objects.create(**data_historial)
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():

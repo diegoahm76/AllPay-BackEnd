@@ -87,4 +87,6 @@ urlpatterns = [
 
     path('persona-firma-documento/', views.PersonaFirmanDocumentosView.as_view(), name='persona-firma-documento'),
 
+    path('obtener-datos-persona-pago/', views.ObtenerDatosPersonaPagoView.as_view(), name='obtener-datos-persona-pago'),
+
 ]

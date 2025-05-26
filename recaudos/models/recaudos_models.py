@@ -272,8 +272,8 @@ class FechasVigencia(models.Model):
         verbose_name_plural = 'Fechas de Vigencia'
 
 
-class HistorialPazYSalvo(models.Model):
-    id_historial_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdHistorialPazYSalvo')
+class HistoricoPazYSalvo(models.Model):
+    id_historial_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdHistoricoPazYSalvo')
     id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
     fecha_anterior = models.DateTimeField(null=True, blank=True, db_column='fechaAnterior')
@@ -282,7 +282,7 @@ class HistorialPazYSalvo(models.Model):
     id_persona_modifica = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaModifica')
     fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
     class Meta:
-        db_table = 'HistorialPazYSalvo'
+        db_table = 'HistoricoPazYSalvo'
         verbose_name = 'Historial de Paz y Salvo'
         verbose_name_plural = 'Historiales de Paz y Salvo'
 

@@ -17,6 +17,7 @@ class PagosWebhookView(generics.GenericAPIView):
 
     def post(self, request):
         data = request.data
+        print(data)
         data_in = {}
         pago = self.get_queryset().filter(id_liquidacion_pago__nro_doc_pago=data.get('transaction').get('order_id')).first()
 

@@ -1373,3 +1373,38 @@ class TipoCompradorPutSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'nombre': {'required': True}
         }
+
+
+class DatosPersonaPagosSerializer(serializers.ModelSerializer):
+    nombre_tipo_persona = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+    tipo_documento = serializers.CharField(source='tipo_documento.cod_tipo_documento', read_only=True)
+    nombre_tipo_documento = serializers.CharField(source='tipo_documento.nombre', read_only=True)
+    nombres = serializers.SerializerMethodField()
+    apellidos = serializers.SerializerMethodField()
+
+    def get_nombres(self, obj):
+        if obj.tipo_persona == 'N':
+            return f"{obj.primer_nombre} {obj.segundo_nombre}" if obj.primer_nombre or obj.segundo_nombre else None
+        return obj.nombre_comercial if obj.nombre_comercial else obj.razon_social
+    
+    def get_apellidos(self, obj):
+        if obj.tipo_persona == 'N':
+            return f"{obj.primer_apellido} {obj.segundo_apellido}" if obj.primer_apellido or obj.segundo_apellido else None
+        return None
+    class Meta:
+        model = Personas
+        fields = [
+            'id_persona',
+            'nombre_tipo_persona',
+            'tipo_persona',
+            'tipo_documento',
+            'nombre_tipo_documento',
+            'numero_documento',
+            'nombres',
+            'apellidos',
+            'nombre_comercial',
+            'email',
+            'telefono_celular',
+            'telefono_empresa',
+            'direccion_residencia'
+        ]

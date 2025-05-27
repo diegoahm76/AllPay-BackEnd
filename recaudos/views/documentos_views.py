@@ -541,7 +541,7 @@ class GeneradorDocumentosView(APIView):
                     codigo_qr = self.generar_codigo_qr(contenido_qr)
                     img_decoded_qr = base64.b64decode(codigo_qr)
                     image_qr = BytesIO(img_decoded_qr)
-                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(40))
+                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(20))
 
 
                 doc.render(new_payload)

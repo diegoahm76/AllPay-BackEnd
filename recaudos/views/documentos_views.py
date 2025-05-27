@@ -29,6 +29,9 @@ import json
 
 from recaudos.utils import Utils
 from seguridad.models.transversal_models import Personas
+import qrcode
+from io import BytesIO
+
 
 
 class ConfiguracionConsecutivoView(APIView):
@@ -486,6 +489,16 @@ class GeneradorDocumentosView(APIView):
         
         return img_base64
     
+    def generar_codigo_qr(self, contenido: str) -> str:
+        qr = qrcode.QRCode(box_size=10, border=2)
+        qr.add_data(contenido)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+
+        buffered = BytesIO()
+        img.save(buffered, format="PNG")
+        return base64.b64encode(buffered.getvalue()).decode("utf-8")
+    
     
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
@@ -521,6 +534,14 @@ class GeneradorDocumentosView(APIView):
                     img_decoded = base64.b64decode(codigo)
                     image = BytesIO(img_decoded)
                     new_payload['codigo_barras'] = InlineImage(doc, image, width=Mm(100))
+
+                # Código QR
+                if 'qrimagen' in new_payload:
+                    contenido_qr = new_payload['qrimagen']
+                    codigo_qr = self.generar_codigo_qr(contenido_qr)
+                    img_decoded_qr = base64.b64decode(codigo_qr)
+                    image_qr = BytesIO(img_decoded_qr)
+                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(20))
 
 
                 doc.render(new_payload)

@@ -813,8 +813,6 @@ class CarteraDownloadView(APIView):
             "VALORTOTALINTERESES": Utils.formato_peso(str(data["valor_intereses"]))
         }
 
-        print("Variables para el documento:", variables)
-
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
@@ -1213,6 +1211,10 @@ class PazYSalvoGenerarDocumentoView(APIView):
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
+
+        contenido_qr = request.build_absolute_uri(
+                    f"/api/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
+        )
         
         variables = {
             "consepaz": str(data.get('consecutivo')),
@@ -1226,7 +1228,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "mes": mes_actual_letra,
             "agno": str(fecha_generacion.year),
             "diavalido": str(dia_valido),
-            "qrimagen": "QR"
+            "qrimagen": contenido_qr
         }
 
         # Obtener el archivo asociado a la factura 
@@ -1505,7 +1507,8 @@ class PazySalvoCreateView(APIView):
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
         data['nro_paz_y_salvo'] = consecutivo
- 
+
+        request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
         request.data["razon_social_tercero"] = data['razon_social'] if data['tipo_paz_y_salvo'] == 'PT' else None
         request.data["documento_tercero"] = data['nro_doc_id'] if data['tipo_paz_y_salvo'] == 'PT' else None
@@ -1590,6 +1593,41 @@ class PazySalvoCreateView(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PazySalvoVerificarView(APIView):
+
+    def get(self, request, consepaz):
+        
+        """
+        Verifica si un Paz y Salvo existe y devuelve sus detalles.
+        """
+        paz_y_salvo = PazYSalvo.objects.filter(nro_paz_y_salvo=consepaz).first()
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=paz_y_salvo.doc_paz_y_salvo.id_documento_generado).first()
+        if not documento:
+            return Response({
+                "success": False,
+                "detail": "Documento de Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Url para descargar el documento
+        url_documento = Util.obtener_archivos(documento.documento_generado.name)
+        response = HttpResponse(
+            documento.documento_generado.read(),
+            content_type='application/pdf'
+        )
+        response['Content-Disposition'] = f'attachment; filename="{documento.documento_generado.name}"'
+        response['X-Accel-Redirect'] = url_documento  # Usar X-Accel-Redirect para manejar la descarga
+        response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+        response['Pragma'] = 'no-cache'
+        response['Expires'] = '0'
+        return response
 
 
 class PazySalvoGetView(APIView):

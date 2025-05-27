@@ -76,6 +76,11 @@ urlpatterns = [
     path('acuerdos-pago/crear-plan-acuerdo-pago/<int:id_solicitud>/',views.CrearPlanDePagoView.as_view(),name='crear-acuerdo-pago-post'),
     path('acuerdos-pago/obtener-plan-acuerdo-pago-por-solicitud/<int:id_solicitud_acuerdo_pago>/',views.GetPlanesPagoPorSolicitudView.as_view(),name='obtener-plan-pago-por-solicitud-get'),
 
+    #Aprobacion de acuerdo de pago
+    path('acuerdos-pago/aprobacion/obtener-solcitiudes-aprobacion/<int:id_persona_solicita>/',views.ConsultaSolicitudesAprobacionGet.as_view(),name='obtener-solcitiudes-aprobacion'),
+    path('acuerdos-pago/aprobacion/detalle-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaSolicitudesAcuerdosPagoAprobacion.as_view(), name='detalle-acuerdos-pago-interno'),
+
+
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
 

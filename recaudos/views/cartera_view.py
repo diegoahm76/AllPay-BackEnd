@@ -1213,6 +1213,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
+
+        contenido_qr = f"https://stackoverflow.com/questions/18966564/pip-freeze-vs-pip-list"
         
         variables = {
             "consepaz": str(data.get('consecutivo')),
@@ -1226,7 +1228,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "mes": mes_actual_letra,
             "agno": str(fecha_generacion.year),
             "diavalido": str(dia_valido),
-            "qrimagen": "QR"
+            "qrimagen": contenido_qr
         }
 
         # Obtener el archivo asociado a la factura 

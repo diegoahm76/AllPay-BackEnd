@@ -13,7 +13,8 @@ from recaudos.models.recaudos_models import (
     PazYSalvoFacturas,
     PuertosExportacion,
     PorcentajesCobro,
-    ConfiguracionConsecutivo
+    ConfiguracionConsecutivo,
+    HistoricoPazYSalvo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -57,7 +58,7 @@ from permissions.permissions_gestor_de_recaudo import (
     PermisoConsultarGenerarPazYSalvo,
     PermisoActualizarAdministracionPazYSalvo,
 )
-
+from django.template.loader import render_to_string
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -1553,8 +1554,27 @@ class PazySalvoCreateView(APIView):
     
 
     def post(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
         try:
             data = self.crear_paz_y_salvo(request)
+            if persona.email:
+                subject = "Generación de Paz y Salvo"
+                template = "paz-y-salvo-usuario.html"
+                context = {'fechageneracion': Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                           'tipopazysalvo': data['nombre_tipo_paz_y_salvo'],
+                           'consepaz': data['nro_paz_y_salvo'],
+                           'kilosreportados': data['total_kilos_paz_y_salvo'],
+                           'cuotafomento': data['cuota_fomento'],
+                           'puerto': data['nombre_puerto']}
+                template = render_to_string((template), context)
+                email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
+                email = Util.send_email(email_data)
             return Response({
                 "success": True,
                 "detail": "Paz y Salvo creado correctamente.",
@@ -1746,6 +1766,7 @@ class PazySalvoUpdateView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         fecha_actualizacion = request.data.get('fecha_actualizacion')
+
         if not fecha_actualizacion:
             return Response({
                 "success": False,
@@ -1769,6 +1790,18 @@ class PazySalvoUpdateView(APIView):
 
         serializer = self.serializer_class(paz_y_salvo, data=data)
 
+        if persona.email:
+            subject = "Solicitud de actualización de Paz y Salvo"
+            template = "paz-y-salvo-solicitud.html"
+            context = {'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
+                       'fechageneracion': Utils.formatear_fecha(paz_y_salvo.fecha_generacion.strftime('%Y-%m-%d')),
+                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
+            template = render_to_string((template), context)
+            email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
+            email = Util.send_email(email_data)
+  
+
         if serializer.is_valid():
             serializer.save()
             return Response({
@@ -1788,6 +1821,8 @@ class PazySalvoAprobarView(APIView):
 
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
+        observacion = request.data.get('observacion', None)
+        estado = ""
         if es_aprobacion is None:
             return Response({
                 "success": False,
@@ -1817,6 +1852,7 @@ class PazySalvoAprobarView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
         
         data_aprobacion = {}
+        data_historial = {}
         
         if es_aprobacion:
             if paz_y_salvo.aprueba_actualizacion:
@@ -1864,6 +1900,16 @@ class PazySalvoAprobarView(APIView):
                 'aprueba_actualizacion': True,
                 'doc_paz_y_salvo': documento.id_documento_generado
             }
+            estado = 'APROBADA'
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Aprobación de Paz y Salvo",
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': estado,
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
 
         else: 
             data_aprobacion = {
@@ -1873,13 +1919,37 @@ class PazySalvoAprobarView(APIView):
                 'aprueba_actualizacion': False,
                 'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
             }
+            estado = 'RECHAZADA'
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'estado': estado,
+                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+            }
+
+        # Guardar el historial de cambios
+        historial = HistoricoPazYSalvo.objects.create(**data_historial)
+
+        if paz_y_salvo.id_persona_genera.email:
+            subject = f"Solicitud de actualización de Paz y Salvo {estado}"
+            template = "paz-y-salvo-aprobada.html"
+            context = {'estado': estado,
+                       'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
+                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
+            template = render_to_string((template), context)
+            email_data = {'template': template, 'email_subject': subject, 'to_email':paz_y_salvo.id_persona_genera.email}
+            email = Util.send_email(email_data)
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():
             serializer.save()
             return Response({
                 "success": True,
-                "detail": "Paz y Salvo aprobado correctamente."
+                "detail": f"Paz y Salvo {estado} correctamente."
             }, status=status.HTTP_200_OK)
         
         return Response({

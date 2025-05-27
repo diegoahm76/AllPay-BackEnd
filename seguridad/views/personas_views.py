@@ -63,6 +63,7 @@ from seguridad.models.seguridad_models import (
 )
 
 from seguridad.serializers.transversal_serializers import (
+    DatosPersonaPagosSerializer,
     DocumentosPersonaSerializer,
     PersonaFirmanDocumentosSerializer,
     PersonaNaturalPostAdminSerializer,
@@ -3301,3 +3302,22 @@ class UpdateTipoComprador(generics.RetrieveUpdateAPIView):
         else:
             raise NotFound('No se encontró ningún tipo de documento con estos parámetros')
 
+
+class ObtenerDatosPersonaPagoView(generics.ListAPIView):
+    serializer_class = DatosPersonaPagosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        id_persona = request.user.persona.id_persona
+        persona = Personas.objects.filter(id_persona=id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la persona asociada al usuario."
+            }, status=status.HTTP_404_NOT_FOUND)
+        serializer = self.serializer_class(persona)
+        return Response({
+            "success": True,
+            "detail": "Datos de la persona obtenidos correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)

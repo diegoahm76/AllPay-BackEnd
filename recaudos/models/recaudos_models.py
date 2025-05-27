@@ -272,17 +272,17 @@ class FechasVigencia(models.Model):
         verbose_name_plural = 'Fechas de Vigencia'
 
 
-# class HistorialPazYSalvo(models.Model):
-#     id_historial_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdHistorialPazYSalvo')
-#     id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
-#     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
-#     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCrea')
-#     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
-#     id_persona_actualiza = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaActualiza')
-#     observaciones = models.TextField(null=True, blank=True, db_column='observaciones')
-
-#     class Meta:
-#         db_table = 'HistorialPazYSalvo'
-#         verbose_name = 'Historial de Paz y Salvo'
-#         verbose_name_plural = 'Historiales de Paz y Salvo'
+class HistoricoPazYSalvo(models.Model):
+    id_historial_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdHistoricoPazYSalvo')
+    id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
+    descripcion = models.CharField(max_length=255, db_column='descripcion')
+    fecha_anterior = models.DateTimeField(null=True, blank=True, db_column='fechaAnterior')
+    fecha_nueva = models.DateTimeField(null=True, blank=True, db_column='fechaNueva')
+    estado = models.CharField(max_length=10, db_column='estado')
+    id_persona_modifica = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaModifica')
+    fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
+    class Meta:
+        db_table = 'HistoricoPazYSalvo'
+        verbose_name = 'Historial de Paz y Salvo'
+        verbose_name_plural = 'Historiales de Paz y Salvo'
 

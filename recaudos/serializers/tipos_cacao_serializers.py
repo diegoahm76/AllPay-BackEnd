@@ -642,10 +642,14 @@ class PazySalvoSerializer (serializers.ModelSerializer):
 class PazySalvoGetSerializer (serializers.ModelSerializer):
     nombre_recaudador = serializers.SerializerMethodField()
     documento_recaudador = serializers.ReadOnlyField(source='id_persona_genera.numero_documento')
+    nombre_tipo_doc_recaudador = serializers.ReadOnlyField(source='id_persona_genera.tipo_documento.nombre')
     nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
     nombre_puerto = serializers.ReadOnlyField(source='id_puerto_exportacion.nombre')
+    nombre_tipo_doc_tercero = serializers.ReadOnlyField(source='id_tipo_documento_tercero.nombre')
+    nombre_tercero = serializers.SerializerMethodField()
     archivo = serializers.SerializerMethodField()
     estado = serializers.SerializerMethodField()
+
 
 
     class Meta:

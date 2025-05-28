@@ -213,9 +213,9 @@ class PazYSalvo (models.Model):
     total_kilos_paz_y_salvo = models.SmallIntegerField(db_column='totalKilosPazYSalvo')
     id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
     id_persona_genera = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaGenera')
-    razon_social = models.CharField(max_length=255, db_column='razonSocial')
-    id_tipo_doc_id = models.ForeignKey(TipoDocumento, on_delete=models.CASCADE, db_column='Id_TipoDocID')
-    nro_doc_id = models.IntegerField(db_column='nroDocID')
+    razon_social_tercero = models.CharField(null=True, blank=True,max_length=255, db_column='razonSocialTercero')
+    id_tipo_doc_tercero = models.ForeignKey(TipoDocumento, null=True, blank=True, on_delete=models.SET_NULL, db_column='Id_TipoDocTercero')
+    nro_doc_tercero = models.IntegerField(db_column='nroDocTercero', null=True, blank=True)
     doc_paz_y_salvo = models.ForeignKey(DocumentosGenerados, on_delete=models.CASCADE, db_column='docPazYSalvo')
 
     class Meta:

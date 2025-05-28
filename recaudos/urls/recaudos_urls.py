@@ -74,7 +74,15 @@ urlpatterns = [
     path('acuerdos-pago/info-acuerdo-pago-futuro/<int:id_solicitud>/',views.InfoPlanDePagoFuturosGet.as_view(),name='info-acuerdo-pago-futuro-get'),
     path('acuerdos-pago/facturas-x-solicitud/<int:id_solicitud>/',views.FacturasPorSolicitudView.as_view(),name='gestionar-acuerdo-pago-factura'),
     path('acuerdos-pago/crear-plan-acuerdo-pago/<int:id_solicitud>/',views.CrearPlanDePagoView.as_view(),name='crear-acuerdo-pago-post'),
+    path('acuerdos-pago/actualizar-plan-acuerdo-pago/<int:id_plan_pago>/',views.ActualizarPlanDePagoView.as_view(),name='actualizar-acuerdo-pago-put'),
+    path('acuerdos-pago/eliminar-plan-acuerdo-pago/<int:id_plan_pago>/',views.EliminarPlanDePagoView.as_view(),name='eliminar-acuerdo-pago-delete'),
+    path('acuerdos-pago/agregar-factura-cuota/', views.AgregarFacturaACuotaView.as_view(), name='agregar-factura-cuota'),
     path('acuerdos-pago/obtener-plan-acuerdo-pago-por-solicitud/<int:id_solicitud_acuerdo_pago>/',views.GetPlanesPagoPorSolicitudView.as_view(),name='obtener-plan-pago-por-solicitud-get'),
+
+    #Aprobacion de acuerdo de pago
+    path('acuerdos-pago/aprobacion/obtener-solcitiudes-aprobacion/<int:id_persona_solicita>/',views.ConsultaSolicitudesAprobacionGet.as_view(),name='obtener-solcitiudes-aprobacion'),
+    path('acuerdos-pago/aprobacion/detalle-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaSolicitudesAcuerdosPagoAprobacion.as_view(), name='detalle-acuerdos-pago-interno'),
+
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 

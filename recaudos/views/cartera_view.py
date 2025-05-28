@@ -1,5 +1,5 @@
 from io import BytesIO
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +14,7 @@ from recaudos.models.recaudos_models import (
     PuertosExportacion,
     PorcentajesCobro,
     ConfiguracionConsecutivo,
-    HistorialPazYSalvo
+    HistoricoPazYSalvo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -58,7 +58,7 @@ from permissions.permissions_gestor_de_recaudo import (
     PermisoConsultarGenerarPazYSalvo,
     PermisoActualizarAdministracionPazYSalvo,
 )
-
+from django.template.loader import render_to_string
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -813,8 +813,6 @@ class CarteraDownloadView(APIView):
             "VALORTOTALINTERESES": Utils.formato_peso(str(data["valor_intereses"]))
         }
 
-        print("Variables para el documento:", variables)
-
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
@@ -1213,10 +1211,25 @@ class PazYSalvoGenerarDocumentoView(APIView):
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
+
+        contenido_qr = request.build_absolute_uri(
+                    f"/api/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
+        )
         
+        nombre_persona = ""
+        if persona.razon_social:
+            nombre_persona = str(persona.razon_social).upper()
+        elif persona.primer_nombre:
+            nombre_persona = ''.join(filter(None, [
+                str(persona.primer_nombre).upper(),
+                ' ', str(persona.segundo_nombre).upper() if persona.segundo_nombre else '',
+                ' ', str(persona.primer_apellido).upper() if persona.primer_apellido else '',
+                ' ', str(persona.segundo_apellido).upper() if persona.segundo_apellido else ''
+            ]))
+
         variables = {
             "consepaz": str(data.get('consecutivo')),
-            "razonsocial": str(persona.razon_social).upper(),
+            "razonsocial": nombre_persona,
             "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
@@ -1226,7 +1239,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "mes": mes_actual_letra,
             "agno": str(fecha_generacion.year),
             "diavalido": str(dia_valido),
-            "qrimagen": "QR"
+            "qrimagen": contenido_qr
         }
 
         # Obtener el archivo asociado a la factura 
@@ -1487,16 +1500,19 @@ class PazySalvoCreateView(APIView):
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
 
-        if data['razon_social'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+        if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
         
-        if data['nro_doc_id'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+        if data['nro_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
 
+        if data['id_tipo_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+            raise ValidationError("El tipo de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
+        
         if data['tipo_paz_y_salvo'] != 'PT':
-            data['razon_social'] = str(persona.razon_social).upper()
-            data['id_tipo_doc_id'] = persona.tipo_documento.cod_tipo_documento
-            data['nro_doc_id'] = persona.numero_documento
+            data['razon_social_tercero'] = None
+            data['nro_doc_tercero'] = None
+            data['id_tipo_doc_tercero'] = None
             
         # Obtener consecutivo de Paz y Salvo
         instance_consecutivo = ConsecutivoPazySalvoView()
@@ -1505,15 +1521,19 @@ class PazySalvoCreateView(APIView):
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
         data['nro_paz_y_salvo'] = consecutivo
- 
+
+        request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_tercero"] = data['razon_social'] if data['tipo_paz_y_salvo'] == 'PT' else None
-        request.data["documento_tercero"] = data['nro_doc_id'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+
+        print('data: ', data)
 
         # Generar el documento de Paz y Salvo
         instance_documento = PazYSalvoGenerarDocumentoView()
         documento_id = instance_documento.generar_paz_y_salvo(request, persona.id_persona)
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+
         if not documento:
             raise ValidationError("No se encontró el documento generado.")
         data['doc_paz_y_salvo'] = documento.id_documento_generado
@@ -1554,8 +1574,27 @@ class PazySalvoCreateView(APIView):
     
 
     def post(self, request):
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
         try:
             data = self.crear_paz_y_salvo(request)
+            if persona.email:
+                subject = "Generación de Paz y Salvo"
+                template = "paz-y-salvo-usuario.html"
+                context = {'fechageneracion': Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                           'tipopazysalvo': data['nombre_tipo_paz_y_salvo'],
+                           'consepaz': data['nro_paz_y_salvo'],
+                           'kilosreportados': data['total_kilos_paz_y_salvo'],
+                           'puerto': data['nombre_puerto']}
+                template = render_to_string((template), context)
+                email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
+                email = Util.send_email(email_data)
+                
             return Response({
                 "success": True,
                 "detail": "Paz y Salvo creado correctamente.",
@@ -1571,6 +1610,36 @@ class PazySalvoCreateView(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PazySalvoVerificarView(APIView):
+
+    def get(self, request, consepaz):
+
+        paz_y_salvo = PazYSalvo.objects.filter(nro_paz_y_salvo=consepaz).first()
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        documento = DocumentosGenerados.objects.filter(id_documento_generado=paz_y_salvo.doc_paz_y_salvo.id_documento_generado).first()
+        if not documento:
+            return Response({
+                "success": False,
+                "detail": "Documento de Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Url para descargar el documento
+        url_documento = Util.obtener_archivos(documento.documento_generado.name)
+        if not url_documento:
+            return Response({
+                "success": False,
+                "detail": "No se pudo obtener la URL del documento."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+       # Redireccionar a la URL del documento
+        return HttpResponsePermanentRedirect(url_documento)
 
 
 class PazySalvoGetView(APIView):
@@ -1747,6 +1816,7 @@ class PazySalvoUpdateView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         fecha_actualizacion = request.data.get('fecha_actualizacion')
+
         if not fecha_actualizacion:
             return Response({
                 "success": False,
@@ -1770,6 +1840,18 @@ class PazySalvoUpdateView(APIView):
 
         serializer = self.serializer_class(paz_y_salvo, data=data)
 
+        if persona.email:
+            subject = "Solicitud de actualización de Paz y Salvo"
+            template = "paz-y-salvo-solicitud.html"
+            context = {'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
+                       'fechageneracion': Utils.formatear_fecha(paz_y_salvo.fecha_generacion.strftime('%Y-%m-%d')),
+                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
+            template = render_to_string((template), context)
+            email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
+            email = Util.send_email(email_data)
+  
+
         if serializer.is_valid():
             serializer.save()
             return Response({
@@ -1790,6 +1872,7 @@ class PazySalvoAprobarView(APIView):
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
         observacion = request.data.get('observacion', None)
+        estado = ""
         if es_aprobacion is None:
             return Response({
                 "success": False,
@@ -1849,8 +1932,8 @@ class PazySalvoAprobarView(APIView):
             request.data["fecha_generacion"] = paz_y_salvo.fecha_actualizacion
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
             request.data["facturas"] = facturas
 
             # Generar el documento de Paz y Salvo
@@ -1867,18 +1950,16 @@ class PazySalvoAprobarView(APIView):
                 'aprueba_actualizacion': True,
                 'doc_paz_y_salvo': documento.id_documento_generado
             }
+            estado = 'APROBADA'
 
             data_historial = {
                 'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
                 'descripcion': "Aprobación de Paz y Salvo",
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
                 'fecha_nueva': paz_y_salvo.fecha_actualizacion,
-                'estado': 'APROBADO',
+                'estado': estado,
                 'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
             }
-
-            # Guardar el historial de cambios
-            historial = HistorialPazYSalvo.objects.create(**data_historial)
 
         else: 
             data_aprobacion = {
@@ -1888,24 +1969,37 @@ class PazySalvoAprobarView(APIView):
                 'aprueba_actualizacion': False,
                 'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
             }
+            estado = 'RECHAZADA'
 
             data_historial = {
                 'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
                 'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
                 'fecha_nueva': paz_y_salvo.fecha_actualizacion,
-                'estado': 'RECHAZADO',
+                'estado': estado,
                 'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
             }
 
-            historial = HistorialPazYSalvo.objects.create(**data_historial)
+        # Guardar el historial de cambios
+        historial = HistoricoPazYSalvo.objects.create(**data_historial)
+
+        if paz_y_salvo.id_persona_genera.email:
+            subject = f"Solicitud de actualización de Paz y Salvo {estado}"
+            template = "paz-y-salvo-aprobada.html"
+            context = {'estado': estado,
+                       'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
+                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
+            template = render_to_string((template), context)
+            email_data = {'template': template, 'email_subject': subject, 'to_email':paz_y_salvo.id_persona_genera.email}
+            email = Util.send_email(email_data)
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():
             serializer.save()
             return Response({
                 "success": True,
-                "detail": "Paz y Salvo aprobado correctamente."
+                "detail": f"Paz y Salvo {estado} correctamente."
             }, status=status.HTTP_200_OK)
         
         return Response({

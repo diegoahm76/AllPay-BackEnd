@@ -37,6 +37,7 @@ urlpatterns = [
     path('facturas-pagadas-seleccionadas/', views.FacturasPagadasSeleccionadasView.as_view(), name='facturas-pagadas-seleccionadas'),
     path('paz-salvo-visualizar/', views.PazYSalvoGenerarDocumentoView.as_view(), name='paz-salvo-visualizar'),
     path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
+    path('paz-salvo-verificar/<str:consepaz>/', views.PazySalvoVerificarView.as_view(), name='paz-salvo-verificar'),
     path('paz-salvo-lista/', views.PazySalvoGetView.as_view(), name='paz-salvo-lista'),
     path('paz-salvo-detalle/<int:pk>/', views.PazySalvoDetailView.as_view(), name='paz-salvo-detalle'),
     path('paz-salvo-update/<int:pk>/', views.PazySalvoUpdateView.as_view(), name='paz-salvo-update'),

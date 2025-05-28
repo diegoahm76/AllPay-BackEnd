@@ -604,9 +604,23 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
     tipo_documento = serializers.ReadOnlyField(source='tipo_documento.cod_tipo_documento')
     nombre_documento = serializers.ReadOnlyField(source='tipo_documento.nombre')
+    nombre_recaudador = serializers.SerializerMethodField()
     class Meta:
         model = Personas
-        fields = ['id_persona', 'razon_social', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+
+    def get_nombre_recaudador(self, obj):
+        recaudador = Personas.objects.filter(id_persona=obj.id_persona).first()
+        if recaudador.tipo_persona == 'N':
+            return ' '.join([
+                recaudador.primer_nombre or '',
+                recaudador.segundo_nombre or '',
+                recaudador.primer_apellido or '',
+                recaudador.segundo_apellido or ''
+            ]).strip()
+        else:
+            return recaudador.razon_social or recaudador.nombre_comercial
+    
 
 
 class PazySalvoSerializer (serializers.ModelSerializer):
@@ -626,10 +640,17 @@ class PazySalvoSerializer (serializers.ModelSerializer):
     
 
 class PazySalvoGetSerializer (serializers.ModelSerializer):
+    nombre_recaudador = serializers.SerializerMethodField()
+    documento_recaudador = serializers.ReadOnlyField(source='id_persona_genera.numero_documento')
+    nombre_tipo_doc_recaudador = serializers.ReadOnlyField(source='id_persona_genera.tipo_documento.nombre')
     nombre_tipo_paz_y_salvo = serializers.SerializerMethodField()
     nombre_puerto = serializers.ReadOnlyField(source='id_puerto_exportacion.nombre')
+    nombre_tipo_doc_tercero = serializers.ReadOnlyField(source='id_tipo_documento_tercero.nombre')
+    nombre_tercero = serializers.SerializerMethodField()
     archivo = serializers.SerializerMethodField()
     estado = serializers.SerializerMethodField()
+
+
 
     class Meta:
         model = PazYSalvo
@@ -662,6 +683,13 @@ class PazySalvoGetSerializer (serializers.ModelSerializer):
                 return "EXPIRADO"
             else:
                 return "VIGENTE"
+            
+    def get_nombre_recaudador(self, obj):
+        recaudador = obj.id_persona_genera
+        if recaudador.tipo_persona == 'N':
+            return f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
+        else:
+            return recaudador.razon_social or recaudador.nombre_comercial
 
 
 class PazYSalvoFacturasSerializer (serializers.ModelSerializer):
@@ -723,8 +751,7 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
         ]
 
     def _calcular_totales(self, obj):
-        from django.utils.timezone import now
-
+        
         cuota_fomento_total = Decimal("0")
         intereses_total = Decimal("0")
         dias_mora_max = 0
@@ -875,6 +902,7 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
     razon_social_tercero = serializers.ReadOnlyField(source='id_paz_y_salvo.razon_social')
     tipo_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.id_tipo_doc_id.cod_tipo_documento')
     numero_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.nro_doc_id')
+    nombre_factura = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
 
     class Meta:
         model = PazYSalvoFacturas

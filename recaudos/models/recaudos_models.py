@@ -9,6 +9,7 @@ from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 from recaudos.choices.cod_estado_pago_choices import cod_estado_pagos_CHOICES
 from recaudos.choices.cod_medio_pago_choices import cod_medio_pagos_CHOICES
+from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
 from django.utils.timezone import now
 
 
@@ -69,6 +70,7 @@ class FacturaUnica(models.Model):
     fecha_doc_soporte = models.DateTimeField(auto_now_add=False, null=True, blank=True, db_column='fechaDocSoporte')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')
+    estado_factura = models.CharField(max_length=2, choices=cod_estado_factura_CHOICES, default='CR', db_column='estadoFactura')
 
     def __str__(self):
         return f"Factura {self.nro_factura_unica} - {self.valor_neto}"

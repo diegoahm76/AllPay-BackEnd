@@ -1,5 +1,5 @@
 from io import BytesIO
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -1216,9 +1216,20 @@ class PazYSalvoGenerarDocumentoView(APIView):
                     f"/api/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
         )
         
+        nombre_persona = ""
+        if persona.razon_social:
+            nombre_persona = str(persona.razon_social).upper()
+        elif persona.primer_nombre:
+            nombre_persona = ''.join(filter(None, [
+                str(persona.primer_nombre).upper(),
+                ' ', str(persona.segundo_nombre).upper() if persona.segundo_nombre else '',
+                ' ', str(persona.primer_apellido).upper() if persona.primer_apellido else '',
+                ' ', str(persona.segundo_apellido).upper() if persona.segundo_apellido else ''
+            ]))
+
         variables = {
             "consepaz": str(data.get('consecutivo')),
-            "razonsocial": str(persona.razon_social).upper(),
+            "razonsocial": nombre_persona,
             "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
@@ -1598,10 +1609,7 @@ class PazySalvoCreateView(APIView):
 class PazySalvoVerificarView(APIView):
 
     def get(self, request, consepaz):
-        
-        """
-        Verifica si un Paz y Salvo existe y devuelve sus detalles.
-        """
+
         paz_y_salvo = PazYSalvo.objects.filter(nro_paz_y_salvo=consepaz).first()
         if not paz_y_salvo:
             return Response({
@@ -1618,15 +1626,15 @@ class PazySalvoVerificarView(APIView):
         
         # Url para descargar el documento
         url_documento = Util.obtener_archivos(documento.documento_generado.name)
+        if not url_documento:
+            return Response({
+                "success": False,
+                "detail": "No se pudo obtener la URL del documento."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+       # Redireccionar a la URL del documento
+        return HttpResponsePermanentRedirect(url_documento)
 
-        response = HttpResponse(
-            content_type='application/pdf',
-            headers={
-                'Content-Disposition': f'inline; filename="{documento.documento_generado.name}"'
-            }
-        )
-
-        return response
 
 
 class PazySalvoGetView(APIView):

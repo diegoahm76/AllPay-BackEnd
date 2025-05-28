@@ -1500,16 +1500,19 @@ class PazySalvoCreateView(APIView):
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
 
-        if data['razon_social'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+        if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
         
-        if data['nro_doc_id'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+        if data['nro_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
 
+        if data['id_tipo_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
+            raise ValidationError("El tipo de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
+        
         if data['tipo_paz_y_salvo'] != 'PT':
-            data['razon_social'] = str(persona.razon_social).upper()
-            data['id_tipo_doc_id'] = persona.tipo_documento.cod_tipo_documento
-            data['nro_doc_id'] = persona.numero_documento
+            data['razon_social_tercero'] = None
+            data['nro_doc_tercero'] = None
+            data['id_tipo_doc_tercero'] = None
             
         # Obtener consecutivo de Paz y Salvo
         instance_consecutivo = ConsecutivoPazySalvoView()
@@ -1521,13 +1524,16 @@ class PazySalvoCreateView(APIView):
 
         request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_tercero"] = data['razon_social'] if data['tipo_paz_y_salvo'] == 'PT' else None
-        request.data["documento_tercero"] = data['nro_doc_id'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+
+        print('data: ', data)
 
         # Generar el documento de Paz y Salvo
         instance_documento = PazYSalvoGenerarDocumentoView()
         documento_id = instance_documento.generar_paz_y_salvo(request, persona.id_persona)
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+
         if not documento:
             raise ValidationError("No se encontró el documento generado.")
         data['doc_paz_y_salvo'] = documento.id_documento_generado
@@ -1634,7 +1640,6 @@ class PazySalvoVerificarView(APIView):
         
        # Redireccionar a la URL del documento
         return HttpResponsePermanentRedirect(url_documento)
-
 
 
 class PazySalvoGetView(APIView):
@@ -1927,8 +1932,8 @@ class PazySalvoAprobarView(APIView):
             request.data["fecha_generacion"] = paz_y_salvo.fecha_actualizacion
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_id if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
             request.data["facturas"] = facturas
 
             # Generar el documento de Paz y Salvo

@@ -1618,15 +1618,14 @@ class PazySalvoVerificarView(APIView):
         
         # Url para descargar el documento
         url_documento = Util.obtener_archivos(documento.documento_generado.name)
+
         response = HttpResponse(
-            documento.documento_generado.read(),
-            content_type='application/pdf'
+            content_type='application/pdf',
+            headers={
+                'Content-Disposition': f'inline; filename="{documento.documento_generado.name}"'
+            }
         )
-        response['Content-Disposition'] = f'attachment; filename="{documento.documento_generado.name}"'
-        response['X-Accel-Redirect'] = url_documento  # Usar X-Accel-Redirect para manejar la descarga
-        response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-        response['Pragma'] = 'no-cache'
-        response['Expires'] = '0'
+
         return response
 
 

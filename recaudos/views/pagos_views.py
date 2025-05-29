@@ -29,10 +29,12 @@ class PagosWebhookView(generics.GenericAPIView):
                 if not pago:
                     liquidacion = LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=data.get('transaction').get('order_id')).first()
                     print(liquidacion)
+                    data_in['cod_pago_realizado'] = data.get('transaction').get('id')
                     data_in['cod_estado_pago'] = 'PE'
                     data_in['id_liquidacion_pago'] = liquidacion.id_liq_factura_unica
                     data_in['cod_medio_pago'] = 'bank_account'
                     data_in['fecha_estado_pago'] = data.get('event_date')
+                    data_in['id_persona_pago'] = liquidacion.id_persona_liquida.id_persona
             case 'charge.cancelled':
                 data_in['cod_estado_pago'] = 'CA'
                 data_in['fecha_estado_pago'] = data.get('event_date')
@@ -57,3 +59,4 @@ class PagosWebhookView(generics.GenericAPIView):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         except Exception as e:
             print(f"Error al guardar el pago: {e}")
+            return Response({'details': 'Error al guardar el pago'}, status=status.HTTP_400_BAD_REQUEST)

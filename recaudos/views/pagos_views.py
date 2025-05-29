@@ -8,7 +8,7 @@ from recaudos.serializers.pagos_serializer import PagosSerializer
 class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()
     serializer_class = PagosSerializer
-    permission_classes = [IsAuthenticated]
+    #permission_classes = [IsAuthenticated]
 
     def get(self, request):
         queryset = self.get_queryset()

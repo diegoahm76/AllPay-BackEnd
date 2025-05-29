@@ -5308,7 +5308,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             nro_solicitud=nro_solicitud,
             fecha_solicitud=timezone.now(),
             valor_total_pagar=valor_total_pagar,
-            estado='S',
+            estado='SO',
             observaciones=observaciones,
             doc_solicitud=doc_solicitud
         )
@@ -6625,7 +6625,7 @@ class CrearPlanDePagoView(APIView):
                     nro_plan_pago=nro_plan + 1,
                     nro_cuotas=1,
                     valor_total_pagar=valor_total,
-                    estado="S"
+                    estado="AR"
                 )
 
             # Crear Cuota

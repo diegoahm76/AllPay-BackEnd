@@ -10,7 +10,7 @@ class SolicitudAcuerdosPago(models.Model):
     nro_solicitud = models.IntegerField(db_column='nroSolicitud')
     fecha_solicitud = models.DateTimeField(db_column='fechaSolicitud')
     valor_total_pagar = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorTotalPagar')
-    estado = models.CharField(max_length=1, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
+    estado = models.CharField(max_length=2, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
     observaciones = models.CharField(max_length=255, db_column='observaciones')
     doc_solicitud = models.FileField( upload_to='doc_solicitud/', db_column='doc_solicitud')
     
@@ -38,7 +38,7 @@ class PlanesPago(models.Model):
     nro_plan_pago = models.IntegerField(db_column='nroPlanPago')
     nro_cuotas = models.SmallIntegerField(db_column='nroCuotas')
     valor_total_pagar = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorTotalPagar')
-    estado = models.CharField(max_length=1, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
+    estado = models.CharField(max_length=2, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
     fecha_notificacion = models.DateTimeField(db_column='fechaNotificacion', null=True, blank=True)
     doc_acuerdo_pago = models.ForeignKey(DocumentosGenerados,  on_delete=models.SET_NULL,null=True, blank=True, related_name='doc_acuerdo_pago', db_column='doc_acuerdo_pago')
     

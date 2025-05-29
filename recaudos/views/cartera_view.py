@@ -1850,7 +1850,19 @@ class PazySalvoUpdateView(APIView):
             template = render_to_string((template), context)
             email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
             email = Util.send_email(email_data)
-  
+
+        data_historial = {
+            'id_paz_y_salvo': paz_y_salvo,
+            'descripcion': "Aprobación de Paz y Salvo",
+            'fecha_anterior': paz_y_salvo.fecha_generacion,
+            'fecha_nueva': fecha_actualizacion,
+            'estado': "SOLICITADA",
+            'id_persona_modifica': persona
+        }
+
+        # Guardar el historial de cambios
+        historial = HistoricoPazYSalvo.objects.create(**data_historial)
+
 
         if serializer.is_valid():
             serializer.save()
@@ -1904,6 +1916,14 @@ class PazySalvoAprobarView(APIView):
         data_aprobacion = {}
         data_historial = {}
         
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
         if es_aprobacion:
             if paz_y_salvo.aprueba_actualizacion:
                 return Response({
@@ -1953,12 +1973,12 @@ class PazySalvoAprobarView(APIView):
             estado = 'APROBADA'
 
             data_historial = {
-                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'id_paz_y_salvo': paz_y_salvo,
                 'descripcion': "Aprobación de Paz y Salvo",
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
                 'fecha_nueva': paz_y_salvo.fecha_actualizacion,
                 'estado': estado,
-                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+                'id_persona_modifica': persona
             }
 
         else: 
@@ -1972,12 +1992,12 @@ class PazySalvoAprobarView(APIView):
             estado = 'RECHAZADA'
 
             data_historial = {
-                'id_paz_y_salvo': paz_y_salvo.id_paz_y_salvo,
+                'id_paz_y_salvo': paz_y_salvo,
                 'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
                 'fecha_nueva': paz_y_salvo.fecha_actualizacion,
                 'estado': estado,
-                'id_persona_modifica': paz_y_salvo.id_persona_genera.id_persona
+                'id_persona_modifica': persona
             }
 
         # Guardar el historial de cambios

@@ -37,10 +37,14 @@ class PagosWebhookView(generics.GenericAPIView):
                     data_in['cod_medio_pago'] = 'bank_account'
                     data_in['fecha_estado_pago'] = data.get('event_date')
                     data_in['id_persona_pago'] = liquidacion.id_persona_liquida.id_persona
-                    serializer = self.serializer_class(data=data_in)
-                    serializer.is_valid(raise_exception=True)
-                    serializer.save()
-                    return Response(serializer.data, status=status.HTTP_201_CREATED)
+                    try:
+                        serializer = self.serializer_class(data=data_in)
+                        serializer.is_valid(raise_exception=True)
+                        serializer.save()
+                        return Response(serializer.data, status=status.HTTP_201_CREATED)
+                    except Exception as e:
+                        print(f"Error al crear el pago: {e}")
+                        return Response({'details': str(e)}, status=status.HTTP_400_BAD_REQUEST)
             case 'charge.cancelled':
                 data_in['cod_estado_pago'] = 'CA'
                 data_in['fecha_estado_pago'] = data.get('event_date')

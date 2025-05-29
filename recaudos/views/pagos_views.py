@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import Pagos
 from recaudos.serializers.pagos_serializer import PagosSerializer
+from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 
 class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()

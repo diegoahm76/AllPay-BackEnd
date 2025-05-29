@@ -12,7 +12,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao
+from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
@@ -3819,6 +3819,8 @@ class CreateLiquidacionExternoView(APIView):
                 doc_pago=doc_pago,
                 codigo_barras=codigo_barras,
             )
+            
+            
 
             facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
@@ -3832,6 +3834,7 @@ class CreateLiquidacionExternoView(APIView):
 
             for factura in facturas:
                 recaudador = factura.id_persona_recaudador
+                
 
                 # Nombre del recaudador (natural o jurídico)
                 if recaudador.tipo_persona == 'N':
@@ -3841,6 +3844,10 @@ class CreateLiquidacionExternoView(APIView):
 
                 total_kilos_formateado = f"{factura.total_kilos:,.2f}"
                 valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Actualizar las facturas con la liquidación creada
+                factura.estado_factura = "LQ"
+                factura.save()
 
                 # Asunto del correo
                 subject = "Liquidación Interno Registrada"
@@ -4148,6 +4155,8 @@ class CreateLiquidacionInternoView(APIView):
                 codigo_barras=codigo_barras,
             )
 
+            
+            
             facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
@@ -4169,6 +4178,10 @@ class CreateLiquidacionInternoView(APIView):
 
                 total_kilos_formateado = f"{factura.total_kilos:,.2f}"
                 valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+
+                # Actualizar las facturas con la liquidación creada
+                factura.estado_factura = "LQ"
+                factura.save()
 
                 # Asunto del correo
                 subject = "Liquidación Interno Registrada"
@@ -4851,11 +4864,26 @@ class FacturasNoPagadasView(APIView):
         valor_total_general = Decimal("0")
 
         for factura in page:
+
+            # Verificar si la factura tiene solicitud de acuerdo de pago
+            tiene_solicitud = DetalleAcuerdoPago.objects.filter(id_factura_unica=factura).exists()
+            mensaje_solicitud = None
+            if tiene_solicitud:
+                mensaje_solicitud = "La factura ya tiene una solicitud de acuerdo de pago."
+            else:
+                mensaje_solicitud = "La factura no tiene solicitud de acuerdo de pago."
+
             cod_estado = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
             cod_estado_display = (
                 factura.id_liq_factura_unica.get_cod_estado_display()
                 if factura.id_liq_factura_unica and factura.id_liq_factura_unica.cod_estado
                 else None
+            )
+
+            estado_factura = factura.estado_factura
+            estado_factura_display = (
+                factura.get_estado_factura_display()
+                if factura.estado_factura else None
             )
 
             if cod_estado == 'P':
@@ -4924,6 +4952,9 @@ class FacturasNoPagadasView(APIView):
                 "municipio": factura.id_municipio_cacao.nombre,
                 "fecha_creacion": factura.fecha_creacion,
                 "fecha_compra": factura.fecha_compra,
+                "estado_factura": estado_factura,
+                "estado_factura_display": estado_factura_display,
+                "tiene_solicitud_acuerdo_pago": mensaje_solicitud,
                 "fecha_limite_pago": fecha_limite_pago,
                 "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -5008,7 +5039,12 @@ class FacturasPagadasView(APIView):
 
             # Calcular fecha límite con intereses
             if fecha_compra.day <= dias_pago_interes:
-                fecha_limite_pago_interes = fecha_compra.replace(day=dias_pago_interes)
+                try:
+                    fecha_limite_pago_interes = fecha_compra.replace(day=dias_pago_interes)
+                except ValueError:
+                    # Si el día no existe en el mes, usar el último día válido de ese mes
+                    primer_dia_mes_siguiente = (fecha_compra + relativedelta(months=1)).replace(day=1)
+                    fecha_limite_pago_interes = primer_dia_mes_siguiente - timedelta(days=1)
             else:
                 mes_siguiente = fecha_compra + relativedelta(months=1)
                 try:
@@ -5016,6 +5052,7 @@ class FacturasPagadasView(APIView):
                 except ValueError:
                     primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                     fecha_limite_pago_interes = primer_dia_siguiente_mes - timedelta(days=1)
+
 
             dias_mora = max((fecha_actual - fecha_limite_pago).days, 0)
 
@@ -5035,6 +5072,7 @@ class FacturasPagadasView(APIView):
                 "fecha_creacion": factura.fecha_creacion,
                 "fecha_compra": factura.fecha_compra,
                 "nro_factura_unica": factura.nro_factura_unica,
+                "tiene"
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
                 "total_kilos": factura.total_kilos,
                 "cuota_fomento": float(factura.cuota_fomento),
@@ -6451,11 +6489,9 @@ class CrearPlanDePagoView(APIView):
             id_solicitud = data.get("id_solicitud_acuerdo_pago")
             id_factura = data.get("id_factura_unica")
             fecha_pago = data.get("fecha_pago")
-            doc_acuerdo_pago_id = data.get("doc_acuerdo_pago")
-            codigo_barras = data.get("codigo_barras")
 
             # Validaciones
-            if not all([id_solicitud, id_factura, fecha_pago, doc_acuerdo_pago_id, codigo_barras]):
+            if not all([id_solicitud, id_factura, fecha_pago]):
                 return Response({"success": False, "detail": "Faltan datos requeridos."},
                                 status=status.HTTP_400_BAD_REQUEST)
             
@@ -6496,12 +6532,12 @@ class CrearPlanDePagoView(APIView):
                     "detail": "La factura no está asociada a la solicitud de acuerdo de pago."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar existencia del documento generado
-            try:
-                doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
-            except DocumentosGenerados.DoesNotExist:
-                return Response({"success": False, "detail": "El documento de acuerdo de pago no existe."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            # # Validar existencia del documento generado
+            # try:
+            #     doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
+            # except DocumentosGenerados.DoesNotExist:
+            #     return Response({"success": False, "detail": "El documento de acuerdo de pago no existe."},
+            #                     status=status.HTTP_400_BAD_REQUEST)
             
             # Validar que la fecha de pago no sea anterior a la fecha actual
             try:
@@ -6516,7 +6552,7 @@ class CrearPlanDePagoView(APIView):
             
             solicitud = SolicitudAcuerdosPago.objects.get(id_solicitud_acuerdo_pago=id_solicitud)
             factura = FacturaUnica.objects.get(id_factura_unica=id_factura)
-            doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
+            # doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
 
             # Validar que no se repita la factura
             if DetalleAcuerdoPago.objects.filter(
@@ -6527,12 +6563,12 @@ class CrearPlanDePagoView(APIView):
                 return Response({"success": False, "detail": "La factura ya tiene plan de pago asociado."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar que el documento generado sea único por registro
-            if LiquidacionesFacturaUnica.objects.filter(doc_pago=doc_generado).exists():
-                return Response({
-                    "success": False,
-                    "detail": "El documento generado ya está asociado a otra liquidación. Debe ser único por registro."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            # # Validar que el documento generado sea único por registro
+            # if LiquidacionesFacturaUnica.objects.filter(doc_pago=doc_generado).exists():
+            #     return Response({
+            #         "success": False,
+            #         "detail": "El documento generado ya está asociado a otra liquidación. Debe ser único por registro."
+            #     }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular intereses
             fecha_actual = now().date()
@@ -6553,18 +6589,18 @@ class CrearPlanDePagoView(APIView):
             intereses = (factura.cuota_fomento * tasa * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
             valor_total = factura.cuota_fomento + intereses
 
-            # Crear Liquidación
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_generado.consecutivo,
-                fecha_pago=fecha_pago,
-                valor_pagar=valor_total,
-                valor_intereses=intereses,
-                fecha_liquidacion=now(),
-                id_persona_liquida=persona,
-                doc_pago=doc_generado,
-                codigo_barras=codigo_barras
-            )
+            # # Crear Liquidación
+            # liquidacion = LiquidacionesFacturaUnica.objects.create(
+            #     cod_estado="L",
+            #     nro_doc_pago=doc_generado.consecutivo,
+            #     fecha_pago=fecha_pago,
+            #     valor_pagar=valor_total,
+            #     valor_intereses=intereses,
+            #     fecha_liquidacion=now(),
+            #     id_persona_liquida=persona,
+            #     doc_pago=doc_generado,
+            #     codigo_barras=codigo_barras
+            # )
 
             # Crear o actualizar Plan de Pago
             plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
@@ -6599,7 +6635,7 @@ class CrearPlanDePagoView(APIView):
                 fecha_vencimiento=fecha_pago,
                 valor_cuota=valor_total,
                 pagada=False,
-                id_liquidacion=liquidacion
+                id_liquidacion=None
             )
 
             # Actualizar detalle
@@ -6613,7 +6649,6 @@ class CrearPlanDePagoView(APIView):
             return Response({
             "success": True,
             "detail": "Plan de pago creado exitosamente.",
-            "liquidacion": LiquidacionSerializer(liquidacion).data,
             "plan_pago": PlanPagoSerializer(plan).data,
             "cuota": CuotaAcuerdoPagoSerializer(cuota).data,
             "detalle_actualizado": {
@@ -6628,24 +6663,20 @@ class CrearPlanDePagoView(APIView):
             transaction.set_rollback(True)
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-class ActualizarPlanDePagoView(APIView):
-    permission_classes = [IsAuthenticated]
+class ActualizarCuotaPlanDePagoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoActualizarGestionarAcuerdosDePago]
 
     @transaction.atomic
-    def patch(self, request, *args, **kwargs):
+    def patch(self, request, id_cuota_acuerdo_pago, *args, **kwargs):
         try:
             data = request.data
             persona = request.user.persona
 
-            id_cuota_acuerdo_pago = data.get("id_cuota_acuerdo_pago")
-            id_plan_pago = data.get("id_plan_pago")
             fecha_pago = data.get("fecha_pago")
-            doc_acuerdo_pago_id = data.get("doc_acuerdo_pago")
-            codigo_barras = data.get("codigo_barras")
 
-            # Validaciones básicas
-            if not all([id_cuota_acuerdo_pago, id_plan_pago, fecha_pago, doc_acuerdo_pago_id, codigo_barras]):
-                return Response({"success": False, "detail": "Faltan datos requeridos."},
+            # Validación básica
+            if not fecha_pago:
+                return Response({"success": False, "detail": "Falta el campo 'fecha_pago'."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
             # Validar existencia CuotasAcuerdoPago
@@ -6655,23 +6686,8 @@ class ActualizarPlanDePagoView(APIView):
                 return Response({"success": False, "detail": "La cuota de acuerdo de pago no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar existencia PlanesPago y relación con la cuota
-            try:
-                plan_pago = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
-            except PlanesPago.DoesNotExist:
-                return Response({"success": False, "detail": "El plan de pago no existe."},
-                                status=status.HTTP_400_BAD_REQUEST)
-
-            if cuota.id_plan_pago.id_plan_pago != plan_pago.id_plan_pago:
-                return Response({"success": False, "detail": "La cuota no está asociada al plan de pago indicado."},
-                                status=status.HTTP_400_BAD_REQUEST)
-
-            # Validar existencia Documento generado
-            try:
-                doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
-            except DocumentosGenerados.DoesNotExist:
-                return Response({"success": False, "detail": "El documento de acuerdo de pago no existe."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            # Obtener plan_pago desde la cuota
+            plan_pago = cuota.id_plan_pago
 
             # Validar fecha_pago (no puede ser anterior a fecha_vencimiento actual de la cuota)
             try:
@@ -6690,17 +6706,6 @@ class ActualizarPlanDePagoView(APIView):
             cuota.pagada = False
             cuota.fecha_pago = None
             cuota.save()
-
-            # Actualizar liquidación asociada (si existe)
-            liquidacion = cuota.id_liquidacion
-            if liquidacion:
-                liquidacion.fecha_pago = fecha_pago_dt
-                liquidacion.doc_pago = doc_generado
-                liquidacion.codigo_barras = codigo_barras
-                liquidacion.save()
-            else:
-                return Response({"success": False, "detail": "No existe liquidación asociada a la cuota."},
-                                status=status.HTTP_400_BAD_REQUEST)
 
             # Recalcular el valor total a pagar del plan sumando las cuotas actuales
             suma_valor_cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).aggregate(
@@ -6721,12 +6726,7 @@ class ActualizarPlanDePagoView(APIView):
                     "fecha_vencimiento": cuota.fecha_vencimiento,
                     "pagada": cuota.pagada,
                     "fecha_pago": cuota.fecha_pago,
-                },
-                "liquidacion_actualizada": {
-                    "id_liq_factura_unica": liquidacion.id_liq_factura_unica,
-                    "fecha_pago": liquidacion.fecha_pago,
-                    "doc_pago": liquidacion.doc_pago.id_documento_generado,
-                    "codigo_barras": liquidacion.codigo_barras,
+                    "valor_cuota": float(cuota.valor_cuota),
                 },
                 "plan_pago_actualizado": {
                     "id_plan_pago": plan_pago.id_plan_pago,
@@ -6739,59 +6739,79 @@ class ActualizarPlanDePagoView(APIView):
             transaction.set_rollback(True)
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-class EliminarPlanDePagoView(APIView):
-    permission_classes = [IsAuthenticated]
+            
+class EliminarCuotaPlanPagoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoEliminarGestionarAcuerdosDePago]
 
     @transaction.atomic
-    def delete(self, request, *args, **kwargs):
+    def delete(self, request, id_cuota_acuerdo_pago, *args, **kwargs):
         try:
-            id_solicitud = request.data.get("id_solicitud_acuerdo_pago")
-            id_factura = request.data.get("id_factura_unica")
-
-            if not id_solicitud or not id_factura:
-                return Response({"success": False, "detail": "Faltan datos requeridos."},
-                                status=status.HTTP_400_BAD_REQUEST)
-
-            # Validar existencia de la solicitud y la factura
+            # Validar existencia de la cuota
             try:
-                solicitud = SolicitudAcuerdosPago.objects.get(id_solicitud_acuerdo_pago=id_solicitud)
-                factura = FacturaUnica.objects.get(id_factura_unica=id_factura)
-            except (SolicitudAcuerdosPago.DoesNotExist, FacturaUnica.DoesNotExist):
-                return Response({"success": False, "detail": "Solicitud o factura no existe."},
+                cuota = CuotasAcuerdoPago.objects.get(id_cuota_acuerdo_pago=id_cuota_acuerdo_pago)
+            except CuotasAcuerdoPago.DoesNotExist:
+                return Response({"success": False, "detail": "La cuota no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Buscar el detalle
-            detalle = DetalleAcuerdoPago.objects.filter(
-                id_Solicitud_acuerdo_pago=solicitud,
-                id_factura_unica=factura
-            ).first()
-            if not detalle or not detalle.id_cuota_acuerdo_pago:
-                return Response({"success": False, "detail": "No existe cuota asociada a esta factura y solicitud."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            plan_pago = cuota.id_plan_pago
+            nro_cuota_eliminada = cuota.nro_cuota
 
-            cuota = detalle.id_cuota_acuerdo_pago
-            liquidacion = cuota.id_liquidacion
+            # Desasociar la cuota de todos los detalles asociados a esta cuota
+            detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
+            for detalle in detalles:
+                detalle.id_cuota_acuerdo_pago = None
+                detalle.save()
 
-            # Eliminar liquidación si existe
-            if liquidacion:
-                liquidacion.delete()
-
-            # Eliminar cuota
+            # Eliminar la cuota
             cuota.delete()
 
-            # Desasociar la cuota del detalle
-            detalle.id_cuota_acuerdo_pago = None
-            detalle.save()
+            # Reordenar las cuotas: las que tengan nro_cuota > nro_cuota_eliminada, restar 1
+            cuotas_restantes = CuotasAcuerdoPago.objects.filter(
+                id_plan_pago=plan_pago,
+                nro_cuota__gt=nro_cuota_eliminada
+            ).order_by('nro_cuota')
+
+            for cuota_restante in cuotas_restantes:
+                old_nro = cuota_restante.nro_cuota
+                cuota_restante.nro_cuota = old_nro - 1
+                cuota_restante.save()
+
+                # Actualizar los detalles asociados a esta cuota
+                DetalleAcuerdoPago.objects.filter(
+                    id_cuota_acuerdo_pago=cuota_restante
+                ).update(id_cuota_acuerdo_pago=cuota_restante)
+
+            # Actualizar nro_cuotas y valor_total_pagar en el plan de pago
+            plan_pago.nro_cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).count()
+            suma_valor_total = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).aggregate(
+                total_valor=Sum(F('valor_cuota'))
+            )['total_valor'] or Decimal("0")
+            plan_pago.valor_total_pagar = suma_valor_total
+            plan_pago.save()
+
+            # Data actualizada
+            cuotas_actualizadas = list(CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).values())
+            detalles_actualizados = list(DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=[c['id_cuota_acuerdo_pago'] for c in cuotas_actualizadas]).values())
+            plan_pago_actualizado = {
+                "id_plan_pago": plan_pago.id_plan_pago,
+                "nro_cuotas": plan_pago.nro_cuotas,
+                "valor_total_pagar": float(plan_pago.valor_total_pagar),
+                "estado": plan_pago.estado,
+            }
 
             return Response({
                 "success": True,
-                "detail": "Plan de pago eliminado correctamente."
+                "detail": "Cuota eliminada y plan de pago actualizado correctamente.",
+                "cuotas": cuotas_actualizadas,
+                "detalles": detalles_actualizados,
+                "plan_pago": plan_pago_actualizado
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
             transaction.set_rollback(True)
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
+     
+         
 class AgregarFacturaACuotaView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -6805,12 +6825,10 @@ class AgregarFacturaACuotaView(APIView):
             id_plan_pago = data.get("id_plan_pago")
             id_factura_unica = data.get("id_factura_unica")
             nro_cuota = data.get("nro_cuota")
-            doc_acuerdo_pago_id = data.get("doc_acuerdo_pago")
-            codigo_barras = data.get("codigo_barras")
             fecha_pago = data.get("fecha_pago")
 
             # Validar datos obligatorios
-            if not all([id_solicitud, id_plan_pago, id_factura_unica, nro_cuota, doc_acuerdo_pago_id, codigo_barras, fecha_pago]):
+            if not all([id_solicitud, id_plan_pago, id_factura_unica, nro_cuota, fecha_pago]):
                 return Response({"success": False, "detail": "Faltan datos requeridos."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
@@ -6847,6 +6865,16 @@ class AgregarFacturaACuotaView(APIView):
                 return Response({"success": False, "detail": "La factura única no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
+            # Validar que la factura esté asociada a la solicitud
+            if not DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_factura_unica=factura
+            ).exists():
+                return Response({
+                    "success": False,
+                    "detail": "La factura no está asociada a la solicitud de acuerdo de pago."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             # Validar existencia CuotasAcuerdoPago con nro_cuota y plan_pago
             try:
                 cuota_existente = CuotasAcuerdoPago.objects.get(nro_cuota=nro_cuota, id_plan_pago=plan_pago)
@@ -6855,11 +6883,11 @@ class AgregarFacturaACuotaView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST)
 
             # Validar existencia Documento generado
-            try:
-                doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
-            except DocumentosGenerados.DoesNotExist:
-                return Response({"success": False, "detail": "El documento de acuerdo de pago no existe."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            # try:
+            #     doc_generado = DocumentosGenerados.objects.get(id_documento_generado=doc_acuerdo_pago_id)
+            # except DocumentosGenerados.DoesNotExist:
+            #     return Response({"success": False, "detail": "El documento de acuerdo de pago no existe."},
+            #                     status=status.HTTP_400_BAD_REQUEST)
 
             # Validar fecha_pago (debe ser >= a fecha_vencimiento cuota existente)
             try:
@@ -6882,12 +6910,12 @@ class AgregarFacturaACuotaView(APIView):
                 return Response({"success": False, "detail": "La factura ya tiene plan de pago asociado."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar que el documento generado sea único por registro
-            if LiquidacionesFacturaUnica.objects.filter(doc_pago=doc_generado).exists():
-                return Response({
-                    "success": False,
-                    "detail": "El documento generado ya está asociado a otra liquidación. Debe ser único por registro."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            # # Validar que el documento generado sea único por registro
+            # if LiquidacionesFacturaUnica.objects.filter(doc_pago=doc_generado).exists():
+            #     return Response({
+            #         "success": False,
+            #         "detail": "El documento generado ya está asociado a otra liquidación. Debe ser único por registro."
+            #     }, status=status.HTTP_400_BAD_REQUEST)
 
             # Calcular intereses y valor a pagar para la factura (cuota_fomento + intereses)
             fecha_actual = now().date()
@@ -6908,30 +6936,32 @@ class AgregarFacturaACuotaView(APIView):
             valor_total_pagar = factura.cuota_fomento + intereses
 
             # Crear Liquidación
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_generado.consecutivo,
-                fecha_pago=fecha_pago_dt,
-                valor_pagar=valor_total_pagar,
-                valor_intereses=intereses,
-                fecha_liquidacion=now(),
-                id_persona_liquida=persona,
-                doc_pago=doc_generado,
-                codigo_barras=codigo_barras
-            )
+            # liquidacion = LiquidacionesFacturaUnica.objects.create(
+            #     cod_estado="L",
+            #     nro_doc_pago=doc_generado.consecutivo,
+            #     fecha_pago=fecha_pago_dt,
+            #     valor_pagar=valor_total_pagar,
+            #     valor_intereses=intereses,
+            #     fecha_liquidacion=now(),
+            #     id_persona_liquida=persona,
+            #     doc_pago=doc_generado,
+            #     codigo_barras=codigo_barras
+            # )
 
-            # Crear nuevo registro en CuotasAcuerdoPago para la factura
-            nueva_cuota = CuotasAcuerdoPago.objects.create(
-                id_plan_pago=plan_pago,
-                nro_cuota=nro_cuota,
-                fecha_vencimiento=fecha_pago_dt,
-                valor_cuota=valor_total_pagar,
-                pagada=False,
-                fecha_pago=None,
-                id_liquidacion=liquidacion
-            )
+            # Buscar la cuota existente
+            cuota_existente = CuotasAcuerdoPago.objects.get(nro_cuota=nro_cuota, id_plan_pago=plan_pago)
 
-            # Actualizar DetalleAcuerdoPago para asociar la nueva cuota creada
+            # Guardar el valor anterior antes de sumar la nueva factura
+            valor_cuota_anterior = float(cuota_existente.valor_cuota or Decimal("0"))
+
+            # Actualizar la fecha de vencimiento y valor si lo deseas
+            cuota_existente.valor_cuota = (cuota_existente.valor_cuota or Decimal("0")) + valor_total_pagar
+            cuota_existente.fecha_vencimiento = fecha_pago_dt  
+            cuota_existente.save()
+
+            valor_cuota_nueva = float(cuota_existente.valor_cuota)
+
+            # Asociar la cuota existente al detalle
             detalle_acuerdo = DetalleAcuerdoPago.objects.filter(
                 id_Solicitud_acuerdo_pago=solicitud,
                 id_factura_unica=factura
@@ -6941,7 +6971,7 @@ class AgregarFacturaACuotaView(APIView):
                 return Response({"success": False, "detail": "No se encontró detalle de acuerdo para la factura y solicitud dadas."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            detalle_acuerdo.id_cuota_acuerdo_pago = nueva_cuota
+            detalle_acuerdo.id_cuota_acuerdo_pago = cuota_existente
             detalle_acuerdo.save()
 
             # Actualizar el plan de pago sumando valor total y manteniendo nro_cuotas igual
@@ -6959,27 +6989,17 @@ class AgregarFacturaACuotaView(APIView):
             return Response({
                 "success": True,
                 "detail": "Factura agregada a cuota existente correctamente.",
-                "liquidacion": {
-                    "id": liquidacion.id_liq_factura_unica,
-                    "cod_estado": liquidacion.cod_estado,
-                    "nro_doc_pago": liquidacion.nro_doc_pago,
-                    "fecha_pago": liquidacion.fecha_pago,
-                    "valor_pagar": float(liquidacion.valor_pagar),
-                    "valor_intereses": float(liquidacion.valor_intereses),
-                    "fecha_liquidacion": liquidacion.fecha_liquidacion,
-                    "id_persona_liquida": liquidacion.id_persona_liquida.id_persona,
-                    "doc_pago": liquidacion.doc_pago.id_documento_generado,
-                    "codigo_barras": liquidacion.codigo_barras
-                },
+                "cuota_anterior": valor_cuota_anterior,
+                "cuota_nueva": valor_cuota_nueva,
                 "cuota": {
-                    "id": nueva_cuota.id_cuota_acuerdo_pago,
-                    "id_plan_pago": nueva_cuota.id_plan_pago.id_plan_pago,
-                    "nro_cuota": nueva_cuota.nro_cuota,
-                    "fecha_vencimiento": nueva_cuota.fecha_vencimiento,
-                    "valor_cuota": float(nueva_cuota.valor_cuota),
-                    "pagada": nueva_cuota.pagada,
-                    "fecha_pago": nueva_cuota.fecha_pago,
-                    "id_liquidacion": nueva_cuota.id_liquidacion.id_liq_factura_unica
+                    "id": cuota_existente.id_cuota_acuerdo_pago,
+                    "id_plan_pago": cuota_existente.id_plan_pago.id_plan_pago,
+                    "nro_cuota": cuota_existente.nro_cuota,
+                    "fecha_vencimiento": cuota_existente.fecha_vencimiento,
+                    "valor_cuota": valor_cuota_nueva,
+                    "pagada": cuota_existente.pagada,
+                    "fecha_pago": cuota_existente.fecha_pago,
+                    "id_liquidacion": cuota_existente.id_liquidacion.id_liq_factura_unica if cuota_existente.id_liquidacion else None
                 },
                 "detalle_acuerdo_pago_actualizado": {
                     "id_detalle_acuerdo_pago": detalle_acuerdo.id_detalle_acuerdo_pago,

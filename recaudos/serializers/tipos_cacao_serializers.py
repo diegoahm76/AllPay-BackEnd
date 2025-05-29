@@ -84,6 +84,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
     doc_pago_liquidacion = serializers.SerializerMethodField()
+    estado_factura_display = serializers.CharField(source='get_estado_factura_display', read_only=True)
 
     class Meta:
         model = FacturaUnica
@@ -199,6 +200,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_factura_unica.id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_factura_unica.id_departamento_cacao.nombre')
     nro_documento_soporte = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
+    estado_factura = serializers.ReadOnlyField(source='id_factura_unica.estado_factura')
     doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
     valor_bruto = serializers.SerializerMethodField()
     cuota_fomento = serializers.SerializerMethodField()
@@ -228,7 +230,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'valor_bruto',
             'cuota_fomento',
             'valor_neto',
-            'nro_documento_soporte',
+            'estado_factura',
             'cod_estado_liquidacion',
             'cod_estado_liquidacion_display',
             'doc_soporte',

@@ -57,7 +57,7 @@ class CuotasAcuerdoPago(models.Model):
     valor_cuota = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorCuota')
     pagada = models.BooleanField(db_column='pagada', default=False)
     fecha_pago = models.DateTimeField(db_column='fechaPago', null=True, blank=True)
-    id_liquidacion = models.ForeignKey(LiquidacionesFacturaUnica,  on_delete=models.CASCADE, related_name='id_liquidacion', db_column='id_liquidacion')
+    id_liquidacion = models.ForeignKey(LiquidacionesFacturaUnica,  on_delete=models.SET_NULL, null=True, blank=True, related_name='id_liquidacion', db_column='id_liquidacion')
 
     class Meta:
         db_table = 'CuotasAcuerdoPago'

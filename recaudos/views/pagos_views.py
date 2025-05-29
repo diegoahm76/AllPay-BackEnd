@@ -19,10 +19,11 @@ class PagosWebhookView(generics.GenericAPIView):
         data = request.data
         print(data)
         data_in = {}
-        pago = self.get_queryset().filter(id_liquidacion_pago__nro_doc_pago=data.get('transaction').get('order_id')).first()
+        #pago = self.get_queryset().filter(id_liquidacion_pago__nro_doc_pago=data.get('transaction').get('order_id')).first()
 
         match(data.get('type')):
             case 'charge.created':
+                pago = self.get_queryset().filter(id_liquidacion_pago__nro_doc_pago=data.get('transaction').get('order_id')).first()
                 if not pago:
                     liquidacion = LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=data.get('transaction').get('order_id')).first()
                     data_in['cod_estado_pago'] = 'PE'
@@ -41,7 +42,7 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['valor_pagado'] = data.get('transaction').get('amount')
                 data_in['fecha_pago'] = data.get('event_date')
             case _:
-                return Response({'error': 'Tipo de pago no válido'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'details': 'Tipo de pago no válido o webhook ya verificado'}, status=status.HTTP_400_BAD_REQUEST)
 
 
         serializer = self.get_serializer(data=data_in)

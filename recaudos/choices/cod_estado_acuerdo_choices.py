@@ -1,10 +1,6 @@
 cod_estado_acuerdo_CHOICES = (
-    ("A", "Aprobado"),
-    ("S", "Solicitado"),
-    # ("N", "Notificado"),
-    # ("C", "Cancelado"),
-    # ("E", "Enviado"),
-    # ("P", "Pagado"),
-    # ("L", "Liquidado"),
-    ("R", "Rechazado")
+    ("SO", "Solicitada"),
+    ("AR", "Aceptada Recaudo"),
+    ("VJ", "Visto Bueno Juridica"),
+    ("AP", "Aprobada"),
 )

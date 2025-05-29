@@ -6689,6 +6689,13 @@ class ActualizarCuotaPlanDePagoView(APIView):
             # Obtener plan_pago desde la cuota
             plan_pago = cuota.id_plan_pago
 
+            # No permitir editar si el plan está en estado "VJ" o "AP"
+            if plan_pago.estado in ["VJ", "AP"]:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede editar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             # Validar fecha_pago (no puede ser anterior a fecha_vencimiento actual de la cuota)
             try:
                 fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d").date()
@@ -6754,6 +6761,13 @@ class EliminarCuotaPlanPagoView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST)
 
             plan_pago = cuota.id_plan_pago
+
+            # No permitir eliminar si el plan está en estado "VJ" o "AP"
+            if plan_pago.estado in ["VJ", "AP"]:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede eliminar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                }, status=status.HTTP_400_BAD_REQUEST)
             nro_cuota_eliminada = cuota.nro_cuota
 
             # Desasociar la cuota de todos los detalles asociados a esta cuota

@@ -5308,7 +5308,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             nro_solicitud=nro_solicitud,
             fecha_solicitud=timezone.now(),
             valor_total_pagar=valor_total_pagar,
-            estado='S',
+            estado='SO',
             observaciones=observaciones,
             doc_solicitud=doc_solicitud
         )
@@ -6625,7 +6625,7 @@ class CrearPlanDePagoView(APIView):
                     nro_plan_pago=nro_plan + 1,
                     nro_cuotas=1,
                     valor_total_pagar=valor_total,
-                    estado="S"
+                    estado="AR"
                 )
 
             # Crear Cuota
@@ -6688,6 +6688,13 @@ class ActualizarCuotaPlanDePagoView(APIView):
 
             # Obtener plan_pago desde la cuota
             plan_pago = cuota.id_plan_pago
+
+            # No permitir editar si el plan está en estado "VJ" o "AP"
+            if plan_pago.estado in ["VJ", "AP"]:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede editar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Validar fecha_pago (no puede ser anterior a fecha_vencimiento actual de la cuota)
             try:
@@ -6754,6 +6761,13 @@ class EliminarCuotaPlanPagoView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST)
 
             plan_pago = cuota.id_plan_pago
+
+            # No permitir eliminar si el plan está en estado "VJ" o "AP"
+            if plan_pago.estado in ["VJ", "AP"]:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede eliminar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                }, status=status.HTTP_400_BAD_REQUEST)
             nro_cuota_eliminada = cuota.nro_cuota
 
             # Desasociar la cuota de todos los detalles asociados a esta cuota

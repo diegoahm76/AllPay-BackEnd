@@ -48,7 +48,7 @@ urlpatterns = [
     path('liquidacion-documento/', views.GetLiquidacionDocumentoView.as_view(), name='liquidacion-documento'),#externo
     path('liquidacion-documento-interno/', views.GetLiquidacionDocumentoInternoView.as_view(), name='liquidacion-documento'),#interno
 
-    #Acuerdos de pago
+    #Solicitud de Acuerdos de pago
     path('acuerdos-pago/usuario-logueado/', views.GetDatosPersonaLogueadaView.as_view(), name='acuerdos-pago-usuario-logueado'),
     path('acuerdos-pago/factura-no-pagadas/', views.FacturasNoPagadasView.as_view(), name='acuerdos-pago-factura-no-pagadas'),
     path('acuerdos-pago/factura-pagadas/', views.FacturasPagadasView.as_view(), name='acuerdos-pago-factura-pagadas'),

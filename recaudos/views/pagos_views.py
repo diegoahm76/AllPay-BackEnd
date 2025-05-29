@@ -34,24 +34,26 @@ class PagosWebhookView(generics.GenericAPIView):
                     data_in['cod_medio_pago'] = 'bank_account'
                     data_in['fecha_estado_pago'] = data.get('event_date')
             case 'charge.cancelled':
-                data['cod_estado_pago'] = 'CA'
+                data_in['cod_estado_pago'] = 'CA'
                 data_in['fecha_estado_pago'] = data.get('event_date')
             case 'charge.failed':
-                data['cod_estado_pago'] = 'FA'
+                data_in['cod_estado_pago'] = 'FA'
                 data_in['fecha_estado_pago'] = data.get('event_date')
             case 'charge.succeeded':
-                data['cod_estado_pago'] = 'AP'
+                data_in['cod_estado_pago'] = 'AP'
                 data_in['fecha_estado_pago'] = data.get('event_date')
                 data_in['valor_pagado'] = data.get('transaction').get('amount')
                 data_in['fecha_pago'] = data.get('event_date')
             case _:
                 return Response({'details': 'Tipo de pago no válido o webhook ya verificado'}, status=status.HTTP_400_BAD_REQUEST)
-
-        print("nuevo pago 1")
-        serializer = self.serializer_class(data=data_in)
-        print("nuevo pago 2")
-        serializer.is_valid(raise_exception=True)
-        print("nuevo pago 3")
-        serializer.save()
-        print("nuevo pago 4")
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        try:
+            print("nuevo pago 1")
+            serializer = self.serializer_class(data=data_in)
+            print("nuevo pago 2")
+            serializer.is_valid(raise_exception=True)
+            print("nuevo pago 3")
+            serializer.save()
+            print("nuevo pago 4")
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            print(f"Error al guardar el pago: {e}")

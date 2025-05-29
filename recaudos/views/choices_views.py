@@ -7,6 +7,7 @@ from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from recaudos.choices.cod_tipo_cargue_choices import cod_tipo_cargue_CHOICES
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
 from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
+from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
 
 
 
@@ -44,3 +45,9 @@ class CodigoEstadoAcuerdoPago(APIView):
     def get(self,request):
         choices = cod_estado_acuerdo_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes estados de acuerdos de pago', 'data': choices}, status=status.HTTP_200_OK)
+    
+class CodigoEstadoFacturaUnica(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self,request):
+        choices = cod_estado_factura_CHOICES
+        return Response({'success':True, 'detail':'Se encontraron los siguientes estados de la factura unica', 'data': choices}, status=status.HTTP_200_OK)

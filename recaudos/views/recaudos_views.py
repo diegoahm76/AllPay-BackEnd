@@ -6301,7 +6301,7 @@ class ConsultaSolicitudesGestionar(APIView):
 
 
 class InfoPlanDePagoFuturosGet(APIView):
-    permission_classes = [IsAuthenticated], PermisoConsultarGestionarAcuerdosDePago
+    permission_classes = [IsAuthenticated, PermisoConsultarGestionarAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get("id_solicitud")
@@ -6323,18 +6323,15 @@ class InfoPlanDePagoFuturosGet(APIView):
         # Obtener el último nro_plan_pago existente y sumar 1 solo si no existe plan para esta solicitud
         plan_existente = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
         if plan_existente:
-            nro_plan_pago = plan_existente.nro_plan_pago
+            nro_plan_pago = plan_existente.nro_plan_pago + 1
+            nro_cuotas_actual = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_existente).count()
         else:
             ultimo_plan = PlanesPago.objects.aggregate(max_nro=Max('nro_plan_pago'))['max_nro'] or 0
             nro_plan_pago = ultimo_plan + 1
+            nro_cuotas_actual = 0
 
-        # Calcular nro_cuotas: cuántas facturas ya tienen cuota asignada + 1 (para la siguiente)
-        total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
-        facturas_con_cuota = DetalleAcuerdoPago.objects.filter(
-            id_Solicitud_acuerdo_pago=solicitud,
-            id_cuota_acuerdo_pago__isnull=False
-        ).count()
-        nro_cuotas = facturas_con_cuota + 1
+        # Para un nuevo plan de pago, la próxima cuota será la 1
+        nro_cuotas = nro_cuotas_actual + 1
 
         # Calcular valor total de la solicitud (cuota_fomento + intereses)
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).select_related('id_factura_unica')
@@ -6396,13 +6393,12 @@ class InfoPlanDePagoActualGet(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener último nro_plan_pago existente y sumar 1
-        ultimo_plan = PlanesPago.objects.aggregate(max_nro=Max('nro_plan_pago'))['max_nro'] or 0
-        nro_plan_pago = ultimo_plan 
+        # Obtener el plan de pago actual para la solicitud
+        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
+        nro_plan_pago = plan.nro_plan_pago if plan else 0
 
-        # Obtener último nro_plan_pago existente y sumar 1
-        ultimo_nro_cuotas = PlanesPago.objects.aggregate(max_nro=Max('nro_cuotas'))['max_nro'] or 0
-        nro_cuotas = ultimo_nro_cuotas 
+        # Obtener el número real de cuotas creadas para ese plan
+        nro_cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan).count() if plan else 0
 
         # Calcular valor total de la solicitud (cuota_fomento + intereses)
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).select_related('id_factura_unica')
@@ -6532,7 +6528,7 @@ class CrearPlanDePagoView(APIView):
             persona = request.user.persona
 
             id_solicitud = data.get("id_solicitud_acuerdo_pago")
-            id_facturas = data.get("id_facturas")  
+            id_facturas = data.get("id_facturas")
             fecha_pago = data.get("fecha_pago")
 
             # Validaciones
@@ -6549,8 +6545,8 @@ class CrearPlanDePagoView(APIView):
             except SolicitudAcuerdosPago.DoesNotExist:
                 return Response({"success": False, "detail": "La solicitud de acuerdo de pago no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
-
-            # Validar si todas las facturas ya tienen cuota asignada
+            
+            # Validar si todas las facturas ya tienen cuota asociada
             total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
             facturas_con_cuota = DetalleAcuerdoPago.objects.filter(
                 id_Solicitud_acuerdo_pago=solicitud,
@@ -6559,7 +6555,7 @@ class CrearPlanDePagoView(APIView):
             if facturas_con_cuota >= total_facturas:
                 return Response({
                     "success": False,
-                    "detail": "No puede crear más cuotas porque excede el valor total a pagar."
+                    "detail": "No puede crear mas cuotas porque excede el valor total a pagar."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Validar existencia de las facturas y que estén asociadas a la solicitud
@@ -6599,88 +6595,137 @@ class CrearPlanDePagoView(APIView):
                 return Response({"success": False, "detail": "La fecha de pago no puede ser anterior a la fecha actual."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Crear o actualizar Plan de Pago
+            # Buscar plan de pago existente para la solicitud
             plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
             nro_plan = (PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud)
                         .aggregate(max_nro=Max("nro_plan_pago"))["max_nro"] or 0)
-            nro_cuotas_actuales = DetalleAcuerdoPago.objects.filter(
-                id_Solicitud_acuerdo_pago=solicitud,
-                id_cuota_acuerdo_pago__isnull=False
-            ).count()
-            total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
 
             cuotas_creadas = []
             detalles_actualizados = []
 
             if plan:
-                if nro_cuotas_actuales + len(facturas) > total_facturas:
-                    return Response({"success": False, "detail": "No puede crear más cuotas porque excede el valor total a pagar."},
-                                    status=status.HTTP_400_BAD_REQUEST)
-                plan.nro_cuotas += len(facturas)
-                plan.save()
-            else:
+                # Crear un nuevo plan sumando 1 a nro_plan_pago
+                ultimo_nro_plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).aggregate(
+                    max_nro=Max("nro_plan_pago"))["max_nro"] or 0
+                nuevo_nro_plan = ultimo_nro_plan + 1
+
                 plan = PlanesPago.objects.create(
                     id_solicitud_acuerdo_pago=solicitud,
-                    nro_plan_pago=nro_plan + 1,
-                    nro_cuotas=len(facturas),
+                    nro_plan_pago=nuevo_nro_plan,
+                    nro_cuotas=1,
                     valor_total_pagar=0,
                     estado="AR"
                 )
 
-            # Calcular intereses y crear cuotas para cada factura
-            suma_valor_total = Decimal("0")
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
-            tasa = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or Decimal("0")
+                # Calcular el valor total de la cuota sumando todas las facturas
+                suma_valor_total = Decimal("0")
+                dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+                tasa = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or Decimal("0")
 
-            for factura in facturas:
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite = mes_siguiente.replace(day=dias_pago)
-                except:
-                    fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
+                for factura in facturas:
+                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite = mes_siguiente.replace(day=dias_pago)
+                    except:
+                        fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
 
-                if isinstance(fecha_limite, datetime):
-                    fecha_limite = fecha_limite.date()
+                    if isinstance(fecha_limite, datetime):
+                        fecha_limite = fecha_limite.date()
 
-                dias_mora = max((fecha_actual - fecha_limite).days, 0)
-                intereses = (factura.cuota_fomento * tasa * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
-                valor_total = factura.cuota_fomento + intereses
-                suma_valor_total += valor_total
+                    dias_mora = max((fecha_actual - fecha_limite).days, 0)
+                    intereses = (factura.cuota_fomento * tasa * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
+                    valor_total = factura.cuota_fomento + intereses
+                    suma_valor_total += valor_total
 
-                # Convertir fecha a datetime
                 fecha_vencimiento_datetime = datetime.combine(fecha_pago_dt, datetime.min.time())
-
                 cuota = CuotasAcuerdoPago.objects.create(
                     id_plan_pago=plan,
-                    nro_cuota=CuotasAcuerdoPago.objects.filter(id_plan_pago=plan).count() + 1,
+                    nro_cuota=1,
                     fecha_vencimiento=fecha_vencimiento_datetime,
-                    valor_cuota=valor_total,
+                    valor_cuota=suma_valor_total,
                     pagada=False,
                     id_liquidacion=None
                 )
-                cuotas_creadas.append(CuotaAcuerdoPagoSerializer(cuota).data)
+                cuotas_creadas = [CuotaAcuerdoPagoSerializer(cuota).data]
 
-                # Actualizar detalle
-                detalle = DetalleAcuerdoPago.objects.get(
-                    id_Solicitud_acuerdo_pago=solicitud,
-                    id_factura_unica=factura
+                # Asociar todas las facturas a la nueva cuota
+                for factura in facturas:
+                    detalle = DetalleAcuerdoPago.objects.get(
+                        id_Solicitud_acuerdo_pago=solicitud,
+                        id_factura_unica=factura
+                    )
+                    detalle.id_cuota_acuerdo_pago = cuota
+                    detalle.save()
+                    detalles_actualizados.append({
+                        "id_detalle_acuerdo_pago": detalle.id_detalle_acuerdo_pago,
+                        "id_solicitud_acuerdo_pago": detalle.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago,
+                        "id_factura_unica": detalle.id_factura_unica.id_factura_unica,
+                        "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago
+                    })
+
+                plan.valor_total_pagar = suma_valor_total
+                plan.save()
+
+            else:
+                # Si no existe plan, crear uno nuevo y la primera cuota
+                plan = PlanesPago.objects.create(
+                    id_solicitud_acuerdo_pago=solicitud,
+                    nro_plan_pago=nro_plan + 1,
+                    nro_cuotas=1,
+                    valor_total_pagar=0,
+                    estado="AR"
                 )
-                detalle.id_cuota_acuerdo_pago = cuota
-                detalle.save()
-                detalles_actualizados.append({
-                    "id_detalle_acuerdo_pago": detalle.id_detalle_acuerdo_pago,
-                    "id_solicitud_acuerdo_pago": detalle.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago,
-                    "id_factura_unica": detalle.id_factura_unica.id_factura_unica,
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago
-                })
 
-            # Actualizar valor total del plan
-            plan.valor_total_pagar = suma_valor_total
-            plan.save()
+                suma_valor_total = Decimal("0")
+                dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+                tasa = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or Decimal("0")
+
+                for factura in facturas:
+                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite = mes_siguiente.replace(day=dias_pago)
+                    except:
+                        fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
+
+                    if isinstance(fecha_limite, datetime):
+                        fecha_limite = fecha_limite.date()
+
+                    dias_mora = max((fecha_actual - fecha_limite).days, 0)
+                    intereses = (factura.cuota_fomento * tasa * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
+                    valor_total = factura.cuota_fomento + intereses
+                    suma_valor_total += valor_total
+
+                fecha_vencimiento_datetime = datetime.combine(fecha_pago_dt, datetime.min.time())
+                cuota = CuotasAcuerdoPago.objects.create(
+                    id_plan_pago=plan,
+                    nro_cuota=1,
+                    fecha_vencimiento=fecha_vencimiento_datetime,
+                    valor_cuota=suma_valor_total,
+                    pagada=False,
+                    id_liquidacion=None
+                )
+                cuotas_creadas = [CuotaAcuerdoPagoSerializer(cuota).data]
+
+                for factura in facturas:
+                    detalle = DetalleAcuerdoPago.objects.get(
+                        id_Solicitud_acuerdo_pago=solicitud,
+                        id_factura_unica=factura
+                    )
+                    detalle.id_cuota_acuerdo_pago = cuota
+                    detalle.save()
+                    detalles_actualizados.append({
+                        "id_detalle_acuerdo_pago": detalle.id_detalle_acuerdo_pago,
+                        "id_solicitud_acuerdo_pago": detalle.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago,
+                        "id_factura_unica": detalle.id_factura_unica.id_factura_unica,
+                        "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago
+                    })
+
+                plan.valor_total_pagar = suma_valor_total
+                plan.save()
 
             return Response({
                 "success": True,
-                "detail": "Plan de pago creado exitosamente.",
+                "detail": "Plan de pago actualizado exitosamente.",
                 "plan_pago": PlanPagoSerializer(plan).data,
                 "cuotas": cuotas_creadas,
                 "detalles_actualizados": detalles_actualizados
@@ -6689,6 +6734,8 @@ class CrearPlanDePagoView(APIView):
         except Exception as e:
             transaction.set_rollback(True)
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 
 class ActualizarCuotaPlanDePagoView(APIView):
     permission_classes = [IsAuthenticated, PermisoActualizarGestionarAcuerdosDePago]
@@ -6889,6 +6936,18 @@ class AgregarFacturaACuotaView(APIView):
             except SolicitudAcuerdosPago.DoesNotExist:
                 return Response({"success": False, "detail": "La solicitud no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar si todas las facturas ya tienen cuota asociada
+            total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
+            facturas_con_cuota = DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_cuota_acuerdo_pago__isnull=False
+            ).count()
+            if facturas_con_cuota >= total_facturas:
+                return Response({
+                    "success": False,
+                    "detail": "No puede crear mas cuotas porque excede el valor total a pagar."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Validar existencia PlanesPago y que esté asociado a la solicitud
             try:
@@ -7110,9 +7169,11 @@ class GetPlanesPagoPorSolicitudView(APIView):
                 "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
                 "nro_solicitud": solicitud.nro_solicitud,
                 "fecha_solicitud": solicitud.fecha_solicitud,
+                "id_plan_pago": plan.id_plan_pago,
                 "nro_plan_pago": plan.nro_plan_pago,
                 "tipo_documento_recaudador": tipo_documento,
                 "nro_documento_recaudador": numero_documento,
+                "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
                 "fecha_pago": cuota.fecha_vencimiento,
                 "nro_cuota": cuota.nro_cuota,   
                 "nro_factura": factura.nro_factura_unica,

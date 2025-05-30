@@ -6697,23 +6697,19 @@ class ActualizarCuotaPlanDePagoView(APIView):
     def patch(self, request, id_cuota_acuerdo_pago, *args, **kwargs):
         try:
             data = request.data
-            persona = request.user.persona
-
             fecha_pago = data.get("fecha_pago")
 
-            # Validación básica
             if not fecha_pago:
                 return Response({"success": False, "detail": "Falta el campo 'fecha_pago'."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar existencia CuotasAcuerdoPago
+            # Validar existencia de la cuota
             try:
                 cuota = CuotasAcuerdoPago.objects.get(id_cuota_acuerdo_pago=id_cuota_acuerdo_pago)
             except CuotasAcuerdoPago.DoesNotExist:
                 return Response({"success": False, "detail": "La cuota de acuerdo de pago no existe."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Obtener plan_pago desde la cuota
             plan_pago = cuota.id_plan_pago
 
             # No permitir editar si el plan está en estado "VJ" o "AP"
@@ -6723,23 +6719,40 @@ class ActualizarCuotaPlanDePagoView(APIView):
                     "detail": "No se puede editar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar fecha_pago (no puede ser anterior a fecha_vencimiento actual de la cuota)
+            # Solo permitir actualizar la última cuota
+            nro_cuota_max = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).aggregate(max_nro=Max('nro_cuota'))['max_nro']
+            if cuota.nro_cuota != nro_cuota_max:
+                return Response({
+                    "success": False,
+                    "detail": "Solo se puede actualizar la última cuota agregada del plan de pago."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Validar fecha_pago
             try:
                 fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d").date()
             except Exception:
                 return Response({"success": False, "detail": "El formato de fecha_pago debe ser YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            fecha_vencimiento_cuota = cuota.fecha_vencimiento.date() if isinstance(cuota.fecha_vencimiento, datetime) else cuota.fecha_vencimiento
-            if fecha_pago_dt < fecha_vencimiento_cuota:
-                return Response({"success": False, "detail": "La fecha de pago no puede ser menor a la fecha de vencimiento actual de la cuota."},
-                                status=status.HTTP_400_BAD_REQUEST)
+            # Validar que la fecha de la última cuota no sea menor a la fecha de la cuota anterior
+            cuota_anterior = CuotasAcuerdoPago.objects.filter(
+                id_plan_pago=plan_pago,
+                nro_cuota=cuota.nro_cuota - 1
+            ).first()
+            if cuota_anterior and fecha_pago_dt < cuota_anterior.fecha_vencimiento:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de la última cuota no puede ser menor a la fecha de la cuota anterior."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Actualizar campos de la cuota
-            cuota.fecha_vencimiento = fecha_pago_dt
-            cuota.pagada = False
-            cuota.fecha_pago = None
-            cuota.save()
+            # Actualizar la fecha de todas las cuotas relacionadas (todas las cuotas del plan con nro_cuota >= actual)
+            cuotas_a_actualizar = CuotasAcuerdoPago.objects.filter(
+                id_plan_pago=plan_pago,
+                nro_cuota__gte=cuota.nro_cuota
+            )
+            for cuota_rel in cuotas_a_actualizar:
+                cuota_rel.fecha_vencimiento = fecha_pago_dt
+                cuota_rel.save()
 
             # Recalcular el valor total a pagar del plan sumando las cuotas actuales
             suma_valor_cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).aggregate(
@@ -6747,21 +6760,24 @@ class ActualizarCuotaPlanDePagoView(APIView):
             )['total_valor'] or Decimal("0")
 
             plan_pago.valor_total_pagar = suma_valor_cuotas
-            plan_pago.estado = "S"
             plan_pago.fecha_notificacion = None
             plan_pago.doc_acuerdo_pago = None
             plan_pago.save()
 
+            # Respuesta con las cuotas actualizadas
+            cuotas_actualizadas = [
+                {
+                    "id_cuota_acuerdo_pago": c.id_cuota_acuerdo_pago,
+                    "fecha_vencimiento": c.fecha_vencimiento,
+                    "nro_cuota": c.nro_cuota
+                }
+                for c in cuotas_a_actualizar
+            ]
+
             return Response({
                 "success": True,
-                "detail": "Plan de pago actualizado correctamente.",
-                "cuota_actualizada": {
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "fecha_vencimiento": cuota.fecha_vencimiento,
-                    "pagada": cuota.pagada,
-                    "fecha_pago": cuota.fecha_pago,
-                    "valor_cuota": float(cuota.valor_cuota),
-                },
+                "detail": "Fecha de pago actualizada correctamente en la última cuota y cuotas relacionadas.",
+                "cuotas_actualizadas": cuotas_actualizadas,
                 "plan_pago_actualizado": {
                     "id_plan_pago": plan_pago.id_plan_pago,
                     "valor_total_pagar": float(plan_pago.valor_total_pagar),
@@ -6772,7 +6788,6 @@ class ActualizarCuotaPlanDePagoView(APIView):
         except Exception as e:
             transaction.set_rollback(True)
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
             
 class EliminarCuotaPlanPagoView(APIView):
     permission_classes = [IsAuthenticated]

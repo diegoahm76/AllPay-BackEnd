@@ -12,7 +12,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
+from permissions.permissions_gestor_de_recaudadores import PermisoActualizarAprobarAcuerdosDePago, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
@@ -6614,7 +6614,8 @@ class CrearPlanDePagoView(APIView):
                     nro_plan_pago=nuevo_nro_plan,
                     nro_cuotas=1,
                     valor_total_pagar=0,
-                    estado="AR"
+                    estado="AR",
+                    fecha_aprobacion_recaudo=now()
                 )
 
                 # Calcular el valor total de la cuota sumando todas las facturas
@@ -7064,6 +7065,7 @@ class AgregarFacturaACuotaView(APIView):
             plan_pago.estado = "AR"
             plan_pago.fecha_notificacion = None
             plan_pago.doc_acuerdo_pago = None
+            plan_pago.fecha_aprobacion_recaudo = now()
             plan_pago.save()
 
             # Respuesta con toda la info creada y actualizada
@@ -7296,7 +7298,7 @@ class ConsultaSolicitudesAprobacionGet(APIView):
     
 
 class ConsultaSolicitudesAcuerdosPagoAprobacion(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -7363,3 +7365,250 @@ class ConsultaSolicitudesAcuerdosPagoAprobacion(APIView):
             "detail": "Acuerdos de pago encontrados correctamente.",
             "data": serializer.data
         })
+
+
+class ConsultadDetallesPlanesPagoAprobacion(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
+
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+
+        if not id_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
+                .get(id_solicitud_acuerdo_pago=id_solicitud)
+        except SolicitudAcuerdosPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la solicitud con el ID proporcionado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        persona = solicitud.id_persona_solicita
+        nombre_recaudador = (
+            f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+            f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+            if persona.tipo_persona == 'N' else persona.razon_social
+        )
+
+        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+        numero_documento = persona.numero_documento
+
+        resultado = []
+        fecha_actual = now().date()
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list("dias_pago", flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        for detalle in detalles:
+            cuota = detalle.id_cuota_acuerdo_pago
+            plan = cuota.id_plan_pago if cuota else None
+            factura = detalle.id_factura_unica
+
+            # Calcular intereses para la factura
+            cuota_fomento = factura.cuota_fomento
+            intereses = Decimal("0")
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            if dias_mora > 0 and tasa_interes_dian:
+                intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            valor_factura = cuota_fomento + intereses
+
+            # Reunir facturas de la misma solicitud
+            facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
+            relacion_facturas = "-".join(map(str, facturas))
+
+            resultado.append({
+                "nro_solicitud": solicitud.nro_solicitud,
+                "tipo_documento_recaudador": tipo_documento,
+                "numero_documento_recaudador": numero_documento,
+                "nombre_recaudador": nombre_recaudador,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "id_plan_pago": plan.id_plan_pago if plan else None,
+                "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "numero_cuota": cuota.nro_cuota if cuota else None,
+                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "Nro_factura": factura.nro_factura_unica,
+                "cuota_fomento": cuota_fomento,
+                "valor_factura": round(valor_factura, 5)
+            })
+
+        return Response({
+            "success": True,
+            "detail": "Planes de pago consultados correctamente.",
+            "data": resultado
+        }, status=status.HTTP_200_OK)
+
+
+class GetAcuerdoPagoAprobacionView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
+
+    def get_doc_soporte_url(self, obj):
+        if obj.doc_solicitud:
+            return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
+        return None
+
+    def get(self, request, *args, **kwargs):
+        id_plan_pago = kwargs.get('id_plan_pago')
+
+        if not id_plan_pago:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan_pago = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        solicitud = plan_pago.id_solicitud_acuerdo_pago
+
+        # Obtener el último nro_plan_pago para la solicitud
+        ultimo_nro_plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).aggregate(
+            max_nro=Max("nro_plan_pago")
+        )["max_nro"] or plan_pago.nro_plan_pago
+
+        # Obtener las cuotas de este plan
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
+        valor_total_pagar = sum(cuota.valor_cuota for cuota in cuotas)
+
+        response_data = {
+            "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+            "id_plan_pago": plan_pago.id_plan_pago,
+            "nro_plan_pago": plan_pago.nro_plan_pago,
+            "nro_cuotas": plan_pago.nro_cuotas,
+            "estado_plan_pago": plan_pago.estado,
+            "estado_plan_pago_display": plan_pago.get_estado_display(),
+            "observaciones": solicitud.observaciones,
+            "doc_solicitud": self.get_doc_soporte_url(solicitud),
+            "fecha_solicitud": solicitud.fecha_solicitud,
+            "valor_total_pagar": round(valor_total_pagar, 2),
+            "fecha_aprobacion": now(),
+        }
+
+        return Response({
+            "success": True,
+            "detail": "Datos obtenidos correctamente.",
+            "data": response_data
+        }, status=status.HTTP_200_OK)
+
+
+class AprobacionAcuerdoJuridicaView(APIView):
+    permission_classes = [IsAuthenticated, PermisoActualizarAprobarAcuerdosDePago]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        id_plan_pago = kwargs.get('id_plan_pago')
+
+        if not id_plan_pago:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan_pago = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Solo se puede aprobar si el estado es "AR"
+        if plan_pago.estado != "AR":
+            return Response({
+                "success": False,
+                "detail": "Solo se puede aprobar jurídica si el plan de pago está en estado 'Aceptada Recaudo' (AR)."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Actualizar campos
+        plan_pago.fecha_aprobacion_juridica = now()
+        plan_pago.estado = "VJ"
+        plan_pago.save()
+
+        return Response({
+            "success": True,
+            "detail": "Plan de pago aprobado por jurídica correctamente.",
+            "data": {
+                "id_plan_pago": plan_pago.id_plan_pago,
+                "estado": plan_pago.estado,
+                "fecha_aprobacion_juridica": plan_pago.fecha_aprobacion_juridica
+            }
+        }, status=status.HTTP_200_OK)
+
+
+class AprobacionAcuerdoDireccionView(APIView):
+    permission_classes = [IsAuthenticated, PermisoActualizarAprobarAcuerdosDePago]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        id_plan_pago = kwargs.get('id_plan_pago')
+
+        if not id_plan_pago:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan_pago = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Solo se puede aprobar si el estado es "VJ"
+        if plan_pago.estado != "VJ":
+            return Response({
+                "success": False,
+                "detail": "Solo se puede aprobar por Dirección si el plan de pago está en estado 'Visto Bueno Juridica' (VJ)."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Actualizar campos del plan de pago
+        plan_pago.fecha_aprobacion_direccion = now()
+        plan_pago.estado = "AP"
+        plan_pago.save()
+
+        # Verificar si todos los planes de la solicitud están en estado "AP"
+        solicitud = plan_pago.id_solicitud_acuerdo_pago
+        planes_solicitud = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud)
+        if planes_solicitud.exists() and all(p.estado == "AP" for p in planes_solicitud):
+            solicitud.estado = "AP"
+            solicitud.save()
+
+        return Response({
+            "success": True,
+            "detail": "Plan de pago aprobado por Dirección correctamente.",
+            "data": {
+                "id_plan_pago": plan_pago.id_plan_pago,
+                "estado": plan_pago.estado,
+                "fecha_aprobacion_direccion": plan_pago.fecha_aprobacion_direccion,
+                "estado_solicitud": solicitud.estado
+            }
+        }, status=status.HTTP_200_OK)

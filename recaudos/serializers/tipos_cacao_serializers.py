@@ -238,6 +238,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'doc_pago_liquidacion',
             'proveedor_info',
             'recaudador_info',
+            'nro_documento_soporte'
         ]
         read_only_fields = ['id_detalle_factura_unica']
 
@@ -724,6 +725,8 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
         ]
 
 class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
+    id_plan_pago = serializers.SerializerMethodField()
+    id_recaudador = serializers.SerializerMethodField()
     tipo_documento = serializers.SerializerMethodField()
     numero_documento = serializers.SerializerMethodField()
     nombre_recaudador = serializers.SerializerMethodField()
@@ -732,11 +735,13 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
     cuota_fomento_total = serializers.SerializerMethodField()
     dias_mora = serializers.SerializerMethodField()
     intereses_total = serializers.SerializerMethodField() 
+    facturas_asociadas = serializers.SerializerMethodField()
 
     class Meta:
         model = SolicitudAcuerdosPago
         fields = [
             "id_solicitud_acuerdo_pago",
+            "id_plan_pago",
             "nro_solicitud",
             "fecha_solicitud",
             "valor_total_pagar",
@@ -746,10 +751,16 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
             "estado_display",
             "estado",
             "observaciones",
+            "id_recaudador",
             "tipo_documento",
             "numero_documento",
             "nombre_recaudador",
+            "facturas_asociadas",
         ]
+    
+    def get_id_plan_pago(self, obj):
+        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=obj).order_by('-nro_plan_pago').first()
+        return plan.id_plan_pago if plan else None
 
     def _calcular_totales(self, obj):
         
@@ -823,10 +834,20 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
         return self._calcular_totales(obj)["dias_mora"]
 
     def get_tipo_documento(self, obj):
-        return str(obj.id_persona_solicita.tipo_documento) if obj.id_persona_solicita.tipo_documento else None
+        if obj.id_persona_solicita and obj.id_persona_solicita.tipo_documento:
+            return obj.id_persona_solicita.tipo_documento.nombre
+        return None
 
     def get_numero_documento(self, obj):
         return obj.id_persona_solicita.numero_documento
+    
+    def get_facturas_asociadas(self, obj):
+        facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=obj)
+        numeros = [str(f.id_factura_unica.nro_factura_unica) for f in facturas if f.id_factura_unica]
+        return "-".join(numeros)
+    
+    def get_id_recaudador(self, obj):
+        return obj.id_persona_solicita.id_persona if obj.id_persona_solicita else None
 
     def get_nombre_recaudador(self, obj):
         persona = obj.id_persona_solicita

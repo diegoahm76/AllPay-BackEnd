@@ -21,23 +21,23 @@ urlpatterns = [
     path("admin/", admin.site.urls),
 
     #USUARIOS
-    path('api/users/', include('seguridad.urls.user_urls')),
-    path('api/auditorias/', include('seguridad.urls.auditoria_urls')),
-    path('api/roles/', include('seguridad.urls.roles_urls')),
-    path('api/personas/', include('seguridad.urls.personas_urls')), 
-    path('api/permisos/', include('seguridad.urls.permisos_urls')),
-    path('api/choices/', include('seguridad.urls.choices_urls')),
+    path('apii/users/', include('seguridad.urls.user_urls')),
+    path('apii/auditorias/', include('seguridad.urls.auditoria_urls')),
+    path('apii/roles/', include('seguridad.urls.roles_urls')),
+    path('apii/personas/', include('seguridad.urls.personas_urls')), 
+    path('apii/permisos/', include('seguridad.urls.permisos_urls')),
+    path('apii/choices/', include('seguridad.urls.choices_urls')),
 
     #RECAUDO
-    path('api/choices/', include('recaudos.urls.choices_urls')),
-    path('api/recaudos/', include('recaudos.urls.recaudos_urls')),
-    path('api/cartera/', include('recaudos.urls.cartera_urls')),
+    path('apii/choices/', include('recaudos.urls.choices_urls')),
+    path('apii/recaudos/', include('recaudos.urls.recaudos_urls')),
+    path('apii/cartera/', include('recaudos.urls.cartera_urls')),
 
     #DOCUMENTOS
-    path('api/documentos/', include('recaudos.urls.documentos_urls')),
+    path('apii/documentos/', include('recaudos.urls.documentos_urls')),
 
     #ALERTAS
-    path('api/alertas/', include('seguridad.urls.alertas_urls')),
+    path('apii/alertas/', include('seguridad.urls.alertas_urls')),
 
 ]
 

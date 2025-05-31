@@ -238,6 +238,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'doc_pago_liquidacion',
             'proveedor_info',
             'recaudador_info',
+            'nro_documento_soporte'
         ]
         read_only_fields = ['id_detalle_factura_unica']
 

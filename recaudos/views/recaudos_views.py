@@ -6392,6 +6392,13 @@ class InfoCreacionPlanPagoNuevo(APIView):
                 "success": False,
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validar si la solicitud ya tiene un plan de pago generado
+        if PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).exists():
+            return Response({
+                "success": False,
+                "detail": "La solicitud ya tiene un plan de pago registrado. No se puede crear otro."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Obtener el último nro_plan_pago global y sumarle 1
         ultimo_nro_plan_pago = PlanesPago.objects.aggregate(max_nro=Max('nro_plan_pago'))['max_nro'] or 0

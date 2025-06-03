@@ -461,7 +461,7 @@ class GetPermisosRolByEntorno(ListAPIView):
         serializer_modulos = ModulosRolEntornoSerializer(modulos, many=True, context={'roles_list': roles_list})
         modulos_data = serializer_modulos.data
         
-        modulos_data = sorted(modulos_data, key=operator.itemgetter("subsistema", "desc_subsistema"))
+        modulos_data = sorted(modulos_data, key=operator.itemgetter("id_menu"))
         outputList = []
         
         for subsistema, info_modulos in itertools.groupby(modulos_data, key=operator.itemgetter("subsistema", "desc_subsistema")):

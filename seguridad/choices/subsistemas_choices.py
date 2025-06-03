@@ -4,4 +4,5 @@ subsistemas_CHOICES = (
     ('GERE', 'Gestor de recaudo'),
     ('GEDE', 'Gestor recaudadores'),
     ('REPO', 'Reportes'),
+    ('CONF', 'Configuraciones'),
 )

@@ -49,7 +49,7 @@ class PlanesPago(models.Model):
         db_table = 'PlanesPago'
         verbose_name = 'Plan de Pago'
         verbose_name_plural = 'Planes de Pago'
-        unique_together = (('id_solicitud_acuerdo_pago', 'nro_plan_pago'))
+        unique_together = (('id_solicitud_acuerdo_pago', 'id_plan_pago'))
 
 
 class CuotasAcuerdoPago(models.Model):

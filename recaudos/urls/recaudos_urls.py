@@ -70,8 +70,8 @@ urlpatterns = [
 
     #Gestionar acuerdo de pago
     path('acuerdos-pago/gestionar-acuerdo-pago/<int:id_persona_solicita>/',views.ConsultaSolicitudesGestionar.as_view(),name='gestionar-acuerdo-pago'),
-    path('acuerdos-pago/info-acuerdo-pago-actual/<int:id_solicitud>/',views.InfoPlanDePagoActualGet.as_view(),name='info-acuerdo-pago-actual-get'),
-    path('acuerdos-pago/info-acuerdo-pago-futuro/<int:id_solicitud>/',views.InfoPlanDePagoFuturosGet.as_view(),name='info-acuerdo-pago-futuro-get'),
+    path('acuerdos-pago/info-acuerdo-pago-crear/<int:id_solicitud>/',views.InfoCreacionPlanPagoNuevo.as_view(),name='info-acuerdo-pago-actual-get'),
+    path('acuerdos-pago/info-acuerdo-pago-agregar-cuota/<int:id_solicitud>/',views.InfoPlanDePagoAgregarCuota.as_view(),name='info-acuerdo-pago-futuro-get'),
     path('acuerdos-pago/facturas-x-solicitud/<int:id_solicitud>/',views.FacturasPorSolicitudView.as_view(),name='gestionar-acuerdo-pago-factura'),
     path('acuerdos-pago/crear-plan-acuerdo-pago/',views.CrearPlanDePagoView.as_view(),name='crear-acuerdo-pago-post'),
     path('acuerdos-pago/actualizar-cuota/<int:id_cuota_acuerdo_pago>/', views.ActualizarCuotaPlanDePagoView.as_view(), name='actualizar-cuota-plan-pago'),

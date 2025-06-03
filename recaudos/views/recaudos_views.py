@@ -6300,7 +6300,7 @@ class ConsultaSolicitudesGestionar(APIView):
         })
 
 
-class InfoPlanDePagoFuturosGet(APIView):
+class InfoPlanDePagoAgregarCuota(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarGestionarAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
@@ -6320,17 +6320,16 @@ class InfoPlanDePagoFuturosGet(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener el último nro_plan_pago existente y sumar 1 solo si no existe plan para esta solicitud
-        plan_existente = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
-        if plan_existente:
-            nro_plan_pago = plan_existente.nro_plan_pago + 1
-            nro_cuotas_actual = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_existente).count()
-        else:
-            ultimo_plan = PlanesPago.objects.aggregate(max_nro=Max('nro_plan_pago'))['max_nro'] or 0
-            nro_plan_pago = ultimo_plan + 1
-            nro_cuotas_actual = 0
+        # Validar que exista al menos un plan de pago asociado a la solicitud
+        plan_existente = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+        if not plan_existente:
+            return Response({
+                "success": False,
+                "detail": "No existe un plan de pago asociado a la solicitud. Debe crear un plan de pago antes de agregar cuotas."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Para un nuevo plan de pago, la próxima cuota será la 1
+        nro_plan_pago = plan_existente.nro_plan_pago
+        nro_cuotas_actual = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_existente).count()
         nro_cuotas = nro_cuotas_actual + 1
 
         # Calcular valor total de la solicitud (cuota_fomento + intereses)
@@ -6373,7 +6372,7 @@ class InfoPlanDePagoFuturosGet(APIView):
             }
         }, status=status.HTTP_200_OK)
 
-class InfoPlanDePagoActualGet(APIView):
+class InfoCreacionPlanPagoNuevo(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarGestionarAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
@@ -6393,12 +6392,12 @@ class InfoPlanDePagoActualGet(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener el plan de pago actual para la solicitud
-        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).first()
-        nro_plan_pago = plan.nro_plan_pago if plan else 0
+        # Obtener el último nro_plan_pago global y sumarle 1
+        ultimo_nro_plan_pago = PlanesPago.objects.aggregate(max_nro=Max('nro_plan_pago'))['max_nro'] or 0
+        nro_plan_pago = ultimo_nro_plan_pago + 1
 
-        # Obtener el número real de cuotas creadas para ese plan
-        nro_cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan).count() if plan else 0
+        # Como es un plan de pagos nuevo, nro_cuotas debe ser 1
+        nro_cuotas = 1
 
         # Calcular valor total de la solicitud (cuota_fomento + intereses)
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).select_related('id_factura_unica')

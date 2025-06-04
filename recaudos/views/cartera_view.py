@@ -722,7 +722,7 @@ class SicexResumenView(APIView):
             # Agregar la URL de descarga en vez del archivo en sí
             for item in resumen:
                 item['archivo'] = request.build_absolute_uri(
-                    f"/api/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+                    f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
                 )
             
             #Filtrar por fechas 
@@ -742,7 +742,7 @@ class SicexResumenView(APIView):
 
 class CarteraDownloadView(APIView):
     serializer_class = FacturasCarteraSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+    # permission_classes = [IsAuthenticated, PermisoConsultarCartera]
 
     def get(self, request, factura_id, user_id, *args, **kwargs):
 
@@ -1213,7 +1213,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
 
         contenido_qr = request.build_absolute_uri(
-                    f"/api/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
+                    f"/apii/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
         )
         
         nombre_persona = ""

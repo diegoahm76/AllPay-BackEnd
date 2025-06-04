@@ -592,7 +592,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request:
             return request.build_absolute_uri(
-                f"/api/cartera/cartera-consulta-download/{obj.id_factura_unica}/{request.user.id_usuario}/"
+                f"/apii/cartera/cartera-consulta-download/{obj.id_factura_unica}/{request.user.id_usuario}/"
             )
         return None
 

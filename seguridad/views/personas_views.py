@@ -2153,7 +2153,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta.activa:
-            Util.crear_alerta_evento_inmediato(data_alerta)
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         # SERIALIZAR RESPUESTA DE LA PERSONA CREADA
         persona_response_data = self.serializer_class(serializador).data

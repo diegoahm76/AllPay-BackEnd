@@ -81,12 +81,20 @@ urlpatterns = [
     path('acuerdos-pago/obtener-detalles-plan-pago/<int:id_solicitud_acuerdo_pago>/',views.ConsultadDetallesPlanesPagoGestionar.as_view(),name='obtener-detalles-pago-por-plan-pago-get'),
 
     #Aprobacion de acuerdo de pago
-    path('acuerdos-pago/aprobacion/obtener-solcitiudes-aprobacion/<int:id_persona_solicita>/',views.ConsultaSolicitudesAprobacionGet.as_view(),name='obtener-solcitiudes-aprobacion'),
-    path('acuerdos-pago/aprobacion/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaSolicitudesAcuerdosPagoAprobacion.as_view(), name='obtener-acuerdos-pago-interno'),
-    path('acuerdos-pago/aprobacion/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacion.as_view(), name='detalle-acuerdos-pago-interno'),
+    
+    #Juridica
+    path('acuerdos-pago/aprobacion/juridica/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionJuridicaGet.as_view(), name='obtener-solcitiudes-aprobacion-juridica'),
+    path('acuerdos-pago/aprobacion/juridica/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionJuridica.as_view(), name='obtener-acuerdos-pago-interno-juridica'),
+    path('acuerdos-pago/aprobacion/juridica/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionJuridica.as_view(), name='detalle-acuerdos-pago-interno-juridica'),
+    path('acuerdos-pago/aprobacion/juridica/aprobacion-plan-pago-juridica/<id_plan_pago>/', views.AprobacionAcuerdoJuridicaView.as_view(), name='aprobacion-plan-pago-juridica'),
+
+    #Direccion 
+    path('acuerdos-pago/aprobacion/direccion/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionDireccionGet.as_view(), name='obtener-solcitiudes-aprobacion-direccion'),
+    path('acuerdos-pago/aprobacion/direccion/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionDireccion.as_view(), name='obtener-acuerdos-pago-interno-direccion'),
+    path('acuerdos-pago/aprobacion/direccion/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionDireccion.as_view(), name='detalle-acuerdos-pago-interno-direccion'),
+    path('acuerdos-pago/aprobacion/direccion/aprobacion-plan-pago-direccion/<id_plan_pago>/', views.AprobacionAcuerdoDireccionView.as_view(), name='aprobacion-plan-pago-direccion'),
+
     path('acuerdos-pago/aprobacion/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionView.as_view(), name='obtener-informacion-solicitud-aprobacion'),
-    path('acuerdos-pago/aprobacion/aprobacion-plan-pago-juridica/<id_plan_pago>/', views.AprobacionAcuerdoJuridicaView.as_view(), name='aprobacion-plan-pago-juridica'),
-    path('acuerdos-pago/aprobacion/aprobacion-plan-pago-direccion/<id_plan_pago>/', views.AprobacionAcuerdoDireccionView.as_view(), name='aprobacion-plan-pago-direccion'),
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 

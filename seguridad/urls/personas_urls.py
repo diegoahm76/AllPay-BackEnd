@@ -11,6 +11,8 @@ urlpatterns = [
     path('paises/get-list/', views.GetPaises.as_view(), name="paises-get"),
     path('departamento/get-list/<str:pk>/', views.GetDepartamento.as_view(), name="departamento-get"),
     path('municipio/get-list/<str:pk>/', views.GetMunicipio.as_view(), name="municipio-get-codDepartamento"),
+    path('municipio-cacaotero/get-list/<str:pk>/', views.GetMunicipiosCacaoteros.as_view(), name="municipio-get-codDepartamento-cacaotero"),
+    
 
     # Tipo Documento
     path('tipos-documento/get-list/', views.GetTipoDocumento.as_view(), name="tipo-documento-get"),

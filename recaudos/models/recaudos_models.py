@@ -247,7 +247,11 @@ class Pagos(models.Model):
     cod_medio_pago = models.CharField(max_length=12, choices=cod_medio_pagos_CHOICES, db_column='codMedioPago')
     valor_pagado = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorPagado')    
     fecha_pago = models.DateTimeField(null=True, blank=True, db_column='fechaPago')    
-    id_persona_pago = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaPago')
+    nombres_persona_paga = models.CharField(max_length=255, db_column='nombresPersonaPaga', null=True, blank=True)
+    apellidos_persona_paga = models.CharField(max_length=255, db_column='apellidosPersonaPaga', null=True, blank=True)
+    email_persona_paga = models.EmailField(max_length=255, db_column='emailPersonaPaga', null=True, blank=True)
+    nro_celular_persona_paga = models.CharField(max_length=20, db_column='nroCelularPersonaPaga', null=True, blank=True)
+    
     def __str__(self):
         return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"
     

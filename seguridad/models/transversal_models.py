@@ -22,6 +22,7 @@ class Municipio(models.Model):
     cod_municipio = models.CharField(primary_key=True, max_length=5, db_column='CodMunicipio')
     nombre = models.CharField(max_length=30, db_column='nombre')
     cod_departamento = models.ForeignKey('Departamento', on_delete=models.CASCADE, db_column='Cod_Departamento')
+    es_cacaotero = models.BooleanField(default=False, db_column='es_cacaotero')
 
     def __str__(self):
         return str(self.nombre)

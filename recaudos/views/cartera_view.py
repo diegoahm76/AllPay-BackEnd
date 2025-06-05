@@ -742,7 +742,7 @@ class SicexResumenView(APIView):
 
 class CarteraDownloadView(APIView):
     serializer_class = FacturasCarteraSerializer
-    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+    # permission_classes = [IsAuthenticated, PermisoConsultarCartera]
 
     def get(self, request, factura_id, user_id, *args, **kwargs):
 

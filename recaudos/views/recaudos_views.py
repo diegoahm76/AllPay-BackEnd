@@ -3165,8 +3165,18 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             factura_data = FacturaUnicaSerializer(factura).data
             detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
             factura_data["detalles"] = detalles_data
-            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
-            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]
+
+            # Calcular el promedio de valor_kilo de los detalles de esta factura
+            if detalles_data:
+                promedio_valor_kilo = round(
+                    sum(float(det["valor_kilo"]) for det in detalles_data if det.get("valor_kilo")) / len(detalles_data), 2
+                )
+            else:
+                promedio_valor_kilo = 0
+            factura_data["promedio_valor_kilo"] = promedio_valor_kilo
+
             facturas_serializadas.append(factura_data)
 
         return Response({
@@ -3627,10 +3637,20 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             factura_data = FacturaUnicaSerializer(factura).data
             detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
             factura_data["detalles"] = detalles_data
-            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]  
-            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]  
-            facturas.append(factura.nro_factura_unica)
+            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]
+            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]
+
+            # Calcular el promedio de valor_kilo de los detalles de esta factura
+            if detalles_data:
+                promedio_valor_kilo = round(
+                    sum(float(det["valor_kilo"]) for det in detalles_data if det.get("valor_kilo")) / len(detalles_data), 2
+                )
+            else:
+                promedio_valor_kilo = 0
+            factura_data["promedio_valor_kilo"] = promedio_valor_kilo
+
             facturas_serializadas.append(factura_data)
+
 
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_CarMas'
@@ -7454,8 +7474,22 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
-            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+        # Solo tomar detalles donde todas las facturas estén asociadas a un plan de pago
+        detalles = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=solicitud,
+            id_cuota_acuerdo_pago__isnull=False
+        ).select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
+        facturas_con_cuota = detalles.count()
+
+        # Solo retornar detalles si todas las facturas están asociadas a un plan de pago
+        if total_facturas == 0 or facturas_con_cuota < total_facturas:
+            return Response({
+                "success": True,
+                "detail": "No todas las facturas están asociadas a un plan de pago.",
+                "data": []
+            }, status=status.HTTP_200_OK)
 
         persona = solicitud.id_persona_solicita
         nombre_recaudador = (
@@ -7481,7 +7515,6 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
             plan = cuota.id_plan_pago if cuota else None
             factura = detalle.id_factura_unica
 
-            # Calcular intereses para la factura
             cuota_fomento = factura.cuota_fomento
             intereses = Decimal("0")
 
@@ -7500,11 +7533,9 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
 
             valor_factura = cuota_fomento + intereses
 
-            # Reunir facturas de la misma solicitud
-            facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
-            relacion_facturas = "-".join(map(str, facturas))
-
             resultado.append({
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago if cuota else None,
                 "nro_solicitud": solicitud.nro_solicitud,
                 "tipo_documento_recaudador": tipo_documento,
                 "numero_documento_recaudador": numero_documento,

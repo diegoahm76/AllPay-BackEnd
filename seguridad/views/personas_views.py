@@ -65,6 +65,7 @@ from seguridad.models.seguridad_models import (
 from seguridad.serializers.transversal_serializers import (
     DatosPersonaPagosSerializer,
     DocumentosPersonaSerializer,
+    MunicipiosCacaoterosSerializer,
     PersonaFirmanDocumentosSerializer,
     PersonaNaturalPostAdminSerializer,
     PersonaNaturalUpdateAdminSerializer,
@@ -186,6 +187,34 @@ class GetMunicipio(generics.GenericAPIView):
                 return Response({'success':False, 'detail':'No se encontraron municipios a la busqueda asociada', 'data': []}, status=status.HTTP_404_NOT_FOUND)
         else:
             raise NotFound('No se envio el parametro de id departamento')
+
+class GetMunicipiosCacaoteros(generics.GenericAPIView):
+    serializer_class = MunicipiosCacaoterosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        # Validar si existe el departamento
+        if not Departamento.objects.filter(pk=pk).exists():
+            return Response({
+                'success': False,
+                'detail': 'El departamento no existe.'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Filtrar municipios cacaoteros del departamento
+        municipios = Municipio.objects.filter(cod_departamento=pk, es_cacaotero=True)
+        if municipios.exists():
+            serializer = self.serializer_class(municipios, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Se encontraron los siguientes municipios cacaoteros',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron municipios cacaoteros para el departamento',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
 
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):

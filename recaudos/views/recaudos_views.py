@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 import unicodedata
 import uuid
+from django.utils import timezone
 from datetime import datetime, timedelta
 from django.conf import settings
 from django.forms import ValidationError
@@ -894,6 +895,14 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Validación de 'id_municipio_cacao'
             if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
                 raise Exception("El 'id_municipio_cacao' no es válido.")
+            
+            # Validar que el municipio sea cacaotero
+            municipio = Municipio.objects.get(cod_municipio=id_municipio_cacao)
+            if not municipio.es_cacaotero:
+                return Response({
+                    "success": False,
+                    "detail": "El municipio seleccionado no es cacaotero."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Validación de 'id_departamento_cacao'
             if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
@@ -1240,6 +1249,14 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Validación de 'id_municipio_cacao'
             if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
                 raise Exception("El 'id_municipio_cacao' no es válido.")
+
+            # Validar que el municipio sea cacaotero
+            municipio = Municipio.objects.get(cod_municipio=id_municipio_cacao)
+            if not municipio.es_cacaotero:
+                return Response({
+                    "success": False,
+                    "detail": "El municipio seleccionado no es cacaotero."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Validación de 'id_departamento_cacao'
             if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
@@ -2191,6 +2208,12 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 cod_municipio = data.get('id_municipio_cacao')
                 if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
                     raise Exception("El 'id_municipio_cacao' no es válido.")
+                municipio = Municipio.objects.get(cod_municipio=cod_municipio)
+                if not municipio.es_cacaotero:
+                    return Response({
+                        "success": False,
+                        "detail": "El municipio seleccionado no es cacaotero."
+                    }, status=status.HTTP_400_BAD_REQUEST)
                 factura.id_municipio_cacao_id = cod_municipio
 
             if data.get('id_departamento_cacao'):
@@ -2483,6 +2506,12 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 cod_municipio = data.get('id_municipio_cacao')
                 if not Municipio.objects.filter(cod_municipio=cod_municipio).exists():
                     raise Exception("El 'id_municipio_cacao' no es válido.")
+                municipio = Municipio.objects.get(cod_municipio=cod_municipio)
+                if not municipio.es_cacaotero:
+                    return Response({
+                        "success": False,
+                        "detail": "El municipio seleccionado no es cacaotero."
+                    }, status=status.HTTP_400_BAD_REQUEST)
                 factura.id_municipio_cacao_id = cod_municipio
 
             if data.get('nro_documento_soporte'):
@@ -2910,6 +2939,10 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 )
                 if not municipio:
                     raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
+                
+                # Validar que el municipio sea cacaotero
+                if not municipio.es_cacaotero:
+                    raise ValueError(f"El municipio '{municipio.nombre}' no es cacaotero.")
                 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
@@ -3366,7 +3399,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 )
                 if not municipio:
                     raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
-
+                
+                # Validar que el municipio sea cacaotero
+                if not municipio.es_cacaotero:
+                    raise ValueError(f"El municipio '{municipio.nombre}' no es cacaotero.")
+                
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
@@ -6846,8 +6883,7 @@ class CrearPlanDePagoView(APIView):
                 nro_plan_pago=nuevo_nro_plan, 
                 nro_cuotas=len(facturas),
                 valor_total_pagar=0,
-                estado="AR",
-                fecha_aprobacion_recaudo=now()
+                fecha_aprobacion_recaudo = timezone.localtime(timezone.now())
             )
 
             cuotas_creadas = []
@@ -6899,6 +6935,17 @@ class CrearPlanDePagoView(APIView):
                     "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago
                 })
 
+            # Validar si todas las facturas de la solicitud ya están asociadas a un plan de pago
+            total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
+            facturas_con_cuota = DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_cuota_acuerdo_pago__isnull=False
+            ).count()
+
+            if facturas_con_cuota == total_facturas:
+                plan.estado = "AR"
+                plan.save()
+
             # Actualizar valor total del plan
             plan.valor_total_pagar = suma_valor_total
             plan.save()
@@ -6939,10 +6986,10 @@ class ActualizarCuotaPlanDePagoView(APIView):
             plan_pago = cuota.id_plan_pago
 
             # No permitir editar si el plan está en estado "VJ" o "AP"
-            if plan_pago.estado in ["VJ", "AP"]:
+            if plan_pago.estado in ["VJ", "AP", "AR"]:
                 return Response({
                     "success": False,
-                    "detail": "No se puede editar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                    "detail": "No se puede editar la cuota porque el plan de pago está en estado  'Aprobada por Recaudo', 'Visto Bueno Juridica' o 'Aprobada'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Solo permitir actualizar la última cuota
@@ -7031,10 +7078,10 @@ class EliminarCuotaPlanPagoView(APIView):
             plan_pago = cuota.id_plan_pago
 
             # No permitir eliminar si el plan está en estado "VJ" o "AP"
-            if plan_pago.estado in ["VJ", "AP"]:
+            if plan_pago.estado in ["VJ", "AP", "AR"]:
                 return Response({
                     "success": False,
-                    "detail": "No se puede eliminar la cuota porque el plan de pago está en estado 'Visto Bueno Juridica' o 'Aprobada'."
+                    "detail": "No se puede eliminar la cuota porque el plan de pago está en estado 'Aprobada por Recaudo', 'Visto Bueno Juridica' o 'Aprobada por direccion'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Solo permitir eliminar la última cuota (mayor nro_cuota)
@@ -7247,10 +7294,15 @@ class AgregarFacturaACuotaView(APIView):
                 total_valor=Sum(F('valor_cuota'))
             )['total_valor'] or Decimal("0")
             plan_pago.valor_total_pagar = suma_valor_total
-            plan_pago.estado = "AR"
-            plan_pago.fecha_notificacion = None
-            plan_pago.doc_acuerdo_pago = None
-            plan_pago.fecha_aprobacion_recaudo = now()
+
+            # Validar si todas las facturas de la solicitud ya están asociadas a un plan de pago
+            total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
+            facturas_con_cuota = DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=solicitud,
+                id_cuota_acuerdo_pago__isnull=False
+            ).count()
+            if facturas_con_cuota == total_facturas:
+                plan_pago.estado = "AR"
             plan_pago.save()
 
             # Respuesta con toda la info creada y actualizada
@@ -7380,6 +7432,100 @@ class GetPlanesPagoPorSolicitudView(APIView):
             "detail": "Planes de pago consultados correctamente.",
             "data": resultado
         }, status=200)
+
+class ConsultadDetallesPlanesPagoGestionar(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarGestionarAcuerdosDePago]
+
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+
+        if not id_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
+                .get(id_solicitud_acuerdo_pago=id_solicitud)
+        except SolicitudAcuerdosPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la solicitud con el ID proporcionado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        persona = solicitud.id_persona_solicita
+        nombre_recaudador = (
+            f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+            f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+            if persona.tipo_persona == 'N' else persona.razon_social
+        )
+
+        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+        numero_documento = persona.numero_documento
+
+        resultado = []
+        fecha_actual = now().date()
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list("dias_pago", flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        for detalle in detalles:
+            cuota = detalle.id_cuota_acuerdo_pago
+            plan = cuota.id_plan_pago if cuota else None
+            factura = detalle.id_factura_unica
+
+            # Calcular intereses para la factura
+            cuota_fomento = factura.cuota_fomento
+            intereses = Decimal("0")
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            if dias_mora > 0 and tasa_interes_dian:
+                intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            valor_factura = cuota_fomento + intereses
+
+            # Reunir facturas de la misma solicitud
+            facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
+            relacion_facturas = "-".join(map(str, facturas))
+
+            resultado.append({
+                "nro_solicitud": solicitud.nro_solicitud,
+                "tipo_documento_recaudador": tipo_documento,
+                "numero_documento_recaudador": numero_documento,
+                "nombre_recaudador": nombre_recaudador,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "id_plan_pago": plan.id_plan_pago if plan else None,
+                "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "numero_cuota": cuota.nro_cuota if cuota else None,
+                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "Nro_factura": factura.nro_factura_unica,
+                "cuota_fomento": cuota_fomento,
+                "valor_factura": round(valor_factura, 5)
+            })
+
+        return Response({
+            "success": True,
+            "detail": "Planes de pago consultados correctamente.",
+            "data": resultado
+        }, status=status.HTTP_200_OK)
+
     
 
 

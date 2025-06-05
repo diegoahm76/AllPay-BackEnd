@@ -78,6 +78,7 @@ urlpatterns = [
     path('acuerdos-pago/eliminar-cuota-plan-pago/<id_cuota_acuerdo_pago>/',views.EliminarCuotaPlanPagoView.as_view(),name='eliminar-cuota-pago-delete'),
     path('acuerdos-pago/agregar-factura-cuota/', views.AgregarFacturaACuotaView.as_view(), name='agregar-factura-cuota'),
     path('acuerdos-pago/obtener-plan-acuerdo-pago-por-solicitud/<int:id_solicitud_acuerdo_pago>/',views.GetPlanesPagoPorSolicitudView.as_view(),name='obtener-plan-pago-por-solicitud-get'),
+    path('acuerdos-pago/obtener-detalles-plan-pago/<int:id_solicitud_acuerdo_pago>/',views.ConsultadDetallesPlanesPagoGestionar.as_view(),name='obtener-detalles-pago-por-plan-pago-get'),
 
     #Aprobacion de acuerdo de pago
     path('acuerdos-pago/aprobacion/obtener-solcitiudes-aprobacion/<int:id_persona_solicita>/',views.ConsultaSolicitudesAprobacionGet.as_view(),name='obtener-solcitiudes-aprobacion'),

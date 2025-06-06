@@ -1316,9 +1316,8 @@ class FacturasPagadasView(APIView):
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona.id_persona,
             id_porcentaje_cobro=2,
-            id_liq_factura_unica__cod_estado='P'  # Liquidación pagada
-        ).select_related('id_liq_factura_unica')
-
+            estado_factura='PA'
+        ).order_by('-fecha_creacion')
         # Filtrar las que aún tienen kilos por reportar
         facturas_filtradas = [
             factura for factura in facturas
@@ -1653,7 +1652,7 @@ class PazySalvoGetView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
-        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-fecha_generacion')
+        paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-nro_paz_y_salvo')
 
         try:
             if fecha_inicio and fecha_fin:
@@ -1665,7 +1664,7 @@ class PazySalvoGetView(APIView):
                 paz_y_salvo = paz_y_salvo.filter(
                     fecha_generacion__gte=fecha_inicio,
                     fecha_generacion__lte=fecha_fin
-                ).order_by('-fecha_generacion')
+                ).order_by('-nro_paz_y_salvo')
 
                 if not paz_y_salvo.exists():
                     return Response({

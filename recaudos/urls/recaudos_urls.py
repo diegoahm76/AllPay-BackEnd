@@ -96,6 +96,11 @@ urlpatterns = [
 
     path('acuerdos-pago/aprobacion/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionView.as_view(), name='obtener-informacion-solicitud-aprobacion'),
 
+    #Notificacion de acuerdo de pago
+    path('acuerdos-pago/notificacion/obtener-planes-pago-notificacion/', views.ConsultaPlanesNotificacionView.as_view(), name='obtener-solicitudes-notificacion'),
+
+
+
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
 

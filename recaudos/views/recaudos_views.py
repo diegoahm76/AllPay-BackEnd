@@ -13,7 +13,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import PermisoActualizarAprobarAcuerdosDePago, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
+from permissions.permissions_gestor_de_recaudadores import PermisoActualizarAprobarAcuerdosDePago, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePago, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados
@@ -8242,3 +8242,79 @@ class AprobacionAcuerdoDireccionView(APIView):
                 "estado_solicitud": solicitud.estado
             }
         }, status=status.HTTP_200_OK)
+
+
+
+class ConsultaPlanesNotificacionView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarNotificarAcuerdosDePago]
+    pagination_class = CustomPagination
+
+    def get(self, request, *args, **kwargs):
+        id_persona_solicita = request.query_params.get("id_persona_solicita")
+        estado = request.query_params.get("estado")
+        nro_plan_pago = request.query_params.get("nro_plan_pago")
+        fecha_desde = request.query_params.get("fecha_desde")
+        fecha_hasta = request.query_params.get("fecha_hasta")
+
+        planes = PlanesPago.objects.select_related('id_solicitud_acuerdo_pago', 'id_solicitud_acuerdo_pago__id_persona_solicita').filter(estado="AP")
+
+        if id_persona_solicita:
+            planes = planes.filter(id_solicitud_acuerdo_pago__id_persona_solicita=id_persona_solicita)
+        if estado:
+            planes = planes.filter(estado=estado)
+        if nro_plan_pago:
+            planes = planes.filter(nro_plan_pago=nro_plan_pago)
+        if fecha_desde:
+            try:
+                planes = planes.filter(fecha_aprobacion_recaudo__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_desde'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        if fecha_hasta:
+            try:
+                planes = planes.filter(fecha_aprobacion_recaudo__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_hasta'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(planes.order_by("-fecha_aprobacion_recaudo"), request)
+        if page is None:
+            return paginator.get_paginated_response([])
+
+        data = []
+        for plan in page:
+            solicitud = plan.id_solicitud_acuerdo_pago
+            persona = solicitud.id_persona_solicita
+            data.append({
+                "id_plan_pago": plan.id_plan_pago,
+                "nro_plan_pago": plan.nro_plan_pago,
+                "nro_cuotas": plan.nro_cuotas,
+                "valor_total_pagar": float(plan.valor_total_pagar),
+                "estado": plan.estado,
+                "estado_display": plan.get_estado_display(),
+                "fecha_aprobacion_recaudo": plan.fecha_aprobacion_recaudo,
+                "fecha_aprobacion_juridica": plan.fecha_aprobacion_juridica,
+                "fecha_aprobacion_direccion": plan.fecha_aprobacion_direccion,
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "tipo_documento": str(persona.tipo_documento) if persona.tipo_documento else None,
+                "numero_documento": persona.numero_documento,
+                "nombre_recaudador": (
+                    f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+                    f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+                    if persona.tipo_persona == 'N' else persona.razon_social or ''
+                ),
+                "observaciones": solicitud.observaciones,
+            })
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Planes de pago consultados correctamente.",
+            "data": data
+        })

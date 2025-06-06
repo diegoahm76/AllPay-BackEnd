@@ -42,6 +42,12 @@ class MunicipiosSerializer(serializers.ModelSerializer):
         model = Municipio
         fields = ['cod_municipio', 'nombre']
 
+
+class MunicipiosCacaoterosSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Municipio
+        fields = ['cod_municipio', 'nombre', 'es_cacaotero']
+
 class SexoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sexo

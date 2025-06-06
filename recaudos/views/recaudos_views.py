@@ -7474,20 +7474,21 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Solo tomar detalles donde todas las facturas estén asociadas a un plan de pago
+        # Solo tomar detalles donde todas las facturas estén asociadas a una cuota con plan de pago
         detalles = DetalleAcuerdoPago.objects.filter(
             id_Solicitud_acuerdo_pago=solicitud,
-            id_cuota_acuerdo_pago__isnull=False
+            id_cuota_acuerdo_pago__isnull=False,
+            id_cuota_acuerdo_pago__id_plan_pago__isnull=False
         ).select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
 
         total_facturas = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud).count()
-        facturas_con_cuota = detalles.count()
+        facturas_con_cuota_y_plan = detalles.count()
 
-        # Solo retornar detalles si todas las facturas están asociadas a un plan de pago
-        if total_facturas == 0 or facturas_con_cuota < total_facturas:
+        # Solo retornar detalles si hay al menos una factura asociada a una cuota con plan de pago
+        if detalles.count() == 0:
             return Response({
                 "success": True,
-                "detail": "No todas las facturas están asociadas a un plan de pago.",
+                "detail": "No hay cuotas asociadas a un plan de pago.",
                 "data": []
             }, status=status.HTTP_200_OK)
 
@@ -7545,7 +7546,7 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
                 "id_plan_pago": plan.id_plan_pago if plan else None,
                 "numero_plan_pago": plan.nro_plan_pago if plan else None,
                 "numero_cuota": cuota.nro_cuota if cuota else None,
-                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "fecha_pago":  cuota.fecha_vencimiento if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
                 "valor_factura": round(valor_factura, 5)
@@ -7553,7 +7554,7 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
 
         return Response({
             "success": True,
-            "detail": "Planes de pago consultados correctamente.",
+            "detail": "Cuotas asociadas a plan de pago consultadas correctamente.",
             "data": resultado
         }, status=status.HTTP_200_OK)
 

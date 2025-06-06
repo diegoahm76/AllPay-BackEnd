@@ -7546,7 +7546,7 @@ class ConsultadDetallesPlanesPagoGestionar(APIView):
                 "id_plan_pago": plan.id_plan_pago if plan else None,
                 "numero_plan_pago": plan.nro_plan_pago if plan else None,
                 "numero_cuota": cuota.nro_cuota if cuota else None,
-                "fecha_pago": cuota.fecha_pago if cuota else None,
+                "fecha_pago":  cuota.fecha_vencimiento if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
                 "valor_factura": round(valor_factura, 5)

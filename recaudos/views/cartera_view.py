@@ -1301,6 +1301,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
     
 
+#TODO: Revisar la fecha de la tabla Pagos con el id de la liquidación de la factura única
 class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
@@ -1326,6 +1327,7 @@ class FacturasPagadasView(APIView):
                 .aggregate(Sum('kilos_reportados'))['kilos_reportados__sum'] or 0
             )
         ]
+
 
         return facturas_filtradas
 
@@ -1829,12 +1831,20 @@ class PazySalvoUpdateView(APIView):
                 "success": False,
                 "detail": "La fecha de actualización no es válida."
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=request.data.get('id_puerto_exportacion')).first()
+        if not puerto:
+            return Response({
+                "success": False,
+                "detail": "El puerto de exportación no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
 
         data = {
             'fecha_actualizacion': fecha_actualizacion,
             'es_actualizacion': True,
             'aprueba_actualizacion': False,
-            'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+            'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+            'id_puerto_exportacion': puerto.id_puerto_exportacion
         }
 
         serializer = self.serializer_class(paz_y_salvo, data=data)
@@ -1852,7 +1862,7 @@ class PazySalvoUpdateView(APIView):
 
         data_historial = {
             'id_paz_y_salvo': paz_y_salvo,
-            'descripcion': "Aprobación de Paz y Salvo",
+            'descripcion': "Solicitud de Paz y Salvo",
             'fecha_anterior': paz_y_salvo.fecha_generacion,
             'fecha_nueva': fecha_actualizacion,
             'estado': "SOLICITADA",
@@ -1883,6 +1893,8 @@ class PazySalvoAprobarView(APIView):
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
         observacion = request.data.get('observacion', None)
+        fecha_hoy = now().date()
+
         estado = ""
         if es_aprobacion is None:
             return Response({
@@ -1963,11 +1975,12 @@ class PazySalvoAprobarView(APIView):
                 raise ValidationError("No se encontró el documento generado.")
             
             data_aprobacion = {
-                'fecha_generacion': paz_y_salvo.fecha_actualizacion,
+                'fecha_generacion':fecha_hoy,
                 'fecha_actualizacion': None,
                 'es_actualizacion': False,
                 'aprueba_actualizacion': True,
-                'doc_paz_y_salvo': documento.id_documento_generado
+                'doc_paz_y_salvo': documento.id_documento_generado,
+                'id_puerto_exportacion': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
             }
             estado = 'APROBADA'
 
@@ -1986,7 +1999,8 @@ class PazySalvoAprobarView(APIView):
                 'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
                 'es_actualizacion': False,
                 'aprueba_actualizacion': False,
-                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_puerto_exportacion': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
             }
             estado = 'RECHAZADA'
 

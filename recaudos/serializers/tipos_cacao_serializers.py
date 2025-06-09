@@ -965,10 +965,11 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
             for factura in facturas_paz_y_salvo:
                 kilos_con_paz_y_salvo += factura.kilos_reportados
         return kilos_con_paz_y_salvo
+
 class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
     class Meta:
         model = PazYSalvo
-        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo', 'id_puerto_exportacion'] 
 
 
 

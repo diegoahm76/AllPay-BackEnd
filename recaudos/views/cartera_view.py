@@ -9,6 +9,7 @@ from recaudos.models.recaudos_models import (
     CargueSicex,
     FechasVigencia,
     LiquidacionesFacturaUnica,
+    Pagos,
     PazYSalvo,
     PazYSalvoFacturas,
     PuertosExportacion,
@@ -45,7 +46,7 @@ from requests import Request
 from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from recaudos.models.documento_models import PlantillasDoc
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
@@ -652,8 +653,7 @@ class SicexCargueDownloadView(APIView):
         response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = f'attachment; filename={filename}'
         # Forzar el esquema HTTPS en la respuesta si se usa una URL absoluta
-        if request.is_secure():
-            response['Content-Security-Policy'] = "upgrade-insecure-requests"
+        response['Content-Security-Policy'] = "upgrade-insecure-requests"
         return response
 
 
@@ -1315,22 +1315,35 @@ class FacturasPagadasView(APIView):
         return getattr(user, 'persona', None)
 
     def obtener_facturas_pagadas(self, persona):
-        """Obtiene facturas pagadas filtrando por estado y kilos reportados."""
-        # Filtrar por recaudador y porcentaje de cobro
+        """
+        Obtiene facturas pagadas filtrando por estado y kilos reportados.
+        Solo retorna facturas con kilos pendientes de reportar.
+        """
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona.id_persona,
             id_porcentaje_cobro=2,
             estado_factura='PA'
-        ).order_by('-fecha_creacion')
-        # Filtrar las que aún tienen kilos por reportar
-        facturas_filtradas = [
-            factura for factura in facturas
-            if factura.total_kilos > (
-                PazYSalvoFacturas.objects.filter(id_factura_unica=factura.id_factura_unica)
-                .aggregate(Sum('kilos_reportados'))['kilos_reportados__sum'] or 0
-            )
-        ]
+        ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
 
+        fechaVigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
+        dias_pagados = fechaVigencia.dias_vigencia if fechaVigencia else 0
+        fecha_limite = now().date() - timedelta(days=dias_pagados)
+
+        pagos = Pagos.objects.all()
+       
+
+        facturas_filtradas = []
+        for factura in facturas:
+            kilos_reportados = PazYSalvoFacturas.objects.filter(
+                id_factura_unica=factura.id_factura_unica
+            ).aggregate(total=Sum('kilos_reportados'))['total'] or 0
+            if factura.total_kilos > kilos_reportados:
+                fac_pagada = pagos.filter(id_liquidacion_pago = factura.id_liq_factura_unica,
+                                        fecha_pago__lte=fecha_limite).first()
+                if fac_pagada:                      
+                    facturas_filtradas.append(factura)
+
+        
 
         return facturas_filtradas
 

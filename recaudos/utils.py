@@ -157,7 +157,7 @@ class Utils:
             valor = 0.0
         try:
             valor = float(valor)
-            valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+            valor_formateado = "${:,.0f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
             return valor_formateado
         except (ValueError, TypeError):
             raise ValidationError("El valor no es un número válido.")

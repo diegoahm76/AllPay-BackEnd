@@ -651,6 +651,9 @@ class SicexCargueDownloadView(APIView):
         filename = f"resumen_sicex_{consecutivo}.xlsx"
         response = HttpResponse(output, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = f'attachment; filename={filename}'
+        # Forzar el esquema HTTPS en la respuesta si se usa una URL absoluta
+        if request.is_secure():
+            response['Content-Security-Policy'] = "upgrade-insecure-requests"
         return response
 
 
@@ -799,7 +802,7 @@ class CarteraDownloadView(APIView):
             "fechadepago": Utils.formatear_fecha(str(fecha_actual)),
             "nombrerecaudador": data["razon_social_recaudador"],
             "fcompra": Utils.formatear_fecha(str(fecha_compra)),
-            "tasa": str((tasa_dian.valor*100) if tasa_dian else 0),
+            "tasa": f'{(tasa_dian.valor*100):.2f}' if tasa_dian else "0.00",
             "agnosmora": agnos_mora,
             "valorcuota": Utils.formato_peso(str(data["cuota_fomento"])),
             "numeromesesmora": str(meses_mora),

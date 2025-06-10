@@ -724,9 +724,16 @@ class SicexResumenView(APIView):
 
             # Agregar la URL de descarga en vez del archivo en sí
             for item in resumen:
-                item['archivo'] = request.build_absolute_uri(
+                # item['archivo'] = request.build_absolute_uri(
+                #     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
+                # )
+                archivo_url = request.build_absolute_uri(
                     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
-                )
+                    )
+                # Forzar https
+                archivo_url = archivo_url.replace("http://", "https://")
+
+                item['archivo'] = archivo_url
             
             #Filtrar por fechas 
 

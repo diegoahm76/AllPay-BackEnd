@@ -736,6 +736,9 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
     dias_mora = serializers.SerializerMethodField()
     intereses_total = serializers.SerializerMethodField() 
     facturas_asociadas = serializers.SerializerMethodField()
+    estado_plan_pago = serializers.SerializerMethodField()
+    nro_plan_pago = serializers.SerializerMethodField()
+    estado_plan_pago_display = serializers.SerializerMethodField()
 
     class Meta:
         model = SolicitudAcuerdosPago
@@ -743,6 +746,7 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
             "id_solicitud_acuerdo_pago",
             "id_plan_pago",
             "nro_solicitud",
+            "nro_plan_pago", 
             "fecha_solicitud",
             "valor_total_pagar",
             "cuota_fomento_total",
@@ -751,16 +755,30 @@ class SolicitudAcuerdoPagoSerializer(serializers.ModelSerializer):
             "estado_display",
             "estado",
             "observaciones",
+            "estado_plan_pago",
+            "estado_plan_pago_display",
             "id_recaudador",
             "tipo_documento",
             "numero_documento",
             "nombre_recaudador",
             "facturas_asociadas",
         ]
+
+    def get_estado_plan_pago_display(self, obj):
+        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=obj).order_by('-nro_plan_pago').first()
+        return plan.get_estado_display() if plan else None
+
+    def get_nro_plan_pago(self, obj):
+        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=obj).order_by('-nro_plan_pago').first()
+        return plan.nro_plan_pago if plan else None
     
     def get_id_plan_pago(self, obj):
         plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=obj).order_by('-nro_plan_pago').first()
         return plan.id_plan_pago if plan else None
+
+    def get_estado_plan_pago(self, obj):
+        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=obj).order_by('-nro_plan_pago').first()
+        return plan.estado if plan else None
 
     def _calcular_totales(self, obj):
         
@@ -965,10 +983,11 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
             for factura in facturas_paz_y_salvo:
                 kilos_con_paz_y_salvo += factura.kilos_reportados
         return kilos_con_paz_y_salvo
+
 class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
     class Meta:
         model = PazYSalvo
-        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo'] 
+        fields = ['fecha_generacion', 'fecha_actualizacion', 'es_actualizacion', 'aprueba_actualizacion', 'doc_paz_y_salvo', 'id_puerto_exportacion'] 
 
 
 

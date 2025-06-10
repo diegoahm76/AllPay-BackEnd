@@ -284,6 +284,8 @@ class HistoricoPazYSalvo(models.Model):
     descripcion = models.CharField(max_length=255, db_column='descripcion')
     fecha_anterior = models.DateTimeField(null=True, blank=True, db_column='fechaAnterior')
     fecha_nueva = models.DateTimeField(null=True, blank=True, db_column='fechaNueva')
+    puerto_exportacion_anterior = models.SmallIntegerField(null=True, blank=True, db_column='Id_PuertoExportacionAnterior')
+    puerto_exportacion_nueva = models.SmallIntegerField(null=True, blank=True, db_column='Id_PuertoExportacionNueva')
     estado = models.CharField(max_length=10, db_column='estado')
     id_persona_modifica = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaModifica')
     fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')

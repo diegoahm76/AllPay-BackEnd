@@ -41,7 +41,10 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['id_liquidacion_pago'] = liquidacion.id_liq_factura_unica
                 data_in['cod_medio_pago'] = 'bank_account'
                 data_in['fecha_estado_pago'] = data.get('event_date')
-                data_in['id_persona_pago'] = liquidacion.id_persona_liquida.id_persona
+                data_in['nombres_persona_paga'] = data.get('transaction').get('customer').get('name')
+                data_in['apellidos_persona_paga'] = data.get('transaction').get('customer').get('last_name')
+                data_in['email_persona_paga'] = data.get('transaction').get('customer').get('email')
+                data_in['nro_celular_persona_paga'] = data.get('transaction').get('customer').get('phone')
                 if not pago:
                     serializer = self.serializer_class(data=data_in)
                     serializer.is_valid(raise_exception=True)

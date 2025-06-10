@@ -7984,6 +7984,8 @@ class ConsultadDetallesPlanesPagoAprobacionJuridica(APIView):
                 "estado": solicitud.get_estado_display(),
                 "id_plan_pago": plan.id_plan_pago if plan else None,
                 "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "estado_plan_pago": plan.estado if plan else None,
+                "estado_plan_pago_display": plan.get_estado_display() if plan else None,
                 "numero_cuota": cuota.nro_cuota if cuota else None,
                 "fecha_pago": cuota.fecha_pago if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
@@ -8077,6 +8079,8 @@ class ConsultadDetallesPlanesPagoAprobacionDireccion(APIView):
                 "estado": solicitud.get_estado_display(),
                 "id_plan_pago": plan.id_plan_pago if plan else None,
                 "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "estado_plan_pago": plan.estado if plan else None,
+                "estado_plan_pago_display": plan.get_estado_display() if plan else None,
                 "numero_cuota": cuota.nro_cuota if cuota else None,
                 "fecha_pago": cuota.fecha_pago if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
@@ -8318,3 +8322,4 @@ class ConsultaPlanesNotificacionView(APIView):
             "detail": "Planes de pago consultados correctamente.",
             "data": data
         })
+

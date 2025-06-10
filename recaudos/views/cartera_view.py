@@ -1863,6 +1863,17 @@ class PazySalvoUpdateView(APIView):
             'id_puerto_exportacion': puerto.id_puerto_exportacion
         }
 
+        data_historial = {
+            'id_paz_y_salvo': paz_y_salvo,
+            'descripcion': "Solicitud de Paz y Salvo",
+            'fecha_anterior': paz_y_salvo.fecha_generacion,
+            'fecha_nueva': fecha_actualizacion,
+            'puerto_exportacion_anterior': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion,
+            'puerto_exportacion_nueva': puerto.id_puerto_exportacion,
+            'estado': "SOLICITADA",
+            'id_persona_modifica': persona
+        }
+
         serializer = self.serializer_class(paz_y_salvo, data=data)
 
         if persona.email:
@@ -1876,14 +1887,7 @@ class PazySalvoUpdateView(APIView):
             email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
             email = Util.send_email(email_data)
 
-        data_historial = {
-            'id_paz_y_salvo': paz_y_salvo,
-            'descripcion': "Solicitud de Paz y Salvo",
-            'fecha_anterior': paz_y_salvo.fecha_generacion,
-            'fecha_nueva': fecha_actualizacion,
-            'estado': "SOLICITADA",
-            'id_persona_modifica': persona
-        }
+        
 
         # Guardar el historial de cambios
         historial = HistoricoPazYSalvo.objects.create(**data_historial)
@@ -1925,6 +1929,9 @@ class PazySalvoAprobarView(APIView):
                 "success": False,
                 "detail": "Paz y Salvo no encontrado."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
+
 
         try:
             Utils.validador_dato_tipo("booleano", es_aprobacion)
@@ -2004,19 +2011,23 @@ class PazySalvoAprobarView(APIView):
                 'id_paz_y_salvo': paz_y_salvo,
                 'descripcion': "Aprobación de Paz y Salvo",
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
-                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'fecha_nueva': fecha_hoy,
+                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
+                'puerto_exportacion_nueva': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion,
                 'estado': estado,
                 'id_persona_modifica': persona
             }
 
         else: 
+            paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
+            
             data_aprobacion = {
                 'fecha_generacion': paz_y_salvo.fecha_generacion,
                 'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
                 'es_actualizacion': False,
                 'aprueba_actualizacion': False,
                 'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
-                'id_puerto_exportacion': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
+                'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_anterior
             }
             estado = 'RECHAZADA'
 
@@ -2025,6 +2036,8 @@ class PazySalvoAprobarView(APIView):
                 'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
                 'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
+                'puerto_exportacion_nueva': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion,
                 'estado': estado,
                 'id_persona_modifica': persona
             }

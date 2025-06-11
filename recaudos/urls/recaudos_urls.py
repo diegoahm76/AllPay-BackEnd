@@ -98,6 +98,7 @@ urlpatterns = [
 
     #Notificacion de acuerdo de pago
     path('acuerdos-pago/notificacion/obtener-planes-pago-notificacion/', views.ConsultaPlanesNotificacionView.as_view(), name='obtener-solicitudes-notificacion'),
+    path('acuerdos-pago/notificacion/notificar-plan-acuerdo/', views.CrearNotificacionPlanAcuerdoView.as_view(), name='notificar-plan-acuerdo'),
 
 
 

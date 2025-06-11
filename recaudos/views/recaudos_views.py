@@ -7246,17 +7246,19 @@ class AgregarFacturaACuotaView(APIView):
                 return Response({"success": False, "detail": "La fecha de pago no puede ser menor a la fecha actual."},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-            # Validar si la fecha es diferente a la última cuota, y si es mayor, actualizar todas las cuotas
-            ultima_cuota = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago, nro_cuota=ultimo_nro_cuota).first()
-            if ultima_cuota:
-                fecha_ultima_cuota = ultima_cuota.fecha_vencimiento.date() if isinstance(ultima_cuota.fecha_vencimiento, datetime) else ultima_cuota.fecha_vencimiento
-                if fecha_pago_dt > fecha_ultima_cuota and fecha_pago_dt != fecha_ultima_cuota:
-                    # Actualizar la fecha de todas las cuotas a la nueva fecha
-                    cuotas_a_actualizar = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
-                    for cuota in cuotas_a_actualizar:
-                        cuota.fecha_vencimiento = datetime.combine(fecha_pago_dt, datetime.min.time())
-                        cuota.save()
+            # Validar si ya existen cuotas y comparar fechas
+            cuotas_existentes = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago).order_by('nro_cuota')
+            if cuotas_existentes.exists():
+                fecha_pago_ultima_cuota = cuotas_existentes.last().fecha_vencimiento.date() if cuotas_existentes.last().fecha_vencimiento else None
+                fecha_pago_primera_cuota = cuotas_existentes.first().fecha_vencimiento.date() if cuotas_existentes.first().fecha_vencimiento else None
 
+                if fecha_pago_dt <= fecha_pago_ultima_cuota:
+                    return Response({
+                        "success": False,
+                        "detail": f"La fecha de pago no puede ser menor o igual a la fecha de la última cuota existente ({fecha_pago_ultima_cuota})."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+               
             # Calcular el valor total de la cuota sumando todas las facturas
             valor_cuota_nueva = Decimal("0")
             detalles_actualizados = []

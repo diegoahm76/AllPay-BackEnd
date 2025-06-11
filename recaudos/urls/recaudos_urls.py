@@ -87,8 +87,8 @@ urlpatterns = [
     path('acuerdos-pago/aprobacion/juridica/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionJuridica.as_view(), name='obtener-acuerdos-pago-interno-juridica'),
     path('acuerdos-pago/aprobacion/juridica/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionJuridica.as_view(), name='detalle-acuerdos-pago-interno-juridica'),
     path('acuerdos-pago/aprobacion/juridica/aprobacion-plan-pago-juridica/<id_plan_pago>/', views.AprobacionAcuerdoJuridicaView.as_view(), name='aprobacion-plan-pago-juridica'),
-    path('acuerdos-pago/aprobacion/juridica/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionJuridicaView.as_view(), name='obtener-informacion-solicitud-aprobacion'),
     path('acuerdos-pago/aprobacion/juridica/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionJuridicaView.as_view(), name='obtener-informacion-solicitud-aprobacion-juridica'),
+    
     #Direccion 
     path('acuerdos-pago/aprobacion/direccion/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionDireccionGet.as_view(), name='obtener-solcitiudes-aprobacion-direccion'),
     path('acuerdos-pago/aprobacion/direccion/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionDireccion.as_view(), name='obtener-acuerdos-pago-interno-direccion'),

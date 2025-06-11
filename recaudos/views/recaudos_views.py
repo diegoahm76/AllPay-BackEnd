@@ -1924,7 +1924,6 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
 
-    # Definir el parámetro 'id_factura_unica' en la URL
     lookup_field = 'id_factura_unica'
 
     def get(self, request, *args, **kwargs):
@@ -1949,13 +1948,33 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Calcular cuota de fomento, intereses y total a pagar
+        cuota_fomento = factura.cuota_fomento or Decimal("0")
+        fecha_actual = now().date()
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+        tasa_interes = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or Decimal("0")
+
+        mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+        try:
+            fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+        except ValueError:
+            primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+            fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+        dias_mora = max((fecha_actual - fecha_limite_pago.date()).days, 0)
+        intereses = (cuota_fomento * tasa_interes * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
+        total_a_pagar = cuota_fomento + intereses
+
         # Serializar los detalles
         detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
 
         return Response({
             'success': True,
             'detail': 'Detalles de la factura encontrados correctamente.',
-            'data': detalles_serializer.data
+            'data': detalles_serializer.data,
+            'cuota_fomento': round(float(cuota_fomento), 3),
+            'intereses': round(float(intereses), 3),
+            'total_a_pagar': round(float(total_a_pagar), 3)
         }, status=status.HTTP_200_OK)
     
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
@@ -1976,14 +1995,37 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
         if liquidadas is not None:
-            if liquidadas.lower() ==  'true':
-                facturas = facturas.filter(id_liq_factura_unica__isnull=False) 
+            if liquidadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="L"
+                )
             elif liquidadas.lower() == 'false':
-                facturas = facturas.filter(id_liq_factura_unica__isnull=True) 
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
             else:
                 return Response({
                     'success': False,
                     'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Filtro booleano para facturas pagadas o no pagadas
+        pagadas = request.query_params.get('pagadas')
+        if pagadas is not None:
+            if pagadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="P"
+                )
+            elif pagadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'pagadas' debe ser 'true' o 'false'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         # Filtros del proveedor
@@ -7665,7 +7707,7 @@ class ConsultaSolicitudesAprobacionJuridicaGet(APIView):
         })
 
 class ConsultaSolicitudesAprobacionDireccionGet(APIView):
-    permission_classes = [IsAuthenticated , PermisoConsultarAprobarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -7836,7 +7878,7 @@ class ConsultaPlanesAcuerdosPagoAprobacionJuridica(APIView):
         })
 
 class ConsultaPlanesAcuerdosPagoAprobacionDireccion(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -8000,7 +8042,7 @@ class ConsultadDetallesPlanesPagoAprobacionJuridica(APIView):
         }, status=status.HTTP_200_OK)
     
 class ConsultadDetallesPlanesPagoAprobacionDireccion(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -8095,7 +8137,7 @@ class ConsultadDetallesPlanesPagoAprobacionDireccion(APIView):
         }, status=status.HTTP_200_OK)
 
 
-class GetAcuerdoPagoAprobacionView(APIView):
+class GetAcuerdoPagoAprobacionJuridicaView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAprobarAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
@@ -8119,6 +8161,77 @@ class GetAcuerdoPagoAprobacionView(APIView):
                 "success": False,
                 "detail": "El plan de pago no existe."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validar que el plan de pago esté en estado "AR"
+        if plan_pago.estado != "VJ":
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no está en estado 'Aprobada por Recaudo' (AR)."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        solicitud = plan_pago.id_solicitud_acuerdo_pago
+
+        # Obtener el último nro_plan_pago para la solicitud
+        ultimo_nro_plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).aggregate(
+            max_nro=Max("nro_plan_pago")
+        )["max_nro"] or plan_pago.nro_plan_pago
+
+        # Obtener las cuotas de este plan
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
+        valor_total_pagar = sum(cuota.valor_cuota for cuota in cuotas)
+
+        response_data = {
+            "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+            "id_plan_pago": plan_pago.id_plan_pago,
+            "nro_plan_pago": plan_pago.nro_plan_pago,
+            "nro_cuotas": plan_pago.nro_cuotas,
+            "estado_plan_pago": plan_pago.estado,
+            "estado_plan_pago_display": plan_pago.get_estado_display(),
+            "observaciones": solicitud.observaciones,
+            "doc_solicitud": self.get_doc_soporte_url(solicitud),
+            "fecha_solicitud": solicitud.fecha_solicitud,
+            "valor_total_pagar": round(valor_total_pagar, 2),
+            "fecha_aprobacion": now(),
+        }
+
+        return Response({
+            "success": True,
+            "detail": "Datos obtenidos correctamente.",
+            "data": response_data
+        }, status=status.HTTP_200_OK)
+    
+
+class GetAcuerdoPagoAprobacionDireccionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_doc_soporte_url(self, obj):
+        if obj.doc_solicitud:
+            return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
+        return None
+
+    def get(self, request, *args, **kwargs):
+        id_plan_pago = kwargs.get('id_plan_pago')
+
+        if not id_plan_pago:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan_pago = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no existe."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar que el plan de pago esté en estado "VJ"
+        if plan_pago.estado != "VJ":
+            return Response({
+                "success": False,
+                "detail": "El plan de pago no está en estado 'Visto Bueno Juridica' (VJ)."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         solicitud = plan_pago.id_solicitud_acuerdo_pago
 
@@ -8197,7 +8310,7 @@ class AprobacionAcuerdoJuridicaView(APIView):
 
 
 class AprobacionAcuerdoDireccionView(APIView):
-    permission_classes = [IsAuthenticated, PermisoActualizarAprobarAcuerdosDePago]
+    permission_classes = [IsAuthenticated]
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):

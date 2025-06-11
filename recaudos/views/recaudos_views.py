@@ -8150,7 +8150,7 @@ class GetAcuerdoPagoAprobacionJuridicaView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
         
         # Validar que el plan de pago esté en estado "AR"
-        if plan_pago.estado != "VJ":
+        if plan_pago.estado != "AR":
             return Response({
                 "success": False,
                 "detail": "El plan de pago no está en estado 'Aprobada por Recaudo' (AR)."
@@ -8471,7 +8471,13 @@ class CrearNotificacionPlanAcuerdoView(APIView):
 
             # Actualizar PlanesPago
             plan_pago.fecha_notificacion = timezone.now()
-            plan_pago.doc_acuerdo_pago = doc_acuerdo_plan_pago
+            doc_acuerdo_obj = DocumentosGenerados.objects.filter(id_documento_generado=doc_acuerdo_plan_pago).first()
+            if not doc_acuerdo_obj:
+                return Response({
+                    "success": False,
+                    "detail": "El documento de acuerdo de plan de pago no existe."
+                }, status=status.HTTP_404_NOT_FOUND)
+            plan_pago.doc_acuerdo_pago = doc_acuerdo_obj
             plan_pago.save()
 
             # Actualizar SolicitudAcuerdosPago
@@ -8485,19 +8491,11 @@ class CrearNotificacionPlanAcuerdoView(APIView):
 
             # Buscar plantilla por nombre (ignorando mayúsculas, minúsculas y tildes)
             nombre_plantilla = unidecode("Plantilla liquidacion").lower()
-            plantilla = PlantillasDoc.objects.filter(
-                nombre__isnull=False
-            ).annotate(
-                nombre_normalizado=Lower(unidecode('nombre'))
-            ).filter(
-                nombre_normalizado=nombre_plantilla
-            ).first()
-            if not plantilla:
-                # Alternativamente, buscar manualmente
-                for p in PlantillasDoc.objects.all():
-                    if unidecode(p.nombre or '').strip().lower() == nombre_plantilla:
-                        plantilla = p
-                        break
+            plantilla = None
+            for p in PlantillasDoc.objects.all():
+                if unidecode(p.nombre or '').strip().lower() == nombre_plantilla:
+                    plantilla = p
+                    break
             if not plantilla:
                 return Response({
                     "success": False,
@@ -8526,8 +8524,24 @@ class CrearNotificacionPlanAcuerdoView(APIView):
 
                 # Calcular totales
                 cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
-                intereses_total = facturas.aggregate(total=Sum('valor_intereses'))['total'] or 0
                 valor_a_pagar = facturas.aggregate(total=Sum('valor_neto'))['total'] or 0
+
+                # Calcular intereses total (manual, ya que no existe el campo en FacturaUnica)
+                intereses_total = 0
+                dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+                tasa_interes = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or 0
+                fecha_actual = timezone.now().date()
+                for factura in facturas:
+                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite = mes_siguiente.replace(day=dias_pago)
+                    except Exception:
+                        fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
+                    if isinstance(fecha_limite, datetime):
+                        fecha_limite = fecha_limite.date()
+                    dias_mora = max((fecha_actual - fecha_limite).days, 0)
+                    intereses = (factura.cuota_fomento * tasa_interes * dias_mora) / 365 if dias_mora > 0 else 0
+                    intereses_total += intereses
 
                 # Datos para código de barras
                 recaudador = facturas.first().id_persona_recaudador if facturas.exists() else None
@@ -8549,9 +8563,9 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                 # Crear liquidación
                 liquidacion = LiquidacionesFacturaUnica.objects.create(
                     cod_estado="L",
-                    valor_intereses_total=round(intereses_total),
-                    cuota_fomento_total=round(cuota_fomento_total),
-                    valor_a_pagar=round(valor_a_pagar),
+                    valor_intereses_total=round(intereses_total, 2),
+                    cuota_fomento_total=round(cuota_fomento_total, 2),
+                    valor_a_pagar=round(valor_a_pagar, 2),
                     fecha_liquidacion=timezone.now(),
                     id_persona_liquida=persona_logueada,
                     doc_pago=doc_pago,
@@ -8563,9 +8577,9 @@ class CrearNotificacionPlanAcuerdoView(APIView):
 
                 liquidaciones_creadas.append({
                     "id_liquidacion": liquidacion.id_liq_factura_unica,
-                    "cuota_fomento_total": round(cuota_fomento_total),
-                    "valor_intereses_total": round(intereses_total),
-                    "valor_a_pagar": round(valor_a_pagar),
+                    "cuota_fomento_total": round(cuota_fomento_total, 2),
+                    "valor_intereses_total": round(intereses_total, 2),
+                    "valor_a_pagar": round(valor_a_pagar, 2),
                     "codigo_barras": codigo_barras,
                     "doc_pago": doc_pago.id_documento_generado,
                     "fecha_liquidacion": liquidacion.fecha_liquidacion,
@@ -8581,7 +8595,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
             planes_actualizados.append({
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "fecha_notificacion": plan_pago.fecha_notificacion,
-                "doc_acuerdo_pago": plan_pago.doc_acuerdo_pago,
+                "doc_acuerdo_pago": plan_pago.doc_acuerdo_pago.id_documento_generado if plan_pago.doc_acuerdo_pago else None,
                 "estado": plan_pago.estado
             })
             solicitudes_actualizadas.append({

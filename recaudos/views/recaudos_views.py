@@ -1923,13 +1923,10 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
     permission_classes = [IsAuthenticated]
-
     lookup_field = 'id_factura_unica'
 
     def get(self, request, *args, **kwargs):
         factura_id = kwargs.get('id_factura_unica')
-
-        # Buscar la factura con el ID proporcionado
         factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
 
         if not factura:
@@ -1938,43 +1935,29 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
                 'detail': 'Factura no encontrada.'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener los detalles asociados a esa factura
         detalles_factura = factura.detallesfacturaunica_set.all()
+        detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
 
-        if not detalles_factura:
+        liquidacion = factura.id_liq_factura_unica
+        if not liquidacion:
             return Response({
                 'success': False,
-                'detail': 'No se encontraron detalles para la factura proporcionada.',
-                'data': []
+                'detail': 'La factura no tiene liquidación asociada.'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Calcular cuota de fomento, intereses y total a pagar
-        cuota_fomento = factura.cuota_fomento or Decimal("0")
-        fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
-        tasa_interes = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or Decimal("0")
-
-        mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-        try:
-            fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-        except ValueError:
-            primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-            fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
-
-        dias_mora = max((fecha_actual - fecha_limite_pago.date()).days, 0)
-        intereses = (cuota_fomento * tasa_interes * Decimal(dias_mora)) / Decimal("365") if dias_mora > 0 else Decimal("0")
-        total_a_pagar = cuota_fomento + intereses
-
-        # Serializar los detalles
-        detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
+        # Sumar cuota_fomento de todas las facturas con la misma liquidación
+        facturas_liquidacion = FacturaUnica.objects.filter(id_liq_factura_unica=liquidacion)
+        cuota_fomento_total = facturas_liquidacion.aggregate(
+            total=Sum('cuota_fomento')
+        )['total'] or 0
 
         return Response({
             'success': True,
             'detail': 'Detalles de la factura encontrados correctamente.',
             'data': detalles_serializer.data,
-            'cuota_fomento': round(float(cuota_fomento), 3),
-            'intereses': round(float(intereses), 3),
-            'total_a_pagar': round(float(total_a_pagar), 3)
+            'cuota_fomento': round(float(cuota_fomento_total)),  
+            'valor_intereses': round(float(liquidacion.valor_intereses or 0)),  
+            'valor_pagar': round(float(liquidacion.valor_pagar or 0))
         }, status=status.HTTP_200_OK)
     
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):

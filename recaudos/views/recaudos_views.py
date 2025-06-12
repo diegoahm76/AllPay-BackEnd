@@ -15,7 +15,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
+from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAdministracionAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
@@ -5508,7 +5508,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
 
 
 class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
     pagination_class = CustomPagination 
 
     def get(self, request, *args, **kwargs):
@@ -5584,7 +5584,7 @@ class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
         })
     
 class ConsultaDetallesAcuerdoPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -5828,7 +5828,7 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         }, status=status.HTTP_200_OK)
     
 class ConsultadDetallesPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -6033,7 +6033,7 @@ class ConsultadDetallesPlanesPagoInterno(APIView):
         }, status=status.HTTP_200_OK)
     
 class ConsultaPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -6186,7 +6186,7 @@ class ConsultaPlanesPagoExterno(APIView):
 
 
 class DocumentoDetallesPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')

@@ -1518,7 +1518,7 @@ class PazySalvoCreateView(APIView):
 
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
-
+        data['fecha_generacion'] = now().date()
         if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
         
@@ -1998,21 +1998,20 @@ class PazySalvoAprobarView(APIView):
             request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
             request.data["facturas"] = facturas
 
-            # Generar el documento de Paz y Salvo
-            instance_documento = PazYSalvoGenerarDocumentoView()
-            documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-            if not documento:
-                raise ValidationError("No se encontró el documento generado.")
+            # # Generar el documento de Paz y Salvo
+            # instance_documento = PazYSalvoGenerarDocumentoView()
+            # documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
+            # documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            # if not documento:
+            #     raise ValidationError("No se encontró el documento generado.")
             
             data_aprobacion = {
                 'fecha_generacion':fecha_hoy,
                 'fecha_actualizacion': None,
                 'es_actualizacion': False,
                 'aprueba_actualizacion': True,
-                'doc_paz_y_salvo': documento.id_documento_generado,
-                # 'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
-            
+                # 'doc_paz_y_salvo': documento.id_documento_generado,
+                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
                 'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_nueva
             }
             estado = 'APROBADA'

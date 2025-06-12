@@ -136,9 +136,9 @@ class PermisoEliminarGestionarAcuerdosDePago(BasePermission):
 
         return False
     
-#APROBAR ACUERDOS DE PAGO
-class PermisoConsultarAprobarAcuerdosDePago(BasePermission):
-    message = 'No tiene permiso para consultar en aprobar acuerdo de pago.'
+#APROBAR ACUERDOS DE PAGO JURDICA 
+class PermisoConsultarAprobarAcuerdosDePagoJurdica(BasePermission):
+    message = 'No tiene permiso para consultar en aprobar acuerdo de pago Jurdica.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -151,8 +151,8 @@ class PermisoConsultarAprobarAcuerdosDePago(BasePermission):
 
         return False
     
-class PermisoActualizarAprobarAcuerdosDePago(BasePermission):
-    message = 'No tiene permiso para actualizar en aprobar acuerdo de pago.'
+class PermisoActualizarAprobarAcuerdosDePagoJurdica(BasePermission):
+    message = 'No tiene permiso para actualizar en aprobar acuerdo de pago Jurdica.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -160,6 +160,35 @@ class PermisoActualizarAprobarAcuerdosDePago(BasePermission):
         for rol in user_roles:
             id_rol=  rol.id_rol
             permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=70))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+#APROBAR ACUERDOS DE PAGO DIRECCION
+class PermisoConsultarAprobarAcuerdosDePagoDireccion(BasePermission):
+    message = 'No tiene permiso para consultar en aprobar acuerdo de pago Dirección.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=71))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoActualizarAprobarAcuerdosDePagoDireccion(BasePermission):
+    message = 'No tiene permiso para actualizar en aprobar acuerdo de pago Dirección.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=72))
             if permisos_modulo_rol:
                 return True
 
@@ -174,7 +203,7 @@ class PermisoConsultarNotificarAcuerdosDePago(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=71))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=73))
             if permisos_modulo_rol:
                 return True
 
@@ -188,7 +217,7 @@ class PermisoActualizarNotificarAcuerdosDePago(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=72))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=74))
             if permisos_modulo_rol:
                 return True
 
@@ -203,7 +232,7 @@ class PermisoCrearCobroPersuasivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=73))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=75))
             if permisos_modulo_rol:
                 return True
 
@@ -217,7 +246,7 @@ class PermisoConsultarCobroPersuasivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=74))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=76))
             if permisos_modulo_rol:
                 return True
 
@@ -231,7 +260,7 @@ class PermisoActualizarCobroPersuasivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=75))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=77))
             if permisos_modulo_rol:
                 return True
 
@@ -245,7 +274,7 @@ class PermisoEliminarCobroPersuasivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=76))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=78))
             if permisos_modulo_rol:
                 return True
 
@@ -261,7 +290,7 @@ class PermisoCrearCobroCoactivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=77))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=79))
             if permisos_modulo_rol:
                 return True
 
@@ -275,7 +304,7 @@ class PermisoConsultarCobroCoactivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=78))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=80))
             if permisos_modulo_rol:
                 return True
 
@@ -289,7 +318,7 @@ class PermisoActualizarCobroCoactivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=79))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=81))
             if permisos_modulo_rol:
                 return True
 
@@ -303,7 +332,7 @@ class PermisoEliminarCobroCoactivo(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=80))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=82))
             if permisos_modulo_rol:
                 return True
 

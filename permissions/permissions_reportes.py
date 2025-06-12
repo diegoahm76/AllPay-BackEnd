@@ -12,7 +12,7 @@ class PermisoConsultarReporteLibroCompra(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=81))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=83))
             if permisos_modulo_rol:
                 return True
 
@@ -28,7 +28,7 @@ class PermisoConsultarReporteConsolidadoPago(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=82))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=84))
             if permisos_modulo_rol:
                 return True
 
@@ -43,7 +43,7 @@ class PermisoConsultarReporteSabanaExportacion(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=83))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=85))
             if permisos_modulo_rol:
                 return True
 
@@ -59,7 +59,7 @@ class PermisoConsultarReportePagoCuotaFomento(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=84))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=86))
             if permisos_modulo_rol:
                 return True
 
@@ -75,7 +75,7 @@ class PermisoConsultarReportePrecioNacional(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=85))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=87))
             if permisos_modulo_rol:
                 return True
 
@@ -90,7 +90,7 @@ class PermisoConsultarReporteConsolidadoProduccionNacional(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=86))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=88))
             if permisos_modulo_rol:
                 return True
 
@@ -106,7 +106,7 @@ class PermisoConsultarReporteConsolidadoCuotasFomento(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=87))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=89))
             if permisos_modulo_rol:
                 return True
 

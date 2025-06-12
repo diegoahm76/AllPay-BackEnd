@@ -1915,7 +1915,7 @@ class PazySalvoAprobarView(APIView):
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
         observacion = request.data.get('observacion', None)
-        fecha_hoy = now()
+        fecha_hoy = now().date()
 
         estado = ""
         if es_aprobacion is None:

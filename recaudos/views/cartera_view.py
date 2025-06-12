@@ -1518,7 +1518,7 @@ class PazySalvoCreateView(APIView):
 
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
-        data['fecha_generacion'] = now().date()
+        data['fecha_generacion'] = now()
         if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
             raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
         
@@ -1858,6 +1858,7 @@ class PazySalvoUpdateView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         data = {
+            'fecha_generacion': paz_y_salvo.fecha_generacion,
             'fecha_actualizacion': fecha_actualizacion,
             'es_actualizacion': True,
             'aprueba_actualizacion': False,
@@ -1915,7 +1916,6 @@ class PazySalvoAprobarView(APIView):
     def put(self, request, pk):
         es_aprobacion = request.data.get('es_aprobacion')
         observacion = request.data.get('observacion', None)
-        fecha_hoy = now().date()
 
         estado = ""
         if es_aprobacion is None:
@@ -1991,27 +1991,26 @@ class PazySalvoAprobarView(APIView):
             # Obtener fecha de actualización
             request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
             request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
-            request.data["fecha_generacion"] = fecha_hoy
+            request.data["fecha_generacion"] = now().date()
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
             request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
             request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
             request.data["facturas"] = facturas
 
-            # # Generar el documento de Paz y Salvo
-            # instance_documento = PazYSalvoGenerarDocumentoView()
-            # documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
-            # documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-            # if not documento:
-            #     raise ValidationError("No se encontró el documento generado.")
+            # Generar el documento de Paz y Salvo
+            instance_documento = PazYSalvoGenerarDocumentoView()
+            documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
             
             data_aprobacion = {
-                'fecha_generacion':fecha_hoy,
+                'fecha_generacion':now(),
                 'fecha_actualizacion': None,
                 'es_actualizacion': False,
                 'aprueba_actualizacion': True,
-                # 'doc_paz_y_salvo': documento.id_documento_generado,
-                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'doc_paz_y_salvo': documento.id_documento_generado,
                 'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_nueva
             }
             estado = 'APROBADA'
@@ -2020,7 +2019,7 @@ class PazySalvoAprobarView(APIView):
                 'id_paz_y_salvo': paz_y_salvo,
                 'descripcion': "Aprobación de Paz y Salvo",
                 'fecha_anterior': paz_y_salvo.fecha_generacion,
-                'fecha_nueva': fecha_hoy,
+                'fecha_nueva': now(),
                 'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
                 'puerto_exportacion_nueva':paz_y_salvo_historial.puerto_exportacion_nueva,
                 'estado': estado,

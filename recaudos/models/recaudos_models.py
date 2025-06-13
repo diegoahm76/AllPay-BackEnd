@@ -209,7 +209,7 @@ class PazYSalvo (models.Model):
     nro_paz_y_salvo = models.CharField(max_length=255, db_column='nroPazYSalvo')
     es_actualizacion = models.BooleanField(null=True, blank=True, db_column='esActualizacion')
     aprueba_actualizacion = models.BooleanField(null=True, blank=True, db_column='apruebaActualizacion')
-    fecha_generacion = models.DateTimeField(auto_now_add=True, db_column='fechaGeneracion')
+    fecha_generacion = models.DateTimeField(db_column='fechaGeneracion')
     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
     total_kilos_paz_y_salvo = models.SmallIntegerField(db_column='totalKilosPazYSalvo')

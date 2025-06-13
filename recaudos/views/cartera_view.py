@@ -1210,9 +1210,10 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
                 if not factura_obj:
                     raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
-                
+                if kilos_reportados <= 0:
+                    raise ValidationError(f"Los kilos reportados deben ser mayores a cero para la factura {factura_obj.nro_factura_unica}.")
                 total_kilos_paz += kilos_reportados
-                cuota_fomento += factura_obj.cuota_fomento
+                cuota_fomento += (factura_obj.cuota_fomento* kilos_reportados) / factura_obj.total_kilos if factura_obj.total_kilos else 0
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
         mes_actual_letra = Utils.mes_en_letras(fecha_generacion)

@@ -88,6 +88,7 @@ urlpatterns = [
     path('acuerdos-pago/aprobacion/juridica/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionJuridica.as_view(), name='detalle-acuerdos-pago-interno-juridica'),
     path('acuerdos-pago/aprobacion/juridica/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionJuridicaView.as_view(), name='obtener-informacion-solicitud-aprobacion-juridica'),
     path('acuerdos-pago/aprobacion/juridica/aprobacion-plan-pago-juridica/<id_plan_pago>/', views.AprobacionAcuerdoJuridicaView.as_view(), name='aprobacion-plan-pago-juridica'),
+    path('acuerdos-pago/aprobacion/juridica/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoInternoJuridica.as_view(), name='documento-planes-pago-juridica'),
 
     #Direccion 
     path('acuerdos-pago/aprobacion/direccion/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionDireccionGet.as_view(), name='obtener-solcitiudes-aprobacion-direccion'),
@@ -95,6 +96,7 @@ urlpatterns = [
     path('acuerdos-pago/aprobacion/direccion/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionDireccion.as_view(), name='detalle-acuerdos-pago-interno-direccion'),
     path('acuerdos-pago/aprobacion/direccion/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionDireccionView.as_view(), name='obtener-informacion-solicitud-aprobacion-direccion'),
     path('acuerdos-pago/aprobacion/direccion/aprobacion-plan-pago-direccion/<id_plan_pago>/', views.AprobacionAcuerdoDireccionView.as_view(), name='aprobacion-plan-pago-direccion'),
+    path('acuerdos-pago/aprobacion/direccion/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoInternoDireccion.as_view(), name='documento-planes-pago-externo-direccion'),
 
     #Notificacion de acuerdo de pago
     path('acuerdos-pago/notificacion/obtener-planes-pago-notificacion/', views.ConsultaPlanesNotificacionView.as_view(), name='obtener-solicitudes-notificacion'),

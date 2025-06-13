@@ -15,7 +15,7 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
+from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAdministracionAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
 from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
@@ -5508,7 +5508,7 @@ class CreateSolicitudAcuerdoPagoView(APIView):
 
 
 class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
     pagination_class = CustomPagination 
 
     def get(self, request, *args, **kwargs):
@@ -5584,7 +5584,7 @@ class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
         })
     
 class ConsultaDetallesAcuerdoPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -5828,7 +5828,7 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         }, status=status.HTTP_200_OK)
     
 class ConsultadDetallesPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -6033,7 +6033,7 @@ class ConsultadDetallesPlanesPagoInterno(APIView):
         }, status=status.HTTP_200_OK)
     
 class ConsultaPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -6186,7 +6186,7 @@ class ConsultaPlanesPagoExterno(APIView):
 
 
 class DocumentoDetallesPlanesPagoExterno(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
+    permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -6535,7 +6535,7 @@ class DocumentoDetallesPlanesPagoInterno(APIView):
 
 
 class ConsultaSolicitudesAcuerdosPagoInterno(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
     pagination_class = CustomPagination
 
     def get(self, request, *args, **kwargs):
@@ -6606,7 +6606,7 @@ class ConsultaSolicitudesAcuerdosPagoInterno(APIView):
 
 
 class ConsultaPlanesPagoInterno(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
     pagination_class = CustomPagination
 
     def get(self, request, id_persona_solicita, *args, **kwargs):
@@ -8721,6 +8721,7 @@ class GetAcuerdoPagoAprobacionDireccionView(APIView):
             "observaciones": solicitud.observaciones,
             "doc_solicitud": self.get_doc_soporte_url(solicitud),
             "fecha_solicitud": solicitud.fecha_solicitud,
+            "observacion_juridica": plan_pago.observacion_juridica,
             "valor_total_pagar": round(valor_total_pagar, 2),
             "fecha_aprobacion": now(),
         }
@@ -8738,11 +8739,19 @@ class AprobacionAcuerdoJuridicaView(APIView):
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         id_plan_pago = kwargs.get('id_plan_pago')
+        observacion_juridica = request.data.get("observacion_juridica")
 
         if not id_plan_pago:
             return Response({
                 "success": False,
                 "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que el campo observacion_juridica sea obligatorio
+        if not observacion_juridica or not str(observacion_juridica).strip():
+            return Response({
+                "success": False,
+                "detail": "El campo 'observacion_juridica' es obligatorio."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -8763,6 +8772,7 @@ class AprobacionAcuerdoJuridicaView(APIView):
         # Actualizar campos
         plan_pago.fecha_aprobacion_juridica = now()
         plan_pago.estado = "VJ"
+        plan_pago.observacion_juridica = observacion_juridica
         plan_pago.save()
 
         return Response({
@@ -8771,10 +8781,10 @@ class AprobacionAcuerdoJuridicaView(APIView):
             "data": {
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado": plan_pago.estado,
-                "fecha_aprobacion_juridica": plan_pago.fecha_aprobacion_juridica
+                "fecha_aprobacion_juridica": plan_pago.fecha_aprobacion_juridica,
+                "observacion_juridica": plan_pago.observacion_juridica
             }
         }, status=status.HTTP_200_OK)
-
 
 class AprobacionAcuerdoDireccionView(APIView):
     permission_classes = [IsAuthenticated, PermisoActualizarAprobarAcuerdosDePagoDireccion]
@@ -8782,11 +8792,19 @@ class AprobacionAcuerdoDireccionView(APIView):
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         id_plan_pago = kwargs.get('id_plan_pago')
+        observacion_direccion = request.data.get("observacion_direccion")
 
         if not id_plan_pago:
             return Response({
                 "success": False,
                 "detail": "El parámetro 'id_plan_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que el campo observacion_direccion sea obligatorio
+        if not observacion_direccion or not str(observacion_direccion).strip():
+            return Response({
+                "success": False,
+                "detail": "El campo 'observacion_direccion' es obligatorio."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -8797,33 +8815,27 @@ class AprobacionAcuerdoDireccionView(APIView):
                 "detail": "El plan de pago no existe."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Solo se puede aprobar si el estado es "VJ"
+        # Solo se puede aprobar si el estado es "VJ" (por ejemplo, "Aprobado Jurídica")
         if plan_pago.estado != "VJ":
             return Response({
                 "success": False,
-                "detail": "Solo se puede aprobar por Dirección si el plan de pago está en estado 'Visto Bueno Juridica' (VJ)."
+                "detail": "Solo se puede aprobar dirección si el plan de pago está en estado 'Aprobado Jurídica' (VJ)."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Actualizar campos del plan de pago
+        # Actualizar campos
         plan_pago.fecha_aprobacion_direccion = now()
-        plan_pago.estado = "AP"
+        plan_pago.estado = "VD"
+        plan_pago.observacion_direccion = observacion_direccion
         plan_pago.save()
-
-        # Verificar si todos los planes de la solicitud están en estado "AP"
-        solicitud = plan_pago.id_solicitud_acuerdo_pago
-        planes_solicitud = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud)
-        if planes_solicitud.exists() and all(p.estado == "AP" for p in planes_solicitud):
-            solicitud.estado = "AP"
-            solicitud.save()
 
         return Response({
             "success": True,
-            "detail": "Plan de pago aprobado por Dirección correctamente.",
+            "detail": "Plan de pago aprobado por dirección correctamente.",
             "data": {
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado": plan_pago.estado,
                 "fecha_aprobacion_direccion": plan_pago.fecha_aprobacion_direccion,
-                "estado_solicitud": solicitud.estado
+                "observacion_direccion": plan_pago.observacion_direccion
             }
         }, status=status.HTTP_200_OK)
 

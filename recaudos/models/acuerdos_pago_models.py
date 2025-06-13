@@ -39,6 +39,8 @@ class PlanesPago(models.Model):
     nro_cuotas = models.SmallIntegerField(db_column='nroCuotas')
     valor_total_pagar = models.DecimalField(max_digits=20, decimal_places=2, db_column='valorTotalPagar')
     estado = models.CharField(max_length=2, choices=cod_estado_acuerdo_CHOICES, db_column='estado')
+    observacion_juridica = models.CharField(max_length=255, db_column='observacionJuridica', null=True, blank=True)
+    observacion_direccion= models.CharField(max_length=255, db_column='observacionDireccion', null=True, blank=True)
     fecha_aprobacion_recaudo = models.DateTimeField(db_column='fechaAprobacionRecaudo', null=True, blank=True)
     fecha_aprobacion_juridica = models.DateTimeField(db_column='fechaAprobacionJuridica', null=True, blank=True)
     fecha_aprobacion_direccion = models.DateTimeField(db_column='fechaAprobacionDireccion', null=True, blank=True)

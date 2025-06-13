@@ -18,7 +18,7 @@ class PermisoCrearSolicitudAcuerdosDePago(BasePermission):
         return False
     
 
-#ADMINISTRACIÓN DE ACUERDOS DE PAGO
+#CONSULTAR DE ACUERDOS DE PAGO EXTERNO
 class PermisoConsultarAdministracionAcuerdosDePago(BasePermission):
     message = 'No tiene permiso para consultar en administracion acuerdo de pago.'
     def has_permission(self, request, view):
@@ -77,7 +77,7 @@ class PermisoConsultarCartera(BasePermission):
 
         return False
     
-#CONSULTA DE ACUERDOS DE PAGO
+#CONSULTA DE ACUERDOS DE PAGO INTERNO
 class PermisoConsultarAcuerdosDePago(BasePermission):
     message = 'No tiene permiso para consultar en acuerdo de pago.'
     def has_permission(self, request, view):
@@ -93,7 +93,7 @@ class PermisoConsultarAcuerdosDePago(BasePermission):
         return False
 
 
-#GESTIONAR ACUERDOS DE PAGO
+#GESTIONAR ACUERDOS DE PAGO 
 class PermisoConsultarGestionarAcuerdosDePago(BasePermission):
     message = 'No tiene permiso para consultar en gestionar acuerdo de pago.'
     def has_permission(self, request, view):

@@ -101,7 +101,8 @@ urlpatterns = [
     #Notificacion de acuerdo de pago
     path('acuerdos-pago/notificacion/obtener-planes-pago-notificacion/', views.ConsultaPlanesNotificacionView.as_view(), name='obtener-solicitudes-notificacion'),
     path('acuerdos-pago/notificacion/notificar-plan-acuerdo/', views.CrearNotificacionPlanAcuerdoView.as_view(), name='notificar-plan-acuerdo'),
-
+    path('acuerdos-pago/notificacion/obtener-informacion-solicitud/<int:id_solicitud_acuerdo_pago>/',views.InfoPlanPagoNotificacionView.as_view(), name='obtener-informacion-solicitud-notificacion'),
+    path('acuerdos-pago/notificacion/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoInternoNotificacion.as_view(), name='documento-planes-pago-notificacion'),
 
 
     #Pagos por PSE

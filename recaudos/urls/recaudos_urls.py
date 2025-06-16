@@ -106,6 +106,7 @@ urlpatterns = [
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
+    path('pagos/obtener-pagos/', views_pagos.PagosListView.as_view(), name='obtener-pagos'),
 
     
 ]

@@ -3,7 +3,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.recaudos_models import Pagos
-from recaudos.serializers.pagos_serializer import PagosSerializer
+from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 
 class PagosWebhookView(generics.GenericAPIView):
@@ -79,5 +79,28 @@ class PagosWebhookView(generics.GenericAPIView):
         serializer = self.serializer_class(pago, data=data_in, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+
+class PagosListView(generics.ListAPIView):
+    serializer_class = ObtenerPagosSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        id_liquidacion_pago = request.query_params.get('id_liquidacion_pago')
+        cod_pago_realizado = request.query_params.get('cod_pago_realizado')
+        queryset = Pagos.objects.all()
+        if cod_pago_realizado:
+            queryset = queryset.filter(cod_pago_realizado=cod_pago_realizado)
+        if id_liquidacion_pago:
+            queryset = queryset.filter(id_liquidacion_pago=id_liquidacion_pago)
+
+        if queryset.count() > 0:
+            queryset = queryset.last()  # Obtener el último pago si hay varios
+
+        if not queryset:
+            return Response({'detail': 'No se encontraron pagos.'}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(queryset)
         return Response(serializer.data, status=status.HTTP_200_OK)
 

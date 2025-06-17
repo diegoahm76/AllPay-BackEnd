@@ -30,7 +30,8 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PuertosExportacionSerializer,
     PazYSalvoFacturasSerializer,
     UpdatePazYSalvoSerializer,
-    FechasVigenciaSerializer
+    FechasVigenciaSerializer,
+    LiquidacionFacturaPagadasSerializer
 )
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
@@ -1313,7 +1314,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         
 class LiquidacionesPagadasView(APIView):
-    serializer_class = LiquidacionFacturaSerializer
+    serializer_class = LiquidacionFacturaPagadasSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 

@@ -603,6 +603,19 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class LiquidacionFacturaPagadasSerializer(serializers.ModelSerializer):
+    archivo = serializers.SerializerMethodField()
+    class Meta:
+        model = LiquidacionesFacturaUnica
+        fields = '__all__'
+
+    def get_archivo(self, obj):
+        if obj.doc_pago:
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=obj.doc_pago.id_documento_generado).first()
+            if documento and documento.documento_generado:
+                return Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+
+
 class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='cod_municipio_notificacion_nal.nombre')
     tipo_documento = serializers.ReadOnlyField(source='tipo_documento.cod_tipo_documento')

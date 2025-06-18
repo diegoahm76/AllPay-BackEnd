@@ -1,3 +1,4 @@
+import base64
 import datetime
 from decimal import Decimal
 from io import BytesIO
@@ -5,6 +6,8 @@ import json
 import unicodedata
 from unidecode import unidecode
 import uuid
+from barcode import Code128
+from barcode.writer import ImageWriter
 from django.db.models.functions import Lower
 from django.utils import timezone
 from datetime import datetime, timedelta
@@ -8477,12 +8480,20 @@ class ConsultaSolicitudesAprobacionJuridicaGet(APIView):
 
                 valor_total += cuota_fomento + intereses
 
+            for solicitud in solicitudes:
+                plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+                estado_plan_pago = plan_pago.estado if plan_pago else None
+                estado_plan_pago_display = plan_pago.get_estado_display() if plan_pago and hasattr(plan_pago, "get_estado_display") else estado_plan_pago
+
             data.append({
                 "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "id_plan_pago": plan_pago.id_plan_pago if plan_pago else None,
                 "nro_solicitud": solicitud.nro_solicitud,
                 "fecha_solicitud": solicitud.fecha_solicitud,
                 "estado": solicitud.estado,
                 "estado_display": solicitud.get_estado_display(),
+                "estado_plan_pago": estado_plan_pago,
+                "estado_plan_pago_display": estado_plan_pago_display,
                 "tipo_documento": str(persona.tipo_documento) if persona.tipo_documento else None,
                 "numero_documento": persona.numero_documento,
                 "nombre_recaudador": (
@@ -8578,12 +8589,20 @@ class ConsultaSolicitudesAprobacionDireccionGet(APIView):
 
                 valor_total += cuota_fomento + intereses
 
+            for solicitud in solicitudes:
+                plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+                estado_plan_pago = plan_pago.estado if plan_pago else None
+                estado_plan_pago_display = plan_pago.get_estado_display() if plan_pago and hasattr(plan_pago, "get_estado_display") else estado_plan_pago
+
             data.append({
                 "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "id_plan_pago": plan_pago.id_plan_pago if plan_pago else None,
                 "nro_solicitud": solicitud.nro_solicitud,
                 "fecha_solicitud": solicitud.fecha_solicitud,
                 "estado": solicitud.estado,
                 "estado_display": solicitud.get_estado_display(),
+                "estado_plan_pago": estado_plan_pago,
+                "estado_plan_pago_display": estado_plan_pago_display,
                 "tipo_documento": str(persona.tipo_documento) if persona.tipo_documento else None,
                 "numero_documento": persona.numero_documento,
                 "nombre_recaudador": (
@@ -9049,6 +9068,7 @@ class GetAcuerdoPagoAprobacionDireccionView(APIView):
             "doc_solicitud": self.get_doc_soporte_url(solicitud),
             "fecha_solicitud": solicitud.fecha_solicitud,
             "observacion_juridica": plan_pago.observacion_juridica,
+            "fecha_aprobacion_juridica": plan_pago.fecha_aprobacion_juridica,
             "valor_total_pagar": round(valor_total_pagar, 2),
             "fecha_aprobacion": now(),
         }
@@ -9270,12 +9290,17 @@ class CrearNotificacionPlanAcuerdoView(APIView):
         else:
             raise ValidationError("No existe la configuración de consecutivo.")
 
+    def generar_codigo_barras_sin_ghostscript(self, codigo):
+        buffer = BytesIO()
+        Code128(codigo, writer=ImageWriter()).write(buffer)
+        return base64.b64encode(buffer.getvalue()).decode('utf-8')
+
     @transaction.atomic
     def patch(self, request, *args, **kwargs):
         try:
             data = request.data
             id_solicitud = data.get("id_solicitud_acuerdo_pago")
-            doc_acuerdo_plan_pago = data.get("doc_acuerdo_plan_pago")  
+            doc_acuerdo_plan_pago = data.get("doc_acuerdo_plan_pago")
 
             if not id_solicitud or not doc_acuerdo_plan_pago:
                 return Response({
@@ -9296,13 +9321,13 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     "success": False,
                     "detail": "No existe un plan de pago asociado a la solicitud."
                 }, status=status.HTTP_404_NOT_FOUND)
-            
+
             if plan_pago.fecha_notificacion is not None:
                 return Response({
                     "success": False,
                     "detail": "La solicitud ya fue notificada previamente."
                 }, status=status.HTTP_400_BAD_REQUEST)
-            
+
             if plan_pago.estado != "AP":
                 return Response({
                     "success": False,
@@ -9332,7 +9357,6 @@ class CrearNotificacionPlanAcuerdoView(APIView):
             usuario = request.user
             persona_logueada = usuario.persona
 
-            # Buscar plantilla por nombre (ignorando mayúsculas, minúsculas y tildes)
             nombre_plantilla = unidecode("Plantilla liquidacion").lower()
             plantilla = None
             for p in PlantillasDoc.objects.all():
@@ -9345,9 +9369,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     "detail": "No se encontró la plantilla de liquidación."
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            # Obtener variables de la plantilla
             variables_plantilla = plantilla.variables if hasattr(plantilla, "variables") else None
-            import json
             if variables_plantilla and isinstance(variables_plantilla, str):
                 try:
                     variables_plantilla = json.loads(variables_plantilla)
@@ -9401,7 +9423,6 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                 fechaMaximaPagoFormateadoCompacta = fechaMaximaPago.strftime("%d%m%Y")
                 codigo_barras = f"(415){empresa}(8020){referencia}(3900){valorPagarFormateado}(96){fechaMaximaPagoFormateadoCompacta}"
 
-                # Obtener consecutivo y fecha usando la configuración de la plantilla
                 if hasattr(plantilla, "id_config_consecutivo") and plantilla.id_config_consecutivo:
                     consecutivo, fecha_consecutivo = self.get_consecutivo(plantilla.id_config_consecutivo)
                 else:
@@ -9411,7 +9432,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                 variables_documento = variables_plantilla.copy() if variables_plantilla else {}
                 variables_documento.update({
                     "consecutivo": consecutivo,
-                    "codigo_barras": codigo_barras,
+                    "codigo_barras": self.generar_codigo_barras_sin_ghostscript(codigo_barras),
                 })
 
                 data_in = {
@@ -9436,7 +9457,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     id_persona_liquida=persona_logueada,
                     doc_pago=doc_pago,
                     codigo_barras=codigo_barras,
-                    nro_doc_pago=doc_pago.consecutivo 
+                    nro_doc_pago=doc_pago.consecutivo
                 )
                 facturas.update(id_liq_factura_unica=liquidacion)
 
@@ -9492,170 +9513,170 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                 "detail": f"Error en la operación: {str(e)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-class SimularNotificacionPlanAcuerdoView(APIView):
-    permission_classes = [IsAuthenticated, PermisoActualizarNotificarAcuerdosDePago]
+# class SimularNotificacionPlanAcuerdoView(APIView):
+#     permission_classes = [IsAuthenticated, PermisoActualizarNotificarAcuerdosDePago]
 
-    def get_doc_soporte_url(self, obj):
-        if obj and obj.documento_generado:
-            return Util.obtener_archivos(obj.documento_generado.name) if len(obj.documento_generado.name) > 0 else None
-        return None
+#     def get_doc_soporte_url(self, obj):
+#         if obj and obj.documento_generado:
+#             return Util.obtener_archivos(obj.documento_generado.name) if len(obj.documento_generado.name) > 0 else None
+#         return None
 
-    def get(self, request, *args, **kwargs):
-        try:
-            id_solicitud = request.query_params.get("id_solicitud_acuerdo_pago")
-            doc_acuerdo_plan_pago = request.query_params.get("doc_acuerdo_plan_pago")
+#     def get(self, request, *args, **kwargs):
+#         try:
+#             id_solicitud = request.query_params.get("id_solicitud_acuerdo_pago")
+#             doc_acuerdo_plan_pago = request.query_params.get("doc_acuerdo_plan_pago")
 
-            if not id_solicitud or not doc_acuerdo_plan_pago:
-                return Response({
-                    "success": False,
-                    "detail": "Debe enviar 'id_solicitud_acuerdo_pago' y 'doc_acuerdo_plan_pago'."
-                }, status=status.HTTP_400_BAD_REQUEST)
+#             if not id_solicitud or not doc_acuerdo_plan_pago:
+#                 return Response({
+#                     "success": False,
+#                     "detail": "Debe enviar 'id_solicitud_acuerdo_pago' y 'doc_acuerdo_plan_pago'."
+#                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            solicitud = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago=id_solicitud).first()
-            if not solicitud:
-                return Response({
-                    "success": False,
-                    "detail": "La solicitud no existe."
-                }, status=status.HTTP_404_NOT_FOUND)
+#             solicitud = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago=id_solicitud).first()
+#             if not solicitud:
+#                 return Response({
+#                     "success": False,
+#                     "detail": "La solicitud no existe."
+#                 }, status=status.HTTP_404_NOT_FOUND)
 
-            plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-            if not plan_pago:
-                return Response({
-                    "success": False,
-                    "detail": "No existe un plan de pago asociado a la solicitud."
-                }, status=status.HTTP_404_NOT_FOUND)
+#             plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+#             if not plan_pago:
+#                 return Response({
+#                     "success": False,
+#                     "detail": "No existe un plan de pago asociado a la solicitud."
+#                 }, status=status.HTTP_404_NOT_FOUND)
 
-            if plan_pago.fecha_notificacion is not None:
-                return Response({
-                    "success": False,
-                    "detail": "La solicitud ya fue notificada previamente."
-                }, status=status.HTTP_400_BAD_REQUEST)
+#             if plan_pago.fecha_notificacion is not None:
+#                 return Response({
+#                     "success": False,
+#                     "detail": "La solicitud ya fue notificada previamente."
+#                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if plan_pago.estado != "AP":
-                return Response({
-                    "success": False,
-                    "detail": "El plan de pago debe estar en estado 'Aprobada' (AP) para notificar."
-                }, status=status.HTTP_400_BAD_REQUEST)
+#             if plan_pago.estado != "AP":
+#                 return Response({
+#                     "success": False,
+#                     "detail": "El plan de pago debe estar en estado 'Aprobada' (AP) para notificar."
+#                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if PlanesPago.objects.filter(doc_acuerdo_pago=doc_acuerdo_plan_pago).exclude(id_plan_pago=plan_pago.id_plan_pago).exists():
-                return Response({
-                    "success": False,
-                    "detail": "El documento ya está asociado a otro plan de pago."
-                }, status=status.HTTP_400_BAD_REQUEST)
+#             if PlanesPago.objects.filter(doc_acuerdo_pago=doc_acuerdo_plan_pago).exclude(id_plan_pago=plan_pago.id_plan_pago).exists():
+#                 return Response({
+#                     "success": False,
+#                     "detail": "El documento ya está asociado a otro plan de pago."
+#                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
-            usuario = request.user
-            persona_logueada = usuario.persona
+#             cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
+#             usuario = request.user
+#             persona_logueada = usuario.persona
 
-            nombre_plantilla = unidecode("Plantilla liquidacion").lower()
-            plantilla = None
-            for p in PlantillasDoc.objects.all():
-                if unidecode(p.nombre or '').strip().lower() == nombre_plantilla:
-                    plantilla = p
-                    break
-            if not plantilla:
-                return Response({
-                    "success": False,
-                    "detail": "No se encontró la plantilla de liquidación."
-                }, status=status.HTTP_404_NOT_FOUND)
+#             nombre_plantilla = unidecode("Plantilla liquidacion").lower()
+#             plantilla = None
+#             for p in PlantillasDoc.objects.all():
+#                 if unidecode(p.nombre or '').strip().lower() == nombre_plantilla:
+#                     plantilla = p
+#                     break
+#             if not plantilla:
+#                 return Response({
+#                     "success": False,
+#                     "detail": "No se encontró la plantilla de liquidación."
+#                 }, status=status.HTTP_404_NOT_FOUND)
 
-            liquidaciones_simuladas = []
-            empresa = "1234567890128"
-            facturas_actualizadas = []
-            cuotas_actualizadas = []
-            planes_actualizados = []
-            solicitudes_actualizadas = []
+#             liquidaciones_simuladas = []
+#             empresa = "1234567890128"
+#             facturas_actualizadas = []
+#             cuotas_actualizadas = []
+#             planes_actualizados = []
+#             solicitudes_actualizadas = []
 
-            for cuota in cuotas:
-                detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
-                facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+#             for cuota in cuotas:
+#                 detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
+#                 facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
 
-                cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
-                valor_a_pagar = facturas.aggregate(total=Sum('valor_neto'))['total'] or 0
+#                 cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
+#                 valor_a_pagar = facturas.aggregate(total=Sum('valor_neto'))['total'] or 0
 
-                intereses_total = 0
-                dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
-                tasa_interes = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or 0
-                fecha_actual = timezone.now().date()
-                for factura in facturas:
-                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                    try:
-                        fecha_limite = mes_siguiente.replace(day=dias_pago)
-                    except Exception:
-                        fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
-                    if isinstance(fecha_limite, datetime):
-                        fecha_limite = fecha_limite.date()
-                    dias_mora = max((fecha_actual - fecha_limite).days, 0)
-                    intereses = (factura.cuota_fomento * tasa_interes * dias_mora) / 365 if dias_mora > 0 else 0
-                    intereses_total += intereses
+#                 intereses_total = 0
+#                 dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+#                 tasa_interes = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list("valor", flat=True).first() or 0
+#                 fecha_actual = timezone.now().date()
+#                 for factura in facturas:
+#                     mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+#                     try:
+#                         fecha_limite = mes_siguiente.replace(day=dias_pago)
+#                     except Exception:
+#                         fecha_limite = (mes_siguiente + relativedelta(months=1)).replace(day=1) - timedelta(days=1)
+#                     if isinstance(fecha_limite, datetime):
+#                         fecha_limite = fecha_limite.date()
+#                     dias_mora = max((fecha_actual - fecha_limite).days, 0)
+#                     intereses = (factura.cuota_fomento * tasa_interes * dias_mora) / 365 if dias_mora > 0 else 0
+#                     intereses_total += intereses
 
-                recaudador = facturas.first().id_persona_recaudador if facturas.exists() else None
-                referencia = recaudador.numero_documento if recaudador else "00000000"
-                valorPagarFormateado = str(int(round(valor_a_pagar)))
-                fechaMaximaPago = cuota.fecha_vencimiento.date() if cuota.fecha_vencimiento else timezone.now().date()
-                fechaMaximaPagoFormateado = fechaMaximaPago.strftime("%d/%m/%Y")
-                fechaMaximaPagoFormateadoCompacta = fechaMaximaPago.strftime("%d%m%Y")
-                codigo_barras = f"(415){empresa}(8020){referencia}(3900){valorPagarFormateado}(96){fechaMaximaPagoFormateadoCompacta}"
+#                 recaudador = facturas.first().id_persona_recaudador if facturas.exists() else None
+#                 referencia = recaudador.numero_documento if recaudador else "00000000"
+#                 valorPagarFormateado = str(int(round(valor_a_pagar)))
+#                 fechaMaximaPago = cuota.fecha_vencimiento.date() if cuota.fecha_vencimiento else timezone.now().date()
+#                 fechaMaximaPagoFormateado = fechaMaximaPago.strftime("%d/%m/%Y")
+#                 fechaMaximaPagoFormateadoCompacta = fechaMaximaPago.strftime("%d%m%Y")
+#                 codigo_barras = f"(415){empresa}(8020){referencia}(3900){valorPagarFormateado}(96){fechaMaximaPagoFormateadoCompacta}"
 
-                # Simulación: no se crea documento ni liquidación real
-                doc_pago_simulado = {
-                    "id_plantilla_doc": plantilla.id_plantilla_doc,
-                    "fecha_consecutivo": timezone.now(),
-                    "id_persona_genera": persona_logueada.id_persona,
-                    "consecutivo": f"Liquidacion_{cuota.id_cuota_acuerdo_pago}_{timezone.now().strftime('%Y%m%d%H%M%S')}",
-                    "doc_pago_url": None  # No hay archivo real
-                }
+#                 # Simulación: no se crea documento ni liquidación real
+#                 doc_pago_simulado = {
+#                     "id_plantilla_doc": plantilla.id_plantilla_doc,
+#                     "fecha_consecutivo": timezone.now(),
+#                     "id_persona_genera": persona_logueada.id_persona,
+#                     "consecutivo": f"Liquidacion_{cuota.id_cuota_acuerdo_pago}_{timezone.now().strftime('%Y%m%d%H%M%S')}",
+#                     "doc_pago_url": None  # No hay archivo real
+#                 }
 
-                liquidaciones_simuladas.append({
-                    "id_liquidacion": None,
-                    "cuota_fomento_total": round(cuota_fomento_total, 2),
-                    "valor_intereses_total": round(intereses_total, 2),
-                    "valor_a_pagar": round(valor_a_pagar, 2),
-                    "codigo_barras": codigo_barras,
-                    "doc_pago": None,
-                    "doc_pago_url": None,
-                    "fecha_liquidacion": timezone.now(),
-                    "estado": "L",
-                    "estado_display": "Liquidada (Simulada)",
-                    "facturas_liquidadas": list(facturas.values_list('id_factura_unica', flat=True))
-                })
-                cuotas_actualizadas.append({
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "fecha_vencimiento": cuota.fecha_vencimiento,
-                    "valor_cuota": cuota.valor_cuota,
-                    "id_plan_pago": cuota.id_plan_pago.id_plan_pago
-                })
+#                 liquidaciones_simuladas.append({
+#                     "id_liquidacion": None,
+#                     "cuota_fomento_total": round(cuota_fomento_total, 2),
+#                     "valor_intereses_total": round(intereses_total, 2),
+#                     "valor_a_pagar": round(valor_a_pagar, 2),
+#                     "codigo_barras": codigo_barras,
+#                     "doc_pago": None,
+#                     "doc_pago_url": None,
+#                     "fecha_liquidacion": timezone.now(),
+#                     "estado": "L",
+#                     "estado_display": "Liquidada (Simulada)",
+#                     "facturas_liquidadas": list(facturas.values_list('id_factura_unica', flat=True))
+#                 })
+#                 cuotas_actualizadas.append({
+#                     "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+#                     "fecha_vencimiento": cuota.fecha_vencimiento,
+#                     "valor_cuota": cuota.valor_cuota,
+#                     "id_plan_pago": cuota.id_plan_pago.id_plan_pago
+#                 })
 
-            planes_actualizados.append({
-                "id_plan_pago": plan_pago.id_plan_pago,
-                "fecha_notificacion": plan_pago.fecha_notificacion,
-                "doc_acuerdo_pago": plan_pago.doc_acuerdo_pago.id_documento_generado if plan_pago.doc_acuerdo_pago else None,
-                "doc_acuerdo_pago_url": self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago),
-                "estado": plan_pago.estado,
-                "estado_display": plan_pago.get_estado_display() if hasattr(plan_pago, "get_estado_display") else plan_pago.estado
-            })
-            solicitudes_actualizadas.append({
-                "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
-                "estado": solicitud.estado,
-                "estado_display": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
-                "doc_solicitud": Util.obtener_archivos(solicitud.doc_solicitud.name) if solicitud.doc_solicitud else None
-            })
+#             planes_actualizados.append({
+#                 "id_plan_pago": plan_pago.id_plan_pago,
+#                 "fecha_notificacion": plan_pago.fecha_notificacion,
+#                 "doc_acuerdo_pago": plan_pago.doc_acuerdo_pago.id_documento_generado if plan_pago.doc_acuerdo_pago else None,
+#                 "doc_acuerdo_pago_url": self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago),
+#                 "estado": plan_pago.estado,
+#                 "estado_display": plan_pago.get_estado_display() if hasattr(plan_pago, "get_estado_display") else plan_pago.estado
+#             })
+#             solicitudes_actualizadas.append({
+#                 "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+#                 "estado": solicitud.estado,
+#                 "estado_display": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
+#                 "doc_solicitud": Util.obtener_archivos(solicitud.doc_solicitud.name) if solicitud.doc_solicitud else None
+#             })
 
-            return Response({
-                "success": True,
-                "detail": "Simulación de notificación y liquidaciones generadas correctamente.",
-                "liquidaciones": liquidaciones_simuladas,
-                "facturas_actualizadas": facturas_actualizadas,
-                "cuotas_actualizadas": cuotas_actualizadas,
-                "planes_actualizados": planes_actualizados,
-                "solicitudes_actualizadas": solicitudes_actualizadas
-            }, status=status.HTTP_200_OK)
+#             return Response({
+#                 "success": True,
+#                 "detail": "Simulación de notificación y liquidaciones generadas correctamente.",
+#                 "liquidaciones": liquidaciones_simuladas,
+#                 "facturas_actualizadas": facturas_actualizadas,
+#                 "cuotas_actualizadas": cuotas_actualizadas,
+#                 "planes_actualizados": planes_actualizados,
+#                 "solicitudes_actualizadas": solicitudes_actualizadas
+#             }, status=status.HTTP_200_OK)
 
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": f"Error en la simulación: {str(e)}"
-            }, status=status.HTTP_400_BAD_REQUEST)
+#         except Exception as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": f"Error en la simulación: {str(e)}"
+#             }, status=status.HTTP_400_BAD_REQUEST)
 
 
 class InfoPlanPagoNotificacionView(APIView):
@@ -9694,6 +9715,7 @@ class InfoPlanPagoNotificacionView(APIView):
             "valor_total_a_pagar": float(valor_total),
             "estado_plan_pago": plan.estado,
             "estado_display": plan.get_estado_display() if hasattr(plan, "get_estado_display") else plan.estado,
+            "observacion_solicitud": solicitud.observaciones,
             "observacion_juridica": plan.observacion_juridica,
             "observacion_direccion": plan.observacion_direccion,
             "fecha_aprobacion_recaudo": plan.fecha_aprobacion_recaudo,

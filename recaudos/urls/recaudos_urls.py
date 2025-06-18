@@ -20,7 +20,8 @@ urlpatterns = [
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
     path('porcentaje-cobro-all/', views.PorcentajesCobroGetViewAll.as_view(), name='porcentaje-cobro-all-get'),
 
-    #Historial porcentaje de cobro
+    #Historial de porcentajes de cobro
+    path('historial-porcentaje-cobro/', views.HistorialPorcentajesCobroGetView.as_view(), name='historial-porcentaje-cobro-get'),
 
     #Obtener proveedores y recaudadores
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
@@ -81,6 +82,7 @@ urlpatterns = [
     path('acuerdos-pago/agregar-factura-cuota/', views.AgregarFacturaACuotaView.as_view(), name='agregar-factura-cuota'),
     path('acuerdos-pago/obtener-plan-acuerdo-pago-por-solicitud/<int:id_solicitud_acuerdo_pago>/',views.GetPlanesPagoPorSolicitudView.as_view(),name='obtener-plan-pago-por-solicitud-get'),
     path('acuerdos-pago/obtener-detalles-plan-pago/<int:id_solicitud_acuerdo_pago>/',views.ConsultadDetallesPlanesPagoGestionar.as_view(),name='obtener-detalles-pago-por-plan-pago-get'),
+    path('acuerdos-pago/documento-planes-pago-gestionar/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoInternoGestionar.as_view(), name='documento-planes-pago-gestionar'),
 
     #Aprobacion de acuerdo de pago
     

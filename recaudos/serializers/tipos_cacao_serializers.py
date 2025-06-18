@@ -3,7 +3,7 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -450,7 +450,37 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             return municipio.cod_departamento.nombre
         return None
 
+class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):
+    nombre_persona_crea = serializers.SerializerMethodField()
+    id_persona_actualiza = serializers.SerializerMethodField()
+    nombre_persona_actualiza = serializers.SerializerMethodField()
 
+    def get_nombre_persona_crea(self, obj):
+        persona = getattr(obj, "id_persona_crea", None)
+        if not persona:
+            return None
+        if getattr(persona, "tipo_persona", None) == "N":
+            return f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} {persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+        else:
+            return persona.razon_social or ""
+
+    def get_id_persona_actualiza(self, obj):
+        persona = getattr(obj, "id_persona_actualiza", None)
+        return persona.id_persona if persona else None
+
+    def get_nombre_persona_actualiza(self, obj):
+        persona = getattr(obj, "id_persona_actualiza", None)
+        if not persona:
+            return None
+        if getattr(persona, "tipo_persona", None) == "N":
+            return f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} {persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+        else:
+            return persona.razon_social or ""
+
+    class Meta:
+        model = HistorialPorcentajesCobro
+        fields = '__all__'
+        extra_fields = ['nombre_persona_crea', 'id_persona_actualiza', 'nombre_persona_actualiza']
 
 class PorcentajesCobroSerializer(serializers.ModelSerializer):
     cod_tipo_cobro_display = serializers.CharField(

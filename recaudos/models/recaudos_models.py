@@ -28,6 +28,20 @@ class PorcentajesCobro(models.Model):
         verbose_name = 'Porcentaje de Cobro'
         verbose_name_plural = 'Porcentajes de Cobro'
 
+class HistorialPorcentajesCobro(models.Model):
+    id_historial_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdHistorialPorcentajeCobro')
+    cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
+    fecha_creacion = models.DateTimeField(null=True, blank=True, db_column='fechaCracion')
+    id_persona_crea = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='IdPersonaCrea')
+
+    def __str__(self):
+        return f"{self.cod_tipo_cobro}: {self.valor}%"
+
+    class Meta:
+        db_table= 'HistorialPorcentajesCobro'
+        verbose_name = 'Historial porcentaje de Cobro'
+        verbose_name_plural = 'Historiales porcentajes de Cobro'
 
 class LiquidacionesFacturaUnica(models.Model):
     id_liq_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdLiqFacturaUnica')

@@ -20,6 +20,8 @@ urlpatterns = [
     path('porcentaje-cobro/<int:pk>/', views.UpdateDeletePorcentajesCobro.as_view(), name='porcentajes-cobro-update-delete'),
     path('porcentaje-cobro-all/', views.PorcentajesCobroGetViewAll.as_view(), name='porcentaje-cobro-all-get'),
 
+    #Historial porcentaje de cobro
+
     #Obtener proveedores y recaudadores
     path('get-proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
     path('get-recaudadores/', views.RecaudadoresListView.as_view(), name='recaudadores-list'),

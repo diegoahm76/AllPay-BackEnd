@@ -17,9 +17,7 @@ class PorcentajesCobro(models.Model):
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
-    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
-    id_persona_actualiza = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaActualiza')
-
+   
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 
@@ -30,11 +28,13 @@ class PorcentajesCobro(models.Model):
 
 class HistorialPorcentajesCobro(models.Model):
     id_historial_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdHistorialPorcentajeCobro')
-    cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
+    id_persona_crea = models.ForeignKey(Personas,on_delete=models.SET_NULL,null=True,blank=True,db_column='IdPersonaCrea',related_name='id_persona_crea_historial')
     fecha_creacion = models.DateTimeField(null=True, blank=True, db_column='fechaCracion')
-    id_persona_crea = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='IdPersonaCrea')
-
+    id_persona_actualiza = models.ForeignKey(Personas,on_delete=models.SET_NULL,null=True,blank=True,db_column='IdPersonaActualiza',related_name='id_persona_actualiza_historial')
+    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
+    
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 

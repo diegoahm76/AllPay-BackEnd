@@ -627,15 +627,25 @@ class PorcentajesCobroGetCreateView(generics.CreateAPIView):
     # Obtener todos los porcentajes de cobro
     def get(self, request):
         queryset = PorcentajesCobro.objects.all()
-
         usuario = request.user
 
-        if queryset.exists():
-            serializer = self.serializer_class(queryset, many=True)
+        data = []
+        for porcentaje in queryset:
+            historial = HistorialPorcentajesCobro.objects.filter(
+                cod_tipo_cobro=porcentaje.cod_tipo_cobro,
+                fecha_actualizacion__isnull=False
+            ).order_by('-fecha_actualizacion').first()
+            ultima_fecha_actualizacion = historial.fecha_actualizacion if historial else None
+
+            item = self.serializer_class(porcentaje).data
+            item['ultima_fecha_actualizacion'] = ultima_fecha_actualizacion
+            data.append(item)
+
+        if data:
             return Response({
                 'success': True,
                 'detail': 'Se encontraron los siguientes porcentajes de cobro',
-                'data': serializer.data
+                'data': data
             }, status=status.HTTP_200_OK)
         else:
             return Response({
@@ -857,16 +867,23 @@ class PorcentajesCobroGetViewAll(generics.CreateAPIView):
 
 class HistorialPorcentajesCobroGetView(APIView):
     permission_classes = [IsAuthenticated]
-    pagination_class = CustomPagination  # O la que uses
+    pagination_class = CustomPagination 
 
     def get(self, request, *args, **kwargs):
         historial = HistorialPorcentajesCobro.objects.select_related('id_persona_crea', 'id_persona_actualiza').all()
+
+
+        # Filtro por cod_tipo_cobro
+        cod_tipo_cobro = request.query_params.get('cod_tipo_cobro')
+        if cod_tipo_cobro:
+            historial = historial.filter(cod_tipo_cobro=cod_tipo_cobro)
 
         # Filtros por fecha de creación y actualización
         fecha_creacion_desde = request.query_params.get('fecha_creacion_desde')
         fecha_creacion_hasta = request.query_params.get('fecha_creacion_hasta')
         fecha_actualizacion_desde = request.query_params.get('fecha_actualizacion_desde')
         fecha_actualizacion_hasta = request.query_params.get('fecha_actualizacion_hasta')
+        
 
         if fecha_creacion_desde:
             historial = historial.filter(fecha_creacion__date__gte=fecha_creacion_desde)
@@ -916,7 +933,7 @@ class HistorialPorcentajesCobroGetView(APIView):
                 Q(id_persona_actualiza__tipo_persona='J', id_persona_actualiza__razon_social__icontains=nombre_actualiza)
             )
 
-        historial = historial.order_by('-fecha_creacion')
+        historial = historial.order_by('-id_historial_porcentaje_cobro')
 
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(historial, request)
@@ -9445,7 +9462,7 @@ class ConsultaPlanesNotificacionView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(planes.order_by("-fecha_aprobacion_recaudo"), request)
+        page = paginator.paginate_queryset(planes.order_by("-id_solicitud_acuerdo_pago__fecha_solicitud"), request)
         if page is None:
             return paginator.get_paginated_response([])
 

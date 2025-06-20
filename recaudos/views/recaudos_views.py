@@ -24,7 +24,9 @@ from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuer
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
 from recaudos.serializers.acuerdospago_serializers import CuotaAcuerdoPagoSerializer, LiquidacionSerializer, PlanPagoSerializer
+from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, HistorialPorcentajesCobroSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, SolicitudAcuerdoPagoSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.views import cartera_view
 from recaudos.views.documentos_views import GeneradorDocumentosView
 from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
@@ -10037,4 +10039,203 @@ class DocumentoDetallesPlanesPagoInternoNotificacion(APIView):
             "recaudador": recaudador_info,
             "detalle_plan_pago": detalle_plan_pago,
             "valor_total": valor_total_data
+        }, status=status.HTTP_200_OK)
+    
+
+class DocumentoDescargableAcuerdoPagoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarNotificarAcuerdosDePago]
+    serializer_class = DocumentosGeneradosSerializer
+
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+
+        if not id_solicitud:
+            return Response({
+                "success": False,
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
+                .get(id_solicitud_acuerdo_pago=id_solicitud)
+        except SolicitudAcuerdosPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la solicitud con el ID proporcionado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
+            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+
+        persona = solicitud.id_persona_solicita
+        nombre_recaudador = (
+            f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
+            f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
+            if persona.tipo_persona == 'N' else persona.razon_social
+        )
+
+        telefono_recaudador = persona.telefono_celular if persona.tipo_persona == 'N' else persona.telefono_celular_empresa
+        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
+        numero_documento = persona.numero_documento
+
+        # Arreglo 1: información del recaudador
+        recaudador_info = {
+            "tipo_documento_recaudador": tipo_documento,
+            "numero_documento_recaudador": numero_documento,
+            "nombre_recaudador": nombre_recaudador,
+            "direccion_recaudador": persona.direccion_notificaciones,
+            "telefono_recaudador": telefono_recaudador,
+        }
+
+        # Arreglo 2: detalles del plan de pago
+        detalle_plan_pago = []
+        valor_total = Decimal("0")
+        fecha_actual = now().date()
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list("dias_pago", flat=True).first()
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        for detalle in detalles:
+            cuota = detalle.id_cuota_acuerdo_pago
+            plan = cuota.id_plan_pago if cuota else None
+            factura = detalle.id_factura_unica
+            if not factura:
+                continue
+
+            cuota_fomento = factura.cuota_fomento
+            intereses = Decimal("0")
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            if dias_mora > 0 and tasa_interes_dian:
+                intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            valor_factura = cuota_fomento + intereses
+            valor_total += valor_factura
+
+            detalle_plan_pago.append({
+                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
+                "fecha_solicitud": solicitud.fecha_solicitud,
+                "estado": solicitud.get_estado_display(),
+                "numero_plan_pago": plan.nro_plan_pago if plan else None,
+                "numero_cuota": cuota.nro_cuota if cuota else None,
+                "fecha_pago": cuota.fecha_vencimiento if cuota else None,
+                "Nro_factura": factura.nro_factura_unica,
+                "cuota_fomento": cuota_fomento,
+                "valor_factura": round(valor_factura, 5)
+            })
+
+        # Arreglo 3: valor total a pagar
+        valor_total_data = {
+            "valor_a_pagar": round(valor_total, 5)
+        }
+        
+
+        variables_natural = {
+            "NOMBRERECAUDA": nombre_recaudador,
+            "NOMBRERECAUDADOR":f"Prueba {nombre_recaudador}]",
+            "TITULARFEDECACAO":"Prueba Titular Fedecacao",
+            "ccrecuda": numero_documento,
+            "celularrecauda":telefono_recaudador,
+            "ciudad":"Villavicencio",
+            "ciudadrecauda":"Acacías",
+            "direccionrecauda":persona.direccion_notificaciones,
+            "emailrecauda":"",
+            "fechaano":"17",
+            "fechaaprobacion":"06",
+            "fechadia":"24",
+            "fechafinalap":"22",
+            "fechainicioap":"21",
+            "fechames":"20",
+            "fechasolicitud":"14",
+            "firmafedecacao":"02",
+            "firmarecaudador":"13",
+            "iddocumento":"04",
+            "items":"11",
+            "letrasano":"05",
+            "letrasncuotas":"19",
+            "ncuotas":"15",
+            "titularfedecacao":"16",
+            "valortotalpagar":"09",
+        }
+
+        variables_juridica = {
+            "RAZONSOCIAL":nombre_recaudador,
+            "TITULARDEUDOR":"05",
+            "TITULARFEDECACAO":"01",
+            "celularrazon":"23",
+            "ciudad":"14",
+            "ciudaddeudor":"04",
+            "ciudadrazon":"20",
+            "direccionrazon":"12",
+            "emailrazon":"10",
+            "fechaano":"18",
+            "fechaaprobacion":"09",
+            "fechadia":"26",
+            "fechafinalap":"25",
+            "fechainicioap":"24",
+            "fechames":"22",
+            "fechasolicitud":"15",
+            "firmafedecacao":"02",
+            "iddeudor":"08",
+            "iddocumento":"03",
+            "items":"13",
+            "letrasncuotas":"19",
+            "ncuotas":"16",
+            "nitrazon":"06",
+            "razonsocial":"21",
+            "titulardeudor":"07",
+            "titularfedecacao":"17",
+            "valortotalpagar":"11",
+        }
+
+        # Obtener el archivo asociado a la factura
+        if persona.tipo_persona == 'N':
+            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PN"
+            variables = variables_natural
+        elif persona.tipo_persona == 'J':
+            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PJ"
+            variables = variables_juridica
+        else:
+            return Response({
+                "success": False,
+                "detail": "Tipo de persona no válido."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Obtener la plantilla
+        plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
+        if not plantilla:
+            return Response({
+                "success": False,
+                "detail": f"No se encontró la plantilla '{nombre_plantilla}'."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Generar URL del documento
+        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
+
+        # Verificar si se generó el documento
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        if not documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(documento_generado)
+
+        # Si todo está bien, puedes devolver lo necesario
+        return Response({
+            "success": True,
+            "detail": "Documento generado correctamente.",
+            "data": serializer.data
         }, status=status.HTTP_200_OK)

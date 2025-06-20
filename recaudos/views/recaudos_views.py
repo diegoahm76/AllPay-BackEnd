@@ -3,6 +3,7 @@ import datetime
 from decimal import Decimal
 from io import BytesIO
 import json
+import math
 import unicodedata
 from unidecode import unidecode
 import uuid
@@ -10049,13 +10050,23 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
     def get_datos_rl_fedecacao(self):
         try:
-            persona = Personas.objects.filter().first()
+            fedecacao = Personas.objects.filter(razon_social='Fedecacao').first()
+            persona = Personas.objects.filter(id_persona=fedecacao.representante_legal.id_persona).first()
+            if not persona:
+                raise ValidationError("No se encontró el representante legal de Fedecacao.")
+            
+            nombre = ''.join(filter(None, [
+                str(persona.primer_nombre).upper(),
+                ' ', str(persona.segundo_nombre).upper() if persona.segundo_nombre else '',
+                ' ', str(persona.primer_apellido).upper() if persona.primer_apellido else '',
+                ' ', str(persona.segundo_apellido).upper() if persona.segundo_apellido else ''
+            ]))
             firma = "firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png"
             url_firma = Util.obtener_archivos(firma) if firma else None
             return {
-                "nombre": "Fedecacao",
-                "ciudad": "Villavicencio",
-                "documento": "123456789",
+                "nombre": nombre,
+                "ciudad": persona.cod_municipio_expedicion_id.nombre if persona.cod_municipio_expedicion_id else '',
+                "documento": persona.numero_documento,
                 "firma": url_firma
             }
         except Exception as e:
@@ -10066,23 +10077,21 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         nombre_recaudador = ''
         telefono_recaudador = ''
         if recaudador.tipo_persona == 'N':
-            nombre_recaudador = ''.join([
-                recaudador.primer_nombre or '',
-                recaudador.segundo_nombre or '',
-                recaudador.primer_apellido or '',
-                recaudador.segundo_apellido or ''
-            ]).strip()
+            nombre_recaudador = ''.join(filter(None, [
+                str(recaudador.primer_nombre).upper(),
+                ' ', str(recaudador.segundo_nombre).upper() if recaudador.segundo_nombre else '',
+                ' ', str(recaudador.primer_apellido).upper() if recaudador.primer_apellido else '',
+                ' ', str(recaudador.segundo_apellido).upper() if recaudador.segundo_apellido else ''
+            ]))
             telefono_recaudador = recaudador.telefono_celular
         else:
             nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial
-            telefono_recaudador = recaudador.telefono_celular_empresa
-        
-        municipio = Municipio.objects.filter(cod_municipio=recaudador.cod_municipio_expedicion_id).first()            
+            telefono_recaudador = recaudador.telefono_celular_empresa           
         
         return {
             "nombre": nombre_recaudador,
             "documento": recaudador.numero_documento,
-            "ciudad": municipio.nombre if municipio else '',
+            "ciudad": recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else '',
             "telefono": telefono_recaudador,
             "direccion": recaudador.direccion_notificaciones,
             "email": recaudador.email or '',
@@ -10092,7 +10101,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
-
+        items = []
         if not id_solicitud:
             return Response({
                 "success": False,
@@ -10161,6 +10170,12 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "valor_factura": round(valor_factura, 5)
             })
 
+            items.append({
+                "numcuota": cuota.nro_cuota,
+                "fpagocuota": cuota.fecha_vencimiento.strftime("%d/%m/%Y") if cuota.fecha_vencimiento else "",
+                "valorcuota": Utils.formato_peso(str(round(cuota.valor_cuota, 5)))
+            })
+
         # Obtener los datos de RL Fedecacao y del recaudador
         datos_rl = self.get_datos_rl_fedecacao()
         recaudador = self.get_datos_recaudador(persona)
@@ -10171,36 +10186,35 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "success": False,
                 "detail": "No existe un plan de pago asociado a la solicitud."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
+        fecha_inicial = cuotas.first().fecha_vencimiento if cuotas.exists() else None
+        fecha_final = cuotas.last().fecha_vencimiento if cuotas.exists() else None
 
 
         variables_natural = {
-           
-            "TITULARFEDECACAO": datos_rl['nombre'],
             "titularfedecacao": datos_rl['nombre'],
-            "iddocumento":datos_rl['documento'],
-            "ciudad":datos_rl['ciudad'],
+            "documentofedecacao":datos_rl['documento'],
+            "ciudadfedecacao":datos_rl['ciudad'],
             "firmafedecacao": datos_rl['firma'],
 
-            "NOMBRERECAUDA": recaudador['nombre'],
-            "NOMBRERECAUDADOR": recaudador['nombre'],
-            "ccrecuda": recaudador['documento'],
-            "ciudadrecauda": recaudador['ciudad'],
-            "celularrecauda": recaudador['telefono'],
-            "direccionrecauda": recaudador['direccion'],
-            "emailrecauda": recaudador['email'],
+            "nombrerecaudador": recaudador['nombre'],
+            "ccrecaudador": recaudador['documento'],
+            "ciudadrecaudador": recaudador['ciudad'],
+            "celularrecaudador": recaudador['telefono'],
+            "direccionrecaudador": recaudador['direccion'],
+            "emailrecaudador": recaudador['email'],
             "firmarecaudador":recaudador['firma'],
 
-            #TODO: Revisar y organizar estos datos
             "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
             "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
             "letrasncuotas": str(Utils.convertir_numeros_a_letras(plan_pago.nro_cuotas)).upper(),
             "ncuotas":str(plan_pago.nro_cuotas),
-            "valortotalpagar": str(round(valor_total, 5)),
-            "fechainicioap":"16/05/2025", #TODO: Revisar fecha de inicio
-            "fechafinalap":"16/07/2025", #TODO: Revisar fecha final
-
-            "items":"11", #TODO: Revisar items
-            
+            "valortotalpagar": Utils.formato_peso(str(math.ceil(valor_total))),
+            "fechainicioap":fecha_inicial.strftime("%d/%m/%Y") if fecha_inicial else "",
+            "fechafinalap": fecha_final.strftime("%d/%m/%Y") if fecha_final else "",
+            "items":items,
+        
             "fechadia": str(fecha_actual.day).zfill(2),
             "fechames": Utils.mes_en_letras(fecha_actual.month),
             "letrasano": str(Utils.convertir_numeros_a_letras(fecha_actual.year)).upper(),
@@ -10267,7 +10281,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Generar URL del documento
-        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
+        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
 
         # Verificar si se generó el documento
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
@@ -10283,5 +10297,5 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         return Response({
             "success": True,
             "detail": "Documento generado correctamente.",
-            "data": serializer.data
+            "data": serializer.data,
         }, status=status.HTTP_200_OK)

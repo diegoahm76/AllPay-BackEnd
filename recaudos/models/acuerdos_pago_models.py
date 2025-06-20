@@ -45,6 +45,7 @@ class PlanesPago(models.Model):
     fecha_aprobacion_juridica = models.DateTimeField(db_column='fechaAprobacionJuridica', null=True, blank=True)
     fecha_aprobacion_direccion = models.DateTimeField(db_column='fechaAprobacionDireccion', null=True, blank=True)
     fecha_notificacion = models.DateTimeField(db_column='fechaNotificacion', null=True, blank=True)
+    fecha_aprobacion_recaudor = models.DateTimeField(db_column='fechaAprobacionRecaudor', null=True, blank=True)
     doc_acuerdo_pago = models.ForeignKey(DocumentosGenerados,  on_delete=models.SET_NULL,null=True, blank=True, related_name='doc_acuerdo_pago', db_column='doc_acuerdo_pago')
     
     class Meta:

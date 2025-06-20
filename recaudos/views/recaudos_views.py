@@ -26,6 +26,7 @@ from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, 
 from recaudos.serializers.acuerdospago_serializers import CuotaAcuerdoPagoSerializer, LiquidacionSerializer, PlanPagoSerializer
 from recaudos.serializers.documentos_serializers import DocumentosGeneradosSerializer
 from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer, FacturaUnicaSerializer, FechasCierreAllSerializer, FechasCierreSerializer, HistorialPorcentajesCobroSerializer, LiquidacionFacturaSerializer, PersonaProveedorSerializer, PorcentajesCobroAllSerializer, PorcentajesCobroSerializer, SolicitudAcuerdoPagoSerializer, TiposCacaoSerializer, CargueSicexSerializer
+from recaudos.utils import Utils
 from recaudos.views import cartera_view
 from recaudos.views.documentos_views import GeneradorDocumentosView
 from seguridad.models.alertas_models import ConfiguracionClaseAlerta
@@ -10046,6 +10047,49 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarNotificarAcuerdosDePago]
     serializer_class = DocumentosGeneradosSerializer
 
+    def get_datos_rl_fedecacao(self):
+        try:
+            persona = Personas.objects.filter().first()
+            firma = "firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png"
+            url_firma = Util.obtener_archivos(firma) if firma else None
+            return {
+                "nombre": "Fedecacao",
+                "ciudad": "Villavicencio",
+                "documento": "123456789",
+                "firma": url_firma
+            }
+        except Exception as e:
+            raise ValidationError(f"Error al obtener los datos de RL Fedecacao: {str(e)}")
+        
+    def get_datos_recaudador(self, persona):
+        recaudador = Personas.objects.filter(id_persona=persona.id_persona).first()
+        nombre_recaudador = ''
+        telefono_recaudador = ''
+        if recaudador.tipo_persona == 'N':
+            nombre_recaudador = ''.join([
+                recaudador.primer_nombre or '',
+                recaudador.segundo_nombre or '',
+                recaudador.primer_apellido or '',
+                recaudador.segundo_apellido or ''
+            ]).strip()
+            telefono_recaudador = recaudador.telefono_celular
+        else:
+            nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial
+            telefono_recaudador = recaudador.telefono_celular_empresa
+        
+        municipio = Municipio.objects.filter(cod_municipio=recaudador.cod_municipio_expedicion_id).first()            
+        
+        return {
+            "nombre": nombre_recaudador,
+            "documento": recaudador.numero_documento,
+            "ciudad": municipio.nombre if municipio else '',
+            "telefono": telefono_recaudador,
+            "direccion": recaudador.direccion_notificaciones,
+            "email": recaudador.email or '',
+            "firma": 'firma aqui',
+        }
+
+
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
 
@@ -10068,24 +10112,6 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
 
         persona = solicitud.id_persona_solicita
-        nombre_recaudador = (
-            f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
-            f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
-            if persona.tipo_persona == 'N' else persona.razon_social
-        )
-
-        telefono_recaudador = persona.telefono_celular if persona.tipo_persona == 'N' else persona.telefono_celular_empresa
-        tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
-        numero_documento = persona.numero_documento
-
-        # Arreglo 1: información del recaudador
-        recaudador_info = {
-            "tipo_documento_recaudador": tipo_documento,
-            "numero_documento_recaudador": numero_documento,
-            "nombre_recaudador": nombre_recaudador,
-            "direccion_recaudador": persona.direccion_notificaciones,
-            "telefono_recaudador": telefono_recaudador,
-        }
 
         # Arreglo 2: detalles del plan de pago
         detalle_plan_pago = []
@@ -10135,46 +10161,64 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "valor_factura": round(valor_factura, 5)
             })
 
-        # Arreglo 3: valor total a pagar
-        valor_total_data = {
-            "valor_a_pagar": round(valor_total, 5)
-        }
-        
+        # Obtener los datos de RL Fedecacao y del recaudador
+        datos_rl = self.get_datos_rl_fedecacao()
+        recaudador = self.get_datos_recaudador(persona)
+
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+        if not plan_pago:
+            return Response({
+                "success": False,
+                "detail": "No existe un plan de pago asociado a la solicitud."
+            }, status=status.HTTP_404_NOT_FOUND)
+
 
         variables_natural = {
-            "NOMBRERECAUDA": nombre_recaudador,
-            "NOMBRERECAUDADOR":f"Prueba {nombre_recaudador}]",
-            "TITULARFEDECACAO":"Prueba Titular Fedecacao",
-            "ccrecuda": numero_documento,
-            "celularrecauda":telefono_recaudador,
-            "ciudad":"Villavicencio",
-            "ciudadrecauda":"Acacías",
-            "direccionrecauda":persona.direccion_notificaciones,
-            "emailrecauda":"",
-            "fechaano":"17",
-            "fechaaprobacion":"06",
-            "fechadia":"24",
-            "fechafinalap":"22",
-            "fechainicioap":"21",
-            "fechames":"20",
-            "fechasolicitud":"14",
-            "firmafedecacao":"02",
-            "firmarecaudador":"13",
-            "iddocumento":"04",
-            "items":"11",
-            "letrasano":"05",
-            "letrasncuotas":"19",
-            "ncuotas":"15",
-            "titularfedecacao":"16",
-            "valortotalpagar":"09",
+           
+            "TITULARFEDECACAO": datos_rl['nombre'],
+            "titularfedecacao": datos_rl['nombre'],
+            "iddocumento":datos_rl['documento'],
+            "ciudad":datos_rl['ciudad'],
+            "firmafedecacao": datos_rl['firma'],
+
+            "NOMBRERECAUDA": recaudador['nombre'],
+            "NOMBRERECAUDADOR": recaudador['nombre'],
+            "ccrecuda": recaudador['documento'],
+            "ciudadrecauda": recaudador['ciudad'],
+            "celularrecauda": recaudador['telefono'],
+            "direccionrecauda": recaudador['direccion'],
+            "emailrecauda": recaudador['email'],
+            "firmarecaudador":recaudador['firma'],
+
+            #TODO: Revisar y organizar estos datos
+            "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
+            "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
+            "letrasncuotas": str(Utils.convertir_numeros_a_letras(plan_pago.nro_cuotas)).upper(),
+            "ncuotas":str(plan_pago.nro_cuotas),
+            "valortotalpagar": str(round(valor_total, 5)),
+            "fechainicioap":"16/05/2025", #TODO: Revisar fecha de inicio
+            "fechafinalap":"16/07/2025", #TODO: Revisar fecha final
+
+            "items":"11", #TODO: Revisar items
+            
+            "fechadia": str(fecha_actual.day).zfill(2),
+            "fechames": Utils.mes_en_letras(fecha_actual.month),
+            "letrasano": str(Utils.convertir_numeros_a_letras(fecha_actual.year)).upper(),
+            "fechaano": str(fecha_actual.year),
+            
         }
 
         variables_juridica = {
-            "RAZONSOCIAL":nombre_recaudador,
-            "TITULARDEUDOR":"05",
-            "TITULARFEDECACAO":"01",
-            "celularrazon":"23",
-            "ciudad":"14",
+
+            "TITULARFEDECACAO": datos_rl['nombre'],
+            "titularfedecacao": datos_rl['nombre'],
+            "iddocumento":datos_rl['documento'],
+            "ciudad":datos_rl['ciudad'],
+            "firmafedecacao": datos_rl['firma'],
+
+            "RAZONSOCIAL": recaudador['nombre'],
+            "TITULARDEUDOR": recaudador['nombre'],
+            "celularrazon": recaudador['telefono'],
             "ciudaddeudor":"04",
             "ciudadrazon":"20",
             "direccionrazon":"12",
@@ -10186,16 +10230,15 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             "fechainicioap":"24",
             "fechames":"22",
             "fechasolicitud":"15",
-            "firmafedecacao":"02",
             "iddeudor":"08",
-            "iddocumento":"03",
+            
             "items":"13",
             "letrasncuotas":"19",
             "ncuotas":"16",
             "nitrazon":"06",
             "razonsocial":"21",
             "titulardeudor":"07",
-            "titularfedecacao":"17",
+            
             "valortotalpagar":"11",
         }
 
@@ -10220,22 +10263,22 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "detail": f"No se encontró la plantilla '{nombre_plantilla}'."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Generar URL del documento
-        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
+        # # Generar URL del documento
+        # url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
 
-        # Verificar si se generó el documento
-        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
-        if not documento_generado:
-            return Response({
-                "success": False,
-                "detail": "No se encontró el documento generado."
-            }, status=status.HTTP_404_NOT_FOUND)
+        # # Verificar si se generó el documento
+        # documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        # if not documento_generado:
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se encontró el documento generado."
+        #     }, status=status.HTTP_404_NOT_FOUND)
         
-        serializer = self.serializer_class(documento_generado)
+        # serializer = self.serializer_class(documento_generado)
 
         # Si todo está bien, puedes devolver lo necesario
         return Response({
             "success": True,
             "detail": "Documento generado correctamente.",
-            "data": serializer.data
+            "data": variables_natural
         }, status=status.HTTP_200_OK)

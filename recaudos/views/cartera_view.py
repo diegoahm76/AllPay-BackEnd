@@ -878,6 +878,7 @@ class CarteraInternoView(generics.ListAPIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        solo_mora_sin_acuerdo = request.query_params.get('solo_mora_sin_acuerdo')
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
         facturas_pagadas = self.get_facturas_pagadas()
@@ -898,6 +899,28 @@ class CarteraInternoView(generics.ListAPIView):
                 Utils.validador_dato_tipo("entero", numero_documento)
                 persona = Personas.objects.filter(numero_documento=numero_documento).first()
                 facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+            if solo_mora_sin_acuerdo:
+                Utils.validador_dato_tipo("booleano", solo_mora_sin_acuerdo)
+                if solo_mora_sin_acuerdo.lower() == 'true':
+                    from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                    facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
+                    
+                    
+                    facturas_filtradas = []
+                    for factura in facturas:
+                        mes_fecha_compra = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                        anio_fecha_compra = factura.fecha_compra.year if mes_fecha_compra > 1 else factura.fecha_compra.year + 1
+                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+                        dias_mora = (now().date() - fecha_limite_pago.date()).days
+                        if dias_mora < 0:
+                            dias_mora = 0
+                        
+                        if dias_mora > 0:
+                            facturas_filtradas.append(factura.id_factura_unica)
+                    
+                    facturas = facturas.filter(id_factura_unica__in=facturas_filtradas)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)

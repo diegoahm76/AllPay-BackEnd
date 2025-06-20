@@ -483,3 +483,35 @@ class PermisoEliminarConfiguracionTiposCacao(BasePermission):
                 return True
 
         return False
+    
+
+#APROBACION POR RECAUDADOR (ACUERDOS DE PAGO)
+
+class PermisoActualizarAprobacionRecaudadorAcuerdosDePago(BasePermission):
+    message = 'No tiene permiso para actualizar en aprobación por recaudador de acuerdos de pago.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=122))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+class PermisoConsultarAprobacionRecaudadorAcuerdosDePago(BasePermission):
+    message = 'No tiene permiso para consultar en aprobación por recaudador de acuerdos de pago.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=123))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+

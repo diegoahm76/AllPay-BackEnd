@@ -110,6 +110,14 @@ urlpatterns = [
     path('acuerdos-pago/notificacion/documento/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDescargableAcuerdoPagoView.as_view(), name='documento-notificacion'),
 
 
+    
+    #Aprobacion recaudador
+    path('acuerdos-pago/aprobacion-recaudador/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionPorRecaudadorGet.as_view(), name='obtener-solcitiudes-aprobacion-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionRecaudador.as_view(), name='obtener-acuerdos-pago-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionRecaudador.as_view(), name='detalle-acuerdos-pago-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionRecaudadorView.as_view(), name='obtener-informacion-solicitud-aprobacion-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/aprobacion-plan-pago-recaudador/<id_plan_pago>/', views.AprobacionAcuerdoRecaudadorView.as_view(), name='aprobacion-plan-pago-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoAprobacionRecaudador.as_view(), name='documento-planes-pago-aprobacion-recaudador'),
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 

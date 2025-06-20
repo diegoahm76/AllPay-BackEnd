@@ -10263,18 +10263,18 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "detail": f"No se encontró la plantilla '{nombre_plantilla}'."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # # Generar URL del documento
-        # url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
+        # Generar URL del documento
+        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables)
 
-        # # Verificar si se generó el documento
-        # documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
-        # if not documento_generado:
-        #     return Response({
-        #         "success": False,
-        #         "detail": "No se encontró el documento generado."
-        #     }, status=status.HTTP_404_NOT_FOUND)
+        # Verificar si se generó el documento
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        if not documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
         
-        # serializer = self.serializer_class(documento_generado)
+        serializer = self.serializer_class(documento_generado)
 
         # Si todo está bien, puedes devolver lo necesario
         return Response({

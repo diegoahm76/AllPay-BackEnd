@@ -10223,23 +10223,26 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             "ciudadrazon":"20",
             "direccionrazon":"12",
             "emailrazon":"10",
-            "fechaano":"18",
-            "fechaaprobacion":"09",
-            "fechadia":"26",
+            "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
             "fechafinalap":"25",
             "fechainicioap":"24",
-            "fechames":"22",
-            "fechasolicitud":"15",
+            "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
             "iddeudor":"08",
             
             "items":"13",
-            "letrasncuotas":"19",
-            "ncuotas":"16",
+            "letrasncuotas":str(Utils.convertir_numeros_a_letras(plan_pago.nro_cuotas)).upper(),
+            "ncuotas":str(plan_pago.nro_cuotas),
             "nitrazon":"06",
             "razonsocial":"21",
             "titulardeudor":"07",
             
-            "valortotalpagar":"11",
+            "valortotalpagar": str(round(valor_total, 5)),
+
+            "fechadia": str(fecha_actual.day).zfill(2),
+            "fechames": Utils.mes_en_letras(fecha_actual.month),
+            "letrasano": str(Utils.convertir_numeros_a_letras(fecha_actual.year)).upper(),
+            "fechaano": str(fecha_actual.year),
+            
         }
 
         # Obtener el archivo asociado a la factura
@@ -10280,5 +10283,5 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         return Response({
             "success": True,
             "detail": "Documento generado correctamente.",
-            "data": variables_natural
+            "data": serializer.data
         }, status=status.HTTP_200_OK)

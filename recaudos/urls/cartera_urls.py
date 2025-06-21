@@ -45,7 +45,18 @@ urlpatterns = [
     path('paz-salvo-lista-interno/', views.PazySalvoInternoView.as_view(), name='paz-salvo-lista-interno'),
     path('paz-salvo-aprobar/<int:pk>/', views.PazySalvoAprobarView.as_view(), name='paz-salvo-aprobar'),
 
+    # Tipos de Acción
+    path('tipos-accion/', views.TipoAccionView.as_view(), name='tipos-accion-list'),
+    path('tipos-accion/create/', views.TipoAccionView.as_view(), name='tipos-accion-create'),
+    path('tipos-accion/<int:pk>/', views.TipoAccionDetailView.as_view(), name='tipos-accion-detail'),
+    path('tipos-accion/<int:pk>/update/', views.TipoAccionDetailView.as_view(), name='tipos-accion-update'),
+    path('tipos-accion/<int:pk>/delete/', views.TipoAccionDetailView.as_view(), name='tipos-accion-delete'),
 
-
+    # Acciones de Cobro Persuasivo
+    path('acciones-cobro-persuasivo/', views.AccionCobroPersuasivoView.as_view(), name='acciones-cobro-list'),
+    path('acciones-cobro-persuasivo/create/', views.AccionCobroPersuasivoView.as_view(), name='acciones-cobro-create'),
+    path('acciones-cobro-persuasivo/<int:pk>/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-detail'),
+    path('acciones-cobro-persuasivo/<int:pk>/update/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-update'),
+    path('acciones-cobro-persuasivo/<int:pk>/delete/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-delete'),
 
 ]

@@ -5,6 +5,7 @@ from seguridad.models.transversal_models import Personas
 
 class TipoAccionSerializer(serializers.ModelSerializer):
     persona_crea_nombre = serializers.SerializerMethodField()
+    plantilla_nombre = serializers.ReadOnlyField(source='plantilla.nombre')
     
     class Meta:
         model = TipoAccion
@@ -25,9 +26,9 @@ class TipoAccionSerializer(serializers.ModelSerializer):
         return None
     
     def validate_plantilla(self, value):
-        """Validar que la URL de la plantilla sea válida si se proporciona"""
-        if value and not value.startswith(('http://', 'https://')):
-            raise serializers.ValidationError("La plantilla debe ser una URL válida que comience con http:// o https://")
+        """Validar que la plantilla esté activa si se selecciona"""
+        if value and not value.activa:
+            raise serializers.ValidationError("La plantilla seleccionada no está activa.")
         return value
     
     def create(self, validated_data):

@@ -313,7 +313,7 @@ class HistoricoPazYSalvo(models.Model):
 class TipoAccion(models.Model):
     id_tipo_accion = models.AutoField(primary_key=True, editable=False, db_column='IdTipoAccion')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
-    plantilla = models.URLField(max_length=500, null=True, blank=True, db_column='plantilla', help_text='Link a la plantilla en S3')
+    plantilla = models.ForeignKey('recaudos.PlantillasDoc', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PlantillaDoc', help_text='Plantilla para generar documentos de esta acción')
     activo = models.BooleanField(default=True, db_column='activo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')

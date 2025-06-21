@@ -3,4 +3,7 @@ cod_estado_acuerdo_CHOICES = (
     ("AR", "Aceptada Recaudo"),
     ("VJ", "Visto Bueno Juridica"),
     ("AP", "Aprobada"),
+    ("NF", "Notificada"),
+    ("RA", "Aprobado por Recaudador")
+
 )

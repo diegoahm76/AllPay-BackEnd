@@ -15,7 +15,9 @@ from recaudos.models.recaudos_models import (
     PuertosExportacion,
     PorcentajesCobro,
     ConfiguracionConsecutivo,
-    HistoricoPazYSalvo
+    HistoricoPazYSalvo,
+    TipoAccion,
+    AccionCobroPersuasivo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -33,6 +35,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
     FechasVigenciaSerializer,
     LiquidacionFacturaPagadasSerializer
 )
+from recaudos.serializers.accion_cobro_serializers import TipoAccionSerializer, AccionCobroPersuasivoSerializer, AccionCobroPersuasivoCreateSerializer, AccionCobroPersuasivoListSerializer
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
@@ -875,6 +878,7 @@ class CarteraInternoView(generics.ListAPIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        solo_mora_sin_acuerdo = request.query_params.get('solo_mora_sin_acuerdo')
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
         facturas_pagadas = self.get_facturas_pagadas()
@@ -895,6 +899,28 @@ class CarteraInternoView(generics.ListAPIView):
                 Utils.validador_dato_tipo("entero", numero_documento)
                 persona = Personas.objects.filter(numero_documento=numero_documento).first()
                 facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+            if solo_mora_sin_acuerdo:
+                Utils.validador_dato_tipo("booleano", solo_mora_sin_acuerdo)
+                if solo_mora_sin_acuerdo.lower() == 'true':
+                    from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                    facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
+                    
+                    
+                    facturas_filtradas = []
+                    for factura in facturas:
+                        mes_fecha_compra = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                        anio_fecha_compra = factura.fecha_compra.year if mes_fecha_compra > 1 else factura.fecha_compra.year + 1
+                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+                        dias_mora = (now().date() - fecha_limite_pago.date()).days
+                        if dias_mora < 0:
+                            dias_mora = 0
+                        
+                        if dias_mora > 0:
+                            facturas_filtradas.append(factura.id_factura_unica)
+                    
+                    facturas = facturas.filter(id_factura_unica__in=facturas_filtradas)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -1980,167 +2006,390 @@ class PazySalvoAprobarView(APIView):
     permission_classes = [IsAuthenticated, PermisoActualizarAdministracionPazYSalvo]
 
     def put(self, request, pk):
-        es_aprobacion = request.data.get('es_aprobacion')
-        observacion = request.data.get('observacion', None)
-
-        estado = ""
-        if es_aprobacion is None:
-            return Response({
-                "success": False,
-                "detail": "El campo 'es_aprobacion' es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-    
-        paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
-
-        if not paz_y_salvo:
-            return Response({
-                "success": False,
-                "detail": "Paz y Salvo no encontrado."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        if paz_y_salvo.aprueba_actualizacion:
-            return Response({
-                "success": False,
-                "detail": "El Paz y Salvo ya ha sido aprobado."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        
-        paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
-
         try:
-            Utils.validador_dato_tipo("booleano", es_aprobacion)
-        except ValueError:
-            return Response({
-                "success": False,
-                "detail": "El campo 'es_aprobacion' no es válido."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if paz_y_salvo.es_actualizacion == False or paz_y_salvo.es_actualizacion == None:
-                return Response({
-                    "success": False,
-                    "detail": "El Paz y Salvo no es una actualización."
-                }, status=status.HTTP_400_BAD_REQUEST)
-        
-        data_aprobacion = {}
-        data_historial = {}
-        
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        if es_aprobacion:
-            if paz_y_salvo.aprueba_actualizacion:
-                return Response({
-                    "success": False,
-                    "detail": "El Paz y Salvo ya ha sido aprobado."
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            facturas = []
+            paz_y_salvo = PazYSalvo.objects.get(id_paz_y_salvo=pk)
+        except PazYSalvo.DoesNotExist:
+            raise ValidationError("No se encontró el Paz y Salvo con el ID proporcionado.")
 
-            facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
-            if not facturas_paz_y_salvo.exists():
-                return Response({
-                    "success": False,
-                    "detail": "No se encontraron facturas asociadas al Paz y Salvo."
-                }, status=status.HTTP_404_NOT_FOUND)
+        # Verificar que el Paz y Salvo esté en estado pendiente de aprobación
+        if paz_y_salvo.aprueba_actualizacion is not False:
+            raise ValidationError("Este Paz y Salvo no está pendiente de aprobación.")
 
-            for factura in facturas_paz_y_salvo:
-                facturas.append({
-                    'id_factura': factura.id_factura_unica.id_factura_unica,
-                    'kilos_reportar': factura.kilos_reportados
-                })
-                   
-            # Obtener fecha de actualización
-            request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
-            request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
-            request.data["fecha_generacion"] = now().date()
-            request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
-            request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["facturas"] = facturas
+        # Actualizar el estado a aprobado
+        paz_y_salvo.aprueba_actualizacion = True
+        paz_y_salvo.save()
 
-            # Generar el documento de Paz y Salvo
-            instance_documento = PazYSalvoGenerarDocumentoView()
-            documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
-            if not documento:
-                raise ValidationError("No se encontró el documento generado.")
-            
-            data_aprobacion = {
-                'fecha_generacion':now(),
-                'fecha_actualizacion': None,
-                'es_actualizacion': False,
-                'aprueba_actualizacion': True,
-                'doc_paz_y_salvo': documento.id_documento_generado,
-                'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_nueva
-            }
-            estado = 'APROBADA'
-
-            data_historial = {
-                'id_paz_y_salvo': paz_y_salvo,
-                'descripcion': "Aprobación de Paz y Salvo",
-                'fecha_anterior': paz_y_salvo.fecha_generacion,
-                'fecha_nueva': now(),
-                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
-                'puerto_exportacion_nueva':paz_y_salvo_historial.puerto_exportacion_nueva,
-                'estado': estado,
-                'id_persona_modifica': persona
-            }
-
-        else: 
-            paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
-            
-            data_aprobacion = {
-                'fecha_generacion': paz_y_salvo.fecha_generacion,
-                'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
-                'es_actualizacion': False,
-                'aprueba_actualizacion': False,
-                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
-                'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_anterior
-            }
-            estado = 'RECHAZADA'
-
-            data_historial = {
-                'id_paz_y_salvo': paz_y_salvo,
-                'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
-                'fecha_anterior': paz_y_salvo.fecha_generacion,
-                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
-                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
-                'puerto_exportacion_nueva': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion,
-                'estado': estado,
-                'id_persona_modifica': persona
-            }
-
-        # Guardar el historial de cambios
-        historial = HistoricoPazYSalvo.objects.create(**data_historial)
-
-        if paz_y_salvo.id_persona_genera.email:
-            subject = f"Solicitud de actualización de Paz y Salvo {estado}"
-            template = "paz-y-salvo-aprobada.html"
-            context = {'estado': estado,
-                       'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
-                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
-                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
-            template = render_to_string((template), context)
-            email_data = {'template': template, 'email_subject': subject, 'to_email':paz_y_salvo.id_persona_genera.email}
-            email = Util.send_email(email_data)
-            
-        serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
-        if serializer.is_valid():
-            serializer.save()
-            return Response({
-                "success": True,
-                "detail": f"Paz y Salvo {estado} correctamente."
-            }, status=status.HTTP_200_OK)
-        
+        # Serializar la respuesta
+        serializer = self.serializer_class(paz_y_salvo)
         return Response({
-            "success": False,
-            "detail": serializer.errors
-        }, status=status.HTTP_400_BAD_REQUEST)
+            'success': True,
+            'data': serializer.data,
+            'message': 'Paz y Salvo aprobado exitosamente.'
+        }, status=status.HTTP_200_OK)
+
+
+# CRUD para TipoAccion
+class TipoAccionView(APIView):
+    serializer_class = TipoAccionSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        """Listar todos los tipos de acción"""
+        try:
+            tipos_accion = TipoAccion.objects.all().order_by('-fecha_creacion')
+            
+            # Filtros opcionales
+            activo = request.query_params.get('activo')
+            if activo is not None:
+                activo_bool = activo.lower() == 'true'
+                tipos_accion = tipos_accion.filter(activo=activo_bool)
+            
+            # Paginación
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(tipos_accion, request)
+            
+            if page is not None:
+                serializer = self.serializer_class(page, many=True, context={'request': request})
+                return paginator.get_paginated_response(serializer.data)
+            
+            serializer = self.serializer_class(tipos_accion, many=True, context={'request': request})
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Tipos de acción consultados exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar tipos de acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        """Crear un nuevo tipo de acción"""
+        try:
+            serializer = self.serializer_class(data=request.data, context={'request': request})
+            
+            if serializer.is_valid():
+                tipo_accion = serializer.save()
+                return Response({
+                    'success': True,
+                    'data': serializer.data,
+                    'message': 'Tipo de acción creado exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear tipo de acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class TipoAccionDetailView(APIView):
+    serializer_class = TipoAccionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        """Obtener un tipo de acción específico"""
+        try:
+            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
+            serializer = self.serializer_class(tipo_accion, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Tipo de acción consultado exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except TipoAccion.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar tipo de acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request, pk):
+        """Actualizar un tipo de acción"""
+        try:
+            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
+            
+            # Verificar si el tipo de acción ya está siendo usado
+            if tipo_accion.item_ya_usado and not request.data.get('activo', True):
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'No se puede desactivar un tipo de acción que ya está siendo usado.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            serializer = self.serializer_class(tipo_accion, data=request.data, partial=True, context={'request': request})
+            
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    'success': True,
+                    'data': serializer.data,
+                    'message': 'Tipo de acción actualizado exitosamente.'
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except TipoAccion.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al actualizar tipo de acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Eliminar un tipo de acción"""
+        try:
+            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
+            
+            # Verificar si el tipo de acción está siendo usado
+            if tipo_accion.item_ya_usado:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'No se puede eliminar un tipo de acción que ya está siendo usado.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Verificar si tiene acciones de cobro asociadas
+            acciones_count = AccionCobroPersuasivo.objects.filter(tipo_accion=tipo_accion).count()
+            if acciones_count > 0:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': f'No se puede eliminar el tipo de acción porque tiene {acciones_count} acciones de cobro asociadas.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            tipo_accion.delete()
+            
+            return Response({
+                'success': True,
+                'data': None,
+                'message': 'Tipo de acción eliminado exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except TipoAccion.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar tipo de acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# CRUD para AccionCobroPersuasivo
+class AccionCobroPersuasivoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        """Listar todas las acciones de cobro persuasivo"""
+        try:
+            acciones = AccionCobroPersuasivo.objects.select_related(
+                'factura', 'factura__id_persona_recaudador', 'tipo_accion', 'id_persona_crea'
+            ).order_by('-fecha_creacion')
+            
+            # Filtros opcionales
+            factura_id = request.query_params.get('factura_id')
+            tipo_accion_id = request.query_params.get('tipo_accion_id')
+            fecha_inicio = request.query_params.get('fecha_inicio')
+            fecha_fin = request.query_params.get('fecha_fin')
+            
+            if factura_id:
+                acciones = acciones.filter(factura__id_factura_unica=factura_id)
+            
+            if tipo_accion_id:
+                acciones = acciones.filter(tipo_accion__id_tipo_accion=tipo_accion_id)
+            
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                acciones = acciones.filter(fecha_registro__range=[fecha_inicio, fecha_fin])
+            
+            # Paginación
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(acciones, request)
+            
+            if page is not None:
+                serializer = AccionCobroPersuasivoListSerializer(page, many=True, context={'request': request})
+                return paginator.get_paginated_response(serializer.data)
+            
+            serializer = AccionCobroPersuasivoListSerializer(acciones, many=True, context={'request': request})
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Acciones de cobro persuasivo consultadas exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except ValidationError as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error de validación: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar acciones de cobro: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        """Crear una nueva acción de cobro persuasivo"""
+        try:
+            serializer = AccionCobroPersuasivoCreateSerializer(data=request.data, context={'request': request})
+            
+            if serializer.is_valid():
+                accion = serializer.save()
+                
+                # Marcar el tipo de acción como usado
+                if accion.tipo_accion and not accion.tipo_accion.item_ya_usado:
+                    accion.tipo_accion.item_ya_usado = True
+                    accion.tipo_accion.save()
+                
+                # Serializar la respuesta completa
+                response_serializer = AccionCobroPersuasivoSerializer(accion, context={'request': request})
+                
+                return Response({
+                    'success': True,
+                    'data': response_serializer.data,
+                    'message': 'Acción de cobro persuasivo creada exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear acción de cobro: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AccionCobroPersuasivoDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        """Obtener una acción de cobro específica"""
+        try:
+            accion = AccionCobroPersuasivo.objects.select_related(
+                'factura', 'factura__id_persona_recaudador', 'tipo_accion', 'id_persona_crea'
+            ).get(id_accion_cobro=pk)
+            
+            serializer = AccionCobroPersuasivoSerializer(accion, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Acción de cobro consultada exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except AccionCobroPersuasivo.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar acción de cobro: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request, pk):
+        """Actualizar una acción de cobro persuasivo"""
+        try:
+            accion = AccionCobroPersuasivo.objects.get(id_accion_cobro=pk)
+            
+            serializer = AccionCobroPersuasivoSerializer(accion, data=request.data, partial=True, context={'request': request})
+            
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    'success': True,
+                    'data': serializer.data,
+                    'message': 'Acción de cobro actualizada exitosamente.'
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except AccionCobroPersuasivo.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al actualizar acción de cobro: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Eliminar una acción de cobro persuasivo"""
+        try:
+            accion = AccionCobroPersuasivo.objects.get(id_accion_cobro=pk)
+            accion.delete()
+            
+            return Response({
+                'success': True,
+                'data': None,
+                'message': 'Acción de cobro eliminada exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except AccionCobroPersuasivo.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar acción de cobro: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 

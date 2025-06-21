@@ -17,9 +17,7 @@ class PorcentajesCobro(models.Model):
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
-    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
-    id_persona_actualiza = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaActualiza')
-
+   
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 
@@ -30,11 +28,13 @@ class PorcentajesCobro(models.Model):
 
 class HistorialPorcentajesCobro(models.Model):
     id_historial_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdHistorialPorcentajeCobro')
-    cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
+    cod_tipo_cobro = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
+    id_persona_crea = models.ForeignKey(Personas,on_delete=models.SET_NULL,null=True,blank=True,db_column='IdPersonaCrea',related_name='id_persona_crea_historial')
     fecha_creacion = models.DateTimeField(null=True, blank=True, db_column='fechaCracion')
-    id_persona_crea = models.ForeignKey( Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='IdPersonaCrea')
-
+    id_persona_actualiza = models.ForeignKey(Personas,on_delete=models.SET_NULL,null=True,blank=True,db_column='IdPersonaActualiza',related_name='id_persona_actualiza_historial')
+    fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
+    
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 
@@ -303,8 +303,57 @@ class HistoricoPazYSalvo(models.Model):
     estado = models.CharField(max_length=10, db_column='estado')
     id_persona_modifica = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaModifica')
     fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
+
     class Meta:
         db_table = 'HistoricoPazYSalvo'
         verbose_name = 'Historial de Paz y Salvo'
         verbose_name_plural = 'Historiales de Paz y Salvo'
 
+
+class TipoAccion(models.Model):
+    id_tipo_accion = models.AutoField(primary_key=True, editable=False, db_column='IdTipoAccion')
+    nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
+    plantilla = models.ForeignKey('recaudos.PlantillasDoc', on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PlantillaDoc', help_text='Plantilla para generar documentos de esta acción')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return self.nombre
+
+    class Meta:
+        db_table = 'TiposAccion'
+        verbose_name = 'Tipo de Acción'
+        verbose_name_plural = 'Tipos de Acción'
+
+
+class AccionCobroPersuasivo(models.Model):
+    id_accion_cobro = models.AutoField(primary_key=True, db_column='IdAccionCobro')
+    
+    factura = models.ForeignKey(
+        FacturaUnica,
+        on_delete=models.CASCADE,
+        db_column='IdFacturaUnica'
+    )
+    
+    fecha_registro = models.DateField(null=True, blank=True, db_column='fechaRegistro')
+    tipo_accion = models.ForeignKey(
+        TipoAccion,
+        on_delete=models.SET_NULL,
+        null=True,
+        db_column='IdTipoAccion'
+    )
+    descripcion_accion = models.TextField(null=True, blank=True, db_column='descripcionAccion')
+    documento = models.BinaryField(null=True, blank=True, db_column='documento')
+    aplicar_plantilla = models.BooleanField(default=True, db_column='aplicarPlantilla')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return f"Acción {self.id_accion_cobro} - Factura {self.factura.nro_factura_unica}"
+
+    class Meta:
+        db_table = 'Acciones_Cobro_Persuasivo'
+        verbose_name = 'Acción de Cobro Persuasivo'
+        verbose_name_plural = 'Acciones de Cobro Persuasivo'

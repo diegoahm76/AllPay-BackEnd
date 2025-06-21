@@ -1,4 +1,5 @@
 import base64
+import copy
 from datetime import datetime
 import io
 from docx.shared import Mm
@@ -435,33 +436,6 @@ class GeneradorDocumentosView(APIView):
         )
         
         return file
-    
-    # def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
-    #     if tipo_codigo not in barcode.PROVIDED_BARCODES:
-    #         raise ValueError(f"Tipo de código de barras no soportado. Opciones: {', '.join(barcode.PROVIDED_BARCODES)}")
-        
-    #     buffer = BytesIO()
-    #     codigo_barras_class = barcode.get_barcode_class(tipo_codigo)
-    #     codigo_barras = codigo_barras_class(codigo, writer=ImageWriter())
-    #     # Ajustar configuración para mostrar código largo y reducir altura
-    #     codigo_barras.writer.set_options({
-    #         'module_width': 0.15,        # Barras más delgadas para códigos largos
-    #         'module_height': 5.0,        # Altura reducida
-    #         'quiet_zone': 15.0,          # Mayor espacio en los extremos
-    #         'font_size': 5,              # Tamaño de fuente adecuado
-    #         'text_distance': 0.5,        # Texto más cerca de las barras
-    #         'write_text': True,          # Mostrar texto del código
-    #         'text_line_spacing': 1,      # Espaciado de línea del texto
-    #         'dpi': 300                   # Resolución equilibrada
-    #     })
-    
-    #     codigo_barras.write(buffer)
-        
-    #     buffer.seek(0)
-    #     img_data = buffer.getvalue()
-    #     img_base64 = base64.b64encode(img_data).decode('utf-8')
-        
-    #     return img_base64
 
     def generar_codigo_barras(self, codigo, tipo_codigo='code128'):
         # Use treepoem for GS1-128
@@ -499,7 +473,6 @@ class GeneradorDocumentosView(APIView):
         img.save(buffered, format="PNG")
         return base64.b64encode(buffered.getvalue()).decode("utf-8")
     
-    
     def get_consecutivo(self, configuracion_consecutivo):
         if configuracion_consecutivo:
             configuracion_consecutivo.consecutivo_actual += 1
@@ -527,7 +500,7 @@ class GeneradorDocumentosView(APIView):
                     else:
                         raise ValidationError("No existe la configuración de consecutivo.")
                     
-                new_payload = payload.copy()  
+                new_payload = copy.deepcopy(payload)  
 
                 if 'codigo_barras' in new_payload:
                     codigo = self.generar_codigo_barras(new_payload['codigo_barras'])
@@ -541,8 +514,15 @@ class GeneradorDocumentosView(APIView):
                     codigo_qr = self.generar_codigo_qr(contenido_qr)
                     img_decoded_qr = base64.b64decode(codigo_qr)
                     image_qr = BytesIO(img_decoded_qr)
-                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(20))
+                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(50))
 
+
+                if 'firmasdoc' in new_payload:
+                    for firma_key, firma_value in new_payload['firmasdoc'].items():
+                        if firma_value:
+                            img_decoded = base64.b64decode(firma_value)
+                            image = BytesIO(img_decoded)
+                            new_payload['firmasdoc'][firma_key] = InlineImage(doc, image, width=Mm(50))
 
                 doc.render(new_payload)
 

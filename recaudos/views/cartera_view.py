@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
@@ -69,6 +70,14 @@ factory = APIRequestFactory()
 
 def obtener_url_documento(request, id_plantilla, variables, pdf):
 # Simular el "request" como objeto que lleva los datos directamente
+
+    # Asegurarse de que 'variables' sea un dict válido
+    if isinstance(variables, str):
+        try:
+            variables = json.loads(variables)
+        except json.JSONDecodeError as e:
+            raise ValidationError(f"Error en formato JSON de variables: {e}")
+        
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
             self.user = user

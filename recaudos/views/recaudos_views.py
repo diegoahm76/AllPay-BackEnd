@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import math
 import unicodedata
+import boto3
 from unidecode import unidecode
 import uuid
 from barcode import Code128
@@ -31,6 +32,7 @@ from recaudos.utils import Utils
 from recaudos.views import cartera_view
 from recaudos.views.documentos_views import GeneradorDocumentosView
 from seguridad.models.alertas_models import ConfiguracionClaseAlerta
+from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Departamento, Municipio, Personas
 from recaudos.choices.cod_estado_acuerdo_choices import cod_estado_acuerdo_CHOICES
 from seguridad.utils import Util
@@ -10569,56 +10571,88 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarNotificarAcuerdosDePago]
     serializer_class = DocumentosGeneradosSerializer
 
-    def get_datos_rl_fedecacao(self):
+    def get_nombre_completo(self, persona):
+        return ''.join(filter(None, [
+            str(persona.primer_nombre).upper() if persona.primer_nombre else '',
+            ' ', str(persona.segundo_nombre).upper() if persona.segundo_nombre else '',
+            ' ', str(persona.primer_apellido).upper() if persona.primer_apellido else '',
+            ' ', str(persona.segundo_apellido).upper() if persona.segundo_apellido else ''
+        ])).strip()
+    
+    def get_firma_base64(self, firma_key: str) -> str | None:
+        if not firma_key:
+            return None
         try:
-            fedecacao = Personas.objects.filter(razon_social='Fedecacao').first()
-            persona = Personas.objects.filter(id_persona=fedecacao.representante_legal.id_persona).first()
-            if not persona:
-                raise ValidationError("No se encontró el representante legal de Fedecacao.")
-            
-            nombre = ''.join(filter(None, [
-                str(persona.primer_nombre).upper(),
-                ' ', str(persona.segundo_nombre).upper() if persona.segundo_nombre else '',
-                ' ', str(persona.primer_apellido).upper() if persona.primer_apellido else '',
-                ' ', str(persona.segundo_apellido).upper() if persona.segundo_apellido else ''
-            ]))
-            firma = "firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png"
-            url_firma = Util.obtener_archivos(firma) if firma else None
-            return {
-                "nombre": nombre,
-                "ciudad": persona.cod_municipio_expedicion_id.nombre if persona.cod_municipio_expedicion_id else '',
-                "documento": persona.numero_documento,
-                "firma": url_firma
-            }
+            s3_client = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+            buffer = BytesIO()
+            s3_client.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, firma_key, buffer)
+            buffer.seek(0)
+            return base64.b64encode(buffer.read()).decode('utf-8')
         except Exception as e:
-            raise ValidationError(f"Error al obtener los datos de RL Fedecacao: {str(e)}")
-        
-    def get_datos_recaudador(self, persona):
-        recaudador = Personas.objects.filter(id_persona=persona.id_persona).first()
-        nombre_recaudador = ''
-        telefono_recaudador = ''
-        if recaudador.tipo_persona == 'N':
-            nombre_recaudador = ''.join(filter(None, [
-                str(recaudador.primer_nombre).upper(),
-                ' ', str(recaudador.segundo_nombre).upper() if recaudador.segundo_nombre else '',
-                ' ', str(recaudador.primer_apellido).upper() if recaudador.primer_apellido else '',
-                ' ', str(recaudador.segundo_apellido).upper() if recaudador.segundo_apellido else ''
-            ]))
-            telefono_recaudador = recaudador.telefono_celular
-        else:
-            nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial
-            telefono_recaudador = recaudador.telefono_celular_empresa           
-        
+            print(f"[ERROR] No se pudo obtener firma desde S3: {e}")
+            return None
+    
+    def get_firma(self, persona):
+        usuario = User.objects.filter(persona=persona).first()
+        if usuario and usuario.firma_usuario:
+            return self.get_firma_base64(usuario.firma_usuario.name)
+        return None
+
+    def get_datos_rl_fedecacao(self):
+        fedecacao = Personas.objects.filter(razon_social='Fedecacao').first()
+        if not fedecacao or not fedecacao.representante_legal:
+            raise ValidationError("No se encontró el representante legal de Fedecacao.")
+        persona = fedecacao.representante_legal
         return {
-            "nombre": nombre_recaudador,
-            "documento": recaudador.numero_documento,
-            "ciudad": recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else '',
-            "telefono": telefono_recaudador,
-            "direccion": recaudador.direccion_notificaciones,
-            "email": recaudador.email or '',
-            "firma": 'firma aqui',
+            "nombre": self.get_nombre_completo(persona),
+            "ciudad": persona.cod_municipio_expedicion_id.nombre if persona.cod_municipio_expedicion_id else '',
+            "documento": persona.numero_documento,
+            "firma": self.get_firma(persona),
         }
 
+    def get_datos_recaudador(self, persona):
+        recaudador = Personas.objects.filter(id_persona=persona.id_persona).first()
+        if not recaudador:
+            raise ValidationError("No se encontró la persona recaudadora.")
+        
+        datos_recaudador = {
+            "documento": recaudador.numero_documento,
+            "ciudad": recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else '',
+            "direccion": recaudador.direccion_notificaciones,
+            "email": recaudador.email or '',
+        }
+
+        if recaudador.tipo_persona == 'N':
+            nombre = self.get_nombre_completo(recaudador)
+            telefono = recaudador.telefono_celular
+            return {
+                "nombre": nombre,
+                "telefono": telefono,
+                "firma": self.get_firma(recaudador),
+                **datos_recaudador
+            }
+        elif recaudador.tipo_persona == 'J':
+            nombre = recaudador.razon_social or recaudador.nombre_comercial
+            telefono = recaudador.telefono_celular_empresa
+            persona_rl = recaudador.representante_legal
+
+            return {
+                "nombre": nombre,
+                "telefono": telefono,
+                "nombre_rl": self.get_nombre_completo(persona_rl),
+                "documento_rl": persona_rl.numero_documento,
+                "ciudad_rl": persona_rl.cod_municipio_expedicion_id.nombre if persona_rl.cod_municipio_expedicion_id else '',
+                "firma": self.get_firma(persona_rl),
+                **datos_recaudador
+            }
+        else:
+            raise ValidationError("Tipo de persona no soportado para recaudador.")
+        
 
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
@@ -10643,8 +10677,6 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
         persona = solicitud.id_persona_solicita
 
-        # Arreglo 2: detalles del plan de pago
-        detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
         dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
@@ -10678,19 +10710,6 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             valor_factura = cuota_fomento + intereses
             valor_total += valor_factura
 
-            detalle_plan_pago.append({
-                "id_solicitud": solicitud.id_solicitud_acuerdo_pago,
-                "nro_solicitud": solicitud.nro_solicitud,
-                "fecha_solicitud": solicitud.fecha_solicitud,
-                "estado": solicitud.get_estado_display(),
-                "numero_plan_pago": plan.nro_plan_pago if plan else None,
-                "numero_cuota": cuota.nro_cuota if cuota else None,
-                "fecha_pago": cuota.fecha_vencimiento if cuota else None,
-                "Nro_factura": factura.nro_factura_unica,
-                "cuota_fomento": cuota_fomento,
-                "valor_factura": round(valor_factura, 5)
-            })
-
             items.append({
                 "numcuota": cuota.nro_cuota,
                 "fpagocuota": cuota.fecha_vencimiento.strftime("%d/%m/%Y") if cuota.fecha_vencimiento else "",
@@ -10712,21 +10731,15 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         fecha_inicial = cuotas.first().fecha_vencimiento if cuotas.exists() else None
         fecha_final = cuotas.last().fecha_vencimiento if cuotas.exists() else None
 
-
-        variables_natural = {
+        variables_comunes = {
             "titularfedecacao": datos_rl['nombre'],
             "documentofedecacao":datos_rl['documento'],
             "ciudadfedecacao":datos_rl['ciudad'],
-            "firmafedecacao": datos_rl['firma'],
 
-            "nombrerecaudador": recaudador['nombre'],
-            "ccrecaudador": recaudador['documento'],
-            "ciudadrecaudador": recaudador['ciudad'],
-            "celularrecaudador": recaudador['telefono'],
-            "direccionrecaudador": recaudador['direccion'],
-            "emailrecaudador": recaudador['email'],
-            "firmarecaudador":recaudador['firma'],
-
+            "firmasdoc": {
+                "firmafedecacao": datos_rl['firma'],
+                "firmadeudor":recaudador['firma'],
+            },
             "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
             "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
             "letrasncuotas": str(Utils.convertir_numeros_a_letras(plan_pago.nro_cuotas)).upper(),
@@ -10735,58 +10748,39 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             "fechainicioap":fecha_inicial.strftime("%d/%m/%Y") if fecha_inicial else "",
             "fechafinalap": fecha_final.strftime("%d/%m/%Y") if fecha_final else "",
             "items":items,
-        
+            "letrasdia": str(Utils.convertir_numeros_a_letras(fecha_actual.day)).upper(),
             "fechadia": str(fecha_actual.day).zfill(2),
             "fechames": Utils.mes_en_letras(fecha_actual.month),
             "letrasano": str(Utils.convertir_numeros_a_letras(fecha_actual.year)).upper(),
             "fechaano": str(fecha_actual.year),
-            
-        }
-
-        variables_juridica = {
-
-            "TITULARFEDECACAO": datos_rl['nombre'],
-            "titularfedecacao": datos_rl['nombre'],
-            "iddocumento":datos_rl['documento'],
-            "ciudad":datos_rl['ciudad'],
-            "firmafedecacao": datos_rl['firma'],
-
-            "RAZONSOCIAL": recaudador['nombre'],
-            "TITULARDEUDOR": recaudador['nombre'],
-            "celularrazon": recaudador['telefono'],
-            "ciudaddeudor":"04",
-            "ciudadrazon":"20",
-            "direccionrazon":"12",
-            "emailrazon":"10",
-            "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
-            "fechafinalap":"25",
-            "fechainicioap":"24",
-            "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
-            "iddeudor":"08",
-            
-            "items":"13",
-            "letrasncuotas":str(Utils.convertir_numeros_a_letras(plan_pago.nro_cuotas)).upper(),
-            "ncuotas":str(plan_pago.nro_cuotas),
-            "nitrazon":"06",
-            "razonsocial":"21",
-            "titulardeudor":"07",
-            
-            "valortotalpagar": str(round(valor_total, 5)),
-
-            "fechadia": str(fecha_actual.day).zfill(2),
-            "fechames": Utils.mes_en_letras(fecha_actual.month),
-            "letrasano": str(Utils.convertir_numeros_a_letras(fecha_actual.year)).upper(),
-            "fechaano": str(fecha_actual.year),
-            
         }
 
         # Obtener el archivo asociado a la factura
         if persona.tipo_persona == 'N':
             nombre_plantilla = "Plantilla Notificación Acuerdo Pago PN"
-            variables = variables_natural
+            variables = {
+                **variables_comunes,
+                "nombrerecaudador": recaudador['nombre'],
+                "ccrecaudador": recaudador['documento'],
+                "ciudadrecaudador": recaudador['ciudad'],
+                "celularrecaudador": recaudador['telefono'],
+                "direccionrecaudador": recaudador['direccion'],
+                "emailrecaudador": recaudador['email']
+            }
         elif persona.tipo_persona == 'J':
             nombre_plantilla = "Plantilla Notificación Acuerdo Pago PJ"
-            variables = variables_juridica
+            variables = {
+                **variables_comunes,
+                "razonsocial": recaudador['nombre'],
+                "nitrazon": recaudador['documento'],
+                "ciudadrazon": recaudador['ciudad'],
+                "celularrazon": recaudador['telefono'],
+                "direccionrazon": recaudador['direccion'],
+                "emailrazon": recaudador['email'],
+                "titulardeudor": recaudador['nombre_rl'],
+                "documentodeudor": recaudador['documento_rl'],
+                "ciudaddeudor": recaudador['ciudad_rl'],
+            }
         else:
             return Response({
                 "success": False,

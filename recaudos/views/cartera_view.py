@@ -70,7 +70,7 @@ from django.template.loader import render_to_string
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 factory = APIRequestFactory()
 
-def obtener_url_documento(request, id_plantilla, variables, pdf):
+def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
@@ -84,20 +84,17 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
     fake_request = FakeRequest(request.user, variables, None)
 
     generador_documento = GeneradorDocumentosView()
-    
-    if pdf:
-        convertidor_documento = ConvertWordToPdfView()
+    convertidor_documento = ConvertWordToPdfView()
     data_documento = generador_documento.borrador(fake_request)
 
     if data_documento:
         id_documento_generado = data_documento.data.get("id_documento_generado")
         if not id_documento_generado:
             raise ValidationError("No se pudo generar el documento.")
-        post_request = FakeRequest(request.user, variables, id_documento_generado)
-        if pdf:     
-            respuesta = convertidor_documento.post(post_request)
-            if respuesta.status_code != status.HTTP_201_CREATED:
-                raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
+        post_request = FakeRequest(request.user, variables, id_documento_generado)     
+        respuesta = convertidor_documento.post(post_request)
+        if respuesta.status_code != status.HTTP_201_CREATED:
+            raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
         return id_documento_generado
 
     return "No se generó el documento"
@@ -835,7 +832,7 @@ class CarteraDownloadView(APIView):
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             return Response({
@@ -1296,7 +1293,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         elif tipo_paz_y_salvo == 'PV':
             id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

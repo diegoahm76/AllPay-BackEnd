@@ -24,6 +24,12 @@ class TipoAccionSerializer(serializers.ModelSerializer):
                 return persona.razon_social
         return None
     
+    def validate_plantilla(self, value):
+        """Validar que la URL de la plantilla sea válida si se proporciona"""
+        if value and not value.startswith(('http://', 'https://')):
+            raise serializers.ValidationError("La plantilla debe ser una URL válida que comience con http:// o https://")
+        return value
+    
     def create(self, validated_data):
         # Obtener el usuario del contexto de la request
         request = self.context.get('request')

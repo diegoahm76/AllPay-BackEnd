@@ -1038,7 +1038,7 @@ class FechasVigenciaSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-# Serializers para Cobro Persuasivo
+# Serializers agregados desde accion_cobro_serializers.py
 class CobroPersuasivoSerializer(serializers.ModelSerializer):
     persona_crea_nombre = serializers.SerializerMethodField()
     facturas_asociadas = serializers.SerializerMethodField()
@@ -1099,7 +1099,7 @@ class PersuasivoFacturasSerializer(serializers.ModelSerializer):
             else:  # Persona Jurídica
                 return persona.razon_social
         return None
-
+    
 
 class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
     """Serializer específico para crear cobros persuasivos con validaciones adicionales"""
@@ -1143,7 +1143,7 @@ class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
         
         # Crear el cobro persuasivo
         cobro_persuasivo = super().create(validated_data)
-        
+
         # Crear las relaciones con las facturas
         for factura_id in facturas_ids:
             PersuasivoFacturas.objects.create(
@@ -1175,7 +1175,7 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
                 return f"{persona.primer_nombre} {persona.primer_apellido}"
             else:  # Persona Jurídica
                 return persona.razon_social
-        return None
+        return None 
     
     def get_cantidad_facturas(self, obj):
         return PersuasivoFacturas.objects.filter(cobro_persuasivo=obj).count()

@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
@@ -16,8 +17,8 @@ from recaudos.models.recaudos_models import (
     PorcentajesCobro,
     ConfiguracionConsecutivo,
     HistoricoPazYSalvo,
-    TipoAccion,
-    AccionCobroPersuasivo
+    CobroPersuasivo,
+    PersuasivoFacturas
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -33,9 +34,12 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PazYSalvoFacturasSerializer,
     UpdatePazYSalvoSerializer,
     FechasVigenciaSerializer,
-    LiquidacionFacturaPagadasSerializer
+    LiquidacionFacturaPagadasSerializer,
+    CobroPersuasivoSerializer,
+    CobroPersuasivoCreateSerializer,
+    CobroPersuasivoListSerializer,
+    PersuasivoFacturasSerializer
 )
-from recaudos.serializers.accion_cobro_serializers import TipoAccionSerializer, AccionCobroPersuasivoSerializer, AccionCobroPersuasivoCreateSerializer, AccionCobroPersuasivoListSerializer
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
@@ -65,13 +69,46 @@ from permissions.permissions_gestor_de_recaudo import (
     PermisoActualizarAdministracionPazYSalvo,
 )
 from django.template.loader import render_to_string
+from django.shortcuts import render
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework import generics
+from rest_framework.views import APIView
+from recaudos.models.recaudos_models import FechasVigencia, CargueSicex, FacturaUnica, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, CobroPersuasivo, PersuasivoFacturas
+from recaudos.serializers.tipos_cacao_serializers import FechasVigenciaSerializer, CargueSicexSerializer, FacturasCarteraSerializer, FacturasCarteraTotalSerializer, LiquidacionFacturaPagadasSerializer, DatosRecaudadorSerializer, PazySalvoSerializer, PazySalvoGetSerializer, FacturasPagadasSerializer, PazYSalvoFacturasSerializer, PuertosExportacionSerializer, DetallePazYSalvoSerializer, UpdatePazYSalvoSerializer, CobroPersuasivoSerializer, CobroPersuasivoCreateSerializer, CobroPersuasivoListSerializer, PersuasivoFacturasSerializer
+from seguridad.models.transversal_models import Personas
+from seguridad.permissions.permissions_recaudos import PermisoConsultarCartera, PermisoCrearGenerarPazYSalvo, PermisoConsultarGenerarPazYSalvo, PermisoActualizarAdministracionPazYSalvo
+from seguridad.utils import Util
+from rest_framework.pagination import PageNumberPagination
+from django.db import transaction
+import pandas as pd
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils.dataframe import dataframe_to_rows
+from io import BytesIO
+from django.http import HttpResponse, HttpResponsePermanentRedirect
+from rest_framework import status
+from rest_framework.response import Response
+import os
+from django.conf import settings
+from datetime import datetime
+from django.utils import timezone
+from django.core.exceptions import ValidationError
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 factory = APIRequestFactory()
 
-def obtener_url_documento(request, id_plantilla, variables, pdf):
+def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
+
+    # Asegurarse de que 'variables' sea un dict válido
+    if isinstance(variables, str):
+        try:
+            variables = json.loads(variables)
+        except json.JSONDecodeError as e:
+            raise ValidationError(f"Error en formato JSON de variables: {e}")
+        
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
             self.user = user
@@ -84,20 +121,17 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
     fake_request = FakeRequest(request.user, variables, None)
 
     generador_documento = GeneradorDocumentosView()
-    
-    if pdf:
-        convertidor_documento = ConvertWordToPdfView()
+    convertidor_documento = ConvertWordToPdfView()
     data_documento = generador_documento.borrador(fake_request)
 
     if data_documento:
         id_documento_generado = data_documento.data.get("id_documento_generado")
         if not id_documento_generado:
             raise ValidationError("No se pudo generar el documento.")
-        post_request = FakeRequest(request.user, variables, id_documento_generado)
-        if pdf:     
-            respuesta = convertidor_documento.post(post_request)
-            if respuesta.status_code != status.HTTP_201_CREATED:
-                raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
+        post_request = FakeRequest(request.user, variables, id_documento_generado)     
+        respuesta = convertidor_documento.post(post_request)
+        if respuesta.status_code != status.HTTP_201_CREATED:
+            raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
         return id_documento_generado
 
     return "No se generó el documento"
@@ -835,7 +869,7 @@ class CarteraDownloadView(APIView):
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             return Response({
@@ -1296,7 +1330,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         elif tipo_paz_y_salvo == 'PV':
             id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
@@ -2031,229 +2065,42 @@ class PazySalvoAprobarView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-# CRUD para TipoAccion
-class TipoAccionView(APIView):
-    serializer_class = TipoAccionSerializer
+# CRUD para CobroPersuasivo
+class CobroPersuasivoView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
     def get(self, request):
-        """Listar todos los tipos de acción"""
+        """Listar todos los cobros persuasivos"""
         try:
-            tipos_accion = TipoAccion.objects.all().order_by('-fecha_creacion')
+            cobros = CobroPersuasivo.objects.select_related('id_persona_crea').order_by('-fecha_creacion')
             
             # Filtros opcionales
-            activo = request.query_params.get('activo')
-            if activo is not None:
-                activo_bool = activo.lower() == 'true'
-                tipos_accion = tipos_accion.filter(activo=activo_bool)
-            
-            # Paginación
-            paginator = self.pagination_class()
-            page = paginator.paginate_queryset(tipos_accion, request)
-            
-            if page is not None:
-                serializer = self.serializer_class(page, many=True, context={'request': request})
-                return paginator.get_paginated_response(serializer.data)
-            
-            serializer = self.serializer_class(tipos_accion, many=True, context={'request': request})
-            return Response({
-                'success': True,
-                'data': serializer.data,
-                'message': 'Tipos de acción consultados exitosamente.'
-            }, status=status.HTTP_200_OK)
-            
-        except Exception as error:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': f'Error al consultar tipos de acción: {str(error)}'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-    def post(self, request):
-        """Crear un nuevo tipo de acción"""
-        try:
-            serializer = self.serializer_class(data=request.data, context={'request': request})
-            
-            if serializer.is_valid():
-                tipo_accion = serializer.save()
-                return Response({
-                    'success': True,
-                    'data': serializer.data,
-                    'message': 'Tipo de acción creado exitosamente.'
-                }, status=status.HTTP_201_CREATED)
-            else:
-                return Response({
-                    'success': False,
-                    'data': serializer.errors,
-                    'message': 'Error en los datos proporcionados.'
-                }, status=status.HTTP_400_BAD_REQUEST)
-                
-        except Exception as error:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': f'Error al crear tipo de acción: {str(error)}'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-
-class TipoAccionDetailView(APIView):
-    serializer_class = TipoAccionSerializer
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, pk):
-        """Obtener un tipo de acción específico"""
-        try:
-            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
-            serializer = self.serializer_class(tipo_accion, context={'request': request})
-            
-            return Response({
-                'success': True,
-                'data': serializer.data,
-                'message': 'Tipo de acción consultado exitosamente.'
-            }, status=status.HTTP_200_OK)
-            
-        except TipoAccion.DoesNotExist:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
-            }, status=status.HTTP_404_NOT_FOUND)
-        except Exception as error:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': f'Error al consultar tipo de acción: {str(error)}'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-    def put(self, request, pk):
-        """Actualizar un tipo de acción"""
-        try:
-            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
-            
-            # Verificar si el tipo de acción ya está siendo usado
-            if tipo_accion.item_ya_usado and not request.data.get('activo', True):
-                return Response({
-                    'success': False,
-                    'data': None,
-                    'message': 'No se puede desactivar un tipo de acción que ya está siendo usado.'
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            serializer = self.serializer_class(tipo_accion, data=request.data, partial=True, context={'request': request})
-            
-            if serializer.is_valid():
-                serializer.save()
-                return Response({
-                    'success': True,
-                    'data': serializer.data,
-                    'message': 'Tipo de acción actualizado exitosamente.'
-                }, status=status.HTTP_200_OK)
-            else:
-                return Response({
-                    'success': False,
-                    'data': serializer.errors,
-                    'message': 'Error en los datos proporcionados.'
-                }, status=status.HTTP_400_BAD_REQUEST)
-                
-        except TipoAccion.DoesNotExist:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
-            }, status=status.HTTP_404_NOT_FOUND)
-        except Exception as error:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': f'Error al actualizar tipo de acción: {str(error)}'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-    def delete(self, request, pk):
-        """Eliminar un tipo de acción"""
-        try:
-            tipo_accion = TipoAccion.objects.get(id_tipo_accion=pk)
-            
-            # Verificar si el tipo de acción está siendo usado
-            if tipo_accion.item_ya_usado:
-                return Response({
-                    'success': False,
-                    'data': None,
-                    'message': 'No se puede eliminar un tipo de acción que ya está siendo usado.'
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Verificar si tiene acciones de cobro asociadas
-            acciones_count = AccionCobroPersuasivo.objects.filter(tipo_accion=tipo_accion).count()
-            if acciones_count > 0:
-                return Response({
-                    'success': False,
-                    'data': None,
-                    'message': f'No se puede eliminar el tipo de acción porque tiene {acciones_count} acciones de cobro asociadas.'
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            tipo_accion.delete()
-            
-            return Response({
-                'success': True,
-                'data': None,
-                'message': 'Tipo de acción eliminado exitosamente.'
-            }, status=status.HTTP_200_OK)
-            
-        except TipoAccion.DoesNotExist:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': 'No se encontró el tipo de acción con el ID proporcionado.'
-            }, status=status.HTTP_404_NOT_FOUND)
-        except Exception as error:
-            return Response({
-                'success': False,
-                'data': None,
-                'message': f'Error al eliminar tipo de acción: {str(error)}'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-
-# CRUD para AccionCobroPersuasivo
-class AccionCobroPersuasivoView(APIView):
-    permission_classes = [IsAuthenticated]
-    pagination_class = CustomPagination
-
-    def get(self, request):
-        """Listar todas las acciones de cobro persuasivo"""
-        try:
-            acciones = AccionCobroPersuasivo.objects.select_related(
-                'factura', 'factura__id_persona_recaudador', 'tipo_accion', 'id_persona_crea'
-            ).order_by('-fecha_creacion')
-            
-            # Filtros opcionales
-            factura_id = request.query_params.get('factura_id')
-            tipo_accion_id = request.query_params.get('tipo_accion_id')
             fecha_inicio = request.query_params.get('fecha_inicio')
             fecha_fin = request.query_params.get('fecha_fin')
-            
-            if factura_id:
-                acciones = acciones.filter(factura__id_factura_unica=factura_id)
-            
-            if tipo_accion_id:
-                acciones = acciones.filter(tipo_accion__id_tipo_accion=tipo_accion_id)
+            cod_accion = request.query_params.get('cod_accion_registrada')
             
             if fecha_inicio and fecha_fin:
                 Utils.validador_dato_tipo("fecha", fecha_inicio)
                 Utils.validador_dato_tipo("fecha", fecha_fin)
-                acciones = acciones.filter(fecha_registro__range=[fecha_inicio, fecha_fin])
+                cobros = cobros.filter(fecha_creacion__range=[fecha_inicio, fecha_fin])
+            
+            if cod_accion:
+                cobros = cobros.filter(cod_accion_registrada__icontains=cod_accion)
             
             # Paginación
             paginator = self.pagination_class()
-            page = paginator.paginate_queryset(acciones, request)
+            page = paginator.paginate_queryset(cobros, request)
             
             if page is not None:
-                serializer = AccionCobroPersuasivoListSerializer(page, many=True, context={'request': request})
+                serializer = CobroPersuasivoListSerializer(page, many=True, context={'request': request})
                 return paginator.get_paginated_response(serializer.data)
             
-            serializer = AccionCobroPersuasivoListSerializer(acciones, many=True, context={'request': request})
+            serializer = CobroPersuasivoListSerializer(cobros, many=True, context={'request': request})
             return Response({
                 'success': True,
                 'data': serializer.data,
-                'message': 'Acciones de cobro persuasivo consultadas exitosamente.'
+                'message': 'Cobros persuasivos consultados exitosamente.'
             }, status=status.HTTP_200_OK)
             
         except ValidationError as error:
@@ -2266,29 +2113,24 @@ class AccionCobroPersuasivoView(APIView):
             return Response({
                 'success': False,
                 'data': None,
-                'message': f'Error al consultar acciones de cobro: {str(error)}'
+                'message': f'Error al consultar cobros persuasivos: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
     def post(self, request):
-        """Crear una nueva acción de cobro persuasivo"""
+        """Crear un nuevo cobro persuasivo"""
         try:
-            serializer = AccionCobroPersuasivoCreateSerializer(data=request.data, context={'request': request})
+            serializer = CobroPersuasivoCreateSerializer(data=request.data, context={'request': request})
             
             if serializer.is_valid():
-                accion = serializer.save()
-                
-                # Marcar el tipo de acción como usado
-                if accion.tipo_accion and not accion.tipo_accion.item_ya_usado:
-                    accion.tipo_accion.item_ya_usado = True
-                    accion.tipo_accion.save()
+                cobro = serializer.save()
                 
                 # Serializar la respuesta completa
-                response_serializer = AccionCobroPersuasivoSerializer(accion, context={'request': request})
+                response_serializer = CobroPersuasivoSerializer(cobro, context={'request': request})
                 
                 return Response({
                     'success': True,
                     'data': response_serializer.data,
-                    'message': 'Acción de cobro persuasivo creada exitosamente.'
+                    'message': 'Cobro persuasivo creado exitosamente.'
                 }, status=status.HTTP_201_CREATED)
             else:
                 return Response({
@@ -2301,54 +2143,52 @@ class AccionCobroPersuasivoView(APIView):
             return Response({
                 'success': False,
                 'data': None,
-                'message': f'Error al crear acción de cobro: {str(error)}'
+                'message': f'Error al crear cobro persuasivo: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 
-class AccionCobroPersuasivoDetailView(APIView):
+class CobroPersuasivoDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        """Obtener una acción de cobro específica"""
+        """Obtener un cobro persuasivo específico"""
         try:
-            accion = AccionCobroPersuasivo.objects.select_related(
-                'factura', 'factura__id_persona_recaudador', 'tipo_accion', 'id_persona_crea'
-            ).get(id_accion_cobro=pk)
+            cobro = CobroPersuasivo.objects.select_related('id_persona_crea').get(id_cobro_persuasivo=pk)
             
-            serializer = AccionCobroPersuasivoSerializer(accion, context={'request': request})
+            serializer = CobroPersuasivoSerializer(cobro, context={'request': request})
             
             return Response({
                 'success': True,
                 'data': serializer.data,
-                'message': 'Acción de cobro consultada exitosamente.'
+                'message': 'Cobro persuasivo consultado exitosamente.'
             }, status=status.HTTP_200_OK)
             
-        except AccionCobroPersuasivo.DoesNotExist:
+        except CobroPersuasivo.DoesNotExist:
             return Response({
                 'success': False,
                 'data': None,
-                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+                'message': 'No se encontró el cobro persuasivo con el ID proporcionado.'
             }, status=status.HTTP_404_NOT_FOUND)
         except Exception as error:
             return Response({
                 'success': False,
                 'data': None,
-                'message': f'Error al consultar acción de cobro: {str(error)}'
+                'message': f'Error al consultar cobro persuasivo: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
     def put(self, request, pk):
-        """Actualizar una acción de cobro persuasivo"""
+        """Actualizar un cobro persuasivo"""
         try:
-            accion = AccionCobroPersuasivo.objects.get(id_accion_cobro=pk)
+            cobro = CobroPersuasivo.objects.get(id_cobro_persuasivo=pk)
             
-            serializer = AccionCobroPersuasivoSerializer(accion, data=request.data, partial=True, context={'request': request})
+            serializer = CobroPersuasivoSerializer(cobro, data=request.data, partial=True, context={'request': request})
             
             if serializer.is_valid():
                 serializer.save()
                 return Response({
                     'success': True,
                     'data': serializer.data,
-                    'message': 'Acción de cobro actualizada exitosamente.'
+                    'message': 'Cobro persuasivo actualizado exitosamente.'
                 }, status=status.HTTP_200_OK)
             else:
                 return Response({
@@ -2357,42 +2197,140 @@ class AccionCobroPersuasivoDetailView(APIView):
                     'message': 'Error en los datos proporcionados.'
                 }, status=status.HTTP_400_BAD_REQUEST)
                 
-        except AccionCobroPersuasivo.DoesNotExist:
+        except CobroPersuasivo.DoesNotExist:
             return Response({
                 'success': False,
                 'data': None,
-                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+                'message': 'No se encontró el cobro persuasivo con el ID proporcionado.'
             }, status=status.HTTP_404_NOT_FOUND)
         except Exception as error:
             return Response({
                 'success': False,
                 'data': None,
-                'message': f'Error al actualizar acción de cobro: {str(error)}'
+                'message': f'Error al actualizar cobro persuasivo: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        """Eliminar una acción de cobro persuasivo"""
+        """Eliminar un cobro persuasivo"""
         try:
-            accion = AccionCobroPersuasivo.objects.get(id_accion_cobro=pk)
-            accion.delete()
+            cobro = CobroPersuasivo.objects.get(id_cobro_persuasivo=pk)
+            
+            # Eliminar también las relaciones con facturas
+            PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro).delete()
+            
+            cobro.delete()
             
             return Response({
                 'success': True,
                 'data': None,
-                'message': 'Acción de cobro eliminada exitosamente.'
+                'message': 'Cobro persuasivo eliminado exitosamente.'
             }, status=status.HTTP_200_OK)
             
-        except AccionCobroPersuasivo.DoesNotExist:
+        except CobroPersuasivo.DoesNotExist:
             return Response({
                 'success': False,
                 'data': None,
-                'message': 'No se encontró la acción de cobro con el ID proporcionado.'
+                'message': 'No se encontró el cobro persuasivo con el ID proporcionado.'
             }, status=status.HTTP_404_NOT_FOUND)
         except Exception as error:
             return Response({
                 'success': False,
                 'data': None,
-                'message': f'Error al eliminar acción de cobro: {str(error)}'
+                'message': f'Error al eliminar cobro persuasivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# CRUD para PersuasivoFacturas
+class PersuasivoFacturasView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, cobro_id=None):
+        """Listar las facturas asociadas a un cobro persuasivo específico"""
+        try:
+            if cobro_id:
+                # Obtener facturas de un cobro específico
+                persuasivo_facturas = PersuasivoFacturas.objects.filter(
+                    cobro_persuasivo_id=cobro_id
+                ).select_related('factura', 'cobro_persuasivo', 'factura__id_persona_recaudador')
+            else:
+                # Obtener todas las relaciones
+                persuasivo_facturas = PersuasivoFacturas.objects.select_related(
+                    'factura', 'cobro_persuasivo', 'factura__id_persona_recaudador'
+                ).order_by('-id_persuasivo_facturas')
+            
+            # Paginación
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(persuasivo_facturas, request)
+            
+            if page is not None:
+                serializer = PersuasivoFacturasSerializer(page, many=True, context={'request': request})
+                return paginator.get_paginated_response(serializer.data)
+            
+            serializer = PersuasivoFacturasSerializer(persuasivo_facturas, many=True, context={'request': request})
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Relaciones persuasivo-facturas consultadas exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar relaciones: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        """Crear una nueva relación persuasivo-factura"""
+        try:
+            serializer = PersuasivoFacturasSerializer(data=request.data, context={'request': request})
+            
+            if serializer.is_valid():
+                relacion = serializer.save()
+                
+                return Response({
+                    'success': True,
+                    'data': serializer.data,
+                    'message': 'Relación persuasivo-factura creada exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear relación: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Eliminar una relación persuasivo-factura"""
+        try:
+            relacion = PersuasivoFacturas.objects.get(id_persuasivo_facturas=pk)
+            relacion.delete()
+            
+            return Response({
+                'success': True,
+                'data': None,
+                'message': 'Relación eliminada exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except PersuasivoFacturas.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la relación con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar relación: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

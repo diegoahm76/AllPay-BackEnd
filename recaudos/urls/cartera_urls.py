@@ -45,18 +45,17 @@ urlpatterns = [
     path('paz-salvo-lista-interno/', views.PazySalvoInternoView.as_view(), name='paz-salvo-lista-interno'),
     path('paz-salvo-aprobar/<int:pk>/', views.PazySalvoAprobarView.as_view(), name='paz-salvo-aprobar'),
 
-    # Tipos de Acción
-    path('tipos-accion/', views.TipoAccionView.as_view(), name='tipos-accion-list'),
-    path('tipos-accion/create/', views.TipoAccionView.as_view(), name='tipos-accion-create'),
-    path('tipos-accion/<int:pk>/', views.TipoAccionDetailView.as_view(), name='tipos-accion-detail'),
-    path('tipos-accion/<int:pk>/update/', views.TipoAccionDetailView.as_view(), name='tipos-accion-update'),
-    path('tipos-accion/<int:pk>/delete/', views.TipoAccionDetailView.as_view(), name='tipos-accion-delete'),
+    # Cobros Persuasivos
+    path('cobros-persuasivos/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-list'),
+    path('cobros-persuasivos/create/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-create'),
+    path('cobros-persuasivos/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
+    path('cobros-persuasivos/<int:pk>/update/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-update'),
+    path('cobros-persuasivos/<int:pk>/delete/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-delete'),
 
-    # Acciones de Cobro Persuasivo
-    path('acciones-cobro-persuasivo/', views.AccionCobroPersuasivoView.as_view(), name='acciones-cobro-list'),
-    path('acciones-cobro-persuasivo/create/', views.AccionCobroPersuasivoView.as_view(), name='acciones-cobro-create'),
-    path('acciones-cobro-persuasivo/<int:pk>/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-detail'),
-    path('acciones-cobro-persuasivo/<int:pk>/update/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-update'),
-    path('acciones-cobro-persuasivo/<int:pk>/delete/', views.AccionCobroPersuasivoDetailView.as_view(), name='acciones-cobro-delete'),
+    # Persuasivo Facturas (relaciones)
+    path('persuasivo-facturas/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-list'),
+    path('persuasivo-facturas/create/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-create'),
+    path('persuasivo-facturas/cobro/<int:cobro_id>/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-by-cobro'),
+    path('persuasivo-facturas/<int:pk>/delete/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-delete'),
 
 ]

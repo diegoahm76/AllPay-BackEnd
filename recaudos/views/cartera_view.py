@@ -1,5 +1,4 @@
 from io import BytesIO
-import json
 from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
@@ -34,12 +33,9 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PazYSalvoFacturasSerializer,
     UpdatePazYSalvoSerializer,
     FechasVigenciaSerializer,
-    LiquidacionFacturaPagadasSerializer,
-    CobroPersuasivoSerializer,
-    CobroPersuasivoCreateSerializer,
-    CobroPersuasivoListSerializer,
-    PersuasivoFacturasSerializer
+    LiquidacionFacturaPagadasSerializer
 )
+from recaudos.serializers.accion_cobro_serializers import CobroPersuasivoSerializer, CobroPersuasivoCreateSerializer, CobroPersuasivoListSerializer, PersuasivoFacturasSerializer
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
@@ -69,31 +65,6 @@ from permissions.permissions_gestor_de_recaudo import (
     PermisoActualizarAdministracionPazYSalvo,
 )
 from django.template.loader import render_to_string
-from django.shortcuts import render
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
-from rest_framework import generics
-from rest_framework.views import APIView
-from recaudos.models.recaudos_models import FechasVigencia, CargueSicex, FacturaUnica, LiquidacionesFacturaUnica, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, CobroPersuasivo, PersuasivoFacturas
-from recaudos.serializers.tipos_cacao_serializers import FechasVigenciaSerializer, CargueSicexSerializer, FacturasCarteraSerializer, FacturasCarteraTotalSerializer, LiquidacionFacturaPagadasSerializer, DatosRecaudadorSerializer, PazySalvoSerializer, PazySalvoGetSerializer, FacturasPagadasSerializer, PazYSalvoFacturasSerializer, PuertosExportacionSerializer, DetallePazYSalvoSerializer, UpdatePazYSalvoSerializer, CobroPersuasivoSerializer, CobroPersuasivoCreateSerializer, CobroPersuasivoListSerializer, PersuasivoFacturasSerializer
-from seguridad.models.transversal_models import Personas
-from seguridad.permissions.permissions_recaudos import PermisoConsultarCartera, PermisoCrearGenerarPazYSalvo, PermisoConsultarGenerarPazYSalvo, PermisoActualizarAdministracionPazYSalvo
-from seguridad.utils import Util
-from rest_framework.pagination import PageNumberPagination
-from django.db import transaction
-import pandas as pd
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils.dataframe import dataframe_to_rows
-from io import BytesIO
-from django.http import HttpResponse, HttpResponsePermanentRedirect
-from rest_framework import status
-from rest_framework.response import Response
-import os
-from django.conf import settings
-from datetime import datetime
-from django.utils import timezone
-from django.core.exceptions import ValidationError
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -101,14 +72,6 @@ factory = APIRequestFactory()
 
 def obtener_url_documento(request, id_plantilla, variables):
 # Simular el "request" como objeto que lleva los datos directamente
-
-    # Asegurarse de que 'variables' sea un dict válido
-    if isinstance(variables, str):
-        try:
-            variables = json.loads(variables)
-        except json.JSONDecodeError as e:
-            raise ValidationError(f"Error en formato JSON de variables: {e}")
-        
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
             self.user = user

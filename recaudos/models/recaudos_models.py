@@ -339,7 +339,7 @@ class CobroPersuasivo(models.Model):
 
 class PersuasivoFacturas(models.Model):
     id_persuasivo_facturas = models.AutoField(primary_key=True, db_column='IdPersuasivo_Facturas')
-
+    
     factura = models.ForeignKey(
         FacturaUnica,
         on_delete=models.CASCADE,

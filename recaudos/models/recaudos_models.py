@@ -265,6 +265,7 @@ class Pagos(models.Model):
     apellidos_persona_paga = models.CharField(max_length=255, db_column='apellidosPersonaPaga', null=True, blank=True)
     email_persona_paga = models.EmailField(max_length=255, db_column='emailPersonaPaga', null=True, blank=True)
     nro_celular_persona_paga = models.CharField(max_length=20, db_column='nroCelularPersonaPaga', null=True, blank=True)
+    bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     
     def __str__(self):
         return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"

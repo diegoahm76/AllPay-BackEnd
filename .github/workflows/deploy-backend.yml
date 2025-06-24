@@ -6,7 +6,7 @@ on:
 
 env:
   AWS_REGION: us-east-1
-  ECR_REPOSITORY_BACKEND: backend-app
+  ECR_REPOSITORY_BACKEND: fedecacao-backend
   ECS_CLUSTER: fedecacao-cluster
   ECS_SERVICE_BACKEND: backend-service
 

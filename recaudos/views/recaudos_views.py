@@ -9905,10 +9905,26 @@ class AprobacionAcuerdoRecaudadorView(APIView):
                 "success": False,
                 "detail": "Solo se puede aprobar si el plan de pago está en estado 'Notificado' (NF)."
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            generadorDocumentoAcuerdoPago = DocumentoDescargableAcuerdoPagoView()
+            documento = generadorDocumentoAcuerdoPago.generar_documento_acuerdo_pago(request, plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago, 'AP')
+            ruta_documento = Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+        except ValidationError as ve:
+            return Response({
+                "success": False,
+                "detail": f"Error del documento de acuerdo de pago: {str(ve)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al generar el documento de acuerdo de pago: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Actualizar campos
         plan_pago.fecha_aprobacion_recaudor = now()
         plan_pago.estado = "RA"
+        plan_pago.doc_acuerdo_pago = documento
         plan_pago.save()
 
         return Response({
@@ -9919,9 +9935,9 @@ class AprobacionAcuerdoRecaudadorView(APIView):
                 "estado_plan_pago": plan_pago.estado,
                 "estado_plan_pago_display": plan_pago.get_estado_display(),
                 "fecha_aprobacion_recaudador": plan_pago.fecha_aprobacion_recaudor,
+                "doc_solicitud": ruta_documento,
             }
         }, status=status.HTTP_200_OK)
-
 
 
 class ConsultaPlanesNotificacionView(APIView):
@@ -10604,7 +10620,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         return None
 
     def get_datos_rl_fedecacao(self):
-        fedecacao = Personas.objects.filter(razon_social='Fedecacao').first()
+        fedecacao = Personas.objects.filter(numero_documento='899999175').first()
         if not fedecacao or not fedecacao.representante_legal:
             raise ValidationError("No se encontró el representante legal de Fedecacao.")
         persona = fedecacao.representante_legal
@@ -10653,84 +10669,50 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         else:
             raise ValidationError("Tipo de persona no soportado para recaudador.")
         
-
-    def get(self, request, *args, **kwargs):
-        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
-        items = []
-        if not id_solicitud:
-            return Response({
-                "success": False,
-                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
+    def generar_documento_acuerdo_pago(self, request, id_solicitud, accion):
+  
         try:
             solicitud = SolicitudAcuerdosPago.objects.select_related('id_persona_solicita')\
                 .get(id_solicitud_acuerdo_pago=id_solicitud)
         except SolicitudAcuerdosPago.DoesNotExist:
-            return Response({
-                "success": False,
-                "detail": "No se encontró la solicitud con el ID proporcionado."
-            }, status=status.HTTP_404_NOT_FOUND)
-
-        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)\
-            .select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
+            raise ValidationError("No se encontró la solicitud con el ID proporcionado.")
 
         persona = solicitud.id_persona_solicita
-
+        
+        items = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
-            .values_list("dias_pago", flat=True).first()
-        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
-        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
 
-        for detalle in detalles:
-            cuota = detalle.id_cuota_acuerdo_pago
-            plan = cuota.id_plan_pago if cuota else None
-            factura = detalle.id_factura_unica
-            if not factura:
-                continue
+        # Obtener los datos de RL Fedecacao y del recaudador
+        datos_rl = self.get_datos_rl_fedecacao()
+        recaudador = self.get_datos_recaudador(persona)
 
-            cuota_fomento = factura.cuota_fomento
-            intereses = Decimal("0")
+        firma_recaudador = None
 
-            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-            try:
-                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-            except ValueError:
-                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+        if accion == 'NF':
+            firma_recaudador = ''
+        elif accion == 'AP':
+           firma_recaudador = recaudador['firma']
+           if firma_recaudador is None:
+                raise ValidationError("No se encontró la firma del recaudador.")
 
-            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
-            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
-
-            if dias_mora > 0 and tasa_interes_dian:
-                intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
-
-            valor_factura = cuota_fomento + intereses
-            valor_total += valor_factura
-
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+    
+        if not plan_pago:
+            raise ValidationError("No existe un plan de pago asociado a la solicitud.")
+        
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
+        fecha_inicial = cuotas.first().fecha_vencimiento if cuotas.exists() else None
+        fecha_final = cuotas.last().fecha_vencimiento if cuotas.exists() else None
+        for cuota in cuotas:
             items.append({
                 "numcuota": cuota.nro_cuota,
                 "fpagocuota": cuota.fecha_vencimiento.strftime("%d/%m/%Y") if cuota.fecha_vencimiento else "",
                 "valorcuota": Utils.formato_peso(str(round(cuota.valor_cuota, 5)))
             })
 
-        # Obtener los datos de RL Fedecacao y del recaudador
-        datos_rl = self.get_datos_rl_fedecacao()
-        recaudador = self.get_datos_recaudador(persona)
-
-        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-        if not plan_pago:
-            return Response({
-                "success": False,
-                "detail": "No existe un plan de pago asociado a la solicitud."
-            }, status=status.HTTP_404_NOT_FOUND)
+            valor_total += cuota.valor_cuota
         
-        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago)
-        fecha_inicial = cuotas.first().fecha_vencimiento if cuotas.exists() else None
-        fecha_final = cuotas.last().fecha_vencimiento if cuotas.exists() else None
-
         variables_comunes = {
             "titularfedecacao": datos_rl['nombre'],
             "documentofedecacao":datos_rl['documento'],
@@ -10738,7 +10720,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
             "firmasdoc": {
                 "firmafedecacao": datos_rl['firma'],
-                "firmadeudor":recaudador['firma'],
+                "firmadeudor":firma_recaudador,
             },
             "fechaaprobacion":plan_pago.fecha_aprobacion_recaudo.strftime("%d/%m/%Y") if plan_pago.fecha_aprobacion_recaudo else "",
             "fechasolicitud":solicitud.fecha_solicitud.strftime("%d/%m/%Y") if solicitud.fecha_solicitud else "",
@@ -10790,10 +10772,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         # Obtener la plantilla
         plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         if not plantilla:
-            return Response({
-                "success": False,
-                "detail": f"No se encontró la plantilla '{nombre_plantilla}'."
-            }, status=status.HTTP_404_NOT_FOUND)
+            raise ValidationError(f"No se encontró la plantilla '{nombre_plantilla}'.")
 
         # Generar URL del documento
         url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
@@ -10801,13 +10780,33 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
         # Verificar si se generó el documento
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
+            raise ValidationError("No se encontró el documento generado.")
+        
+        return documento_generado
+            
+    def get(self, request, *args, **kwargs):
+        id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
+        
+        if not id_solicitud:
             return Response({
                 "success": False,
-                "detail": "No se encontró el documento generado."
-            }, status=status.HTTP_404_NOT_FOUND)
+                "detail": "El parámetro 'id_solicitud_acuerdo_pago' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
         
-        serializer = self.serializer_class(documento_generado)
-
+        try:
+            documento_generado = self.generar_documento_acuerdo_pago(request, id_solicitud, 'NF')
+            serializer = self.serializer_class(documento_generado)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al generar el documento: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
         # Si todo está bien, puedes devolver lo necesario
         return Response({
             "success": True,

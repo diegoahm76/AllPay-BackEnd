@@ -70,7 +70,7 @@ from django.template.loader import render_to_string
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 factory = APIRequestFactory()
 
-def obtener_url_documento(request, id_plantilla, variables):
+def obtener_url_documento(request, id_plantilla, variables, pdf):
 # Simular el "request" como objeto que lleva los datos directamente
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
@@ -91,10 +91,11 @@ def obtener_url_documento(request, id_plantilla, variables):
         id_documento_generado = data_documento.data.get("id_documento_generado")
         if not id_documento_generado:
             raise ValidationError("No se pudo generar el documento.")
-        post_request = FakeRequest(request.user, variables, id_documento_generado)     
-        respuesta = convertidor_documento.post(post_request)
-        if respuesta.status_code != status.HTTP_201_CREATED:
-            raise ValidationError("No se pudo obtener la URL del documento PDF generado.") 
+        post_request = FakeRequest(request.user, variables, id_documento_generado)  
+        if pdf:     
+            respuesta = convertidor_documento.post(post_request)
+            if respuesta.status_code != status.HTTP_201_CREATED:
+                raise ValidationError("No se pudo obtener la URL del documento PDF generado.")    
         return id_documento_generado
 
     return "No se generó el documento"

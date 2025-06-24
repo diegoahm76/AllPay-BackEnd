@@ -45,6 +45,12 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['apellidos_persona_paga'] = data.get('transaction').get('customer').get('last_name')
                 data_in['email_persona_paga'] = data.get('transaction').get('customer').get('email')
                 data_in['nro_celular_persona_paga'] = data.get('transaction').get('customer').get('phone')
+                
+                # Extraer el bankCode del payload
+                capture_info = data.get('transaction', {}).get('capture', {})
+                if capture_info and capture_info.get('bankCode'):
+                    data_in['bank_code'] = capture_info.get('bankCode')
+                
                 if not pago:
                     serializer = self.serializer_class(data=data_in)
                     serializer.is_valid(raise_exception=True)

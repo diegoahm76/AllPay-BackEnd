@@ -33,9 +33,13 @@ from recaudos.serializers.tipos_cacao_serializers import (
     PazYSalvoFacturasSerializer,
     UpdatePazYSalvoSerializer,
     FechasVigenciaSerializer,
-    LiquidacionFacturaPagadasSerializer
+    LiquidacionFacturaPagadasSerializer,
+    CobroPersuasivoSerializer,
+    CobroPersuasivoCreateSerializer,
+    CobroPersuasivoListSerializer,
+    PersuasivoFacturasSerializer
 )
-from recaudos.serializers.accion_cobro_serializers import CobroPersuasivoSerializer, CobroPersuasivoCreateSerializer, CobroPersuasivoListSerializer, PersuasivoFacturasSerializer
+
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now

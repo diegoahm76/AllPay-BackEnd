@@ -11579,8 +11579,9 @@ class ConsultaPlanesAcuerdosPagoLiquidacionExternoGet(APIView):
         nro_solicitud = request.query_params.get('nro_solicitud', None)
         nro_plan_pago = request.query_params.get('nro_plan_pago', None)
 
-        # Solo solicitudes que tengan plan de pago en estado "RA"
-        solicitudes = SolicitudAcuerdosPago.objects.filter(planespago__estado="RA").distinct().order_by('-nro_solicitud')
+        # Solo solicitudes que tengan plan de pago en estado "RA" y sean de la persona logueada
+        persona_logueada = request.user.persona
+        solicitudes = SolicitudAcuerdosPago.objects.filter(planespago__estado="RA",id_persona_solicita=persona_logueada).distinct().order_by('-nro_solicitud')
 
         if estado:
             solicitudes = solicitudes.filter(estado=estado)

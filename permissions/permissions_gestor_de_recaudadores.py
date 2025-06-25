@@ -543,4 +543,36 @@ class PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno(BasePermission):
 
         return False
     
+#Liquidacion cuotas acuerdo de pago interno
+
+class PermisoCrearLiquidacionCuotasAcuerdoPagoInterno(BasePermission):
+    message = 'No tiene permiso para crear en liquidación de cuotas de acuerdo de pago interno.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=126))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno(BasePermission):
+    message = 'No tiene permiso para consultar en liquidación de cuotas de acuerdo de pago interno.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=127))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+
+
+    
 

@@ -491,7 +491,7 @@ class GeneradorDocumentosView(APIView):
                 doc = DocxTemplate(plantilla.doc_plantilla)
                 doc.pre_processing()
 
-                if data_in.get('consecutivo', None):    
+                if data_in.get('consecutivo', None):
                     if plantilla.id_config_consecutivo:
                         consecutivo, fecha_consecutivo = self.get_consecutivo(plantilla.id_config_consecutivo)
                         payload['consecutivo'] = consecutivo

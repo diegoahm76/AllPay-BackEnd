@@ -108,16 +108,30 @@ urlpatterns = [
     path('acuerdos-pago/notificacion/obtener-informacion-solicitud/<int:id_solicitud_acuerdo_pago>/',views.InfoPlanPagoNotificacionView.as_view(), name='obtener-informacion-solicitud-notificacion'),
     path('acuerdos-pago/notificacion/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoInternoNotificacion.as_view(), name='documento-planes-pago-notificacion'),
     path('acuerdos-pago/notificacion/documento/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDescargableAcuerdoPagoView.as_view(), name='documento-notificacion'),
-
-
     
     #Aprobacion recaudador
     path('acuerdos-pago/aprobacion-recaudador/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesAprobacionPorRecaudadorGet.as_view(), name='obtener-solcitiudes-aprobacion-recaudador'),
-    path('acuerdos-pago/aprobacion-recaudador/obtener-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultaPlanesAcuerdosPagoAprobacionRecaudador.as_view(), name='obtener-acuerdos-pago-recaudador'),
+    path('acuerdos-pago/aprobacion-recaudador/obtener-planes-acuerdo-pago/', views.ConsultaPlanesAcuerdosPagoAprobacionRecaudador.as_view(), name='obtener-acuerdos-pago-recaudador'),
     path('acuerdos-pago/aprobacion-recaudador/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoAprobacionRecaudador.as_view(), name='detalle-acuerdos-pago-recaudador'),
     path('acuerdos-pago/aprobacion-recaudador/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoAprobacionRecaudadorView.as_view(), name='obtener-informacion-solicitud-aprobacion-recaudador'),
     path('acuerdos-pago/aprobacion-recaudador/aprobacion-plan-pago-recaudador/<id_plan_pago>/', views.AprobacionAcuerdoRecaudadorView.as_view(), name='aprobacion-plan-pago-recaudador'),
     path('acuerdos-pago/aprobacion-recaudador/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoAprobacionRecaudador.as_view(), name='documento-planes-pago-aprobacion-recaudador'),
+
+    #Liquidacion de cuotas de acuerdo de pago Interno
+    path('acuerdos-pago/liquidacion-externo/obtener-solcitiudes-aprobacion/', views.ConsultaSolicitudesLiquidacionExternoGet.as_view(), name='obtener-solcitiudes-aprobacion-liquidacion-externo'),
+    path('acuerdos-pago/liquidacion-externo/obtener-planes-acuerdo-pago/', views.ConsultaPlanesAcuerdosPagoLiquidacionExternoGet.as_view(), name='obtener-acuerdos-pago-liquidacion-externo'),
+    path('acuerdos-pago/liquidacion-externo/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoLiquidacionExternoGet.as_view(), name='detalle-acuerdos-pago-liquidacion-externo'),
+    path('acuerdos-pago/liquidacion-externo/obtener-informacion-solicitud/<int:id_plan_pago>/', views.GetAcuerdoPagoLiquidacionExternoView.as_view(), name='obtener-informacion-solicitud-liquidacion-externo'),
+    path('acuerdos-pago/liquidacion-externo/documento-planes-pago/<int:id_solicitud_acuerdo_pago>/',views.DocumentoDetallesPlanesPagoLiquidacionExterno.as_view(), name='documento-planes-pago-liquidacion-externo'),
+
+    path('acuerdos-pago/liquidacion-compras-acuerdos-pago-externo/', views.CreateLiquidacionAcuerdoPagoExternoView.as_view(), name='liquidacion-compras-acuerdos-pago-externo'),#externo
+    path('acuerdos-pago/liquidacion-documento/', views.GetLiquidacionDocumentoAcuerdoPagoExternoView.as_view(), name='liquidacion-documento-acuerdos-pago-externo'),#externo
+
+
+    #Liquidacion de cuotas de acuerdo de pago Externo
+
+    
+    
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 

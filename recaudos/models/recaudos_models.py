@@ -316,9 +316,15 @@ class CobroPersuasivo(models.Model):
 
     cod_accion_registrada = models.CharField(max_length=50, null=True, blank=True, db_column='codAccionRegistrada')
     descripcion = models.TextField(null=True, blank=True)
-    consecutivo = models.IntegerField(null=True, blank=True)
+    consecutivo = models.CharField(max_length=50, null=True, blank=True, db_column='consecutivo')
     
-    id_doc_generado = models.IntegerField(null=True, blank=True, db_column='Id_DocGenerado')  # FK según tu sistema
+    doc_persuasivo = models.ForeignKey(
+        'recaudos.DocumentosGenerados',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_DocGenerado'
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
 
     id_persona_crea = models.ForeignKey(

@@ -11207,8 +11207,9 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
         
 
 
+
 class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultaLiquidacionCuotaFomento]
+    permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno]
 
     def get(self, request, *args, **kwargs):
         try:
@@ -11439,9 +11440,9 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
 
         auditoria_data = {
             "id_usuario": request.user.id_usuario,
-            "id_modulo": 51,
+            "id_modulo": 52,
             "cod_permiso": "CO",
-            "subsistema": "RECA",
+            "subsistema": "GEDE",
             "dirip": Util.get_client_ip(request),
             "descripcion": json.dumps(descripcion),
             "valores_actualizados": json.dumps(valores_actualizados)
@@ -12750,7 +12751,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultaLiquidacionCuotaFomento]
+    permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno]
 
     def get(self, request, *args, **kwargs):
         try:

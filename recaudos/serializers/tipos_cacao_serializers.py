@@ -1042,6 +1042,7 @@ class FechasVigenciaSerializer(serializers.ModelSerializer):
 class CobroPersuasivoSerializer(serializers.ModelSerializer):
     persona_crea_nombre = serializers.SerializerMethodField()
     facturas_asociadas = serializers.SerializerMethodField()
+    doc_persuasivo_url = serializers.SerializerMethodField()
     
     class Meta:
         model = CobroPersuasivo
@@ -1058,6 +1059,11 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
                 return f"{persona.primer_nombre} {persona.primer_apellido}"
             else:  # Persona Jurídica
                 return persona.razon_social
+        return None
+    
+    def get_doc_persuasivo_url(self, obj):
+        if obj.doc_persuasivo and obj.doc_persuasivo.documento_generado:
+            return Util.obtener_archivos(obj.doc_persuasivo.documento_generado.name) if len(obj.doc_persuasivo.documento_generado.name) > 0 else None
         return None
     
     def get_facturas_asociadas(self, obj):
@@ -1159,13 +1165,14 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
     persona_crea_nombre = serializers.SerializerMethodField()
     cantidad_facturas = serializers.SerializerMethodField()
     facturas_numeros = serializers.SerializerMethodField()
+    doc_persuasivo_url = serializers.SerializerMethodField()
     
     class Meta:
         model = CobroPersuasivo
         fields = [
             'id_cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 
             'consecutivo', 'fecha_creacion', 'persona_crea_nombre',
-            'cantidad_facturas', 'facturas_numeros'
+            'cantidad_facturas', 'facturas_numeros', 'doc_persuasivo_url'
         ]
     
     def get_persona_crea_nombre(self, obj):
@@ -1176,6 +1183,11 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
             else:  # Persona Jurídica
                 return persona.razon_social
         return None 
+    
+    def get_doc_persuasivo_url(self, obj):
+        if obj.doc_persuasivo and obj.doc_persuasivo.documento_generado:
+            return Util.obtener_archivos(obj.doc_persuasivo.documento_generado.name) if len(obj.doc_persuasivo.documento_generado.name) > 0 else None
+        return None
     
     def get_cantidad_facturas(self, obj):
         return PersuasivoFacturas.objects.filter(cobro_persuasivo=obj).count()

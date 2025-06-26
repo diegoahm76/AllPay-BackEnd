@@ -837,7 +837,7 @@ class CarteraDownloadView(APIView):
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, true)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             return Response({
@@ -1298,7 +1298,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         elif tipo_paz_y_salvo == 'PV':
             id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, true)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

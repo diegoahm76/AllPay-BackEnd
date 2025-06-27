@@ -2,9 +2,15 @@ from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+from rest_framework.exceptions import ValidationError
+from datetime import datetime
 from recaudos.models.recaudos_models import Pagos
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
+from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
+from recaudos.views.cartera_view import obtener_url_documento
+from seguridad.utils import Util
 
 class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()
@@ -86,9 +92,106 @@ class PagosListView(generics.ListAPIView):
     serializer_class = ObtenerPagosSerializer
     permission_classes = [IsAuthenticated]
 
+    def formatear_fecha_pago(self, fecha_str):
+        """Convierte la fecha ISO a formato legible"""
+        if not fecha_str:
+            return ""
+        
+        try:
+            fecha = datetime.fromisoformat(fecha_str.replace('Z', '+00:00'))
+            return fecha.strftime('%d/%m/%Y %H:%M:%S')
+        except:
+            return fecha_str
+
+    def generar_variables_documento_pago(self, datos_pago):
+        """
+        Mapea los datos del servicio de pagos a las variables del documento
+        """
+        # Construir nombre completo
+        nombre_completo = ""
+        if datos_pago.get('nombres_persona_paga'):
+            nombre_completo = datos_pago['nombres_persona_paga']
+        if datos_pago.get('apellidos_persona_paga'):
+            nombre_completo += f" {datos_pago['apellidos_persona_paga']}"
+        
+        # Usar fecha_pago si existe, sino fecha_estado_pago
+        fecha_pago = datos_pago.get('fecha_pago') or datos_pago.get('fecha_estado_pago')
+        fecha_formateada = self.formatear_fecha_pago(fecha_pago)
+        
+        variables = {
+            "FECHAPAGO": fecha_formateada,
+            "NUMDOCUMENTO": datos_pago.get('numero_documento_pago', ''),
+            "VALORPAGO": str(datos_pago.get('valor_pagado', '')),
+            "VALORCUOTA": str(datos_pago.get('valor_cuota_fomento', '')),
+            "VALORINTERESES": str(datos_pago.get('valor_intereses', '')),
+            "ESTADOPAGO": datos_pago.get('cod_estado_pago', ''),
+            "CODIGOAUTORIZACION": datos_pago.get('cod_pago_realizado', ''),
+            "MEDIOPAGO": datos_pago.get('cod_medio_pago', ''),
+            "NOMBRECOMPLETO": nombre_completo.strip(),
+            "EMAIL": datos_pago.get('email_persona_paga', '')
+        }
+        
+        return variables
+
+    def generar_documento_pago(self, request, datos_pago, id_plantilla_doc=93):
+        """
+        Genera el documento de pago automáticamente en formato PDF y guarda la referencia en el modelo
+        """
+        try:
+            # Verificar que la plantilla existe
+            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=id_plantilla_doc).first()
+            if not plantilla:
+                return None
+            
+            # Generar variables para el documento
+            variables = self.generar_variables_documento_pago(datos_pago)
+            
+            # Generar el documento en PDF (siguiendo el patrón de paz y salvo)
+            id_documento_generado = obtener_url_documento(
+                request, 
+                id_plantilla_doc, 
+                variables, 
+                pdf=True  # Cambiar a True para generar PDF
+            )
+            
+            if not id_documento_generado:
+                return None
+                
+            # Obtener información del documento generado
+            documento = DocumentosGenerados.objects.filter(
+                id_documento_generado=id_documento_generado
+            ).first()
+            
+            if not documento:
+                return None
+            
+            # Guardar la referencia del documento en el pago (siguiendo el patrón de paz y salvo)
+            pago = Pagos.objects.filter(
+                cod_pago_realizado=datos_pago.get('cod_pago_realizado')
+            ).first()
+            
+            if pago:
+                pago.doc_pago = documento
+                pago.save()
+            
+            # Devolver archivo en PDF (siguiendo el patrón de paz y salvo)
+            return {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name) if documento.documento_generado else None
+            }
+            
+        except Exception as e:
+            # Si hay error en la generación del documento, no fallar la consulta principal
+            print(f"Error generando documento: {str(e)}")
+            return None
+
     def get(self, request):
         id_liquidacion_pago = request.query_params.get('id_liquidacion_pago')
         cod_pago_realizado = request.query_params.get('cod_pago_realizado')
+        id_plantilla_doc = request.query_params.get('id_plantilla_doc', 93)  # Por defecto 93
+        generar_documento = request.query_params.get('generar_documento', 'true').lower() == 'true'
+        
         queryset = Pagos.objects.all()
         if cod_pago_realizado:
             queryset = queryset.filter(cod_pago_realizado=cod_pago_realizado)
@@ -102,4 +205,159 @@ class PagosListView(generics.ListAPIView):
             return Response({'detail': 'No se encontraron pagos.'}, status=status.HTTP_404_NOT_FOUND)
 
         serializer = self.get_serializer(queryset)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        datos_pago = serializer.data
+        
+        # Preparar respuesta
+        response_data = {
+            "pago": datos_pago,
+            "documento": None
+        }
+        
+        # Generar documento si se solicita
+        if generar_documento:
+            try:
+                id_plantilla_doc = int(id_plantilla_doc)
+                documento_info = self.generar_documento_pago(request, datos_pago, id_plantilla_doc)
+                response_data["documento"] = documento_info
+            except ValueError:
+                response_data["documento"] = {"error": "ID de plantilla inválido"}
+            except Exception as e:
+                response_data["documento"] = {"error": f"Error generando documento: {str(e)}"}
+        
+        return Response(response_data, status=status.HTTP_200_OK)
+
+class DocumentoPagoView(APIView):
+    """
+    Vista para generar documentos de pago con plantilla específica
+    """
+    permission_classes = [IsAuthenticated]
+    
+    def formatear_fecha_pago(self, fecha_str):
+        """Convierte la fecha ISO a formato legible"""
+        if not fecha_str:
+            return ""
+        
+        try:
+            fecha = datetime.fromisoformat(fecha_str.replace('Z', '+00:00'))
+            return fecha.strftime('%d/%m/%Y %H:%M:%S')
+        except:
+            return fecha_str
+
+    def generar_variables_documento_pago(self, datos_pago):
+        """
+        Mapea los datos del servicio de pagos a las variables del documento
+        """
+        # Construir nombre completo
+        nombre_completo = ""
+        if datos_pago.get('nombres_persona_paga'):
+            nombre_completo = datos_pago['nombres_persona_paga']
+        if datos_pago.get('apellidos_persona_paga'):
+            nombre_completo += f" {datos_pago['apellidos_persona_paga']}"
+        
+        # Usar fecha_pago si existe, sino fecha_estado_pago
+        fecha_pago = datos_pago.get('fecha_pago') or datos_pago.get('fecha_estado_pago')
+        fecha_formateada = self.formatear_fecha_pago(fecha_pago)
+        
+        variables = {
+            "FECHAPAGO": fecha_formateada,
+            "NUMDOCUMENTO": datos_pago.get('numero_documento_pago', ''),
+            "VALORPAGO": str(datos_pago.get('valor_pagado', '')),
+            "VALORCUOTA": str(datos_pago.get('valor_cuota_fomento', '')),
+            "VALORINTERESES": str(datos_pago.get('valor_intereses', '')),
+            "ESTADOPAGO": datos_pago.get('cod_estado_pago', ''),
+            "CODIGOAUTORIZACION": datos_pago.get('cod_pago_realizado', ''),
+            "MEDIOPAGO": datos_pago.get('cod_medio_pago', ''),
+            "NOMBRECOMPLETO": nombre_completo.strip(),
+            "EMAIL": datos_pago.get('email_persona_paga', '')
+        }
+        
+        return variables
+
+    def post(self, request):
+        """
+        Genera un documento de pago utilizando los datos del servicio de pagos
+        """
+        try:
+            # Obtener parámetros de la request
+            id_plantilla_doc = request.data.get('id_plantilla_doc')
+            cod_pago_realizado = request.data.get('cod_pago_realizado')
+            id_liquidacion_pago = request.data.get('id_liquidacion_pago')
+            
+            # Validaciones
+            if not id_plantilla_doc:
+                raise ValidationError("El parámetro 'id_plantilla_doc' es obligatorio.")
+            
+            if not cod_pago_realizado and not id_liquidacion_pago:
+                raise ValidationError("Debe proporcionar 'cod_pago_realizado' o 'id_liquidacion_pago'.")
+            
+            # Verificar que la plantilla existe
+            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=id_plantilla_doc).first()
+            if not plantilla:
+                raise ValidationError(f"No se encontró la plantilla con ID {id_plantilla_doc}.")
+            
+            # Obtener datos del pago
+            queryset = Pagos.objects.all()
+            if cod_pago_realizado:
+                queryset = queryset.filter(cod_pago_realizado=cod_pago_realizado)
+            if id_liquidacion_pago:
+                queryset = queryset.filter(id_liquidacion_pago=id_liquidacion_pago)
+
+            if queryset.count() > 0:
+                pago = queryset.last()  # Obtener el último pago si hay varios
+            else:
+                raise ValidationError("No se encontraron pagos con los parámetros proporcionados.")
+
+            # Serializar datos del pago
+            serializer = ObtenerPagosSerializer(pago)
+            datos_pago = serializer.data
+            
+            # Generar variables para el documento
+            variables = self.generar_variables_documento_pago(datos_pago)
+            
+            # Generar el documento en PDF (siguiendo el patrón de paz y salvo)
+            id_documento_generado = obtener_url_documento(
+                request, 
+                id_plantilla_doc, 
+                variables, 
+                pdf=True  # Cambiar a True para generar PDF
+            )
+            
+            if not id_documento_generado:
+                raise ValidationError("No se pudo generar el documento.")
+                
+            # Obtener información del documento generado
+            documento = DocumentosGenerados.objects.filter(
+                id_documento_generado=id_documento_generado
+            ).first()
+            
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
+            
+            # Guardar la referencia del documento en el pago (siguiendo el patrón de paz y salvo)
+            if pago:
+                pago.doc_pago = documento
+                pago.save()
+            
+            data_response = {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name) if documento.documento_generado else None,
+                "datos_pago": datos_pago
+            }
+            
+            return Response({
+                "success": True,
+                "detail": "Documento de pago generado correctamente.",
+                "data": data_response
+            }, status=status.HTTP_201_CREATED)
+            
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error interno: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

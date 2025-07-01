@@ -47,7 +47,7 @@ class TiposCacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = TiposCacao
         fields= '__all__'
-        read_only_fields = ['id_tipo_cacao', 'fecha_creacion']
+        read_only_fields = ['id_tipo_cacao', 'fecha_creacion','fecha_actualizacion']
 
 
 #Registro de compras de cacao

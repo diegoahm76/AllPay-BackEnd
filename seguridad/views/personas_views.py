@@ -216,6 +216,34 @@ class GetMunicipiosCacaoteros(generics.GenericAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+class GetDepartamentoCacaotero(generics.GenericAPIView):
+    serializer_class = DepartamentosSerializer
+
+    def get(self, request, pk):
+        if pk:
+            # Traer departamentos del país que tengan al menos un municipio cacaotero
+            departamentos = Departamento.objects.filter(
+                pais=pk,
+                municipio__es_cacaotero=True
+            ).distinct()
+            if departamentos.exists():
+                serializer = self.serializer_class(departamentos, many=True)
+                return Response({
+                    'success': True,
+                    'detail': 'Se encontraron los siguientes departamentos con municipios cacaoteros',
+                    'data': serializer.data
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontraron departamentos con municipios cacaoteros'
+                }, status=status.HTTP_404_NOT_FOUND)
+        else:
+            return Response({
+                'success': False,
+                'detail': 'Codigo del pais es requerido'
+            }, status=status.HTTP_404_NOT_FOUND)
+
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer

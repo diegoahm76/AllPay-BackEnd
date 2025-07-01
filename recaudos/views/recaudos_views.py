@@ -107,7 +107,7 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
     
     #Obtener tipo de cacao
     def get(self, request):
-        queryset = TiposCacao.objects.all()
+        queryset = TiposCacao.objects.order_by('id_tipo_cacao')
 
         if queryset.exists():  
             serializer = self.serializer_class(queryset, many=True)
@@ -126,6 +126,24 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
     #Crear tipo de cacao
     def post(self, request, *args, **kwargs):
         tipo_cacao_data = request.data.copy()
+
+        # Validar valores mínimo y máximo si vienen en el request
+        valor_minimo = tipo_cacao_data.get('valor_minimo')
+        valor_maximo = tipo_cacao_data.get('valor_maximo')
+        if valor_minimo is not None and valor_maximo is not None:
+            try:
+                valor_minimo = float(valor_minimo)
+                valor_maximo = float(valor_maximo)
+                if valor_minimo > valor_maximo:
+                    return Response({
+                        'success': False,
+                        'detail': 'El valor mínimo no puede ser mayor que el valor máximo.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': 'Los valores mínimo y máximo deben ser numéricos.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Verificar que el usuario tiene una persona asociada
         if not hasattr(request.user, 'persona') or request.user.persona is None:
@@ -165,6 +183,8 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
             "Mensaje": "Se crea un nuevo tipo de cacao",
             "Nombre": str(tipo_cacao.nombre),
             "Activo": tipo_cacao.activo,
+            "ValorMinimo": getattr(tipo_cacao, 'valor_minimo', None),
+            "ValorMaximo": getattr(tipo_cacao, 'valor_maximo', None),
             "Creado por": nombre_persona 
         }
         direccion = Util.get_client_ip(request)
@@ -172,7 +192,9 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
             "create": {
                 "Nuevo": {
                     "Nombre": str(tipo_cacao.nombre),
-                    "Activo": tipo_cacao.activo
+                    "Activo": tipo_cacao.activo,
+                    "ValorMinimo": getattr(tipo_cacao, 'valor_minimo', None),
+                    "ValorMaximo": getattr(tipo_cacao, 'valor_maximo', None)
                 }
             }
         }
@@ -288,18 +310,43 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 'detail': 'El tipo de cacao no existe'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Capturar los valores anteriores antes de actualizar
+        data = request.data.copy()
+
+        # Validar valores mínimo y máximo
+        valor_minimo = data.get('valor_minimo')
+        valor_maximo = data.get('valor_maximo')
+        if valor_minimo is not None and valor_maximo is not None:
+            try:
+                valor_minimo = float(valor_minimo)
+                valor_maximo = float(valor_maximo)
+                if valor_minimo > valor_maximo:
+                    return Response({
+                        'success': False,
+                        'detail': 'El valor mínimo no puede ser mayor que el valor máximo.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': 'Los valores mínimo y máximo deben ser numéricos.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Capturar los valores anteriores antes de actualizar (convertir Decimal a float)
         valores_anteriores = {
             "Nombre": str(tipo_cacao.nombre),
-            "Activo": tipo_cacao.activo
+            "Activo": tipo_cacao.activo,
+            "ValorMinimo": float(tipo_cacao.valor_minimo) if tipo_cacao.valor_minimo is not None else None,
+            "ValorMaximo": float(tipo_cacao.valor_maximo) if tipo_cacao.valor_maximo is not None else None
         }
 
+        # Actualizar fecha de actualización
+        data['fecha_actualizacion'] = timezone.now()
+
         # Aplicar los cambios con el serializer
-        serializer = self.serializer_class(tipo_cacao, data=request.data, partial=True)
+        serializer = self.serializer_class(tipo_cacao, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         tipo_cacao_actualizado = serializer.save()
 
-        # Auditoría para actualización
+        # Auditoría para actualización (convertir Decimal a float)
         usuario = request.user.id_usuario
         persona = request.user.persona
         nombre_persona = (
@@ -320,7 +367,10 @@ class UpdateDeleteTiposCacao(generics.GenericAPIView):
                 "Anterior": valores_anteriores,  
                 "Nuevo": {
                     "Nombre": str(tipo_cacao_actualizado.nombre),
-                    "Activo": tipo_cacao_actualizado.activo
+                    "Activo": tipo_cacao_actualizado.activo,
+                    "ValorMinimo": float(tipo_cacao_actualizado.valor_minimo) if tipo_cacao_actualizado.valor_minimo is not None else None,
+                    "ValorMaximo": float(tipo_cacao_actualizado.valor_maximo) if tipo_cacao_actualizado.valor_maximo is not None else None,
+                    "FechaActualizacion": tipo_cacao_actualizado.fecha_actualizacion.strftime('%Y-%m-%d %H:%M:%S') if tipo_cacao_actualizado.fecha_actualizacion else None
                 }
             }
         }
@@ -353,7 +403,7 @@ class FechasCierreGetCreateView(APIView):
 
     #Obtener fechas de cierre
     def get(self, request):
-        queryset = FechasCierre.objects.all()
+        queryset = FechasCierre.objects.all().order_by('id_fecha_cierre')
 
         usuario = request.user
 
@@ -1067,6 +1117,15 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
+                # Validar rango de valor_kilo según el tipo de cacao
+                valor_minimo = tipo_cacao.valor_minimo
+                valor_maximo = tipo_cacao.valor_maximo
+                if valor_minimo is not None and valor_maximo is not None:
+                    if not (valor_minimo <= valor_kilo <= valor_maximo):
+                        raise Exception(
+                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                        )
+
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
 
@@ -1416,6 +1475,15 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
+                
+                # Validar rango de valor_kilo según el tipo de cacao
+                valor_minimo = tipo_cacao.valor_minimo
+                valor_maximo = tipo_cacao.valor_maximo
+                if valor_minimo is not None and valor_maximo is not None:
+                    if not (valor_minimo <= valor_kilo <= valor_maximo):
+                        raise Exception(
+                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                        )
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -1815,7 +1883,7 @@ class RecaudadoresListView(generics.ListAPIView):
 
 class GetAllFacturasView(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('nro_factura_unica')
+    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -1969,7 +2037,7 @@ class GetAllFacturasView(generics.ListAPIView):
 
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all()
+    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination  
 
@@ -2031,6 +2099,49 @@ class GetFacturasByRecaudador(generics.ListAPIView):
     
 
 
+# class GetFacturaDetalles(generics.RetrieveAPIView):
+#     serializer_class = DetallesFacturaUnicaSerializer
+#     queryset = FacturaUnica.objects.all()
+#     permission_classes = [IsAuthenticated]
+#     lookup_field = 'id_factura_unica'
+
+#     def get(self, request, *args, **kwargs):
+#         factura_id = kwargs.get('id_factura_unica')
+#         factura = FacturaUnica.objects.filter(id_factura_unica=factura_id).first()
+
+#         if not factura:
+#             return Response({
+#                 'success': False,
+#                 'detail': 'Factura no encontrada.'
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         detalles_factura = factura.detallesfacturaunica_set.all()
+#         detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
+
+#         liquidacion = factura.id_liq_factura_unica
+#         if not liquidacion:
+#             return Response({
+#                 'success': False,
+#                 'detail': 'La factura no tiene liquidación asociada.'
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # Sumar cuota_fomento de todas las facturas con la misma liquidación
+#         facturas_liquidacion = FacturaUnica.objects.filter(id_liq_factura_unica=liquidacion)
+#         cuota_fomento_total = facturas_liquidacion.aggregate(
+#             total=Sum('cuota_fomento')
+#         )['total'] or 0
+
+#         return Response({
+#             'success': True,
+#             'detail': 'Detalles de la factura encontrados correctamente.',
+#             'data': detalles_serializer.data,
+#             'cuota_fomento': round(float(cuota_fomento_total)),  
+#             'valor_intereses': round(float(liquidacion.valor_intereses or 0)),  
+#             'valor_pagar': round(float(liquidacion.valor_pagar or 0)),
+#             "nro_doc_pago": liquidacion.nro_doc_pago if liquidacion else None
+#         }, status=status.HTTP_200_OK)
+    
+
 class GetFacturaDetalles(generics.RetrieveAPIView):
     serializer_class = DetallesFacturaUnicaSerializer
     queryset = FacturaUnica.objects.all()
@@ -2051,13 +2162,16 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         detalles_serializer = DetallesFacturaUnicaSerializer(detalles_factura, many=True)
 
         liquidacion = factura.id_liq_factura_unica
+
+        # Si no hay liquidación, solo retorna los detalles
         if not liquidacion:
             return Response({
-                'success': False,
-                'detail': 'La factura no tiene liquidación asociada.'
-            }, status=status.HTTP_404_NOT_FOUND)
+                'success': True,
+                'detail': 'Detalles de la factura encontrados correctamente.',
+                'data': detalles_serializer.data
+            }, status=status.HTTP_200_OK)
 
-        # Sumar cuota_fomento de todas las facturas con la misma liquidación
+        # Si hay liquidación, retorna los campos relacionados
         facturas_liquidacion = FacturaUnica.objects.filter(id_liq_factura_unica=liquidacion)
         cuota_fomento_total = facturas_liquidacion.aggregate(
             total=Sum('cuota_fomento')
@@ -2067,15 +2181,14 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
             'success': True,
             'detail': 'Detalles de la factura encontrados correctamente.',
             'data': detalles_serializer.data,
-            'cuota_fomento': round(float(cuota_fomento_total)),  
-            'valor_intereses': round(float(liquidacion.valor_intereses or 0)),  
+            'cuota_fomento': round(float(cuota_fomento_total)),
+            'valor_intereses': round(float(liquidacion.valor_intereses or 0)),
             'valor_pagar': round(float(liquidacion.valor_pagar or 0)),
             "nro_doc_pago": liquidacion.nro_doc_pago if liquidacion else None
         }, status=status.HTTP_200_OK)
-    
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('nro_factura_unica')
+    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -2409,6 +2522,15 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
+                    
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            raise Exception(
+                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                            )
 
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -2715,6 +2837,15 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            raise Exception(
+                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                            )
+                    
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
                     tipo_cacao.save()
@@ -2957,6 +3088,17 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
+                else:
+                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                    valor_kilo = float(fila["valor_kilo"])
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            errores_unicos.add((
+                                int(nro_factura_plantilla),
+                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                            ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [
@@ -3454,6 +3596,17 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
+                else:
+                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                    valor_kilo = float(fila["valor_kilo"])
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            errores_unicos.add((
+                                int(nro_factura_plantilla),
+                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                            ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [
@@ -5922,7 +6075,17 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        if obj.doc_solicitud:
+        # Para DocumentosGenerados o campos relacionados
+        if obj is None:
+            return None
+        # Si es un archivo directo (FileField)
+        if hasattr(obj, "url"):
+            return obj.url
+        # Si es un modelo con campo documento_generado (como DocumentosGenerados)
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            return obj.documento_generado.url
+        # Si es un modelo con campo doc_solicitud (como SolicitudAcuerdosPago)
+        if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
             return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
         return None
 
@@ -5937,6 +6100,20 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
 
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+
+        # Obtener el plan de pago relacionado a la solicitud
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+        doc_acuerdo_pago = self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago) if plan_pago and plan_pago.doc_acuerdo_pago else None
+
+        # Obtener la liquidación asociada a la(s) factura(s)
+        liquidacion = None
+        doc_pago = None
+        for factura in facturas:
+            if factura.id_liq_factura_unica:
+                liquidacion = factura.id_liq_factura_unica
+                break
+        if liquidacion and liquidacion.doc_pago:
+            doc_pago = self.get_doc_soporte_url(liquidacion.doc_pago)
 
         valor_total = Decimal("0")
         fecha_actual = now().date()
@@ -5967,6 +6144,8 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             "valor_total_facturas": round(valor_total, 2),
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
+            "doc_acuerdo_plan_pago": doc_acuerdo_pago,
+            "doc_pago_liquidacion": doc_pago
         }
 
         return Response({
@@ -6081,7 +6260,17 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        if obj.doc_solicitud:
+        # Para DocumentosGenerados o campos relacionados
+        if obj is None:
+            return None
+        # Si es un archivo directo (FileField)
+        if hasattr(obj, "url"):
+            return obj.url
+        # Si es un modelo con campo documento_generado (como DocumentosGenerados)
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            return obj.documento_generado.url
+        # Si es un modelo con campo doc_solicitud (como SolicitudAcuerdosPago)
+        if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
             return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
         return None
 
@@ -6096,6 +6285,20 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
 
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+
+        # Obtener el plan de pago relacionado a la solicitud
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+        doc_acuerdo_pago = self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago) if plan_pago and plan_pago.doc_acuerdo_pago else None
+
+        # Obtener la liquidación asociada a la(s) factura(s)
+        liquidacion = None
+        doc_pago = None
+        for factura in facturas:
+            if factura.id_liq_factura_unica:
+                liquidacion = factura.id_liq_factura_unica
+                break
+        if liquidacion and liquidacion.doc_pago:
+            doc_pago = self.get_doc_soporte_url(liquidacion.doc_pago)
 
         valor_total = Decimal("0")
         fecha_actual = now().date()
@@ -6126,6 +6329,8 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             "valor_total_facturas": round(valor_total, 2),
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
+            "doc_acuerdo_plan_pago": doc_acuerdo_pago,
+            "doc_pago_liquidacion": doc_pago
         }
 
         return Response({
@@ -10917,7 +11122,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -10925,7 +11130,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -11286,14 +11491,14 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -11508,7 +11713,7 @@ class ConsultaSolicitudesLiquidacionExternoGet(APIView):
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -11690,7 +11895,7 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -11868,7 +12073,7 @@ class DocumentoDetallesPlanesPagoLiquidacionExterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -11984,7 +12189,7 @@ class ConsultaSolicitudesLiquidacionInternoView(APIView):
         data = []
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -12175,7 +12380,7 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -12354,7 +12559,7 @@ class DocumentoDetallesPlanesPagoLiquidacionInterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -12478,7 +12683,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -12486,7 +12691,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -12828,14 +13033,14 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,

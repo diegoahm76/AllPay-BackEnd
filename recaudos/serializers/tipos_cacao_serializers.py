@@ -923,6 +923,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
+    total_kilos_certificados = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -935,6 +936,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             'nit_proveedor',
             'fecha_compra',
             'total_kilos',
+            'total_kilos_certificados',
             'precio_kilo',
             'cuota_fomento',
             'fecha_pago',
@@ -959,6 +961,19 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             for detalle in detalle_factura:
                 kilos_paz_y_salvo += detalle.kilos_reportados
         return kilos_paz_y_salvo
+    
+    def get_total_kilos_certificados(self, obj):
+        detalle_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica)
+        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+        total_kilos_certificados = 0
+        
+        if detalle_factura.exists():
+            for detalle in detalle_factura:
+                if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
+                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                else:
+                    total_kilos_certificados += detalle.nro_kilos
+        return total_kilos_certificados
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):
     class Meta:

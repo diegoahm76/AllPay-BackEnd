@@ -457,8 +457,8 @@ class GetPermisosRolByEntorno(ListAPIView):
         
         permisos_modulo_rol = self.queryset.all().filter(id_rol__in=roles_list)
         modulos_list = [permiso_modulo_rol.id_permiso_modulo.id_modulo.id_modulo for permiso_modulo_rol in permisos_modulo_rol]
-        modulos = Modulos.objects.filter(id_modulo__in=modulos_list).order_by('id_modulo') #TODO:  Cambiar a ('id_menu', 'orden_modulo') cuando se implemente el campo en la base de datos
-        # modulos = Modulos.objects.filter(id_modulo__in=modulos_list).order_by('id_menu', 'orden_modulo')
+        # modulos = Modulos.objects.filter(id_modulo__in=modulos_list).order_by('id_modulo')
+        modulos = Modulos.objects.filter(id_modulo__in=modulos_list).order_by('id_menu', 'orden_modulo')
         serializer_modulos = ModulosRolEntornoSerializer(modulos, many=True, context={'roles_list': roles_list})
         modulos_data = serializer_modulos.data
         

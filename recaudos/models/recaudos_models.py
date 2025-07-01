@@ -99,8 +99,11 @@ class TiposCacao(models.Model):
     id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     activo = models.BooleanField(default=False, db_column='activo')
+    valor_minimo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMinimo')
+    valor_maximo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMaximo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    fecha_actualizacion = models.DateTimeField(auto_now=False, null=True, blank=True, db_column='fechaActualizacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea')
 
     def __str__(self):

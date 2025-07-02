@@ -183,8 +183,8 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
             "Mensaje": "Se crea un nuevo tipo de cacao",
             "Nombre": str(tipo_cacao.nombre),
             "Activo": tipo_cacao.activo,
-            "ValorMinimo": getattr(tipo_cacao, 'valor_minimo', None),
-            "ValorMaximo": getattr(tipo_cacao, 'valor_maximo', None),
+            "ValorMinimo": float(getattr(tipo_cacao, 'valor_minimo', 0)) if getattr(tipo_cacao, 'valor_minimo', None) is not None else None,
+            "ValorMaximo": float(getattr(tipo_cacao, 'valor_maximo', 0)) if getattr(tipo_cacao, 'valor_maximo', None) is not None else None,
             "Creado por": nombre_persona 
         }
         direccion = Util.get_client_ip(request)
@@ -193,8 +193,8 @@ class TiposCacaoGetCreateView(generics.CreateAPIView):
                 "Nuevo": {
                     "Nombre": str(tipo_cacao.nombre),
                     "Activo": tipo_cacao.activo,
-                    "ValorMinimo": getattr(tipo_cacao, 'valor_minimo', None),
-                    "ValorMaximo": getattr(tipo_cacao, 'valor_maximo', None)
+                    "ValorMinimo": float(getattr(tipo_cacao, 'valor_minimo', 0)) if getattr(tipo_cacao, 'valor_minimo', None) is not None else None,
+                    "ValorMaximo": float(getattr(tipo_cacao, 'valor_maximo', 0)) if getattr(tipo_cacao, 'valor_maximo', None) is not None else None
                 }
             }
         }
@@ -6075,18 +6075,22 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        # Para DocumentosGenerados o campos relacionados
-        if obj is None:
-            return None
-        # Si es un archivo directo (FileField)
-        if hasattr(obj, "url"):
-            return obj.url
-        # Si es un modelo con campo documento_generado (como DocumentosGenerados)
-        if hasattr(obj, "documento_generado") and obj.documento_generado:
-            return obj.documento_generado.url
-        # Si es un modelo con campo doc_solicitud (como SolicitudAcuerdosPago)
+        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
-            return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
+            return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            archivo = obj.documento_generado
+            return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_acuerdo_pago") and obj.doc_acuerdo_pago:
+            doc = obj.doc_acuerdo_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_pago") and obj.doc_pago:
+            doc = obj.doc_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
         return None
 
     def get(self, request, id_solicitud_acuerdo_pago):
@@ -6101,20 +6105,17 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
 
-        # Obtener el plan de pago relacionado a la solicitud
+        # Obtener el plan de pago más reciente
         plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-        doc_acuerdo_pago = self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago) if plan_pago and plan_pago.doc_acuerdo_pago else None
 
-        # Obtener la liquidación asociada a la(s) factura(s)
+        # Buscar la primera liquidación válida con doc_pago
         liquidacion = None
-        doc_pago = None
         for factura in facturas:
-            if factura.id_liq_factura_unica:
+            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
                 liquidacion = factura.id_liq_factura_unica
                 break
-        if liquidacion and liquidacion.doc_pago:
-            doc_pago = self.get_doc_soporte_url(liquidacion.doc_pago)
 
+        # Calcular valor total con intereses si aplica
         valor_total = Decimal("0")
         fecha_actual = now().date()
         dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
@@ -6129,11 +6130,14 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             except Exception:
                 primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                 fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
             intereses = Decimal("0")
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
             valor_total += factura.valor_neto + intereses
 
         data = {
@@ -6144,8 +6148,8 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             "valor_total_facturas": round(valor_total, 2),
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
-            "doc_acuerdo_plan_pago": doc_acuerdo_pago,
-            "doc_pago_liquidacion": doc_pago
+            "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
+            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
         }
 
         return Response({
@@ -6260,18 +6264,24 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        # Para DocumentosGenerados o campos relacionados
-        if obj is None:
-            return None
-        # Si es un archivo directo (FileField)
-        if hasattr(obj, "url"):
-            return obj.url
-        # Si es un modelo con campo documento_generado (como DocumentosGenerados)
-        if hasattr(obj, "documento_generado") and obj.documento_generado:
-            return obj.documento_generado.url
-        # Si es un modelo con campo doc_solicitud (como SolicitudAcuerdosPago)
+        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
-            return Util.obtener_archivos(obj.doc_solicitud.name) if len(obj.doc_solicitud.name) > 0 else None
+            return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            # Aquí accedemos al archivo real
+            archivo = obj.documento_generado
+            return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_acuerdo_pago") and obj.doc_acuerdo_pago:
+            # doc_acuerdo_pago puede ser un DocumentosGenerados
+            doc = obj.doc_acuerdo_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_pago") and obj.doc_pago:
+            doc = obj.doc_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
         return None
 
     def get(self, request, id_solicitud_acuerdo_pago):
@@ -6286,20 +6296,17 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
         detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
 
-        # Obtener el plan de pago relacionado a la solicitud
+        # Obtener el plan de pago más reciente
         plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-        doc_acuerdo_pago = self.get_doc_soporte_url(plan_pago.doc_acuerdo_pago) if plan_pago and plan_pago.doc_acuerdo_pago else None
 
-        # Obtener la liquidación asociada a la(s) factura(s)
+        # Buscar la primera liquidación válida con doc_pago
         liquidacion = None
-        doc_pago = None
         for factura in facturas:
-            if factura.id_liq_factura_unica:
+            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
                 liquidacion = factura.id_liq_factura_unica
                 break
-        if liquidacion and liquidacion.doc_pago:
-            doc_pago = self.get_doc_soporte_url(liquidacion.doc_pago)
 
+        # Calcular valor total con intereses si aplica
         valor_total = Decimal("0")
         fecha_actual = now().date()
         dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
@@ -6314,14 +6321,17 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             except Exception:
                 primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
                 fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
             intereses = Decimal("0")
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
             valor_total += factura.valor_neto + intereses
 
-        data = {
+        response_data = {
             "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
             "nro_solicitud": solicitud.nro_solicitud,
             "fecha_solicitud": solicitud.fecha_solicitud,
@@ -6329,15 +6339,16 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             "valor_total_facturas": round(valor_total, 2),
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
-            "doc_acuerdo_plan_pago": doc_acuerdo_pago,
-            "doc_pago_liquidacion": doc_pago
+            "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
+            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
         }
 
         return Response({
             "success": True,
             "detail": "Información consultada correctamente.",
-            "data": data
+            "data": response_data
         }, status=status.HTTP_200_OK)
+
     
 # class ConsultadDetallesPlanesPagoInterno(APIView):
 #     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]

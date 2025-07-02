@@ -3992,6 +3992,33 @@ class CreateLiquidacionExternoView(APIView):
                 'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
+        facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_solicitud.exists():
+            facturas_con_solicitud_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_solicitud
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a una solicitud de acuerdo de pago: {list(facturas_con_solicitud_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura está asociada a un plan de pago (por medio de DetalleAcuerdoPago y CuotasAcuerdoPago)
+        facturas_con_plan = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas,
+            id_cuota_acuerdo_pago__isnull=False
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_plan.exists():
+            facturas_con_plan_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_plan
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a un plan de pago: {list(facturas_con_plan_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
         intereses_total = 0
@@ -4327,6 +4354,33 @@ class CreateLiquidacionInternoView(APIView):
                 'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
+        facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_solicitud.exists():
+            facturas_con_solicitud_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_solicitud
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a una solicitud de acuerdo de pago: {list(facturas_con_solicitud_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura está asociada a un plan de pago (por medio de DetalleAcuerdoPago y CuotasAcuerdoPago)
+        facturas_con_plan = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas,
+            id_cuota_acuerdo_pago__isnull=False
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_plan.exists():
+            facturas_con_plan_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_plan
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a un plan de pago: {list(facturas_con_plan_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
         intereses_total = 0
@@ -4660,6 +4714,34 @@ class GetLiquidacionDocumentoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
+        # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
+        facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_solicitud.exists():
+            facturas_con_solicitud_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_solicitud
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a una solicitud de acuerdo de pago: {list(facturas_con_solicitud_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura está asociada a un plan de pago (por medio de DetalleAcuerdoPago y CuotasAcuerdoPago)
+        facturas_con_plan = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas,
+            id_cuota_acuerdo_pago__isnull=False
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_plan.exists():
+            facturas_con_plan_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_plan
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a un plan de pago: {list(facturas_con_plan_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         # Depuración: Verificar las facturas obtenidas
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
@@ -4906,6 +4988,34 @@ class GetLiquidacionDocumentoInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
+        # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
+        facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_solicitud.exists():
+            facturas_con_solicitud_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_solicitud
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a una solicitud de acuerdo de pago: {list(facturas_con_solicitud_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura está asociada a un plan de pago (por medio de DetalleAcuerdoPago y CuotasAcuerdoPago)
+        facturas_con_plan = DetalleAcuerdoPago.objects.filter(
+            id_factura_unica__in=ids_facturas,
+            id_cuota_acuerdo_pago__isnull=False
+        ).values_list('id_factura_unica', flat=True).distinct()
+        if facturas_con_plan.exists():
+            facturas_con_plan_nros = FacturaUnica.objects.filter(
+                id_factura_unica__in=facturas_con_plan
+            ).values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya están asociadas a un plan de pago: {list(facturas_con_plan_nros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         # Depuración: Verificar las facturas obtenidas
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
@@ -5848,6 +5958,25 @@ class ConsultaSolicitudesAcuerdosPagoExterno(APIView):
 class ConsultaDetallesAcuerdoPagoExterno(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
+    def get_doc_soporte_url(self, obj):
+        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
+        if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
+            return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            archivo = obj.documento_generado
+            return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_acuerdo_pago") and obj.doc_acuerdo_pago:
+            doc = obj.doc_acuerdo_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_pago") and obj.doc_pago:
+            doc = obj.doc_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        return None
+
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
 
@@ -5866,6 +5995,19 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+
+        # Obtener el plan de pago más reciente
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+
+        # Buscar la primera liquidación válida con doc_pago
+        liquidacion = None
+        for factura in facturas:
+            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                liquidacion = factura.id_liq_factura_unica
+                break
+
         persona = solicitud.id_persona_solicita
         nombre_recaudador = (
             f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
@@ -5875,13 +6017,12 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
         tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
         numero_documento = persona.numero_documento
 
-        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-        plan_estado = plan.estado if plan else None
-        plan_estado_display = plan.get_estado_display() if plan and hasattr(plan, "get_estado_display") else plan_estado
-        nro_plan_pago = plan.nro_plan_pago if plan else None
-        id_plan_pago = plan.id_plan_pago if plan else None
+        plan_estado = plan_pago.estado if plan_pago else None
+        plan_estado_display = plan_pago.get_estado_display() if plan_pago and hasattr(plan_pago, "get_estado_display") else plan_estado
+        nro_plan_pago = plan_pago.nro_plan_pago if plan_pago else None
+        id_plan_pago = plan_pago.id_plan_pago if plan_pago else None
 
-        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan) if plan else CuotasAcuerdoPago.objects.none()
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago) if plan_pago else CuotasAcuerdoPago.objects.none()
 
         solicitud_acuerdo_pago = [{
             "nro_solicitud": solicitud.nro_solicitud,
@@ -5899,7 +6040,7 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
         detalle_plan_pago = []
 
         if cuotas.exists():
-            detalles = DetalleAcuerdoPago.objects.filter(
+            detalles_cuotas = DetalleAcuerdoPago.objects.filter(
                 id_Solicitud_acuerdo_pago=solicitud,
                 id_cuota_acuerdo_pago__in=cuotas
             ).select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
@@ -5910,7 +6051,7 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
 
-            for detalle in detalles:
+            for detalle in detalles_cuotas:
                 cuota = detalle.id_cuota_acuerdo_pago
                 plan_local = cuota.id_plan_pago if cuota else None
                 factura = detalle.id_factura_unica
@@ -5951,16 +6092,43 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
                     "valor_factura": round(valor_factura, 5)
                 })
 
+        # Documentos asociados
+        docs = {
+            "documento_asociado": self.get_doc_soporte_url(solicitud),
+            "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
+            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
+        }
+
         return Response({
             "success": True,
             "detail": "Consulta realizada correctamente.",
             "solicitud_acuerdo_pago": solicitud_acuerdo_pago,
-            "detalle_plan_pago": detalle_plan_pago  
+            "detalle_plan_pago": detalle_plan_pago,
+            "docs": docs
         }, status=status.HTTP_200_OK)
 
 class ConsultaDetallesAcuerdoPagoInterno(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
+    def get_doc_soporte_url(self, obj):
+        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
+        if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
+            return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
+        if hasattr(obj, "documento_generado") and obj.documento_generado:
+            archivo = obj.documento_generado
+            return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_acuerdo_pago") and obj.doc_acuerdo_pago:
+            doc = obj.doc_acuerdo_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        if hasattr(obj, "doc_pago") and obj.doc_pago:
+            doc = obj.doc_pago
+            if hasattr(doc, "documento_generado") and doc.documento_generado:
+                archivo = doc.documento_generado
+                return Util.obtener_archivos(archivo.name) if hasattr(archivo, "name") and len(archivo.name) > 0 else None
+        return None
+
     def get(self, request, *args, **kwargs):
         id_solicitud = kwargs.get('id_solicitud_acuerdo_pago')
 
@@ -5979,6 +6147,19 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
                 "detail": "No se encontró la solicitud con el ID proporcionado."
             }, status=status.HTTP_404_NOT_FOUND)
 
+        detalles = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=solicitud)
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+
+        # Obtener el plan de pago más reciente
+        plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
+
+        # Buscar la primera liquidación válida con doc_pago
+        liquidacion = None
+        for factura in facturas:
+            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                liquidacion = factura.id_liq_factura_unica
+                break
+
         persona = solicitud.id_persona_solicita
         nombre_recaudador = (
             f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
@@ -5988,13 +6169,12 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         tipo_documento = str(persona.tipo_documento) if persona.tipo_documento else None
         numero_documento = persona.numero_documento
 
-        plan = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
-        plan_estado = plan.estado if plan else None
-        plan_estado_display = plan.get_estado_display() if plan and hasattr(plan, "get_estado_display") else plan_estado
-        nro_plan_pago = plan.nro_plan_pago if plan else None
-        id_plan_pago = plan.id_plan_pago if plan else None
+        plan_estado = plan_pago.estado if plan_pago else None
+        plan_estado_display = plan_pago.get_estado_display() if plan_pago and hasattr(plan_pago, "get_estado_display") else plan_estado
+        nro_plan_pago = plan_pago.nro_plan_pago if plan_pago else None
+        id_plan_pago = plan_pago.id_plan_pago if plan_pago else None
 
-        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan) if plan else CuotasAcuerdoPago.objects.none()
+        cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago) if plan_pago else CuotasAcuerdoPago.objects.none()
 
         solicitud_acuerdo_pago = [{
             "nro_solicitud": solicitud.nro_solicitud,
@@ -6012,7 +6192,7 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         detalle_plan_pago = []
 
         if cuotas.exists():
-            detalles = DetalleAcuerdoPago.objects.filter(
+            detalles_cuotas = DetalleAcuerdoPago.objects.filter(
                 id_Solicitud_acuerdo_pago=solicitud,
                 id_cuota_acuerdo_pago__in=cuotas
             ).select_related('id_factura_unica', 'id_cuota_acuerdo_pago__id_plan_pago')
@@ -6023,7 +6203,7 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
 
-            for detalle in detalles:
+            for detalle in detalles_cuotas:
                 cuota = detalle.id_cuota_acuerdo_pago
                 plan_local = cuota.id_plan_pago if cuota else None
                 factura = detalle.id_factura_unica
@@ -6064,11 +6244,19 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
                     "valor_factura": round(valor_factura, 5)
                 })
 
+        # Documentos asociados
+        docs = {
+            "documento_asociado": self.get_doc_soporte_url(solicitud),
+            "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
+            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
+        }
+
         return Response({
             "success": True,
             "detail": "Consulta realizada correctamente.",
             "solicitud_acuerdo_pago": solicitud_acuerdo_pago,
-            "detalle_plan_pago": detalle_plan_pago  
+            "detalle_plan_pago": detalle_plan_pago,
+            "docs": docs
         }, status=status.HTTP_200_OK)
 
 class InfoVentanaEmergenteConsultaExternoView(APIView):
@@ -11474,6 +11662,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -11481,6 +11670,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                     'detail': f"La cuota {cuota.nro_cuota} no pertenece a un plan de pago en estado 'RA'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Buscar todas las facturas asociadas a las cuotas recibidas
         detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas)
         ids_facturas = list(detalles.values_list('id_factura_unica', flat=True))
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
@@ -11490,6 +11680,32 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna cuota tiene todas sus facturas liquidadas
+        cuotas_con_facturas_liquidadas = []
+        for cuota in cuotas:
+            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+                cuotas_con_facturas_liquidadas.append({
+                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                    "nro_cuota": cuota.nro_cuota
+                })
+        if cuotas_con_facturas_liquidadas:
+            return Response({
+                'success': False,
+                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -13199,27 +13415,6 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
 class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno]
 
-    def get(self, request, *args, **kwargs):
-        try:
-            id_cuotas_raw = request.query_params.get('id_cuotas', '[]')
-            id_cuotas_list = json.loads(id_cuotas_raw)
-            if not isinstance(id_cuotas_list, list):
-                raise ValueError
-            id_cuotas_list = [int(x) for x in id_cuotas_list]
-        except (json.JSONDecodeError, ValueError, TypeError):
-            return Response({
-                'success': False,
-                'detail': "El parámetro 'id_cuotas' debe ser un arreglo válido de enteros, por ejemplo: [33,34,35]"
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        request._full_data = {
-            'id_cuotas': id_cuotas_list,
-            'doc_pago_id': request.query_params.get('doc_pago_id'),
-            'codigo_barras': request.query_params.get('codigo_barras')
-        }
-
-        return self.post(request)
-
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 
@@ -13240,6 +13435,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -13247,6 +13443,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                     'detail': f"La cuota {cuota.nro_cuota} no pertenece a un plan de pago en estado 'RA'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Buscar todas las facturas asociadas a las cuotas recibidas
         detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas)
         ids_facturas = list(detalles.values_list('id_factura_unica', flat=True))
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
@@ -13256,6 +13453,32 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validar si alguna factura ya tiene una liquidación
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+        if facturas_liquidadas.exists():
+            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+            return Response({
+                'success': False,
+                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna cuota tiene todas sus facturas liquidadas
+        cuotas_con_facturas_liquidadas = []
+        for cuota in cuotas:
+            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+                cuotas_con_facturas_liquidadas.append({
+                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                    "nro_cuota": cuota.nro_cuota
+                })
+        if cuotas_con_facturas_liquidadas:
+            return Response({
+                'success': False,
+                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0

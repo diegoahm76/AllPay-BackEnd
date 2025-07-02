@@ -5959,7 +5959,6 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
             return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
         if hasattr(obj, "documento_generado") and obj.documento_generado:
@@ -6001,13 +6000,6 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
         # Obtener el plan de pago más reciente
         plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
 
-        # Buscar la primera liquidación válida con doc_pago
-        liquidacion = None
-        for factura in facturas:
-            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
-                liquidacion = factura.id_liq_factura_unica
-                break
-
         persona = solicitud.id_persona_solicita
         nombre_recaudador = (
             f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
@@ -6025,6 +6017,9 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
         cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago) if plan_pago else CuotasAcuerdoPago.objects.none()
 
         solicitud_acuerdo_pago = [{
+            "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+            "id_persona_solicita": solicitud.id_persona_solicita.id_persona if solicitud.id_persona_solicita else None,
+            "id_persona_solicita_nombre": nombre_recaudador,
             "nro_solicitud": solicitud.nro_solicitud,
             "fecha_solicitud": solicitud.fecha_solicitud,
             "estado": solicitud.get_estado_display(),
@@ -6051,52 +6046,57 @@ class ConsultaDetallesAcuerdoPagoExterno(APIView):
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
 
-            for detalle in detalles_cuotas:
-                cuota = detalle.id_cuota_acuerdo_pago
-                plan_local = cuota.id_plan_pago if cuota else None
-                factura = detalle.id_factura_unica
+            for cuota in cuotas:
+                detalles_cuota = detalles_cuotas.filter(id_cuota_acuerdo_pago=cuota)
+                facturas_cuota = []
+                for detalle in detalles_cuota:
+                    factura = detalle.id_factura_unica
+                    cuota_fomento = factura.cuota_fomento
+                    intereses = Decimal("0")
 
-                cuota_fomento = factura.cuota_fomento
-                intereses = Decimal("0")
+                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                    except ValueError:
+                        primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                        fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
 
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+                    fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+                    dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
-                fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
-                dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+                    if dias_mora > 0 and tasa_interes_dian:
+                        intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-                if dias_mora > 0 and tasa_interes_dian:
-                    intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+                    valor_factura = cuota_fomento + intereses
 
-                valor_factura = cuota_fomento + intereses
+                    # Obtener doc_pago_liquidacion para la factura
+                    doc_pago_liquidacion = None
+                    if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                        doc_pago_liquidacion = self.get_doc_soporte_url(factura.id_liq_factura_unica)
+
+                    facturas_cuota.append({
+                        "id_factura_unica": factura.id_factura_unica,
+                        "nro_factura": factura.nro_factura_unica,
+                        "cuota_fomento": cuota_fomento,
+                        "valor_factura": round(valor_factura, 5),
+                        "doc_pago_liquidacion": doc_pago_liquidacion
+                    })
 
                 detalle_plan_pago.append({
+                    "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
                     "nro_solicitud": solicitud.nro_solicitud,
-                    "tipo_documento_recaudador": tipo_documento,
-                    "numero_documento_recaudador": numero_documento,
-                    "nombre_recaudador": nombre_recaudador,
-                    "fecha_solicitud": solicitud.fecha_solicitud,
-                    "estado": solicitud.get_estado_display(),
-                    "id_plan_pago": plan_local.id_plan_pago if plan_local else None,
-                    "numero_plan_pago": plan_local.nro_plan_pago if plan_local else None,
-                    "estado_plan_pago": plan_estado,
-                    "estado_plan_pago_display": plan_estado_display,
-                    "numero_cuota": cuota.nro_cuota if cuota else None,
-                    "fecha_pago": cuota.fecha_vencimiento if cuota else None,
-                    "Nro_factura": factura.nro_factura_unica,
-                    "cuota_fomento": cuota_fomento,
-                    "valor_factura": round(valor_factura, 5)
+                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                    "id_plan_pago": cuota.id_plan_pago.id_plan_pago if cuota.id_plan_pago else None,
+                    "nro_plan_pago": cuota.id_plan_pago.nro_plan_pago if cuota.id_plan_pago else None,
+                    "estado_plan_pago": cuota.id_plan_pago.estado if cuota.id_plan_pago else None,
+                    "numero_cuota": cuota.nro_cuota,
+                    "fecha_pago": cuota.fecha_vencimiento,
+                    "facturas": facturas_cuota
                 })
 
-        # Documentos asociados
         docs = {
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
-            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
         }
 
         return Response({
@@ -6111,7 +6111,6 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
     def get_doc_soporte_url(self, obj):
-        # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
             return Util.obtener_archivos(obj.doc_solicitud.name) if hasattr(obj.doc_solicitud, "name") and len(obj.doc_solicitud.name) > 0 else None
         if hasattr(obj, "documento_generado") and obj.documento_generado:
@@ -6153,13 +6152,6 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         # Obtener el plan de pago más reciente
         plan_pago = PlanesPago.objects.filter(id_solicitud_acuerdo_pago=solicitud).order_by('-nro_plan_pago').first()
 
-        # Buscar la primera liquidación válida con doc_pago
-        liquidacion = None
-        for factura in facturas:
-            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
-                liquidacion = factura.id_liq_factura_unica
-                break
-
         persona = solicitud.id_persona_solicita
         nombre_recaudador = (
             f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
@@ -6177,6 +6169,9 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
         cuotas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan_pago) if plan_pago else CuotasAcuerdoPago.objects.none()
 
         solicitud_acuerdo_pago = [{
+            "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+            "id_persona_solicita": solicitud.id_persona_solicita.id_persona if solicitud.id_persona_solicita else None,
+            "id_persona_solicita_nombre": nombre_recaudador,
             "nro_solicitud": solicitud.nro_solicitud,
             "fecha_solicitud": solicitud.fecha_solicitud,
             "estado": solicitud.get_estado_display(),
@@ -6188,7 +6183,6 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
             "estado_plan_pago": plan_estado,
             "estado_plan_pago_display": plan_estado_display,
         }]
-
         detalle_plan_pago = []
 
         if cuotas.exists():
@@ -6203,52 +6197,57 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
 
-            for detalle in detalles_cuotas:
-                cuota = detalle.id_cuota_acuerdo_pago
-                plan_local = cuota.id_plan_pago if cuota else None
-                factura = detalle.id_factura_unica
+            for cuota in cuotas:
+                detalles_cuota = detalles_cuotas.filter(id_cuota_acuerdo_pago=cuota)
+                facturas_cuota = []
+                for detalle in detalles_cuota:
+                    factura = detalle.id_factura_unica
+                    cuota_fomento = factura.cuota_fomento
+                    intereses = Decimal("0")
 
-                cuota_fomento = factura.cuota_fomento
-                intereses = Decimal("0")
+                    mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+                    try:
+                        fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+                    except ValueError:
+                        primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                        fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
 
-                mes_siguiente = factura.fecha_compra + relativedelta(months=1)
-                try:
-                    fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
-                except ValueError:
-                    primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                    fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+                    fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+                    dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
-                fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
-                dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+                    if dias_mora > 0 and tasa_interes_dian:
+                        intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-                if dias_mora > 0 and tasa_interes_dian:
-                    intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+                    valor_factura = cuota_fomento + intereses
 
-                valor_factura = cuota_fomento + intereses
+                    # Obtener doc_pago_liquidacion para la factura
+                    doc_pago_liquidacion = None
+                    if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                        doc_pago_liquidacion = self.get_doc_soporte_url(factura.id_liq_factura_unica)
+
+                    facturas_cuota.append({
+                        "id_factura_unica": factura.id_factura_unica,
+                        "nro_factura": factura.nro_factura_unica,
+                        "cuota_fomento": cuota_fomento,
+                        "valor_factura": round(valor_factura, 5),
+                        "doc_pago_liquidacion": doc_pago_liquidacion
+                    })
 
                 detalle_plan_pago.append({
+                    "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
                     "nro_solicitud": solicitud.nro_solicitud,
-                    "tipo_documento_recaudador": tipo_documento,
-                    "numero_documento_recaudador": numero_documento,
-                    "nombre_recaudador": nombre_recaudador,
-                    "fecha_solicitud": solicitud.fecha_solicitud,
-                    "estado": solicitud.get_estado_display(),
-                    "id_plan_pago": plan_local.id_plan_pago if plan_local else None,
-                    "numero_plan_pago": plan_local.nro_plan_pago if plan_local else None,
-                    "estado_plan_pago": plan_estado,
-                    "estado_plan_pago_display": plan_estado_display,
-                    "numero_cuota": cuota.nro_cuota if cuota else None,
-                    "fecha_pago": cuota.fecha_vencimiento if cuota else None,
-                    "Nro_factura": factura.nro_factura_unica,
-                    "cuota_fomento": cuota_fomento,
-                    "valor_factura": round(valor_factura, 5)
+                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                    "id_plan_pago": cuota.id_plan_pago.id_plan_pago if cuota.id_plan_pago else None,
+                    "nro_plan_pago": cuota.id_plan_pago.nro_plan_pago if cuota.id_plan_pago else None,
+                    "estado_plan_pago": cuota.id_plan_pago.estado if cuota.id_plan_pago else None,
+                    "numero_cuota": cuota.nro_cuota,
+                    "fecha_pago": cuota.fecha_vencimiento,
+                    "facturas": facturas_cuota
                 })
 
-        # Documentos asociados
         docs = {
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
-            "doc_pago_liquidacion": self.get_doc_soporte_url(liquidacion) if liquidacion else None,
         }
 
         return Response({

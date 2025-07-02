@@ -11032,8 +11032,14 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
             raise ValidationError(f"No se encontró la plantilla '{nombre_plantilla}'.")
 
         # Generar URL del documento
-        url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
-
+        if accion == 'NF':
+            url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
+        elif accion == 'AP':
+            url_documento = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        else:
+            raise ValidationError("Acción no válida. Debe ser 'NF' o 'AP'.")
+        
+        
         # Verificar si se generó el documento
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:

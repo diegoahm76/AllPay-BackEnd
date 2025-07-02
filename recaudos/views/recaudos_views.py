@@ -10183,6 +10183,8 @@ class AprobacionAcuerdoRecaudadorView(APIView):
             "success": True,
             "detail": "Plan de pago aprobado por el recaudador correctamente.",
             "data": {
+                "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
+                "nro_solicitud": solicitud.nro_solicitud,
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado_plan_pago": plan_pago.estado,
                 "estado_plan_pago_display": plan_pago.get_estado_display(),
@@ -11573,6 +11575,11 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 else:
                     representante_legal = persona_rl.razon_social
 
+            # Buscar la cuota asociada a esta factura
+            detalle_cuota = detalles.filter(id_factura_unica=factura).first()
+            nro_cuota = detalle_cuota.id_cuota_acuerdo_pago.nro_cuota if detalle_cuota and detalle_cuota.id_cuota_acuerdo_pago else None
+            fecha_vencimiento = detalle_cuota.id_cuota_acuerdo_pago.fecha_vencimiento if detalle_cuota and detalle_cuota.id_cuota_acuerdo_pago else None
+
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -11595,12 +11602,12 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 "promedio_valor_kilo": round(
                     sum(detalle.valor_kilo for detalle in detalles_factura) / len(detalles_factura), 2
                 ) if detalles_factura else 0,
-                "detalles": [
-                    {
-                        "nro_kilos": detalle.nro_kilos,
-                        "valor_kilo": detalle.valor_kilo
-                    } for detalle in detalles_factura
-                ]
+                "detalles": [{
+                    "nro_kilos": detalle.nro_kilos,
+                    "valor_kilo": detalle.valor_kilo
+                } for detalle in detalles_factura],
+                "nro_cuota": nro_cuota,
+                "fecha_vencimiento": fecha_vencimiento,
             })
 
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -13115,6 +13122,11 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 else:
                     representante_legal = persona_rl.razon_social
 
+            # Buscar la cuota asociada a esta factura
+            detalle_cuota = detalles.filter(id_factura_unica=factura).first()
+            nro_cuota = detalle_cuota.id_cuota_acuerdo_pago.nro_cuota if detalle_cuota and detalle_cuota.id_cuota_acuerdo_pago else None
+            fecha_vencimiento = detalle_cuota.id_cuota_acuerdo_pago.fecha_vencimiento if detalle_cuota and detalle_cuota.id_cuota_acuerdo_pago else None
+
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
                 "nro_factura_unica": factura.nro_factura_unica,
@@ -13137,12 +13149,12 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 "promedio_valor_kilo": round(
                     sum(detalle.valor_kilo for detalle in detalles_factura) / len(detalles_factura), 2
                 ) if detalles_factura else 0,
-                "detalles": [
-                    {
-                        "nro_kilos": detalle.nro_kilos,
-                        "valor_kilo": detalle.valor_kilo
-                    } for detalle in detalles_factura
-                ]
+                "detalles": [{
+                    "nro_kilos": detalle.nro_kilos,
+                    "valor_kilo": detalle.valor_kilo
+                } for detalle in detalles_factura],
+                "nro_cuota": nro_cuota,
+                "fecha_vencimiento": fecha_vencimiento,
             })
 
         valor_a_pagar = cuota_fomento_total + intereses_total

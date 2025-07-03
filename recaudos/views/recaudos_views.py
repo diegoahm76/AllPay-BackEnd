@@ -6,6 +6,7 @@ import json
 import math
 import unicodedata
 import boto3
+import locale
 from unidecode import unidecode
 import uuid
 from barcode import Code128
@@ -3968,6 +3969,26 @@ class CreateLiquidacionExternoView(APIView):
 
         data = request.data
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
         if not ids_facturas:
@@ -4329,6 +4350,26 @@ class CreateLiquidacionInternoView(APIView):
         usuario = request.user
 
         data = request.data
+
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
@@ -4714,6 +4755,26 @@ class GetLiquidacionDocumentoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
@@ -4988,6 +5049,26 @@ class GetLiquidacionDocumentoInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
@@ -11275,6 +11356,26 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
         usuario = request.user
         data = request.data
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Paso 1: Validar el arreglo de cuotas
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
@@ -11434,12 +11535,12 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 } for detalle in detalles],
             })
 
-        if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+        # if facturas_no_liquidables:
+        #         return Response({
+        #             "success": False,
+        #             "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
+        #             "facturas_no_liquidables": facturas_no_liquidables
+        #         }, status=status.HTTP_400_BAD_REQUEST)
         
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -11659,6 +11760,26 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
             return Response({
                 'success': False,
                 'detail': "Alguna de las cuotas no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
@@ -13086,6 +13207,26 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
         usuario = request.user
         data = request.data
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # Paso 1: Validar los IDs de cuotas
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
@@ -13240,12 +13381,12 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 } for detalle in detalles_factura],
             })
 
-        if facturas_no_liquidables:
-            return Response({
-                "success": False,
-                "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
-                "facturas_no_liquidables": facturas_no_liquidables
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # if facturas_no_liquidables:
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
+        #         "facturas_no_liquidables": facturas_no_liquidables
+        #     }, status=status.HTTP_400_BAD_REQUEST)
 
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -13432,6 +13573,26 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
             return Response({
                 'success': False,
                 'detail': "Alguna de las cuotas no existe."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+        # Establecer el locale a español para obtener el nombre del mes en español
+        try:
+            locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
+        except locale.Error:
+            try:
+                locale.setlocale(locale.LC_TIME, 'es_ES')
+            except locale.Error:
+                # Si no está disponible, usar el nombre en inglés
+                pass
+        mes_actual = now_date.strftime('%B').capitalize()
+        # Restaurar locale por defecto si es necesario
+        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+            return Response({
+                "success": False,
+                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte del administrador."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"

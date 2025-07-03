@@ -77,6 +77,19 @@ class PermisoConsultarCartera(BasePermission):
 
         return False
     
+class PermisoConsultarCarteraExterno(BasePermission):
+    message = 'No tiene permiso para consultar en cartera.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=128))
+            if permisos_modulo_rol:
+                return True
+
+        return False
 #CONSULTA DE ACUERDOS DE PAGO INTERNO
 class PermisoConsultarAcuerdosDePago(BasePermission):
     message = 'No tiene permiso para consultar en acuerdo de pago.'

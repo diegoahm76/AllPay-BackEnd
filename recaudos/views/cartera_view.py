@@ -63,6 +63,7 @@ from seguridad.views.personas_views import CustomPagination
 from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from permissions.permissions_gestor_de_recaudadores import (
     PermisoConsultarCartera,
+    PermisoConsultarCarteraExterno,
 )
 from permissions.permissions_gestor_de_recaudo import (
     PermisoCrearGenerarPazYSalvo,
@@ -955,7 +956,7 @@ class CarteraInternoView(generics.ListAPIView):
 
 
 class CarteraExternoView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+    permission_classes = [IsAuthenticated, PermisoConsultarCarteraExterno]
     serializer_class = FacturasCarteraSerializer
     serializer_class_totales = FacturasCarteraTotalSerializer
 

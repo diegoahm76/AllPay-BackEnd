@@ -60,6 +60,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
 from seguridad.views.personas_views import CustomPagination
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from permissions.permissions_gestor_de_recaudadores import (
     PermisoConsultarCartera,
 )
@@ -1657,6 +1658,19 @@ class PazySalvoCreateView(APIView):
         serializer = self.serializer_class(data=data)
 
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_GenPS',
+                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre}",
+                'id_elemento_implicado': documento.id_documento_generado
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
+
             serializer.save()
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
             facturas = request.data.get('facturas', [])

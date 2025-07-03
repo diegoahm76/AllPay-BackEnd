@@ -13555,6 +13555,27 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
 class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno]
 
+    def get(self, request, *args, **kwargs):
+        try:
+            id_cuotas_raw = request.query_params.get('id_cuotas', '[]')
+            id_cuotas_list = json.loads(id_cuotas_raw)
+            if not isinstance(id_cuotas_list, list):
+                raise ValueError
+            id_cuotas_list = [int(x) for x in id_cuotas_list]
+        except (json.JSONDecodeError, ValueError, TypeError):
+            return Response({
+                'success': False,
+                'detail': "El parámetro 'id_cuotas' debe ser un arreglo válido de enteros, por ejemplo: [33,34,35]"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        request._full_data = {
+            'id_cuotas': id_cuotas_list,
+            'doc_pago_id': request.query_params.get('doc_pago_id'),
+            'codigo_barras': request.query_params.get('codigo_barras')
+        }
+
+        return self.post(request)
+
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 

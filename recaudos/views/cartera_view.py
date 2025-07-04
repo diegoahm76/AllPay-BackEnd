@@ -2488,3 +2488,64 @@ class PersuasivoFacturasView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
 
+class FacturaCobroPersuasivoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, factura_id):
+        """Obtener todos los cobros persuasivos asociados a una factura específica"""
+        try:
+            # Verificar que la factura existe
+            factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+            
+            # Obtener los cobros persuasivos asociados a la factura
+            persuasivo_facturas = PersuasivoFacturas.objects.filter(
+                factura_id=factura_id
+            ).select_related('cobro_persuasivo', 'cobro_persuasivo__id_persona_crea')
+            
+            # Extraer los cobros persuasivos únicos
+            cobros_persuasivos_ids = list(persuasivo_facturas.values_list('cobro_persuasivo_id', flat=True))
+            cobros_persuasivos = CobroPersuasivo.objects.filter(
+                id_cobro_persuasivo__in=cobros_persuasivos_ids
+            ).select_related('id_persona_crea').order_by('-fecha_creacion')
+            
+            # Paginación
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(cobros_persuasivos, request)
+            
+            if page is not None:
+                serializer = CobroPersuasivoListSerializer(page, many=True, context={'request': request})
+                return paginator.get_paginated_response(serializer.data)
+            
+            serializer = CobroPersuasivoListSerializer(cobros_persuasivos, many=True, context={'request': request})
+            return Response({
+                'success': True,
+                'data': {
+                    'factura': {
+                        'id_factura': factura.id_factura_unica,
+                        'nro_factura': factura.nro_factura_unica,
+                        'valor_neto': factura.valor_neto,
+                        'estado_factura': factura.estado_factura,
+                        'fecha_compra': factura.fecha_compra,
+                        'recaudador': factura.id_persona_recaudador.razon_social if factura.id_persona_recaudador.razon_social 
+                                     else f"{factura.id_persona_recaudador.primer_nombre} {factura.id_persona_recaudador.primer_apellido}"
+                    },
+                    'cobros_persuasivos': serializer.data
+                },
+                'message': f'Cobros persuasivos de la factura {factura.nro_factura_unica} consultados exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except FacturaUnica.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la factura con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar cobros persuasivos: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+

@@ -14331,4 +14331,127 @@ class ConsultadDetallesPlanesPagoPSEExternoGet(APIView):
             "detail": "Planes de pago consultados correctamente.",
             "data": resultado
         }, status=status.HTTP_200_OK)
-    
+
+class InfoRecaudadorCuotaPlanPagoPSEView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno]
+
+    def get(self, request, *args, **kwargs):
+        id_plan_pago = request.query_params.get('id_plan_pago')
+        nro_cuota = request.query_params.get('nro_cuota')
+
+        if not id_plan_pago or not nro_cuota:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar 'id_plan_pago' y 'nro_cuota' como parámetros."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el plan de pago."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            cuota = CuotasAcuerdoPago.objects.get(id_plan_pago=plan, nro_cuota=nro_cuota)
+        except CuotasAcuerdoPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la cuota para el plan de pago."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener detalles de facturas asociadas a la cuota
+        detalles = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=detalles.values_list('id_factura_unica', flat=True))
+
+        # Validar si hay facturas NO liquidadas
+        facturas_no_liquidadas = facturas.filter(id_liq_factura_unica__isnull=True)
+        if facturas_no_liquidadas.exists():
+            return Response({
+                "success": False,
+                "detail": "Existen facturas asociadas a la cuota que no están liquidadas.",
+                "facturas_no_liquidadas": list(facturas_no_liquidadas.values_list('nro_factura_unica', flat=True))
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Recaudador
+        recaudador = None
+        if facturas.exists():
+            recaudador = facturas.first().id_persona_recaudador
+
+        if not recaudador:
+            return Response({
+                "success": False,
+                "detail": "No se encontró recaudador asociado a las facturas de la cuota."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Datos recaudador
+        nombres = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''}".strip()
+        apellidos = f"{recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+        tipo_documento = str(recaudador.tipo_documento) if recaudador.tipo_documento else None
+        numero_documento = recaudador.numero_documento
+        email = recaudador.email or getattr(recaudador, 'email_empresarial', None)
+        telefono = recaudador.telefono_celular or getattr(recaudador, 'telefono_empresa', None)
+        direccion = recaudador.direccion_residencia or getattr(recaudador, 'direccion_notificaciones', None)
+
+        # Datos de facturas y liquidaciones
+        facturas_arr = []
+        valor_total = 0
+        dias_mora_max = 0
+        fecha_actual = timezone.now().date()
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else 0
+
+        for factura in facturas:
+            nro_doc_pago = None
+            if factura.id_liq_factura_unica:
+                nro_doc_pago = factura.id_liq_factura_unica.nro_doc_pago
+
+            cuota_fomento = float(factura.cuota_fomento)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if hasattr(fecha_limite_pago, 'date') else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+            intereses = 0
+            if dias_mora > 0 and tasa_interes_dian:
+                intereses = (cuota_fomento * float(tasa_interes_dian) * dias_mora) / 365
+
+            valor_factura = cuota_fomento + intereses
+            valor_total += valor_factura
+
+            facturas_arr.append({
+                "id_solicitud": plan.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if plan.id_solicitud_acuerdo_pago else None,
+                "id_plan_pago": plan.id_plan_pago,
+                "nro_solicitud": plan.id_solicitud_acuerdo_pago.nro_solicitud if plan.id_solicitud_acuerdo_pago else None,
+                "nro_cuota": cuota.nro_cuota if cuota else None,
+                "nro_plan_pago": plan.nro_plan_pago if plan else None,
+                "nro_doc_pago": nro_doc_pago,
+                "cuota_fomento": cuota_fomento,
+                "dias_mora": dias_mora,
+                "intereses": round(intereses, 2),
+                "valor_total_factura": round(valor_factura, 2),
+                "nro_factura_unica": factura.nro_factura_unica
+            })
+
+        response = {
+            "success": True,
+            "recaudador": {
+                "nombres": nombres,
+                "apellidos": apellidos,
+                "tipo_documento": tipo_documento,
+                "numero_documento": numero_documento,
+                "email": email,
+                "telefono": telefono,
+                "direccion": direccion
+            },
+            "facturas": facturas_arr,
+            "valor_total": round(valor_total, 2),
+            "dias_mora_max": dias_mora_max
+        }
+        return Response(response, status=status.HTTP_200_OK)

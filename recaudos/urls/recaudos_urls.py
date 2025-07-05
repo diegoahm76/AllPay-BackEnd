@@ -131,8 +131,8 @@ urlpatterns = [
     path('acuerdos-pago/externo-pago/obtener-solictudes-acuerdo-pago/', views.ConsultaSolicitudesConCuotasLiquidadasExternoGet.as_view(), name='pago-cuotas-acuerdo-pago-externo'),
     path('acuerdos-pago/externo-pago/obtener-planes-acuerdo-pago/', views.ConsultaPlanesAcuerdosPagoPSEExternoGet.as_view(), name='obtener-acuerdos-pago-pse-externo'),
     path('acuerdos-pago/externo-pago/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoPSEExternoGet.as_view(), name='detalle-acuerdos-pago-pse-externo'),
-    
-    
+    path('acuerdos-pago/externo-pago/info-recaudador-cuota-pse/', views.InfoRecaudadorCuotaPlanPagoPSEView.as_view(), name='info-recaudador-cuota-pse-externo'),
+
     #Liquidacion de cuotas de acuerdo de pago Interno
     path('acuerdos-pago/liquidacion-interno/obtener-solcitiudes/', views.ConsultaSolicitudesLiquidacionInternoView.as_view(), name='obtener-solcitiudes-aprobacion-liquidacion-interno'),
     path('acuerdos-pago/liquidacion-interno/obtener-planes-acuerdo-pago/', views.ConsultaPlanesAcuerdosPagoLiquidacionInternoView.as_view(), name='obtener-acuerdos-pago-liquidacion-interno'),

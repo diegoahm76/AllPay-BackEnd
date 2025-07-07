@@ -14178,6 +14178,7 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else 0
 
+            facturas_info = []
             for factura in facturas:
                 mes_siguiente = factura.fecha_compra + relativedelta(months=1)
                 try:
@@ -14192,6 +14193,19 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                 if dias_mora_factura > 0 and tasa_interes_dian:
                     intereses = (factura.cuota_fomento * tasa_interes_dian * dias_mora_factura) / 365
                 intereses_total += intereses
+
+                # Buscar documento de liquidación asociado a la factura
+                doc_pago_url = None
+                if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                    doc_pago = factura.id_liq_factura_unica.doc_pago
+                    if hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
+                        doc_pago_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+
+                facturas_info.append({
+                    "id_factura_unica": factura.id_factura_unica,
+                    "nro_factura_unica": factura.nro_factura_unica,
+                    "doc_pago_url": doc_pago_url
+                })
 
             resultado.append({
                 "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago if solicitud else None,
@@ -14217,7 +14231,8 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
                     if persona and persona.tipo_persona == 'N' else persona.razon_social if persona else None
                 ),
-                "facturas_asociadas": "-".join(str(f.nro_factura_unica) for f in facturas)
+                "facturas_asociadas": "-".join(str(f.nro_factura_unica) for f in facturas),
+                "facturas_info": facturas_info  
             })
 
         return paginator.get_paginated_response({
@@ -14433,6 +14448,7 @@ class InfoRecaudadorCuotaPlanPagoPSEView(APIView):
                 "nro_plan_pago": plan.nro_plan_pago if plan else None,
                 "nro_doc_pago": nro_doc_pago,
                 "cuota_fomento": cuota_fomento,
+                "observacion_solcitud": plan.id_solicitud_acuerdo_pago.observaciones if plan.id_solicitud_acuerdo_pago else None,
                 "dias_mora": dias_mora,
                 "intereses": round(intereses, 2),
                 "valor_total_factura": round(valor_factura, 2),
@@ -14455,3 +14471,47 @@ class InfoRecaudadorCuotaPlanPagoPSEView(APIView):
             "dias_mora_max": dias_mora_max
         }
         return Response(response, status=status.HTTP_200_OK)
+
+
+class CuotasPagadasPorPlanPagoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno]
+
+    def get(self, request, *args, **kwargs):
+        id_plan_pago = request.query_params.get('id_plan_pago')
+        if not id_plan_pago:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar el parámetro 'id_plan_pago'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            plan = PlanesPago.objects.get(id_plan_pago=id_plan_pago)
+        except PlanesPago.DoesNotExist:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el plan de pago."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        cuotas_pagadas = CuotasAcuerdoPago.objects.filter(id_plan_pago=plan, pagada=True)
+        cuotas_data = []
+        for cuota in cuotas_pagadas:
+            cuotas_data.append({
+                "id_solicitud_acuerdo_pago": cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "nro_solicitud": cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "id_plan_pago": cuota.id_plan_pago.id_plan_pago if cuota.id_plan_pago else None,
+                "nro_plan_pago": cuota.id_plan_pago.nro_plan_pago if cuota.id_plan_pago else None,
+                "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                "fecha_pago_cuota": cuota.fecha_pago,
+                "fecha_solicitud": cuota.id_plan_pago.id_solicitud_acuerdo_pago.fecha_solicitud if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "nro_cuota": cuota.nro_cuota,
+                "observacion_solicitud": cuota.id_plan_pago.id_solicitud_acuerdo_pago.observaciones if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "fecha_vencimiento": cuota.fecha_vencimiento,
+                "valor_cuota": float(cuota.valor_cuota),
+                "pagada": cuota.pagada,
+            })
+
+        return Response({
+            "success": True,
+            "detail": "Cuotas pagadas consultadas correctamente.",
+            "cuotas_pagadas": cuotas_data
+        }, status=status.HTTP_200_OK)

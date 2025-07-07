@@ -29,6 +29,24 @@ class PagosWebhookView(generics.GenericAPIView):
             factura.estado_factura = 'PA'
             factura.save()
 
+    def actualizar_plan_pago_pagado(self, liquidacion):
+  
+        # Buscar todas las facturas asociadas a la liquidación
+        facturas = liquidacion.faturaunica_set.all()
+        for factura in facturas:
+            # Buscar la cuota asociada a la factura
+            detalle = factura.detalleacuerdopago_set.first()
+            if detalle and detalle.id_cuota_acuerdo_pago:
+                cuota = detalle.id_cuota_acuerdo_pago
+                cuota.pagada = True
+                cuota.fecha_pago = datetime.now()
+                cuota.save()
+                # Opcional: también puedes marcar el plan como pagado si todas sus cuotas están pagadas
+                plan = cuota.id_plan_pago
+                if plan and not plan.cuotasacuerdopago_set.filter(pagada=False).exists():
+                    plan.pagado = True
+                    plan.save()
+
     def post(self, request):
         data = request.data
         print(data)

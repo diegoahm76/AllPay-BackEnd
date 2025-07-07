@@ -1246,12 +1246,12 @@ class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
         return cobro_persuasivo
     
     def validate_factura(self, value):
-        """Validar que la factura exista y esté en estado liquidado"""
+        """Validar que la factura exista y esté en estado creado"""
         try:
             factura = FacturaUnica.objects.get(id_factura_unica=value)
-            if factura.estado_factura != 'LI':  # LI = Liquidado
+            if factura.estado_factura != 'CR':  # CR = Creada
                 raise serializers.ValidationError(
-                    f"La factura {value} no está liquidada. Estado actual: {factura.get_estado_factura_display()}"
+                    f"La factura {value} no está en estado creado. Estado actual: {factura.get_estado_factura_display()}"
                 )
         except FacturaUnica.DoesNotExist:
             raise serializers.ValidationError(f"La factura con ID {value} no existe.")

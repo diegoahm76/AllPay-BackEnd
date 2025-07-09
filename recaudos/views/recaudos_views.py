@@ -12976,6 +12976,12 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
 
             valor_factura = cuota_fomento + intereses
 
+            
+            # Bandera de liquidación de la cuota
+            cuota_liquidada = False
+            if cuota and cuota.id_liquidacion is not None:
+                cuota_liquidada = True
+
             # Reunir facturas de la misma solicitud
             facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
             relacion_facturas = "-".join(map(str, facturas))
@@ -12998,6 +13004,7 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
                 "fecha_pago": cuota.fecha_pago if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
+                "cuota_liquidada": cuota_liquidada,
                 "pagada": cuota.pagada if cuota else None,
                 "valor_factura": round(valor_factura, 5)
             })

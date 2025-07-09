@@ -14526,25 +14526,71 @@ class CuotasPagadasPorPlanPagoView(APIView):
 
 class ConsultarCuotasPagadasInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCuotasPagadasInterno]
+    pagination_class = CustomPagination
 
-    def get(self, request, id_persona, *args, **kwargs):
-        cuotas_pagadas = CuotasAcuerdoPago.objects.filter(
-            id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita__id_persona=id_persona,
-            pagada=True
-        ).select_related('id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago')
+    def get(self, request, *args, **kwargs):
+        id_persona = request.query_params.get('id_persona', None)
+        id_persona_solicita = request.query_params.get('id_persona_solicita', None)
+        nro_plan_pago = request.query_params.get('nro_plan_pago', None)
+        nro_solicitud = request.query_params.get('nro_solicitud', None)
+        fecha_pago_desde = request.query_params.get('fecha_pago_desde', None)
+        fecha_pago_hasta = request.query_params.get('fecha_pago_hasta', None)
+        fecha_vencimiento_desde = request.query_params.get('fecha_vencimiento_desde', None)
+        fecha_vencimiento_hasta = request.query_params.get('fecha_vencimiento_hasta', None)
 
-        if not cuotas_pagadas.exists():
+        cuotas_pagadas_qs = CuotasAcuerdoPago.objects.filter(pagada=True).select_related(
+            'id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago'
+        )
+
+        if id_persona:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita__id_persona=id_persona
+            )
+        if id_persona_solicita:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita__id_persona=id_persona_solicita
+            )
+        if nro_plan_pago:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                id_plan_pago__nro_plan_pago=nro_plan_pago
+            )
+        if nro_solicitud:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                id_plan_pago__id_solicitud_acuerdo_pago__nro_solicitud=nro_solicitud
+            )
+        if fecha_pago_desde:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                fecha_pago__date__gte=fecha_pago_desde
+            )
+        if fecha_pago_hasta:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                fecha_pago__date__lte=fecha_pago_hasta
+            )
+        if fecha_vencimiento_desde:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                fecha_vencimiento__date__gte=fecha_vencimiento_desde
+            )
+        if fecha_vencimiento_hasta:
+            cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
+                fecha_vencimiento__date__lte=fecha_vencimiento_hasta
+            )
+
+        if not cuotas_pagadas_qs.exists():
             return Response({
                 "success": False,
-                "detail": "El usuario no tiene cuotas pagadas.",
+                "detail": "No se encontraron cuotas pagadas.",
                 "cuotas_pagadas": []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        cuotas_data = []
-        recaudador = None
+        # Paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(cuotas_pagadas_qs.order_by('-fecha_pago', '-fecha_vencimiento'), request)
+        if page is None:
+            return paginator.get_paginated_response([])
 
-        for cuota in cuotas_pagadas:
-            # Buscar el detalle asociado a la cuota para obtener la factura
+        cuotas_data = []
+
+        for cuota in page:
             detalle = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota).select_related('id_factura_unica').first()
             nro_doc_pago = None
             documento_info = None
@@ -14560,9 +14606,23 @@ class ConsultarCuotasPagadasInternoView(APIView):
                         "archivo": archivo_url
                     }
 
-            # El recaudador es la persona que solicita la solicitud
-            if not recaudador and cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago:
+            # Información del recaudador asociado a la solicitud de la cuota
+            recaudador = None
+            if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago:
                 recaudador = cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_persona_solicita
+
+            recaudador_info = None
+            if recaudador:
+                recaudador_info = {
+                    "id_persona": recaudador.id_persona,
+                    "tipo_documento": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
+                    "numero_documento": recaudador.numero_documento,
+                    "nombres": f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''}".strip(),
+                    "apellidos": f"{recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip(),
+                    "email": recaudador.email if recaudador.email else recaudador.email_empresarial,
+                    "telefono_celular": recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_empresa,
+                    "fecha_nacimiento": recaudador.fecha_nacimiento
+                }
 
             cuotas_data.append({
                 "id_solicitud_acuerdo_pago": cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
@@ -14576,28 +14636,15 @@ class ConsultarCuotasPagadasInternoView(APIView):
                 "pagada": cuota.pagada,
                 "fecha_pago": cuota.fecha_pago,
                 "nro_doc_pago": nro_doc_pago,
-                "documento": documento_info
+                "documento": documento_info,
+                "recaudador": recaudador_info
             })
 
-        recaudador_info = None
-        if recaudador:
-            recaudador_info = {
-                "id_persona": recaudador.id_persona,
-                "tipo_documento": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
-                "numero_documento": recaudador.numero_documento,
-                "nombres": f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''}".strip(),
-                "apellidos": f"{recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip(),
-                "email": recaudador.email if recaudador.email else recaudador.email_empresarial,
-                "telefono_celular": recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_empresa,
-                "fecha_nacimiento": recaudador.fecha_nacimiento
-            }
-
-        return Response({
+        return paginator.get_paginated_response({
             "success": True,
             "detail": "Cuotas pagadas consultadas correctamente.",
-            "cuotas_pagadas": cuotas_data,
-            "recaudador": recaudador_info
-        }, status =status.HTTP_200_OK)
+            "cuotas_pagadas": cuotas_data
+        })
 
 
 class ConsultarCuotasPagadasExternoView(APIView):

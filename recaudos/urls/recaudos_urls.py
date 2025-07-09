@@ -145,7 +145,7 @@ urlpatterns = [
     path('acuerdos-pago/liquidacion-documento-interno/', views.GetLiquidacionDocumentoAcuerdoPagoInternoView.as_view(), name='liquidacion-documento-acuerdos-pago-interno'),#interno
    
     #Consultar cuotas pagadas interno
-    path('acuerdos-pago/interno/consultar-cuotas-pagadas/<int:id_persona>/', views.ConsultarCuotasPagadasInternoView.as_view(), name='consultar-cuotas-pagadas-interno'),
+    path('acuerdos-pago/interno/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasInternoView.as_view(), name='consultar-cuotas-pagadas-interno'),
 
 
     #Consultar cuotas pagadas externo

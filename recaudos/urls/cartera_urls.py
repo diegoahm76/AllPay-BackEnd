@@ -48,9 +48,12 @@ urlpatterns = [
     # Cobros Persuasivos
     path('cobros-persuasivos/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-list'),
     path('cobros-persuasivos/create/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-create'),
-    path('cobros-persuasivos/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
+    #path('cobros-persuasivos/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
     path('cobros-persuasivos/<int:pk>/update/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-update'),
     path('cobros-persuasivos/<int:pk>/delete/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-delete'),
+
+    # Facturas y Cobros Persuasivos
+    path('cobros-persuasivos/<int:factura_id>/', views.FacturaCobroPersuasivoView.as_view(), name='factura-cobros-persuasivos'),
 
     # Persuasivo Facturas (relaciones)
     path('persuasivo-facturas/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-list'),

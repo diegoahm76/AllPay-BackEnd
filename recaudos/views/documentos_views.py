@@ -510,11 +510,10 @@ class GeneradorDocumentosView(APIView):
 
                 # Código QR
                 if 'qrimagen' in new_payload:
-                    contenido_qr = new_payload['qrimagen']
-                    codigo_qr = self.generar_codigo_qr(contenido_qr)
+                    codigo_qr = self.generar_codigo_qr(new_payload['qrimagen'])
                     img_decoded_qr = base64.b64decode(codigo_qr)
                     image_qr = BytesIO(img_decoded_qr)
-                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(50))
+                    new_payload['qrimagen'] = InlineImage(doc, image_qr, width=Mm(20))
 
 
                 if 'firmasdoc' in new_payload:

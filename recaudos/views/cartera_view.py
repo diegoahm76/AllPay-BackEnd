@@ -60,10 +60,12 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
 from seguridad.views.personas_views import CustomPagination
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 from permissions.permissions_gestor_de_recaudadores import (
     PermisoConsultarCartera,
+    PermisoConsultarCarteraExterno,
 )
-from permissions.permissions_gestor_de_recaudo import (
+from permissions.permissions_gestor_de_deudores import (
     PermisoCrearGenerarPazYSalvo,
     PermisoConsultarGenerarPazYSalvo,
     PermisoActualizarAdministracionPazYSalvo,
@@ -837,7 +839,7 @@ class CarteraDownloadView(APIView):
         id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
 
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             return Response({
@@ -954,7 +956,7 @@ class CarteraInternoView(generics.ListAPIView):
 
 
 class CarteraExternoView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+    permission_classes = [IsAuthenticated, PermisoConsultarCarteraExterno]
     serializer_class = FacturasCarteraSerializer
     serializer_class_totales = FacturasCarteraTotalSerializer
 
@@ -1298,7 +1300,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         elif tipo_paz_y_salvo == 'PV':
             id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
@@ -1657,6 +1659,19 @@ class PazySalvoCreateView(APIView):
         serializer = self.serializer_class(data=data)
 
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_GenPS',
+                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre}",
+                'id_elemento_implicado': documento.id_documento_generado
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
+
             serializer.save()
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
             facturas = request.data.get('facturas', [])
@@ -2006,31 +2021,202 @@ class PazySalvoUpdateView(APIView):
         }, status=status.HTTP_400_BAD_REQUEST)
 
 
+# class PazySalvoAprobarView(APIView):
+#     serializer_class = UpdatePazYSalvoSerializer
+#     permission_classes = [IsAuthenticated, PermisoActualizarAdministracionPazYSalvo]
+
+#     def put(self, request, pk):
+#         try:
+#             paz_y_salvo = PazYSalvo.objects.get(id_paz_y_salvo=pk)
+#         except PazYSalvo.DoesNotExist:
+#             raise ValidationError("No se encontró el Paz y Salvo con el ID proporcionado.")
+
+#         # Verificar que el Paz y Salvo esté en estado pendiente de aprobación
+#         if paz_y_salvo.aprueba_actualizacion is not False:
+#             raise ValidationError("Este Paz y Salvo no está pendiente de aprobación.")
+
+#         # Actualizar el estado a aprobado
+#         paz_y_salvo.aprueba_actualizacion = True
+#         paz_y_salvo.save()
+
+#         # Serializar la respuesta
+#         serializer = self.serializer_class(paz_y_salvo)
+#         return Response({
+#             'success': True,
+#             'data': serializer.data,
+#             'message': 'Paz y Salvo aprobado exitosamente.'
+#         }, status=status.HTTP_200_OK)
+
 class PazySalvoAprobarView(APIView):
     serializer_class = UpdatePazYSalvoSerializer
     permission_classes = [IsAuthenticated, PermisoActualizarAdministracionPazYSalvo]
 
     def put(self, request, pk):
+        es_aprobacion = request.data.get('es_aprobacion')
+        observacion = request.data.get('observacion', None)
+
+        estado = ""
+        if es_aprobacion is None:
+            return Response({
+                "success": False,
+                "detail": "El campo 'es_aprobacion' es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+        paz_y_salvo = PazYSalvo.objects.filter(id_paz_y_salvo=pk).first()
+
+        if not paz_y_salvo:
+            return Response({
+                "success": False,
+                "detail": "Paz y Salvo no encontrado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        if paz_y_salvo.aprueba_actualizacion:
+            return Response({
+                "success": False,
+                "detail": "El Paz y Salvo ya ha sido aprobado."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        
+        paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
+
         try:
-            paz_y_salvo = PazYSalvo.objects.get(id_paz_y_salvo=pk)
-        except PazYSalvo.DoesNotExist:
-            raise ValidationError("No se encontró el Paz y Salvo con el ID proporcionado.")
+            Utils.validador_dato_tipo("booleano", es_aprobacion)
+        except ValueError:
+            return Response({
+                "success": False,
+                "detail": "El campo 'es_aprobacion' no es válido."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if paz_y_salvo.es_actualizacion == False or paz_y_salvo.es_actualizacion == None:
+                return Response({
+                    "success": False,
+                    "detail": "El Paz y Salvo no es una actualización."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        data_aprobacion = {}
+        data_historial = {}
+        
+        usuario = request.user
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+        if not persona:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron datos del recaudador."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        if es_aprobacion:
+            if paz_y_salvo.aprueba_actualizacion:
+                return Response({
+                    "success": False,
+                    "detail": "El Paz y Salvo ya ha sido aprobado."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            facturas = []
 
-        # Verificar que el Paz y Salvo esté en estado pendiente de aprobación
-        if paz_y_salvo.aprueba_actualizacion is not False:
-            raise ValidationError("Este Paz y Salvo no está pendiente de aprobación.")
+            facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo)
+            if not facturas_paz_y_salvo.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron facturas asociadas al Paz y Salvo."
+                }, status=status.HTTP_404_NOT_FOUND)
 
-        # Actualizar el estado a aprobado
-        paz_y_salvo.aprueba_actualizacion = True
-        paz_y_salvo.save()
+            for factura in facturas_paz_y_salvo:
+                facturas.append({
+                    'id_factura': factura.id_factura_unica.id_factura_unica,
+                    'kilos_reportar': factura.kilos_reportados
+                })
+                   
+            # Obtener fecha de actualización
+            request.data["id_documento_anterior"] = paz_y_salvo.doc_paz_y_salvo.id_documento_generado
+            request.data["consecutivo"] = paz_y_salvo.nro_paz_y_salvo
+            request.data["fecha_generacion"] = now().date()
+            request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
+            request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["facturas"] = facturas
 
-        # Serializar la respuesta
-        serializer = self.serializer_class(paz_y_salvo)
+            # Generar el documento de Paz y Salvo
+            instance_documento = PazYSalvoGenerarDocumentoView()
+            documento_id = instance_documento.generar_paz_y_salvo(request, paz_y_salvo.id_persona_genera.id_persona)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                raise ValidationError("No se encontró el documento generado.")
+            
+            data_aprobacion = {
+                'fecha_generacion':now(),
+                'fecha_actualizacion': None,
+                'es_actualizacion': False,
+                'aprueba_actualizacion': True,
+                'doc_paz_y_salvo': documento.id_documento_generado,
+                'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_nueva
+            }
+            estado = 'APROBADA'
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo,
+                'descripcion': "Aprobación de Paz y Salvo",
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': now(),
+                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
+                'puerto_exportacion_nueva':paz_y_salvo_historial.puerto_exportacion_nueva,
+                'estado': estado,
+                'id_persona_modifica': persona
+            }
+
+        else: 
+            paz_y_salvo_historial = HistoricoPazYSalvo.objects.filter(id_paz_y_salvo=paz_y_salvo.id_paz_y_salvo).last()
+            
+            data_aprobacion = {
+                'fecha_generacion': paz_y_salvo.fecha_generacion,
+                'fecha_actualizacion': paz_y_salvo.fecha_actualizacion,
+                'es_actualizacion': False,
+                'aprueba_actualizacion': False,
+                'doc_paz_y_salvo': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_puerto_exportacion': paz_y_salvo_historial.puerto_exportacion_anterior
+            }
+            estado = 'RECHAZADA'
+
+            data_historial = {
+                'id_paz_y_salvo': paz_y_salvo,
+                'descripcion': "Rechazo de Paz y Salvo por: " + (observacion if observacion else "Desconocido"),
+                'fecha_anterior': paz_y_salvo.fecha_generacion,
+                'fecha_nueva': paz_y_salvo.fecha_actualizacion,
+                'puerto_exportacion_anterior': paz_y_salvo_historial.puerto_exportacion_anterior,
+                'puerto_exportacion_nueva': paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion,
+                'estado': estado,
+                'id_persona_modifica': persona
+            }
+
+        # Guardar el historial de cambios
+        historial = HistoricoPazYSalvo.objects.create(**data_historial)
+
+        if paz_y_salvo.id_persona_genera.email:
+            subject = f"Solicitud de actualización de Paz y Salvo {estado}"
+            template = "paz-y-salvo-aprobada.html"
+            context = {'estado': estado,
+                       'fechaconsulta':Utils.formatear_fecha(now().date().strftime('%Y-%m-%d')),
+                       'consepaz': paz_y_salvo.nro_paz_y_salvo,
+                       'iddocumento': paz_y_salvo.id_persona_genera.numero_documento}
+            template = render_to_string((template), context)
+            email_data = {'template': template, 'email_subject': subject, 'to_email':paz_y_salvo.id_persona_genera.email}
+            email = Util.send_email(email_data)
+            
+        serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
+        if serializer.is_valid():
+            serializer.save()
+            return Response({
+                "success": True,
+                "detail": f"Paz y Salvo {estado} correctamente."
+            }, status=status.HTTP_200_OK)
+        
         return Response({
-            'success': True,
-            'data': serializer.data,
-            'message': 'Paz y Salvo aprobado exitosamente.'
-        }, status=status.HTTP_200_OK)
+            "success": False,
+            "detail": serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+
+
 
 
 # CRUD para CobroPersuasivo
@@ -2299,6 +2485,67 @@ class PersuasivoFacturasView(APIView):
                 'success': False,
                 'data': None,
                 'message': f'Error al eliminar relación: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class FacturaCobroPersuasivoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request, factura_id):
+        """Obtener todos los cobros persuasivos asociados a una factura específica"""
+        try:
+            # Verificar que la factura existe
+            factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+            
+            # Obtener los cobros persuasivos asociados a la factura
+            persuasivo_facturas = PersuasivoFacturas.objects.filter(
+                factura_id=factura_id
+            ).select_related('cobro_persuasivo', 'cobro_persuasivo__id_persona_crea')
+            
+            # Extraer los cobros persuasivos únicos
+            cobros_persuasivos_ids = list(persuasivo_facturas.values_list('cobro_persuasivo_id', flat=True))
+            cobros_persuasivos = CobroPersuasivo.objects.filter(
+                id_cobro_persuasivo__in=cobros_persuasivos_ids
+            ).select_related('id_persona_crea').order_by('-fecha_creacion')
+            
+            # Paginación
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(cobros_persuasivos, request)
+            
+            if page is not None:
+                serializer = CobroPersuasivoListSerializer(page, many=True, context={'request': request})
+                return paginator.get_paginated_response(serializer.data)
+            
+            serializer = CobroPersuasivoListSerializer(cobros_persuasivos, many=True, context={'request': request})
+            return Response({
+                'success': True,
+                'data': {
+                    'factura': {
+                        'id_factura': factura.id_factura_unica,
+                        'nro_factura': factura.nro_factura_unica,
+                        'valor_neto': factura.valor_neto,
+                        'estado_factura': factura.estado_factura,
+                        'fecha_compra': factura.fecha_compra,
+                        'recaudador': factura.id_persona_recaudador.razon_social if factura.id_persona_recaudador.razon_social 
+                                     else f"{factura.id_persona_recaudador.primer_nombre} {factura.id_persona_recaudador.primer_apellido}"
+                    },
+                    'cobros_persuasivos': serializer.data
+                },
+                'message': f'Cobros persuasivos de la factura {factura.nro_factura_unica} consultados exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except FacturaUnica.DoesNotExist:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': 'No se encontró la factura con el ID proporcionado.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar cobros persuasivos: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

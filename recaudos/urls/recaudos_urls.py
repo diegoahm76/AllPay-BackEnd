@@ -127,6 +127,12 @@ urlpatterns = [
     path('acuerdos-pago/liquidacion-compras-acuerdos-pago-externo/', views.CreateLiquidacionAcuerdoPagoExternoView.as_view(), name='liquidacion-compras-acuerdos-pago-externo'),#externo
     path('acuerdos-pago/liquidacion-documento/', views.GetLiquidacionDocumentoAcuerdoPagoExternoView.as_view(), name='liquidacion-documento-acuerdos-pago-externo'),#externo
 
+    #Pago de cuotas de acuerdo de pago externo PSE
+    path('acuerdos-pago/externo-pago/obtener-solictudes-acuerdo-pago/', views.ConsultaSolicitudesConCuotasLiquidadasExternoGet.as_view(), name='pago-cuotas-acuerdo-pago-externo'),
+    path('acuerdos-pago/externo-pago/obtener-planes-acuerdo-pago/', views.ConsultaPlanesAcuerdosPagoPSEExternoGet.as_view(), name='obtener-acuerdos-pago-pse-externo'),
+    path('acuerdos-pago/externo-pago/detalles-planes-acuerdo-pago/<int:id_solicitud_acuerdo_pago>/', views.ConsultadDetallesPlanesPagoPSEExternoGet.as_view(), name='detalle-acuerdos-pago-pse-externo'),
+    path('acuerdos-pago/externo-pago/info-recaudador-cuota-pse/', views.InfoRecaudadorCuotaPlanPagoPSEView.as_view(), name='info-recaudador-cuota-pse-externo'),
+    path('acuerdos-pago/externo-pago/cuotas-pagadas/', views.CuotasPagadasPorPlanPagoView.as_view(), name='cuotas-pagadas-por-plan'),
 
     #Liquidacion de cuotas de acuerdo de pago Interno
     path('acuerdos-pago/liquidacion-interno/obtener-solcitiudes/', views.ConsultaSolicitudesLiquidacionInternoView.as_view(), name='obtener-solcitiudes-aprobacion-liquidacion-interno'),
@@ -138,11 +144,16 @@ urlpatterns = [
     path('acuerdos-pago/liquidacion-compras-interno/', views.CreateLiquidacionAcuerdoPagoInternoView.as_view(), name='liquidacion-compras-acuerdos-pago-interno'),#interno
     path('acuerdos-pago/liquidacion-documento-interno/', views.GetLiquidacionDocumentoAcuerdoPagoInternoView.as_view(), name='liquidacion-documento-acuerdos-pago-interno'),#interno
    
-    
+    #Consultar cuotas pagadas interno
+    path('acuerdos-pago/interno/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasInternoView.as_view(), name='consultar-cuotas-pagadas-interno'),
+
+    #Consultar cuotas pagadas externo
+    path('acuerdos-pago/externo/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasExternoView.as_view(), name='consultar-cuotas-pagadas-externo'),
 
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
     path('pagos/obtener-pagos/', views_pagos.PagosListView.as_view(), name='obtener-pagos'),
+    path('pagos/generar-documento/', views_pagos.DocumentoPagoView.as_view(), name='generar-documento-pago'),
 
     
 ]

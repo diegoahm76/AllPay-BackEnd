@@ -44,7 +44,7 @@ from datetime import datetime
 from recaudos.choices.cod_estado_choices import cod_estado_CHOICES
 from django.utils.timezone import now
 from django.db import transaction
-from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES
+from recaudos.models.recaudos_models import cod_tipo_comprador_CHOICES, Pagos
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.storage import default_storage
 import pandas as pd
@@ -60,6 +60,8 @@ from django.core.files.storage import default_storage
 from django.core.files import File
 from dateutil.relativedelta import relativedelta
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
+from recaudos.models.recaudos_models import Pagos
+
 
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
@@ -12482,6 +12484,11 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
 
             valor_factura = cuota_fomento + intereses
 
+            # Bandera de liquidación de la cuota
+            cuota_liquidada = False
+            if cuota and cuota.id_liquidacion is not None:
+                cuota_liquidada = True
+
             # Reunir facturas de la misma solicitud
             facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
             relacion_facturas = "-".join(map(str, facturas))
@@ -12505,6 +12512,7 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
                 "pagada": cuota.pagada if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
+                "cuota_liquidada": cuota_liquidada,
                 "valor_factura": round(valor_factura, 5)
             })
 
@@ -14332,6 +14340,11 @@ class ConsultadDetallesPlanesPagoPSEExternoGet(APIView):
 
             valor_factura = cuota_fomento + intereses
 
+            # Bandera de liquidación de la cuota
+            cuota_liquidada = False
+            if cuota and cuota.id_liquidacion is not None:
+                cuota_liquidada = True
+
             # Reunir facturas de la misma solicitud
             facturas = detalles.values_list('id_factura_unica__nro_factura_unica', flat=True).distinct()
             relacion_facturas = "-".join(map(str, facturas))
@@ -14354,6 +14367,7 @@ class ConsultadDetallesPlanesPagoPSEExternoGet(APIView):
                 "fecha_pago": cuota.fecha_pago if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
+                "cuota_liquidada": cuota_liquidada,
                 "valor_factura": round(valor_factura, 5)
             })
 
@@ -14604,17 +14618,31 @@ class ConsultarCuotasPagadasInternoView(APIView):
             detalle = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota).select_related('id_factura_unica').first()
             nro_doc_pago = None
             documento_info = None
+            comprobante_pago = None
+
             if detalle and detalle.id_factura_unica and detalle.id_factura_unica.id_liq_factura_unica:
                 liquidacion = detalle.id_factura_unica.id_liq_factura_unica
                 nro_doc_pago = liquidacion.nro_doc_pago
                 doc_pago = getattr(liquidacion, "doc_pago", None)
+                archivo_url = None
                 if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                     archivo_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                # Buscar el comprobante de pago en el modelo Pagos usando el campo correcto
+                pago = Pagos.objects.filter(id_liquidacion_pago=liquidacion.id_liq_factura_unica).first()
+                if pago and hasattr(pago, "doc_pago") and pago.doc_pago and hasattr(pago.doc_pago, "documento_generado") and pago.doc_pago.documento_generado:
+                    comprobante_pago = Util.obtener_archivos(pago.doc_pago.documento_generado.name)
+                else:
+                    comprobante_pago = None
+
+                if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                     documento_info = {
                         "id_documento_generado": doc_pago.id_documento_generado,
                         "documento_generado": doc_pago.documento_generado.name,
-                        "archivo": archivo_url
+                        "archivo": archivo_url,
+                        "comprobante_pago": comprobante_pago
                     }
+                else:
+                    documento_info = None
 
             # Información del recaudador asociado a la solicitud de la cuota
             recaudador = None
@@ -14679,17 +14707,31 @@ class ConsultarCuotasPagadasExternoView(APIView):
             detalle = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota).select_related('id_factura_unica').first()
             nro_doc_pago = None
             documento_info = None
+            comprobante_pago = None
+
             if detalle and detalle.id_factura_unica and detalle.id_factura_unica.id_liq_factura_unica:
                 liquidacion = detalle.id_factura_unica.id_liq_factura_unica
                 nro_doc_pago = liquidacion.nro_doc_pago
                 doc_pago = getattr(liquidacion, "doc_pago", None)
+                archivo_url = None
                 if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                     archivo_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                # Buscar el comprobante de pago en el modelo Pagos usando el campo correcto
+                pago = Pagos.objects.filter(id_liquidacion_pago=liquidacion.id_liq_factura_unica).first()
+                if pago and hasattr(pago, "doc_pago") and pago.doc_pago and hasattr(pago.doc_pago, "documento_generado") and pago.doc_pago.documento_generado:
+                    comprobante_pago = Util.obtener_archivos(pago.doc_pago.documento_generado.name)
+                else:
+                    comprobante_pago = None
+
+                if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                     documento_info = {
                         "id_documento_generado": doc_pago.id_documento_generado,
                         "documento_generado": doc_pago.documento_generado.name,
-                        "archivo": archivo_url
+                        "archivo": archivo_url,
+                        "comprobante_pago": comprobante_pago
                     }
+                else:
+                    documento_info = None
 
             cuotas_data.append({
                 "id_solicitud_acuerdo_pago": cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,

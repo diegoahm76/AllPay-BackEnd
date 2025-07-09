@@ -430,26 +430,6 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             return obj.cod_municipio_expedicion_id.cod_departamento.nombre
         return None
 
-    def get_codigo_municipio_residencial_laboral(self, obj):
-        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
-        return municipio.cod_municipio if municipio else None
-
-    def get_nombre_municipio_residencial_laboral(self, obj):
-        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
-        return municipio.nombre if municipio else None
-
-    def get_cod_departamento_residencial_laboral(self, obj):
-        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
-        if municipio and municipio.cod_departamento:
-            return municipio.cod_departamento.cod_departamento
-        return None
-
-    def get_nombre_departamento_residencial_laboral(self, obj):
-        municipio = obj.municipio_residencia if obj.tipo_persona == "N" else obj.cod_municipio_laboral_nal
-        if municipio and municipio.cod_departamento:
-            return municipio.cod_departamento.nombre
-        return None
-
 class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):
     nombre_persona_crea = serializers.SerializerMethodField()
     id_persona_actualiza = serializers.SerializerMethodField()
@@ -1144,7 +1124,7 @@ class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
         }
     
     def _generar_codigo_accion(self):
-        """Generar código de acción automático"""
+        """Generar código único para la acción registrada"""
         import datetime
         año_actual = datetime.datetime.now().year
         
@@ -1244,19 +1224,6 @@ class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"La factura con ID {factura_id} no existe.")
         
         return cobro_persuasivo
-    
-    def validate_factura(self, value):
-        """Validar que la factura exista y esté en estado creado"""
-        try:
-            factura = FacturaUnica.objects.get(id_factura_unica=value)
-            if factura.estado_factura != 'CR':  # CR = Creada
-                raise serializers.ValidationError(
-                    f"La factura {value} no está en estado creado. Estado actual: {factura.get_estado_factura_display()}"
-                )
-        except FacturaUnica.DoesNotExist:
-            raise serializers.ValidationError(f"La factura con ID {value} no existe.")
-        
-        return value
 
 
 class CobroPersuasivoListSerializer(serializers.ModelSerializer):

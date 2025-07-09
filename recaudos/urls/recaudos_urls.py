@@ -147,7 +147,6 @@ urlpatterns = [
     #Consultar cuotas pagadas interno
     path('acuerdos-pago/interno/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasInternoView.as_view(), name='consultar-cuotas-pagadas-interno'),
 
-
     #Consultar cuotas pagadas externo
     path('acuerdos-pago/externo/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasExternoView.as_view(), name='consultar-cuotas-pagadas-externo'),
 

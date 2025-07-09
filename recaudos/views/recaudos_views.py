@@ -12502,6 +12502,7 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
                 "estado_plan_pago_display": plan.get_estado_display() if plan else None,
                 "numero_cuota": cuota.nro_cuota if cuota else None,
                 "fecha_pago": cuota.fecha_pago if cuota else None,
+                "pagada": cuota.pagada if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
                 "valor_factura": round(valor_factura, 5)
@@ -12989,6 +12990,7 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
                 "fecha_pago": cuota.fecha_pago if cuota else None,
                 "Nro_factura": factura.nro_factura_unica,
                 "cuota_fomento": cuota_fomento,
+                "pagada": cuota.pagada if cuota else None,
                 "valor_factura": round(valor_factura, 5)
             })
 

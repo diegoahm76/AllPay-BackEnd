@@ -99,8 +99,11 @@ class TiposCacao(models.Model):
     id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     activo = models.BooleanField(default=False, db_column='activo')
+    valor_minimo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMinimo')
+    valor_maximo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMaximo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    fecha_actualizacion = models.DateTimeField(auto_now=False, null=True, blank=True, db_column='fechaActualizacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_PersonaCrea')
 
     def __str__(self):
@@ -315,10 +318,29 @@ class HistoricoPazYSalvo(models.Model):
 class CobroPersuasivo(models.Model):
     id_cobro_persuasivo = models.AutoField(primary_key=True, db_column='IdCobroPersuasivo')
 
+    # Campos básicos del cobro
     cod_accion_registrada = models.CharField(max_length=50, null=True, blank=True, db_column='codAccionRegistrada')
-    descripcion = models.TextField(null=True, blank=True)
+    descripcion = models.TextField(null=True, blank=True, db_column='descripcion')
     consecutivo = models.CharField(max_length=50, null=True, blank=True, db_column='consecutivo')
     
+    # Fecha de registro del cobro persuasivo
+    fecha_registro = models.DateTimeField(null=True, blank=True, db_column='fechaRegistro')
+    
+    # Acción a registrar (tipo de acción)
+    accion_registrar = models.CharField(max_length=100, null=True, blank=True, db_column='accionRegistrar')
+    
+    # Información del recaudador (campos adicionales)
+    nombre_recaudador = models.CharField(max_length=255, null=True, blank=True, db_column='nombreRecaudador')
+    email_recaudador = models.EmailField(max_length=255, null=True, blank=True, db_column='emailRecaudador')
+    celular_recaudador = models.CharField(max_length=20, null=True, blank=True, db_column='celularRecaudador')
+    
+    # Aplicar plantilla
+    aplicar_plantilla = models.BooleanField(default=False, db_column='aplicarPlantilla')
+    
+    # Documento adjunto
+    documento_adjunto = models.FileField(upload_to='cobros_persuasivos/', null=True, blank=True, db_column='documentoAdjunto')
+    
+    # Documento generado (ya existía)
     doc_persuasivo = models.ForeignKey(
         'recaudos.DocumentosGenerados',
         on_delete=models.SET_NULL,
@@ -326,8 +348,9 @@ class CobroPersuasivo(models.Model):
         blank=True,
         db_column='Id_DocGenerado'
     )
+    
+    # Campos de auditoría
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
-
     id_persona_crea = models.ForeignKey(
         Personas,
         on_delete=models.SET_NULL,

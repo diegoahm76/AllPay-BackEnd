@@ -76,6 +76,7 @@ class Modulos(models.Model):
     subsistema = models.CharField(max_length=4, choices=subsistemas_CHOICES, db_column='subsistema')
     ruta_formulario = models.CharField(max_length=255, blank=True, null=True, db_column='rutaFormulario')
     nombre_icono = models.CharField(max_length=30, blank=True, null=True, db_column='nombreIcono')
+    orden_modulo = models.SmallIntegerField(db_column='ordenModulo')
     id_menu = models.ForeignKey(EstructuraMenus, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_Menu')
     solo_usuario_web = models.BooleanField(default=False, db_column='soloUsuarioWeb')
 

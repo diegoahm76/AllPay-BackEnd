@@ -10,6 +10,7 @@ from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosS
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.views.cartera_view import obtener_url_documento
+from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from seguridad.utils import Util
 
 class PagosWebhookView(generics.GenericAPIView):
@@ -27,6 +28,26 @@ class PagosWebhookView(generics.GenericAPIView):
         for factura in facturas:
             factura.estado_factura = 'PA'
             factura.save()
+
+    def actualizar_plan_pago_pagado(self, liquidacion):
+        facturas = liquidacion.faturaunica_set.all()
+        for factura in facturas:
+            detalle = factura.detalleacuerdopago_set.first()
+            if detalle and detalle.id_cuota_acuerdo_pago:
+                cuota = detalle.id_cuota_acuerdo_pago
+                cuota.pagada = True
+                cuota.fecha_pago = datetime.now()
+                cuota.save()
+                plan = cuota.id_plan_pago
+                # Si todas las cuotas del plan están pagadas, marcar el plan y la solicitud como pagados
+                if plan and not plan.cuotasacuerdopago_set.filter(pagada=False).exists():
+                    plan.estado = "PA"
+                    plan.save()
+                    # Cambiar el estado de la solicitud asociada a "pagado" si existe
+                    solicitud = plan.id_solicitud_acuerdo_pago
+                    if solicitud:
+                        solicitud.estado = 'PA'
+                        solicitud.save()
 
     def post(self, request):
         data = request.data
@@ -51,11 +72,17 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['apellidos_persona_paga'] = data.get('transaction').get('customer').get('last_name')
                 data_in['email_persona_paga'] = data.get('transaction').get('customer').get('email')
                 data_in['nro_celular_persona_paga'] = data.get('transaction').get('customer').get('phone')
+                
                 if not pago:
                     serializer = self.serializer_class(data=data_in)
                     serializer.is_valid(raise_exception=True)
                     serializer.save()
                     return Response(serializer.data, status=status.HTTP_201_CREATED)
+                if liquidacion:
+                    liquidacion.cod_estado = 'P'
+                    liquidacion.save()
+                    self.actualizar_estado_facturas(liquidacion)
+                    self.actualizar_plan_pago_pagado(liquidacion)
                 else:
                     serializer = self.serializer_class(pago, data=data_in, partial=True)
                     serializer.is_valid(raise_exception=True)
@@ -74,10 +101,11 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['fecha_estado_pago'] = data.get('event_date')
                 data_in['valor_pagado'] = data.get('transaction').get('amount')
                 data_in['fecha_pago'] = data.get('event_date')
-                liquidacion.cod_estado = 'P'
-                liquidacion.save()
                 if liquidacion:
+                    liquidacion.cod_estado = 'P'
+                    liquidacion.save()
                     self.actualizar_estado_facturas(liquidacion)
+                    self.actualizar_plan_pago_pagado(liquidacion)
 
             case _:
                 return Response({'details': 'Tipo de pago no válido o webhook ya verificado'}, status=status.HTTP_400_BAD_REQUEST)
@@ -86,7 +114,41 @@ class PagosWebhookView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
-    
+
+def obtener_url_documento(request, id_plantilla, variables, pdf):
+# Simular el "request" como objeto que lleva los datos directamente
+    class FakeRequest:
+        def __init__(self, user, variables, id_documento=None):
+            self.user = user
+            self.data = {
+                "id_plantilla_doc": id_plantilla,
+                "variables": variables,
+                "documento_generado": id_documento
+            }
+
+    # Debug: imprimir las variables que se envían al generador de documentos
+    print(f"DEBUG obtener_url_documento - Variables que se envían al GeneradorDocumentosView:")
+    for key, value in variables.items():
+        print(f"{key}: {value} (tipo: {type(value)})")
+
+    fake_request = FakeRequest(request.user, variables, None)
+
+    generador_documento = GeneradorDocumentosView()
+    convertidor_documento = ConvertWordToPdfView()
+    data_documento = generador_documento.borrador(fake_request)
+
+    if data_documento:
+        id_documento_generado = data_documento.data.get("id_documento_generado")
+        if not id_documento_generado:
+            raise ValidationError("No se pudo generar el documento.")
+        post_request = FakeRequest(request.user, variables, id_documento_generado)  
+        if pdf:     
+            respuesta = convertidor_documento.post(post_request)
+            if respuesta.status_code != status.HTTP_201_CREATED:
+                raise ValidationError("No se pudo obtener la URL del documento PDF generado.")    
+        return id_documento_generado
+
+    return "No se generó el documento"    
 
 class PagosListView(generics.ListAPIView):
     serializer_class = ObtenerPagosSerializer
@@ -103,6 +165,22 @@ class PagosListView(generics.ListAPIView):
         except:
             return fecha_str
 
+    def formatear_valor_monetario(self, valor):
+        """Formatea valores monetarios como números enteros con símbolo de pesos"""
+        if valor is None or valor == '' or valor == 0:
+            return "$0"
+        
+        try:
+            # Convertir directamente a float y luego a entero para eliminar decimales
+            valor_numerico = float(valor)
+            valor_entero = int(round(valor_numerico))
+            
+            # Formatear con separadores de miles y símbolo de peso (formato colombiano)
+            return f"${valor_entero:,}".replace(',', '.')
+        except (ValueError, TypeError) as e:
+            print(f"Error formateando valor {valor}: {e}")
+            return "$0"
+
     def generar_variables_documento_pago(self, datos_pago):
         """
         Mapea los datos del servicio de pagos a las variables del documento
@@ -111,25 +189,47 @@ class PagosListView(generics.ListAPIView):
         nombre_completo = ""
         if datos_pago.get('nombres_persona_paga'):
             nombre_completo = datos_pago['nombres_persona_paga']
-        if datos_pago.get('apellidos_persona_paga'):
+        if datos_pago.get('apellidos_persona_paga') and datos_pago.get('apellidos_persona_paga') != 'None':
             nombre_completo += f" {datos_pago['apellidos_persona_paga']}"
         
         # Usar fecha_pago si existe, sino fecha_estado_pago
         fecha_pago = datos_pago.get('fecha_pago') or datos_pago.get('fecha_estado_pago')
         fecha_formateada = self.formatear_fecha_pago(fecha_pago)
         
+        # Debug: imprimir valores antes del formateo
+        print(f"DEBUG - Valores antes del formateo:")
+        print(f"valor_pagado: {datos_pago.get('valor_pagado')} (tipo: {type(datos_pago.get('valor_pagado'))})")
+        print(f"valor_cuota_fomento: {datos_pago.get('valor_cuota_fomento')} (tipo: {type(datos_pago.get('valor_cuota_fomento'))})")
+        print(f"valor_intereses: {datos_pago.get('valor_intereses')} (tipo: {type(datos_pago.get('valor_intereses'))})")
+        
+        # Formatear valores monetarios
+        valor_pago_formateado = self.formatear_valor_monetario(datos_pago.get('valor_pagado', ''))
+        valor_cuota_formateado = self.formatear_valor_monetario(datos_pago.get('valor_cuota_fomento', ''))
+        valor_intereses_formateado = self.formatear_valor_monetario(datos_pago.get('valor_intereses', ''))
+        
+        # Debug: imprimir valores después del formateo
+        print(f"DEBUG - Valores después del formateo:")
+        print(f"VALORPAGO: {valor_pago_formateado}")
+        print(f"VALORCUOTA: {valor_cuota_formateado}")
+        print(f"VALORINTERESES: {valor_intereses_formateado}")
+        
         variables = {
             "FECHAPAGO": fecha_formateada,
             "NUMDOCUMENTO": datos_pago.get('numero_documento_pago', ''),
-            "VALORPAGO": str(datos_pago.get('valor_pagado', '')),
-            "VALORCUOTA": str(datos_pago.get('valor_cuota_fomento', '')),
-            "VALORINTERESES": str(datos_pago.get('valor_intereses', '')),
+            "VALORPAGO": valor_pago_formateado,
+            "VALORCUOTA": valor_cuota_formateado,
+            "VALORINTERESES": valor_intereses_formateado,
             "ESTADOPAGO": datos_pago.get('cod_estado_pago', ''),
             "CODIGOAUTORIZACION": datos_pago.get('cod_pago_realizado', ''),
             "MEDIOPAGO": datos_pago.get('cod_medio_pago', ''),
             "NOMBRECOMPLETO": nombre_completo.strip(),
             "EMAIL": datos_pago.get('email_persona_paga', '')
         }
+        
+        # Debug: imprimir todas las variables que se van a enviar
+        print(f"DEBUG - Variables finales que se envían al documento:")
+        for key, value in variables.items():
+            print(f"{key}: {value}")
         
         return variables
 
@@ -243,6 +343,22 @@ class DocumentoPagoView(APIView):
         except:
             return fecha_str
 
+    def formatear_valor_monetario(self, valor):
+        """Formatea valores monetarios como números enteros con símbolo de pesos"""
+        if valor is None or valor == '' or valor == 0:
+            return "$0"
+        
+        try:
+            # Convertir directamente a float y luego a entero para eliminar decimales
+            valor_numerico = float(valor)
+            valor_entero = int(round(valor_numerico))
+            
+            # Formatear con separadores de miles y símbolo de peso (formato colombiano)
+            return f"${valor_entero:,}".replace(',', '.')
+        except (ValueError, TypeError) as e:
+            print(f"Error formateando valor {valor}: {e}")
+            return "$0"
+
     def generar_variables_documento_pago(self, datos_pago):
         """
         Mapea los datos del servicio de pagos a las variables del documento
@@ -251,25 +367,47 @@ class DocumentoPagoView(APIView):
         nombre_completo = ""
         if datos_pago.get('nombres_persona_paga'):
             nombre_completo = datos_pago['nombres_persona_paga']
-        if datos_pago.get('apellidos_persona_paga'):
+        if datos_pago.get('apellidos_persona_paga') and datos_pago.get('apellidos_persona_paga') != 'None':
             nombre_completo += f" {datos_pago['apellidos_persona_paga']}"
         
         # Usar fecha_pago si existe, sino fecha_estado_pago
         fecha_pago = datos_pago.get('fecha_pago') or datos_pago.get('fecha_estado_pago')
         fecha_formateada = self.formatear_fecha_pago(fecha_pago)
         
+        # Debug: imprimir valores antes del formateo
+        print(f"DEBUG - Valores antes del formateo:")
+        print(f"valor_pagado: {datos_pago.get('valor_pagado')} (tipo: {type(datos_pago.get('valor_pagado'))})")
+        print(f"valor_cuota_fomento: {datos_pago.get('valor_cuota_fomento')} (tipo: {type(datos_pago.get('valor_cuota_fomento'))})")
+        print(f"valor_intereses: {datos_pago.get('valor_intereses')} (tipo: {type(datos_pago.get('valor_intereses'))})")
+        
+        # Formatear valores monetarios
+        valor_pago_formateado = self.formatear_valor_monetario(datos_pago.get('valor_pagado', ''))
+        valor_cuota_formateado = self.formatear_valor_monetario(datos_pago.get('valor_cuota_fomento', ''))
+        valor_intereses_formateado = self.formatear_valor_monetario(datos_pago.get('valor_intereses', ''))
+        
+        # Debug: imprimir valores después del formateo
+        print(f"DEBUG - Valores después del formateo:")
+        print(f"VALORPAGO: {valor_pago_formateado}")
+        print(f"VALORCUOTA: {valor_cuota_formateado}")
+        print(f"VALORINTERESES: {valor_intereses_formateado}")
+        
         variables = {
             "FECHAPAGO": fecha_formateada,
             "NUMDOCUMENTO": datos_pago.get('numero_documento_pago', ''),
-            "VALORPAGO": str(datos_pago.get('valor_pagado', '')),
-            "VALORCUOTA": str(datos_pago.get('valor_cuota_fomento', '')),
-            "VALORINTERESES": str(datos_pago.get('valor_intereses', '')),
+            "VALORPAGO": valor_pago_formateado,
+            "VALORCUOTA": valor_cuota_formateado,
+            "VALORINTERESES": valor_intereses_formateado,
             "ESTADOPAGO": datos_pago.get('cod_estado_pago', ''),
             "CODIGOAUTORIZACION": datos_pago.get('cod_pago_realizado', ''),
             "MEDIOPAGO": datos_pago.get('cod_medio_pago', ''),
             "NOMBRECOMPLETO": nombre_completo.strip(),
             "EMAIL": datos_pago.get('email_persona_paga', '')
         }
+        
+        # Debug: imprimir todas las variables que se van a enviar
+        print(f"DEBUG - Variables finales que se envían al documento:")
+        for key, value in variables.items():
+            print(f"{key}: {value}")
         
         return variables
 

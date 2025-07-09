@@ -144,6 +144,13 @@ urlpatterns = [
     path('acuerdos-pago/liquidacion-compras-interno/', views.CreateLiquidacionAcuerdoPagoInternoView.as_view(), name='liquidacion-compras-acuerdos-pago-interno'),#interno
     path('acuerdos-pago/liquidacion-documento-interno/', views.GetLiquidacionDocumentoAcuerdoPagoInternoView.as_view(), name='liquidacion-documento-acuerdos-pago-interno'),#interno
    
+    #Consultar cuotas pagadas interno
+    path('acuerdos-pago/interno/consultar-cuotas-pagadas/<int:id_persona>/', views.ConsultarCuotasPagadasInternoView.as_view(), name='consultar-cuotas-pagadas-interno'),
+
+
+    #Consultar cuotas pagadas externo
+    path('acuerdos-pago/externo/consultar-cuotas-pagadas/', views.ConsultarCuotasPagadasExternoView.as_view(), name='consultar-cuotas-pagadas-externo'),
+
     #Pagos por PSE
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
     path('pagos/obtener-pagos/', views_pagos.PagosListView.as_view(), name='obtener-pagos'),

@@ -21,8 +21,8 @@ from django.http import HttpResponse
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobacionRecaudadorAcuerdosDePago, PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAdministracionAcuerdosDePago, PermisoConsultarAprobacionRecaudadorAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno, PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearLiquidacionCuotasAcuerdoPagoExterno, PermisoCrearLiquidacionCuotasAcuerdoPagoInterno, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
-from permissions.permissions_gestor_de_recaudo import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
+from permissions.permissions_gestor_de_recaudadores import  PermisoActualizarAprobacionRecaudadorAcuerdosDePago, PermisoActualizarAprobarAcuerdosDePagoDireccion, PermisoActualizarAprobarAcuerdosDePagoJurdica, PermisoActualizarConfiguracionFechasLimite, PermisoActualizarConfiguracionPorcentajesCobro, PermisoActualizarConfiguracionTiposCacao, PermisoActualizarGestionarAcuerdosDePago, PermisoActualizarNotificarAcuerdosDePago, PermisoConsultarAcuerdosDePago, PermisoConsultarAdministracionAcuerdosDePago, PermisoConsultarAprobacionRecaudadorAcuerdosDePago, PermisoConsultarAprobarAcuerdosDePagoDireccion, PermisoConsultarAprobarAcuerdosDePagoJurdica, PermisoConsultarConfiguracionFechasLimite, PermisoConsultarConfiguracionPorcentajesCobro, PermisoConsultarConfiguracionTiposCacao, PermisoConsultarCuotasPagadasAcuerdoPagoExterno, PermisoConsultarGestionarAcuerdosDePago, PermisoConsultarLiquidacionCuotasAcuerdoPagoExterno, PermisoConsultarLiquidacionCuotasAcuerdoPagoInterno, PermisoConsultarNotificarAcuerdosDePago, PermisoCrearConfiguracionFechasLimite, PermisoCrearConfiguracionPorcentajesCobro, PermisoCrearConfiguracionTiposCacao, PermisoCrearLiquidacionCuotasAcuerdoPagoExterno, PermisoCrearLiquidacionCuotasAcuerdoPagoInterno, PermisoCrearSolicitudAcuerdosDePago, PermisoEliminarConfiguracionTiposCacao, PermisoEliminarGestionarAcuerdosDePago
+from permissions.permissions_gestor_de_deudores import  PermisoACrearLiquidacionCuotaFomento, PermisoActualizarRegistroCompraCacao, PermisoActualizarRegistroCompraCacaoInterno, PermisoConsultaLiquidacionCuotaFomento, PermisoConsultarCuotasPagadasInterno, PermisoCrearRegistroCompraCacao, PermisoCrearRegistroCompraCacaoInterno
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex
@@ -11569,6 +11569,9 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 doc_pago=doc_pago,
                 codigo_barras=codigo_barras,
             )
+
+            # Asociar la liquidación a las cuotas seleccionadas
+            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
             
 
             facturas.update(id_liq_factura_unica=liquidacion)
@@ -13406,6 +13409,9 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 codigo_barras=codigo_barras,
             )
 
+            # Asociar la liquidación a las cuotas seleccionadas
+            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+
             facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
@@ -14514,4 +14520,150 @@ class CuotasPagadasPorPlanPagoView(APIView):
             "success": True,
             "detail": "Cuotas pagadas consultadas correctamente.",
             "cuotas_pagadas": cuotas_data
+        }, status=status.HTTP_200_OK)
+
+
+
+class ConsultarCuotasPagadasInternoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarCuotasPagadasInterno]
+
+    def get(self, request, id_persona, *args, **kwargs):
+        cuotas_pagadas = CuotasAcuerdoPago.objects.filter(
+            id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita__id_persona=id_persona,
+            pagada=True
+        ).select_related('id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago')
+
+        if not cuotas_pagadas.exists():
+            return Response({
+                "success": False,
+                "detail": "El usuario no tiene cuotas pagadas.",
+                "cuotas_pagadas": []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        cuotas_data = []
+        recaudador = None
+
+        for cuota in cuotas_pagadas:
+            # Buscar el detalle asociado a la cuota para obtener la factura
+            detalle = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota).select_related('id_factura_unica').first()
+            nro_doc_pago = None
+            documento_info = None
+            if detalle and detalle.id_factura_unica and detalle.id_factura_unica.id_liq_factura_unica:
+                liquidacion = detalle.id_factura_unica.id_liq_factura_unica
+                nro_doc_pago = liquidacion.nro_doc_pago
+                doc_pago = getattr(liquidacion, "doc_pago", None)
+                if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
+                    archivo_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                    documento_info = {
+                        "id_documento_generado": doc_pago.id_documento_generado,
+                        "documento_generado": doc_pago.documento_generado.name,
+                        "archivo": archivo_url
+                    }
+
+            # El recaudador es la persona que solicita la solicitud
+            if not recaudador and cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago:
+                recaudador = cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_persona_solicita
+
+            cuotas_data.append({
+                "id_solicitud_acuerdo_pago": cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "nro_solicitud": cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "id_plan_pago": cuota.id_plan_pago.id_plan_pago if cuota.id_plan_pago else None,
+                "nro_plan_pago": cuota.id_plan_pago.nro_plan_pago if cuota.id_plan_pago else None,
+                "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                "nro_cuota": cuota.nro_cuota,
+                "fecha_vencimiento": cuota.fecha_vencimiento,
+                "valor_cuota": float(cuota.valor_cuota),
+                "pagada": cuota.pagada,
+                "fecha_pago": cuota.fecha_pago,
+                "nro_doc_pago": nro_doc_pago,
+                "documento": documento_info
+            })
+
+        recaudador_info = None
+        if recaudador:
+            recaudador_info = {
+                "id_persona": recaudador.id_persona,
+                "tipo_documento": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
+                "numero_documento": recaudador.numero_documento,
+                "nombres": f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''}".strip(),
+                "apellidos": f"{recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip(),
+                "email": recaudador.email if recaudador.email else recaudador.email_empresarial,
+                "telefono_celular": recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_empresa,
+                "fecha_nacimiento": recaudador.fecha_nacimiento
+            }
+
+        return Response({
+            "success": True,
+            "detail": "Cuotas pagadas consultadas correctamente.",
+            "cuotas_pagadas": cuotas_data,
+            "recaudador": recaudador_info
+        }, status =status.HTTP_200_OK)
+
+
+class ConsultarCuotasPagadasExternoView(APIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarCuotasPagadasAcuerdoPagoExterno]
+
+    def get(self, request, *args, **kwargs):
+        persona = request.user.persona
+        cuotas_pagadas = CuotasAcuerdoPago.objects.filter(
+            id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita=persona,
+            pagada=True
+        ).select_related('id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago')
+
+        if not cuotas_pagadas.exists():
+            return Response({
+                "success": False,
+                "detail": "El usuario no tiene cuotas pagadas.",
+                "cuotas_pagadas": []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        cuotas_data = []
+        for cuota in cuotas_pagadas:
+            detalle = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota).select_related('id_factura_unica').first()
+            nro_doc_pago = None
+            documento_info = None
+            if detalle and detalle.id_factura_unica and detalle.id_factura_unica.id_liq_factura_unica:
+                liquidacion = detalle.id_factura_unica.id_liq_factura_unica
+                nro_doc_pago = liquidacion.nro_doc_pago
+                doc_pago = getattr(liquidacion, "doc_pago", None)
+                if doc_pago and hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
+                    archivo_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                    documento_info = {
+                        "id_documento_generado": doc_pago.id_documento_generado,
+                        "documento_generado": doc_pago.documento_generado.name,
+                        "archivo": archivo_url
+                    }
+
+            cuotas_data.append({
+                "id_solicitud_acuerdo_pago": cuota.id_plan_pago.id_solicitud_acuerdo_pago.id_solicitud_acuerdo_pago if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "nro_solicitud": cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud if cuota.id_plan_pago and cuota.id_plan_pago.id_solicitud_acuerdo_pago else None,
+                "id_plan_pago": cuota.id_plan_pago.id_plan_pago if cuota.id_plan_pago else None,
+                "nro_plan_pago": cuota.id_plan_pago.nro_plan_pago if cuota.id_plan_pago else None,
+                "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+                "nro_cuota": cuota.nro_cuota,
+                "fecha_vencimiento": cuota.fecha_vencimiento,
+                "valor_cuota": float(cuota.valor_cuota),
+                "pagada": cuota.pagada,
+                "fecha_pago": cuota.fecha_pago,
+                "nro_doc_pago": nro_doc_pago,
+                "documento": documento_info
+            })
+
+        recaudador = persona
+        recaudador_info = {
+            "id_persona": recaudador.id_persona,
+            "tipo_documento": str(recaudador.tipo_documento) if recaudador.tipo_documento else None,
+            "numero_documento": recaudador.numero_documento,
+            "nombres": f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''}".strip(),
+            "apellidos": f"{recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip(),
+            "email": recaudador.email if recaudador.email else recaudador.email_empresarial,
+            "telefono_celular": recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_empresa,
+            "fecha_nacimiento": recaudador.fecha_nacimiento
+        }
+
+        return Response({
+            "success": True,
+            "detail": "Cuotas pagadas consultadas correctamente.",
+            "cuotas_pagadas": cuotas_data,
+            "recaudador": recaudador_info
         }, status=status.HTTP_200_OK)

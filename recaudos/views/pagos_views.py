@@ -30,22 +30,24 @@ class PagosWebhookView(generics.GenericAPIView):
             factura.save()
 
     def actualizar_plan_pago_pagado(self, liquidacion):
-  
-        # Buscar todas las facturas asociadas a la liquidación
         facturas = liquidacion.faturaunica_set.all()
         for factura in facturas:
-            # Buscar la cuota asociada a la factura
             detalle = factura.detalleacuerdopago_set.first()
             if detalle and detalle.id_cuota_acuerdo_pago:
                 cuota = detalle.id_cuota_acuerdo_pago
                 cuota.pagada = True
                 cuota.fecha_pago = datetime.now()
                 cuota.save()
-                # Opcional: también puedes marcar el plan como pagado si todas sus cuotas están pagadas
                 plan = cuota.id_plan_pago
+                # Si todas las cuotas del plan están pagadas, marcar el plan y la solicitud como pagados
                 if plan and not plan.cuotasacuerdopago_set.filter(pagada=False).exists():
-                    plan.pagado = True
+                    plan.estado = "PA"
                     plan.save()
+                    # Cambiar el estado de la solicitud asociada a "pagado" si existe
+                    solicitud = plan.id_solicitud_acuerdo_pago
+                    if solicitud:
+                        solicitud.estado = 'PA'
+                        solicitud.save()
 
     def post(self, request):
         data = request.data
@@ -93,10 +95,11 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['fecha_estado_pago'] = data.get('event_date')
                 data_in['valor_pagado'] = data.get('transaction').get('amount')
                 data_in['fecha_pago'] = data.get('event_date')
-                liquidacion.cod_estado = 'P'
-                liquidacion.save()
                 if liquidacion:
+                    liquidacion.cod_estado = 'P'
+                    liquidacion.save()
                     self.actualizar_estado_facturas(liquidacion)
+                    self.actualizar_plan_pago_pagado(liquidacion)
 
             case _:
                 return Response({'details': 'Tipo de pago no válido o webhook ya verificado'}, status=status.HTTP_400_BAD_REQUEST)
@@ -139,7 +142,7 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
                 raise ValidationError("No se pudo obtener la URL del documento PDF generado.")    
         return id_documento_generado
 
-    return "No se generó el documento"  
+    return "No se generó el documento"    
 
 class PagosListView(generics.ListAPIView):
     serializer_class = ObtenerPagosSerializer

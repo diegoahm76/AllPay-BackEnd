@@ -65,7 +65,7 @@ from permissions.permissions_gestor_de_recaudadores import (
     PermisoConsultarCartera,
     PermisoConsultarCarteraExterno,
 )
-from permissions.permissions_gestor_de_recaudo import (
+from permissions.permissions_gestor_de_deudores import (
     PermisoCrearGenerarPazYSalvo,
     PermisoConsultarGenerarPazYSalvo,
     PermisoActualizarAdministracionPazYSalvo,

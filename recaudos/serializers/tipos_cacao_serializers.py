@@ -382,6 +382,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
     tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+
     class Meta:
         model = Personas
         fields = [
@@ -429,6 +430,27 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
         if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
             return obj.cod_municipio_expedicion_id.cod_departamento.nombre
         return None
+
+    def get_codigo_municipio_residencial_laboral(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.cod_municipio
+        return None
+
+    def get_nombre_municipio_residencial_laboral(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.nombre
+        return None
+
+    def get_cod_departamento_residencial_laboral(self, obj):
+        if obj.municipio_residencia and obj.municipio_residencia.cod_departamento:
+            return obj.municipio_residencia.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_residencial_laboral(self, obj):
+        if obj.municipio_residencia and obj.municipio_residencia.cod_departamento:
+            return obj.municipio_residencia.cod_departamento.nombre
+        return None
+    
 
 class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):
     nombre_persona_crea = serializers.SerializerMethodField()

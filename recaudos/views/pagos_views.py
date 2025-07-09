@@ -72,7 +72,7 @@ class PagosWebhookView(generics.GenericAPIView):
                 data_in['apellidos_persona_paga'] = data.get('transaction').get('customer').get('last_name')
                 data_in['email_persona_paga'] = data.get('transaction').get('customer').get('email')
                 data_in['nro_celular_persona_paga'] = data.get('transaction').get('customer').get('phone')
-                
+
                 if not pago:
                     serializer = self.serializer_class(data=data_in)
                     serializer.is_valid(raise_exception=True)

@@ -5,5 +5,5 @@ cod_estado_acuerdo_CHOICES = (
     ("AP", "Aprobada"),
     ("NF", "Notificada"),
     ("RA", "Aprobado por Recaudador"),
-    ("PA", "Plan de Pago Pagado"),
+    ("PA", "Pagado"),
 )

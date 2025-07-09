@@ -432,5 +432,38 @@ class PermisoConsultarCargueDatosSicex(BasePermission):
         return False
     
 
+#CONSULTAR CUOTAS PAGADAS INTERNO
+class PermisoConsultarCuotasPagadasInterno(BasePermission):
+    message = 'No tiene permiso para consultar en cuotas pagadas interno.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=134))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+class PermisoActualizarCuotasPagadasInterno(BasePermission):
+    message = 'No tiene permiso para actualizar en cuotas pagadas interno.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=135))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+
+
+    
+
 
     

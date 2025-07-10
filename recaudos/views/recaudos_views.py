@@ -14716,7 +14716,13 @@ class ConsultarCuotasPagadasInternoView(APIView):
 
         # Paginación
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(cuotas_pagadas_qs.order_by('-fecha_pago', '-fecha_vencimiento'), request)
+        page = paginator.paginate_queryset(
+            cuotas_pagadas_qs.order_by(
+                '-id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+                'nro_cuota'
+            ),
+            request
+        )
         if page is None:
             return paginator.get_paginated_response([])
 
@@ -14809,6 +14815,12 @@ class ConsultarCuotasPagadasExternoView(APIView):
                 "detail": "El usuario no tiene cuotas pagadas.",
                 "cuotas_pagadas": []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
+        cuotas_pagadas = cuotas_pagadas.order_by(
+            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+            'nro_cuota'
+        )
 
         cuotas_data = []
         for cuota in cuotas_pagadas:

@@ -53,6 +53,7 @@ from rest_framework.exceptions import NotFound,ValidationError, PermissionDenied
 from seguridad.models.transversal_models import Personas, SegundoFAPersona, SegundoFactorAutenticacion, Verificacion_2FA
 from django.db import transaction
 from django.utils import timezone
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
 
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -350,6 +351,13 @@ class UpdateUser(generics.RetrieveUpdateAPIView):
                     Util.save_auditoria_maestro_detalle(auditoria_data)
                 
                 user_actualizado = user_serializer.save()
+
+                data_alerta = {}
+                data_alerta['cod_clase_alerta'] = 'Com_AdmUsu'
+                data_alerta['informacion_complemento_mensaje'] = f"Usuario {user_actualizado.nombre_de_usuario} actualizado por el administrador {request.user.nombre_de_usuario}."
+                configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                if configuracion_alerta and configuracion_alerta.activa:
+                    Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
                 
                 if file:
                     # CASO 1
@@ -479,6 +487,13 @@ class UpdateUser(generics.RetrieveUpdateAPIView):
                     
                     if user_actualizado.persona.email and not nro_telefono:
                         Util.notificacion(user_actualizado.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)
+                
+                data_alerta = {}
+                data_alerta['cod_clase_alerta'] = 'Com_AdmUsu'
+                data_alerta['informacion_complemento_mensaje'] = f"Actualización del usuario {user_actualizado.nombre_de_usuario}."
+                configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                if configuracion_alerta and configuracion_alerta.activa:
+                    Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                 return Response({'success':True, 'detail':'Actualización exitosa','data': user_serializer.data}, status=status.HTTP_200_OK)
             else:
@@ -539,6 +554,13 @@ class ChangePasswordView(generics.UpdateAPIView):
         # Actualizar la contraseña
         user.set_password(new_password_plaintext)
         user.save()
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AdmUsu'
+        data_alerta['informacion_complemento_mensaje'] = f"Contraseña actualizada para el usuario {user.nombre_de_usuario}."
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
             "success": True,
@@ -789,6 +811,13 @@ class UnblockUser(generics.CreateAPIView):
             subject = "Desbloquea tu usuario"
             template = "desbloqueo-de-usuario.html"
             Util.notificacion(persona_usuario_bloqueado, subject, template, absurl=absurl + '?redirect-url=' + redirect_url)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AdmUsu'
+        data_alerta['informacion_complemento_mensaje'] = f"Solicitud de desbloqueo de usuario {usuario_bloqueado.nombre_de_usuario}."
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({'success': True, 'detail': 'Email y sms enviado para desbloquear usuario'}, status=status.HTTP_200_OK)
 
@@ -1348,6 +1377,12 @@ class RequestPasswordResetEmail(generics.CreateAPIView):
 
             if usuario.persona.email:
                 Util.notificacion(usuario.persona,subject,template,absurl=absurl + '?redirect-url='+ redirect_url)
+                data_alerta = {}
+                data_alerta['cod_clase_alerta'] = 'Com_AdmUsu'
+                data_alerta['informacion_complemento_mensaje'] = f"Solicitud de recuperación de contraseña para el usuario {usuario.nombre_de_usuario}."
+                configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                if configuracion_alerta and configuracion_alerta.activa:
+                    Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
                 return Response({'success':True, 'detail':'Se ha enviado correctamente la notificación de la recuperación de contraseña'},status=status.HTTP_200_OK)
             return Response({'success':False, 'detail':'No se ha podido enviar la notificación de la recuperación de contraseña'},status=status.HTTP_400_BAD_REQUEST)
         else:

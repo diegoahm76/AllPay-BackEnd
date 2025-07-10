@@ -505,7 +505,16 @@ class CargueMasivoSicexView(APIView):
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
-                
+        
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_CarSic'
+        data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX creado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+
         return Response({
             "success": True,
             "detail": f"Se procesaron exitosamente {cant_registros} registros.",
@@ -582,6 +591,13 @@ class UpdateCargueMasivoSicexView(APIView):
         try:
             create_cargue = CargueMasivoSicexView()
             cant_registros = create_cargue.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, request.user, fecha_inicio, fecha_fin)
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_CarSic'
+            data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX actualizado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
             return Response({
                 "success": True,
                 "detail": f"Se procesaron exitosamente {cant_registros} registros.",
@@ -849,6 +865,14 @@ class CarteraDownloadView(APIView):
         
         archivo = Util.obtener_archivos(documento_generado.documento_generado.name)
         print(archivo)
+
+        data_alerta = {
+            "cod_clase_alerta": "Com_ConCar",
+            "informacion_complemento_mensaje": f"Descarga de cartera interna realizada. Factura ID: {factura_id}, Usuario: {user.nombre_de_usuario}"
+        }
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         if not archivo:
             return Response({
@@ -2007,6 +2031,13 @@ class PazySalvoUpdateView(APIView):
         # Guardar el historial de cambios
         historial = HistoricoPazYSalvo.objects.create(**data_historial)
 
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_GenPS'
+        data_alerta['informacion_complemento_mensaje'] = f"Se ha actualizado el Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         if serializer.is_valid():
             serializer.save()

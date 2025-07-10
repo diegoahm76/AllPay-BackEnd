@@ -2184,6 +2184,14 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
             total=Sum('cuota_fomento')
         )['total'] or 0
 
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_ConCom'
+        data_alerta['informacion_complemento_mensaje'] = f"Se consultaron los detalles de la factura con el número: {factura.nro_factura_unica}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
         return Response({
             'success': True,
             'detail': 'Detalles de la factura encontrados correctamente.',
@@ -4278,7 +4286,7 @@ class CreateLiquidacionExternoView(APIView):
 
 
             data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_LiqCof'
+            data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
             data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
@@ -4987,6 +4995,14 @@ class GetLiquidacionDocumentoView(APIView):
             "descripcion": json.dumps(descripcion),
             "valores_actualizados": json.dumps(valores_actualizados)
         }
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
+        data_alerta['informacion_complemento_mensaje'] = f"Se ha generado una descarga de liquidación de la Cuota de Fomento Cacaotero."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         Util.save_auditoria(auditoria_data)
 
@@ -5886,6 +5902,14 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
             if telefono_recaudador:
                 Util.send_sms(telefono_recaudador, sms)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = "Com_SolAcP"
+        data_alerta['informacion_complemento_mensaje'] = f"Solicitud de acuerdo de pago creada por {persona.primer_nombre} {persona.primer_apellido} con número de solicitud {nro_solicitud}."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         # Auditoría
         nombre_persona = (
@@ -7082,6 +7106,15 @@ class DocumentoDetallesPlanesPagoInterno(APIView):
         telefono_recaudador = telefono_recaudador
         if telefono_recaudador:
             Util.send_sms(telefono_recaudador, sms)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_GesAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Descargue el detalle del acuerdo de pago con ID: {solicitud.id_solicitud_acuerdo_pago}."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
         return Response({
             "success": True,
@@ -8612,6 +8645,15 @@ class CrearPlanDePagoView(APIView):
             # Actualizar valor total del plan
             plan.valor_total_pagar = suma_valor_total
             plan.save()
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_GesAcP'
+            data_alerta['informacion_complemento_mensaje'] = f"Plan de pago creado para la solicitud {solicitud.nro_solicitud}."
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
             return Response({
                 "success": True,
@@ -10293,6 +10335,15 @@ class AprobacionAcuerdoJuridicaView(APIView):
         plan_pago.observacion_juridica = observacion_juridica
         plan_pago.save()
 
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por jurídica. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+
         return Response({
             "success": True,
             "detail": "Plan de pago aprobado por jurídica correctamente.",
@@ -10350,6 +10401,14 @@ class AprobacionAcuerdoDireccionView(APIView):
         solicitud = plan_pago.id_solicitud_acuerdo_pago
         solicitud.estado = "AP"  
         solicitud.save()
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por dirección. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
         return Response({
             "success": True,
@@ -10430,6 +10489,13 @@ class AprobacionAcuerdoRecaudadorView(APIView):
         plan_pago.estado = "RA"
         plan_pago.doc_acuerdo_pago = documento
         plan_pago.save()
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por recaudador. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         solicitud = plan_pago.id_solicitud_acuerdo_pago
 
@@ -10664,6 +10730,14 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                         f"Valor total a pagar: {plan_pago.valor_total_pagar}."
                     )
                     Util.send_sms(telefono_a_usar, mensaje_sms)
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_NotAcP'
+            data_alerta['informacion_complemento_mensaje'] = f"Acuerdo de pago notificado. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
             return Response({
                 "success": True,
@@ -11639,7 +11713,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
 
 
             data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_LiqCof'
+            data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
             data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()

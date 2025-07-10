@@ -1666,17 +1666,17 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
-            data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_RegCom'
-            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
+            # data_alerta = {}
+            # data_alerta['cod_clase_alerta'] = 'Com_RegCom'
+            # data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
+
+            # # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            # # if configuracion_alerta.activa:
+            # #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # if configuracion_alerta.activa:
+            # if configuracion_alerta and configuracion_alerta.activa:
             #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
-            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            if configuracion_alerta and configuracion_alerta.activa:
-                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # Auditoría
             persona = request.user.persona

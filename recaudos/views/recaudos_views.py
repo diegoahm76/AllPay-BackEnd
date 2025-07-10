@@ -8725,7 +8725,7 @@ class ActualizarCuotaPlanDePagoView(APIView):
 
             # Validar fecha_pago
             try:
-                fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d").date()
+                fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d")
             except Exception:
                 return Response({"success": False, "detail": "El formato de fecha_pago debe ser YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
@@ -8735,11 +8735,20 @@ class ActualizarCuotaPlanDePagoView(APIView):
                 id_plan_pago=plan_pago,
                 nro_cuota=cuota.nro_cuota - 1
             ).first()
-            if cuota_anterior and fecha_pago_dt < cuota_anterior.fecha_vencimiento:
-                return Response({
-                    "success": False,
-                    "detail": "La fecha de la última cuota no puede ser menor a la fecha de la cuota anterior."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            if cuota_anterior:
+                fecha_anterior = cuota_anterior.fecha_vencimiento
+                # Convertir ambos a date para evitar error de comparación
+                if isinstance(fecha_anterior, datetime):
+                    fecha_anterior = fecha_anterior.date()
+                if isinstance(fecha_pago_dt, datetime):
+                    fecha_pago_dt_date = fecha_pago_dt.date()
+                else:
+                    fecha_pago_dt_date = fecha_pago_dt
+                if fecha_pago_dt_date < fecha_anterior:
+                    return Response({
+                        "success": False,
+                        "detail": "La fecha de la última cuota no puede ser menor a la fecha de la cuota anterior."
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
             # Actualizar la fecha de todas las cuotas relacionadas (todas las cuotas del plan con nro_cuota >= actual)
             cuotas_a_actualizar = CuotasAcuerdoPago.objects.filter(

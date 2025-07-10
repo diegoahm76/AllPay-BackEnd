@@ -2055,7 +2055,6 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         # Validar que el usuario sea interno o superusuario
         if not usuario.is_superuser and usuario.tipo_usuario != 'I':
             raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
-
         
         recaudador_id = pk
 
@@ -2063,9 +2062,28 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         nombre_proveedor = request.query_params.get('nombre_proveedor', None)
         numero_documento = request.query_params.get('numero_documento', None)
         tipo_documento = request.query_params.get('tipo_documento', None)
+        liquidadas = request.query_params.get('liquidadas')
 
         # Filtrar las facturas por 'id_persona_recaudador'
         facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+
+        # Filtro booleano para facturas liquidadas o no liquidadas
+        liquidadas = request.query_params.get('liquidadas')
+        if liquidadas is not None:
+            if liquidadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="L"
+                )
+            elif liquidadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         if nombre_proveedor:
             facturas = facturas.filter(

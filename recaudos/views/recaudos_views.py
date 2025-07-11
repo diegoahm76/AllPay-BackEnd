@@ -1120,14 +1120,14 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
-                # Validar rango de valor_kilo según el tipo de cacao
-                valor_minimo = tipo_cacao.valor_minimo
-                valor_maximo = tipo_cacao.valor_maximo
-                if valor_minimo is not None and valor_maximo is not None:
-                    if not (valor_minimo <= valor_kilo <= valor_maximo):
-                        raise Exception(
-                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                        )
+                # # Validar rango de valor_kilo según el tipo de cacao
+                # valor_minimo = tipo_cacao.valor_minimo
+                # valor_maximo = tipo_cacao.valor_maximo
+                # if valor_minimo is not None and valor_maximo is not None:
+                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #         raise Exception(
+                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #         )
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -1479,14 +1479,14 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                 
-                # Validar rango de valor_kilo según el tipo de cacao
-                valor_minimo = tipo_cacao.valor_minimo
-                valor_maximo = tipo_cacao.valor_maximo
-                if valor_minimo is not None and valor_maximo is not None:
-                    if not (valor_minimo <= valor_kilo <= valor_maximo):
-                        raise Exception(
-                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                        )
+                # # Validar rango de valor_kilo según el tipo de cacao
+                # valor_minimo = tipo_cacao.valor_minimo
+                # valor_maximo = tipo_cacao.valor_maximo
+                # if valor_minimo is not None and valor_maximo is not None:
+                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #         raise Exception(
+                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #         )
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -1666,17 +1666,17 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
-            data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_RegCom'
-            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
+            # data_alerta = {}
+            # data_alerta['cod_clase_alerta'] = 'Com_RegCom'
+            # data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
+
+            # # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            # # if configuracion_alerta.activa:
+            # #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # if configuracion_alerta.activa:
+            # if configuracion_alerta and configuracion_alerta.activa:
             #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
-            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            if configuracion_alerta and configuracion_alerta.activa:
-                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # Auditoría
             persona = request.user.persona
@@ -2055,7 +2055,6 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         # Validar que el usuario sea interno o superusuario
         if not usuario.is_superuser and usuario.tipo_usuario != 'I':
             raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
-
         
         recaudador_id = pk
 
@@ -2063,9 +2062,28 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         nombre_proveedor = request.query_params.get('nombre_proveedor', None)
         numero_documento = request.query_params.get('numero_documento', None)
         tipo_documento = request.query_params.get('tipo_documento', None)
+        liquidadas = request.query_params.get('liquidadas')
 
         # Filtrar las facturas por 'id_persona_recaudador'
         facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+
+        # Filtro booleano para facturas liquidadas o no liquidadas
+        liquidadas = request.query_params.get('liquidadas')
+        if liquidadas is not None:
+            if liquidadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="L"
+                )
+            elif liquidadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         if nombre_proveedor:
             facturas = facturas.filter(
@@ -2183,6 +2201,14 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         cuota_fomento_total = facturas_liquidacion.aggregate(
             total=Sum('cuota_fomento')
         )['total'] or 0
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_ConCom'
+        data_alerta['informacion_complemento_mensaje'] = f"Se consultaron los detalles de la factura con el número: {factura.nro_factura_unica}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
             'success': True,
@@ -2530,14 +2556,14 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # Validar rango de valor_kilo según el tipo de cacao
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            raise Exception(
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            )
+                    # # Validar rango de valor_kilo según el tipo de cacao
+                    # valor_minimo = tipo_cacao.valor_minimo
+                    # valor_maximo = tipo_cacao.valor_maximo
+                    # if valor_minimo is not None and valor_maximo is not None:
+                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                    #         raise Exception(
+                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                    #         )
 
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -2844,14 +2870,14 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # Validar rango de valor_kilo según el tipo de cacao
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            raise Exception(
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            )
+                    # # Validar rango de valor_kilo según el tipo de cacao
+                    # valor_minimo = tipo_cacao.valor_minimo
+                    # valor_maximo = tipo_cacao.valor_maximo
+                    # if valor_minimo is not None and valor_maximo is not None:
+                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                    #         raise Exception(
+                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                    #         )
                     
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -3095,17 +3121,17 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
-                else:
-                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            errores_unicos.add((
-                                int(nro_factura_plantilla),
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            ))
+                # else:
+                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                #     valor_kilo = float(fila["valor_kilo"])
+                #     valor_minimo = tipo_cacao.valor_minimo
+                #     valor_maximo = tipo_cacao.valor_maximo
+                #     if valor_minimo is not None and valor_maximo is not None:
+                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #             errores_unicos.add((
+                #                 int(nro_factura_plantilla),
+                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #             ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [
@@ -3603,17 +3629,17 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
-                else:
-                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            errores_unicos.add((
-                                int(nro_factura_plantilla),
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            ))
+                # else:
+                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                #     valor_kilo = float(fila["valor_kilo"])
+                #     valor_minimo = tipo_cacao.valor_minimo
+                #     valor_maximo = tipo_cacao.valor_maximo
+                #     if valor_minimo is not None and valor_maximo is not None:
+                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #             errores_unicos.add((
+                #                 int(nro_factura_plantilla),
+                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #             ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [
@@ -4278,11 +4304,11 @@ class CreateLiquidacionExternoView(APIView):
 
 
             data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_LiqCof'
+            data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
             data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            if configuracion_alerta.activa:
+            if configuracion_alerta and configuracion_alerta.activa:
                 Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # Auditoria
@@ -4987,6 +5013,14 @@ class GetLiquidacionDocumentoView(APIView):
             "descripcion": json.dumps(descripcion),
             "valores_actualizados": json.dumps(valores_actualizados)
         }
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
+        data_alerta['informacion_complemento_mensaje'] = f"Se ha generado una descarga de liquidación de la Cuota de Fomento Cacaotero."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         Util.save_auditoria(auditoria_data)
 
@@ -5886,6 +5920,14 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
             if telefono_recaudador:
                 Util.send_sms(telefono_recaudador, sms)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = "Com_SolAcP"
+        data_alerta['informacion_complemento_mensaje'] = f"Solicitud de acuerdo de pago creada por {persona.primer_nombre} {persona.primer_apellido} con número de solicitud {nro_solicitud}."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         # Auditoría
         nombre_persona = (
@@ -7082,6 +7124,15 @@ class DocumentoDetallesPlanesPagoInterno(APIView):
         telefono_recaudador = telefono_recaudador
         if telefono_recaudador:
             Util.send_sms(telefono_recaudador, sms)
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_GesAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Descargue el detalle del acuerdo de pago con ID: {solicitud.id_solicitud_acuerdo_pago}."
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
         return Response({
             "success": True,
@@ -8613,6 +8664,15 @@ class CrearPlanDePagoView(APIView):
             plan.valor_total_pagar = suma_valor_total
             plan.save()
 
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_GesAcP'
+            data_alerta['informacion_complemento_mensaje'] = f"Plan de pago creado para la solicitud {solicitud.nro_solicitud}."
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+
             return Response({
                 "success": True,
                 "detail": "Plan de pago actualizado exitosamente.",
@@ -8665,7 +8725,7 @@ class ActualizarCuotaPlanDePagoView(APIView):
 
             # Validar fecha_pago
             try:
-                fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d").date()
+                fecha_pago_dt = datetime.strptime(fecha_pago, "%Y-%m-%d")
             except Exception:
                 return Response({"success": False, "detail": "El formato de fecha_pago debe ser YYYY-MM-DD."},
                                 status=status.HTTP_400_BAD_REQUEST)
@@ -8675,11 +8735,20 @@ class ActualizarCuotaPlanDePagoView(APIView):
                 id_plan_pago=plan_pago,
                 nro_cuota=cuota.nro_cuota - 1
             ).first()
-            if cuota_anterior and fecha_pago_dt < cuota_anterior.fecha_vencimiento:
-                return Response({
-                    "success": False,
-                    "detail": "La fecha de la última cuota no puede ser menor a la fecha de la cuota anterior."
-                }, status=status.HTTP_400_BAD_REQUEST)
+            if cuota_anterior:
+                fecha_anterior = cuota_anterior.fecha_vencimiento
+                # Convertir ambos a date para evitar error de comparación
+                if isinstance(fecha_anterior, datetime):
+                    fecha_anterior = fecha_anterior.date()
+                if isinstance(fecha_pago_dt, datetime):
+                    fecha_pago_dt_date = fecha_pago_dt.date()
+                else:
+                    fecha_pago_dt_date = fecha_pago_dt
+                if fecha_pago_dt_date < fecha_anterior:
+                    return Response({
+                        "success": False,
+                        "detail": "La fecha de la última cuota no puede ser menor a la fecha de la cuota anterior."
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
             # Actualizar la fecha de todas las cuotas relacionadas (todas las cuotas del plan con nro_cuota >= actual)
             cuotas_a_actualizar = CuotasAcuerdoPago.objects.filter(
@@ -10293,6 +10362,15 @@ class AprobacionAcuerdoJuridicaView(APIView):
         plan_pago.observacion_juridica = observacion_juridica
         plan_pago.save()
 
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por jurídica. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+
         return Response({
             "success": True,
             "detail": "Plan de pago aprobado por jurídica correctamente.",
@@ -10350,6 +10428,14 @@ class AprobacionAcuerdoDireccionView(APIView):
         solicitud = plan_pago.id_solicitud_acuerdo_pago
         solicitud.estado = "AP"  
         solicitud.save()
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por dirección. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
         return Response({
             "success": True,
@@ -10430,6 +10516,13 @@ class AprobacionAcuerdoRecaudadorView(APIView):
         plan_pago.estado = "RA"
         plan_pago.doc_acuerdo_pago = documento
         plan_pago.save()
+
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_AprAcP'
+        data_alerta['informacion_complemento_mensaje'] = f"Plan de pago aprobado por recaudador. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         solicitud = plan_pago.id_solicitud_acuerdo_pago
 
@@ -10664,6 +10757,14 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                         f"Valor total a pagar: {plan_pago.valor_total_pagar}."
                     )
                     Util.send_sms(telefono_a_usar, mensaje_sms)
+
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_NotAcP'
+            data_alerta['informacion_complemento_mensaje'] = f"Acuerdo de pago notificado. ID: {plan_pago.id_plan_pago}, Nro Plan: {plan_pago.nro_plan_pago}"
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
 
             return Response({
                 "success": True,
@@ -11639,7 +11740,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
 
 
             data_alerta = {}
-            data_alerta['cod_clase_alerta'] = 'Com_LiqCof'
+            data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
             data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
@@ -14615,7 +14716,13 @@ class ConsultarCuotasPagadasInternoView(APIView):
 
         # Paginación
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(cuotas_pagadas_qs.order_by('-fecha_pago', '-fecha_vencimiento'), request)
+        page = paginator.paginate_queryset(
+            cuotas_pagadas_qs.order_by(
+                '-id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+                'nro_cuota'
+            ),
+            request
+        )
         if page is None:
             return paginator.get_paginated_response([])
 
@@ -14708,6 +14815,12 @@ class ConsultarCuotasPagadasExternoView(APIView):
                 "detail": "El usuario no tiene cuotas pagadas.",
                 "cuotas_pagadas": []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
+        cuotas_pagadas = cuotas_pagadas.order_by(
+            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+            'nro_cuota'
+        )
 
         cuotas_data = []
         for cuota in cuotas_pagadas:

@@ -30,11 +30,18 @@ urlpatterns = [
     path('puertos-exportacion/update/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-update'),
     path('puertos-exportacion/delete/<int:pk>/', views.PuertosExportacionView.as_view(), name='puertos-exportacion-delete'),
 
+    # Acciones de Cobro Persuasivo
+    path('acciones-cobro-persuasivo/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-list'),
+    path('acciones-cobro-persuasivo/create/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-create'),
+    path('acciones-cobro-persuasivo/detalle/<int:pk>/', views.AccionesCobroPersuasivoDetailView.as_view(), name='acciones-cobro-persuasivo-detail'),
+    path('acciones-cobro-persuasivo/update/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-update'),
+    path('acciones-cobro-persuasivo/delete/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-delete'),
+
     # Paz y Salvo
     path('consecutivo-paz-salvo/', views.ConsecutivoPazySalvoView.as_view(), name='consecutivo-paz-salvo'),
     path('paz-salvo-datos-recaudador/', views.DatosRecaudadorView.as_view(), name='paz-salvo-datos-recaudador'),
     path('liquidaciones-pagadas/', views.LiquidacionesPagadasView.as_view(), name='liquidaciones-pagadas'),
-    path('facturas-pagadas/<int:id_liquidacion>/', views.FacturasPagadasView.as_view(), name='facturas-pagadas'),
+    path('facturas-pagadas/', views.FacturasPagadasView.as_view(), name='facturas-pagadas'),
     path('facturas-pagadas-seleccionadas/', views.FacturasPagadasSeleccionadasView.as_view(), name='facturas-pagadas-seleccionadas'),
     path('paz-salvo-visualizar/', views.PazYSalvoGenerarDocumentoView.as_view(), name='paz-salvo-visualizar'),
     path('paz-salvo-crear/', views.PazySalvoCreateView.as_view(), name='paz-salvo-generar'),
@@ -48,7 +55,7 @@ urlpatterns = [
     # Cobros Persuasivos
     path('cobros-persuasivos/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-list'),
     path('cobros-persuasivos/create/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-create'),
-    #path('cobros-persuasivos/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
+    path('cobros-persuasivos/detalle/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
     path('cobros-persuasivos/<int:pk>/update/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-update'),
     path('cobros-persuasivos/<int:pk>/delete/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-delete'),
 

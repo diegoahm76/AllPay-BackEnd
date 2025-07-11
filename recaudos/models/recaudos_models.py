@@ -10,6 +10,7 @@ from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_C
 from recaudos.choices.cod_estado_pago_choices import cod_estado_pagos_CHOICES
 from recaudos.choices.cod_medio_pago_choices import cod_medio_pagos_CHOICES
 from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
+
 from django.utils.timezone import now
 
 
@@ -221,6 +222,24 @@ class PuertosExportacion(models.Model):
         verbose_name_plural = 'Puertos de Exportación'
 
 
+class AccionesCobroPersuasivo(models.Model):
+    id_accion_cobro_persuasivo = models.AutoField(primary_key=True, editable=False, db_column='IdAccionCobroPersuasivo')
+    nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
+    descripcion = models.CharField(max_length=255, db_column='descripcion')
+    activo = models.BooleanField(default=True, db_column='activo')
+    item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCrea')
+
+    def __str__(self):
+        return self.nombre
+
+    class Meta:
+        db_table = 'AccionesCobroPersuasivo'
+        verbose_name = 'Acción de Cobro Persuasivo'
+        verbose_name_plural = 'Acciones de Cobro Persuasivo'
+
+
 class PazYSalvo (models.Model):
     id_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo')
     nro_paz_y_salvo = models.CharField(max_length=255, db_column='nroPazYSalvo')
@@ -326,8 +345,14 @@ class CobroPersuasivo(models.Model):
     # Fecha de registro del cobro persuasivo
     fecha_registro = models.DateTimeField(null=True, blank=True, db_column='fechaRegistro')
     
-    # Acción a registrar (tipo de acción)
-    accion_registrar = models.CharField(max_length=100, null=True, blank=True, db_column='accionRegistrar')
+    # Acción a registrar (referencia al modelo de acciones)
+    id_accion_cobro_persuasivo = models.ForeignKey(
+        AccionesCobroPersuasivo,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_AccionCobroPersuasivo'
+    )
     
     # Información del recaudador (campos adicionales)
     nombre_recaudador = models.CharField(max_length=255, null=True, blank=True, db_column='nombreRecaudador')

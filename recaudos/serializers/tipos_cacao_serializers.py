@@ -3,7 +3,7 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas, AccionesCobroPersuasivo
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -382,6 +382,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
     tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+
     class Meta:
         model = Personas
         fields = [
@@ -429,6 +430,27 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
         if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento:
             return obj.cod_municipio_expedicion_id.cod_departamento.nombre
         return None
+
+    def get_codigo_municipio_residencial_laboral(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.cod_municipio
+        return None
+
+    def get_nombre_municipio_residencial_laboral(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.nombre
+        return None
+
+    def get_cod_departamento_residencial_laboral(self, obj):
+        if obj.municipio_residencia and obj.municipio_residencia.cod_departamento:
+            return obj.municipio_residencia.cod_departamento.cod_departamento
+        return None
+
+    def get_nombre_departamento_residencial_laboral(self, obj):
+        if obj.municipio_residencia and obj.municipio_residencia.cod_departamento:
+            return obj.municipio_residencia.cod_departamento.nombre
+        return None
+    
 
 class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):
     nombre_persona_crea = serializers.SerializerMethodField()
@@ -900,6 +922,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='id_municipio_cacao.nombre')
     nombre_departamento = serializers.ReadOnlyField(source='id_departamento_cacao.nombre')
     nit_proveedor = serializers.ReadOnlyField(source='id_persona_proveedor.numero_documento')
+    nro_documento_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.nro_doc_pago')
     fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
@@ -911,6 +934,8 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             'id_factura_unica',
             'fecha_creacion',
             'nro_factura_unica',
+            'id_liq_factura_unica',
+            'nro_documento_pago',
             'nombre_departamento',
             'nombre_municipio',
             'nit_proveedor',
@@ -960,6 +985,25 @@ class PuertosExportacionSerializer(serializers.ModelSerializer):
         model = PuertosExportacion
         fields = '__all__'
         read_only_fields = ['id_puerto_exportacion', 'fecha_creacion']
+
+
+class AccionesCobroPersuasivoSerializer(serializers.ModelSerializer):
+    persona_crea_nombre = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = AccionesCobroPersuasivo
+        fields = '__all__'
+        read_only_fields = ['id_accion_cobro_persuasivo', 'fecha_creacion']
+    
+    def get_persona_crea_nombre(self, obj):
+        """Obtener el nombre de la persona que creó la acción"""
+        if obj.id_persona_crea:
+            persona = obj.id_persona_crea
+            if persona.tipo_persona == 'N':  # Persona Natural
+                return f"{persona.primer_nombre} {persona.primer_apellido}"
+            else:  # Persona Jurídica
+                return persona.razon_social
+        return None
 
     
 class DetallePazYSalvoSerializer(serializers.ModelSerializer):
@@ -1038,6 +1082,7 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     persona_crea_nombre = serializers.SerializerMethodField()
     factura_asociada = serializers.SerializerMethodField()
     doc_persuasivo_url = serializers.SerializerMethodField()
+    accion_cobro_persuasivo_info = serializers.SerializerMethodField()
     
     class Meta:
         model = CobroPersuasivo
@@ -1059,6 +1104,18 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     def get_doc_persuasivo_url(self, obj):
         if obj.doc_persuasivo and obj.doc_persuasivo.documento_generado:
             return Util.obtener_archivos(obj.doc_persuasivo.documento_generado.name) if len(obj.doc_persuasivo.documento_generado.name) > 0 else None
+        return None
+    
+    def get_accion_cobro_persuasivo_info(self, obj):
+        """Obtener información de la acción de cobro persuasivo"""
+        if obj.id_accion_cobro_persuasivo:
+            accion = obj.id_accion_cobro_persuasivo
+            return {
+                'id_accion': accion.id_accion_cobro_persuasivo,
+                'nombre': accion.nombre,
+                'descripcion': accion.descripcion,
+                'activo': accion.activo
+            }
         return None
     
     def get_factura_asociada(self, obj):
@@ -1233,15 +1290,16 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
     doc_persuasivo_url = serializers.SerializerMethodField()
     documento_adjunto_url = serializers.SerializerMethodField()
     aplicar_plantilla_display = serializers.SerializerMethodField()
+    accion_cobro_persuasivo_info = serializers.SerializerMethodField()
     
     class Meta:
         model = CobroPersuasivo
         fields = [
             'id_cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 'consecutivo',
-            'fecha_registro', 'accion_registrar', 'nombre_recaudador', 'email_recaudador',
-            'celular_recaudador', 'aplicar_plantilla', 'aplicar_plantilla_display',
-            'documento_adjunto', 'documento_adjunto_url', 'fecha_creacion',
-            'persona_crea_nombre', 'factura_asociada', 'doc_persuasivo_url'
+            'fecha_registro', 'id_accion_cobro_persuasivo', 'accion_cobro_persuasivo_info', 
+            'nombre_recaudador', 'email_recaudador', 'celular_recaudador', 'aplicar_plantilla', 
+            'aplicar_plantilla_display', 'documento_adjunto', 'documento_adjunto_url', 
+            'fecha_creacion', 'persona_crea_nombre', 'factura_asociada', 'doc_persuasivo_url'
         ]
     
     def get_persona_crea_nombre(self, obj):
@@ -1266,17 +1324,27 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
     def get_aplicar_plantilla_display(self, obj):
         return "Sí" if obj.aplicar_plantilla else "No"
     
+    def get_accion_cobro_persuasivo_info(self, obj):
+        """Obtener información de la acción de cobro persuasivo"""
+        if obj.id_accion_cobro_persuasivo:
+            accion = obj.id_accion_cobro_persuasivo
+            return {
+                'id_accion': accion.id_accion_cobro_persuasivo,
+                'nombre': accion.nombre,
+                'descripcion': accion.descripcion,
+                'activo': accion.activo
+            }
+        return None
+    
     def get_factura_asociada(self, obj):
-        """Obtener información de la factura asociada"""
-        relacion = PersuasivoFacturas.objects.filter(cobro_persuasivo=obj).first()
-        if relacion and relacion.factura:
-            factura = relacion.factura
+        """Obtener la factura asociada a este cobro persuasivo"""
+        persuasivo_factura = PersuasivoFacturas.objects.filter(cobro_persuasivo=obj).first()
+        if persuasivo_factura and persuasivo_factura.factura:
+            factura = persuasivo_factura.factura
             return {
                 'id_factura': factura.id_factura_unica,
                 'nro_factura': factura.nro_factura_unica,
                 'valor_neto': factura.valor_neto,
-                'fecha_compra': factura.fecha_compra,
-                'recaudador': factura.id_persona_recaudador.razon_social if factura.id_persona_recaudador.razon_social 
-                             else f"{factura.id_persona_recaudador.primer_nombre} {factura.id_persona_recaudador.primer_apellido}"
+                'fecha_compra': factura.fecha_compra
             }
         return None

@@ -1282,7 +1282,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         if not fecha:
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
-        valor_letras = Utils.convertir_numeros_a_letras(cuota_fomento)
+        valor_letras = Utils.convertir_numeros_a_letras(int(cuota_fomento))
 
         contenido_qr = request.build_absolute_uri(
                     f"/apii/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"

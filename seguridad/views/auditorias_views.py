@@ -15,6 +15,9 @@ import pytz
 
 from seguridad.utils import Util
 from seguridad.views.personas_views import CustomPagination
+from seguridad.models.alertas_models import ConfiguracionClaseAlerta
+
+
 
 # @api_view(['GET'])
 # @permission_classes([IsAuthenticated])
@@ -236,6 +239,15 @@ class ListApiViews(generics.GenericAPIView):
 
         # Si no hay paginación, devolver datos sin paginar
         serializer = self.serializer_class(auditorias, many=True)
+
+        
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_Aud'
+        data_alerta['informacion_complemento_mensaje'] = f"Se ha consultado la lista de auditorías por el usuario {request.user.nombre_de_usuario}."
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
         return Response({
             'success': True,
             'detail': 'Se encontraron los siguientes datos',

@@ -11,6 +11,7 @@ from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOIC
 
 
 
+
 class CodigoTipoCobro(APIView):
     permission_classes = [IsAuthenticated]
     def get(self,request):
@@ -51,3 +52,4 @@ class CodigoEstadoFacturaUnica(APIView):
     def get(self,request):
         choices = cod_estado_factura_CHOICES
         return Response({'success':True, 'detail':'Se encontraron los siguientes estados de la factura unica', 'data': choices}, status=status.HTTP_200_OK)
+    

@@ -10,7 +10,7 @@ from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_C
 from recaudos.choices.cod_estado_pago_choices import cod_estado_pagos_CHOICES
 from recaudos.choices.cod_medio_pago_choices import cod_medio_pagos_CHOICES
 from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
-from recaudos.choices.cod_accion_cobro_persuasivo_choices import cod_accion_cobro_persuasivo_CHOICES
+
 from django.utils.timezone import now
 
 
@@ -224,7 +224,6 @@ class PuertosExportacion(models.Model):
 
 class AccionesCobroPersuasivo(models.Model):
     id_accion_cobro_persuasivo = models.AutoField(primary_key=True, editable=False, db_column='IdAccionCobroPersuasivo')
-    cod_accion = models.CharField(max_length=2, choices=cod_accion_cobro_persuasivo_CHOICES, unique=True, db_column='codAccion')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
     activo = models.BooleanField(default=True, db_column='activo')

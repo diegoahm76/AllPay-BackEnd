@@ -988,17 +988,12 @@ class PuertosExportacionSerializer(serializers.ModelSerializer):
 
 
 class AccionesCobroPersuasivoSerializer(serializers.ModelSerializer):
-    cod_accion_display = serializers.SerializerMethodField()
     persona_crea_nombre = serializers.SerializerMethodField()
     
     class Meta:
         model = AccionesCobroPersuasivo
         fields = '__all__'
         read_only_fields = ['id_accion_cobro_persuasivo', 'fecha_creacion']
-    
-    def get_cod_accion_display(self, obj):
-        """Obtener el nombre legible del código de acción"""
-        return obj.get_cod_accion_display()
     
     def get_persona_crea_nombre(self, obj):
         """Obtener el nombre de la persona que creó la acción"""
@@ -1117,10 +1112,9 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
             accion = obj.id_accion_cobro_persuasivo
             return {
                 'id_accion': accion.id_accion_cobro_persuasivo,
-                'cod_accion': accion.cod_accion,
                 'nombre': accion.nombre,
                 'descripcion': accion.descripcion,
-                'cod_accion_display': accion.get_cod_accion_display()
+                'activo': accion.activo
             }
         return None
     
@@ -1336,9 +1330,9 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
             accion = obj.id_accion_cobro_persuasivo
             return {
                 'id_accion': accion.id_accion_cobro_persuasivo,
-                'cod_accion': accion.cod_accion,
                 'nombre': accion.nombre,
-                'cod_accion_display': accion.get_cod_accion_display()
+                'descripcion': accion.descripcion,
+                'activo': accion.activo
             }
         return None
     

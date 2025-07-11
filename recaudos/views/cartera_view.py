@@ -1432,7 +1432,7 @@ class FacturasPagadasView(APIView):
         """Obtiene la persona asociada al usuario autenticado."""
         return getattr(user, 'persona', None)
 
-    def obtener_facturas_pagadas(self, persona, liquidacion):
+    def obtener_facturas_pagadas(self, persona, liquidacion_ids):
         # facturas = FacturaUnica.objects.filter(
         #     id_persona_recaudador=persona.id_persona,
         #     id_porcentaje_cobro=2,
@@ -1441,7 +1441,7 @@ class FacturasPagadasView(APIView):
         # ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
 
         facturas = FacturaUnica.objects.filter(
-            id_liq_factura_unica=liquidacion
+            id_liq_factura_unica__in=liquidacion_ids,
         ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
 
         fechaVigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
@@ -1466,14 +1466,31 @@ class FacturasPagadasView(APIView):
 
         return facturas_filtradas
 
-    def get(self, request, id_liquidacion):
+    def get(self, request):
+        liquidacion_ids = request.query_params.get('ids_liquidacion', None)
+        if liquidacion_ids:
+            liquidacion_ids = liquidacion_ids.split(',')
+            liquidacion_ids = [int(id_liquidacion) for id_liquidacion in liquidacion_ids if id_liquidacion.isdigit()]
+       
+        if not liquidacion_ids or liquidacion_ids == []:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron liquidaciones pagadas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
         usuario = request.user
         persona = self.get_persona(usuario)
-        liquidacion = LiquidacionesFacturaUnica.objects.filter(id_liq_factura_unica=id_liquidacion).first()
-        if not liquidacion:
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(id_liq_factura_unica__in=liquidacion_ids, cod_estado='P')
+        if not liquidaciones:
             return Response({
                 "success": False,
                 "detail": "Liquidación no encontrada."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        if len(liquidacion_ids) != liquidaciones.count():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron todas las liquidaciones pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
         if not persona:
@@ -1483,7 +1500,7 @@ class FacturasPagadasView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Obtener facturas válidas
-        facturas_pagadas = self.obtener_facturas_pagadas(persona, liquidacion)
+        facturas_pagadas = self.obtener_facturas_pagadas(persona, liquidacion_ids)
 
         if not facturas_pagadas:
             return Response({

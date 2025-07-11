@@ -14339,6 +14339,42 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     "doc_pago_url": doc_pago_url
                 })
 
+            # Agregar arreglo de cuotas liquidadas asociadas a este plan de pago, ordenadas ascendentemente
+            cuotas_liquidadas_qs = (
+                CuotasAcuerdoPago.objects.filter(
+                    id_plan_pago=plan,
+                    detalleacuerdopago__id_factura_unica__id_liq_factura_unica__isnull=False
+                )
+                .distinct()
+                .order_by('nro_cuota')
+            )
+            cuotas_liquidadas = []
+            for cuota in cuotas_liquidadas_qs:
+                # Todas las facturas asociadas a la cuota
+                detalles_cuota = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
+                facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+                # Está liquidada si todas las facturas asociadas tienen id_liq_factura_unica no nulo
+                liquidada = facturas_cuota.exists() and not facturas_cuota.filter(id_liq_factura_unica__isnull=True).exists()
+                cuotas_liquidadas.append({
+                    'id_solicitud_acuerdo_pago': solicitud.id_solicitud_acuerdo_pago if solicitud else None,
+                    'id_plan_pago': plan.id_plan_pago,
+                    'nro_solicitud': solicitud.nro_solicitud if solicitud else None,
+                    'nro_plan_pago': plan.nro_plan_pago,
+                    'id_cuota_acuerdo_pago': cuota.id_cuota_acuerdo_pago,
+                    'nro_cuota': cuota.nro_cuota,
+                    'fecha_vencimiento': cuota.fecha_vencimiento,
+                    'fecha_pago': cuota.fecha_pago,
+                    'fecha_vencimiento': cuota.fecha_vencimiento,
+                    'valor_cuota': cuota.valor_cuota,
+                    'pagada': getattr(cuota, 'pagada', None),
+                    'liquidada': liquidada,
+                    'id_liquidacion': factura.id_liq_factura_unica.id_liq_factura_unica if factura.id_liq_factura_unica else None,
+                    'id_factura_unica': [f.id_factura_unica for f in facturas_cuota],
+                    'nro_factura_unica': [f.nro_factura_unica for f in facturas_cuota],
+                    'fecha_compra': [f.fecha_compra for f in facturas_cuota],
+                    'fecha_liquidacion': [f.id_liq_factura_unica.fecha_liquidacion if f.id_liq_factura_unica else None for f in facturas_cuota],
+                })
+
             resultado.append({
                 "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago if solicitud else None,
                 "id_plan_pago": plan.id_plan_pago,
@@ -14364,7 +14400,8 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     if persona and persona.tipo_persona == 'N' else persona.razon_social if persona else None
                 ),
                 "facturas_asociadas": "-".join(str(f.nro_factura_unica) for f in facturas),
-                "facturas_info": facturas_info  
+                "facturas_info": facturas_info,
+                "cuotas_liquidadas": cuotas_liquidadas
             })
 
         return paginator.get_paginated_response({

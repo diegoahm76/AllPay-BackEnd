@@ -48,7 +48,7 @@ urlpatterns = [
     # Cobros Persuasivos
     path('cobros-persuasivos/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-list'),
     path('cobros-persuasivos/create/', views.CobroPersuasivoView.as_view(), name='cobros-persuasivos-create'),
-    #path('cobros-persuasivos/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
+    path('cobros-persuasivos/detalle/<int:pk>/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-detail'),
     path('cobros-persuasivos/<int:pk>/update/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-update'),
     path('cobros-persuasivos/<int:pk>/delete/', views.CobroPersuasivoDetailView.as_view(), name='cobros-persuasivos-delete'),
 

@@ -1120,14 +1120,14 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
-                # Validar rango de valor_kilo según el tipo de cacao
-                valor_minimo = tipo_cacao.valor_minimo
-                valor_maximo = tipo_cacao.valor_maximo
-                if valor_minimo is not None and valor_maximo is not None:
-                    if not (valor_minimo <= valor_kilo <= valor_maximo):
-                        raise Exception(
-                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                        )
+                # # Validar rango de valor_kilo según el tipo de cacao
+                # valor_minimo = tipo_cacao.valor_minimo
+                # valor_maximo = tipo_cacao.valor_maximo
+                # if valor_minimo is not None and valor_maximo is not None:
+                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #         raise Exception(
+                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #         )
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -1479,14 +1479,14 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                 
-                # Validar rango de valor_kilo según el tipo de cacao
-                valor_minimo = tipo_cacao.valor_minimo
-                valor_maximo = tipo_cacao.valor_maximo
-                if valor_minimo is not None and valor_maximo is not None:
-                    if not (valor_minimo <= valor_kilo <= valor_maximo):
-                        raise Exception(
-                            f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                        )
+                # # Validar rango de valor_kilo según el tipo de cacao
+                # valor_minimo = tipo_cacao.valor_minimo
+                # valor_maximo = tipo_cacao.valor_maximo
+                # if valor_minimo is not None and valor_maximo is not None:
+                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #         raise Exception(
+                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #         )
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -2556,14 +2556,14 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # Validar rango de valor_kilo según el tipo de cacao
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            raise Exception(
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            )
+                    # # Validar rango de valor_kilo según el tipo de cacao
+                    # valor_minimo = tipo_cacao.valor_minimo
+                    # valor_maximo = tipo_cacao.valor_maximo
+                    # if valor_minimo is not None and valor_maximo is not None:
+                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                    #         raise Exception(
+                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                    #         )
 
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -2870,14 +2870,14 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # Validar rango de valor_kilo según el tipo de cacao
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            raise Exception(
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            )
+                    # # Validar rango de valor_kilo según el tipo de cacao
+                    # valor_minimo = tipo_cacao.valor_minimo
+                    # valor_maximo = tipo_cacao.valor_maximo
+                    # if valor_minimo is not None and valor_maximo is not None:
+                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
+                    #         raise Exception(
+                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                    #         )
                     
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -3121,17 +3121,17 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
-                else:
-                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            errores_unicos.add((
-                                int(nro_factura_plantilla),
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            ))
+                # else:
+                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                #     valor_kilo = float(fila["valor_kilo"])
+                #     valor_minimo = tipo_cacao.valor_minimo
+                #     valor_maximo = tipo_cacao.valor_maximo
+                #     if valor_minimo is not None and valor_maximo is not None:
+                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #             errores_unicos.add((
+                #                 int(nro_factura_plantilla),
+                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #             ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [
@@ -3629,17 +3629,17 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
-                else:
-                    # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_minimo = tipo_cacao.valor_minimo
-                    valor_maximo = tipo_cacao.valor_maximo
-                    if valor_minimo is not None and valor_maximo is not None:
-                        if not (valor_minimo <= valor_kilo <= valor_maximo):
-                            errores_unicos.add((
-                                int(nro_factura_plantilla),
-                                f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                            ))
+                # else:
+                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
+                #     valor_kilo = float(fila["valor_kilo"])
+                #     valor_minimo = tipo_cacao.valor_minimo
+                #     valor_maximo = tipo_cacao.valor_maximo
+                #     if valor_minimo is not None and valor_maximo is not None:
+                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
+                #             errores_unicos.add((
+                #                 int(nro_factura_plantilla),
+                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
+                #             ))
 
         # Convertir el conjunto de errores únicos en una lista de diccionarios
         errores = [

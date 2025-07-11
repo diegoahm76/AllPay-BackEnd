@@ -922,6 +922,7 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     nombre_municipio = serializers.ReadOnlyField(source='id_municipio_cacao.nombre')
     nombre_departamento = serializers.ReadOnlyField(source='id_departamento_cacao.nombre')
     nit_proveedor = serializers.ReadOnlyField(source='id_persona_proveedor.numero_documento')
+    nro_documento_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.nro_doc_pago')
     fecha_pago = serializers.ReadOnlyField(source='id_liq_factura_unica.fecha_pago')
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
@@ -933,6 +934,8 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             'id_factura_unica',
             'fecha_creacion',
             'nro_factura_unica',
+            'id_liq_factura_unica',
+            'nro_documento_pago',
             'nombre_departamento',
             'nombre_municipio',
             'nit_proveedor',

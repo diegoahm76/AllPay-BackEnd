@@ -17,7 +17,8 @@ from recaudos.models.recaudos_models import (
     ConfiguracionConsecutivo,
     HistoricoPazYSalvo,
     CobroPersuasivo,
-    PersuasivoFacturas
+    PersuasivoFacturas,
+    AccionesCobroPersuasivo
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -37,7 +38,8 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CobroPersuasivoSerializer,
     CobroPersuasivoCreateSerializer,
     CobroPersuasivoListSerializer,
-    PersuasivoFacturasSerializer
+    PersuasivoFacturasSerializer,
+    AccionesCobroPersuasivoSerializer
 )
 
 from seguridad.models.seguridad_models import User
@@ -2594,6 +2596,173 @@ class FacturaCobroPersuasivoView(APIView):
                 'success': False,
                 'data': None,
                 'message': f'Error al consultar cobros persuasivos: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# CRUD para AccionesCobroPersuasivo
+class AccionesCobroPersuasivoView(APIView):
+    serializer_class = AccionesCobroPersuasivoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Listar todas las acciones de cobro persuasivo"""
+        try:
+            activo = request.query_params.get('activo')
+            activo = activo if activo != '' else None
+            
+            acciones = AccionesCobroPersuasivo.objects.all().order_by('nombre')
+            
+            if activo:
+                Utils.validador_dato_tipo("booleano", activo)
+                if activo.lower() == 'true':
+                    acciones = acciones.filter(activo=True)
+                elif activo.lower() == 'false':
+                    acciones = acciones.filter(activo=False)
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not acciones.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron acciones de cobro persuasivo."
+                }, status=status.HTTP_404_NOT_FOUND)
+                
+            serializer = self.serializer_class(acciones, many=True)
+            return Response({
+                "success": True,
+                "detail": "Acciones de cobro persuasivo consultadas exitosamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al consultar acciones: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    def post(self, request):
+        """Crear una nueva acción de cobro persuasivo"""
+        try:
+            data = request.data.copy()
+            # Agregar persona que crea
+            user_id = request.user.id_usuario 
+            usuario = User.objects.filter(id_usuario=user_id).first()
+            data['id_persona_crea'] = usuario.persona.id_persona
+            
+            serializer = self.serializer_class(data=data)
+
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    "success": True,
+                    "detail": "Acción de cobro persuasivo registrada correctamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_201_CREATED)
+            
+            return Response({
+                "success": False,
+                "detail": serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al crear acción: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    def put(self, request, pk):
+        """Actualizar una acción de cobro persuasivo"""
+        try:
+            accion = AccionesCobroPersuasivo.objects.filter(id_accion_cobro_persuasivo=pk).first()
+            if not accion:
+                return Response({
+                    "success": False,
+                    "detail": "Acción no encontrada."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            data = request.data.copy()
+            # Agregar persona que actualiza
+            user_id = request.user.id_usuario
+            usuario = User.objects.filter(id_usuario=user_id).first()
+            data['id_persona_crea'] = usuario.persona.id_persona
+            
+            serializer = self.serializer_class(accion, data=data)
+            if serializer.is_valid():
+                serializer.save()
+                return Response({
+                    "success": True,
+                    "detail": "Acción de cobro persuasivo actualizada correctamente.",
+                    "data": serializer.data
+                }, status=status.HTTP_200_OK)
+            
+            return Response({
+                "success": False,
+                "detail": serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al actualizar acción: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    def delete(self, request, pk):
+        """Eliminar una acción de cobro persuasivo"""
+        try:
+            accion = AccionesCobroPersuasivo.objects.filter(id_accion_cobro_persuasivo=pk).first()
+            if not accion:
+                return Response({
+                    "success": False,
+                    "detail": "Acción no encontrada."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            if accion.item_ya_usado:
+                return Response({
+                    "success": False,
+                    "detail": "No se puede eliminar la acción porque ya ha sido utilizada."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            accion.delete()
+            return Response({
+                "success": True,
+                "detail": "Acción de cobro persuasivo eliminada correctamente."
+            }, status=status.HTTP_204_NO_CONTENT)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al eliminar acción: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AccionesCobroPersuasivoDetailView(APIView):
+    serializer_class = AccionesCobroPersuasivoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        """Obtener una acción de cobro persuasivo específica"""
+        try:
+            accion = AccionesCobroPersuasivo.objects.filter(id_accion_cobro_persuasivo=pk).first()
+            if not accion:
+                return Response({
+                    "success": False,
+                    "detail": "Acción no encontrada."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            serializer = self.serializer_class(accion)
+            return Response({
+                "success": True,
+                "detail": "Acción de cobro persuasivo encontrada.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al consultar acción: {str(error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

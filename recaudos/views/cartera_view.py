@@ -2766,3 +2766,56 @@ class AccionesCobroPersuasivoDetailView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
 
+class AccionesCobroPersuasivoSimpleView(APIView):
+    """Vista simplificada para obtener solo ID y nombre de las acciones de cobro persuasivo"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Listar solo ID y nombre de las acciones de cobro persuasivo activas"""
+        try:
+            # Por defecto solo devolver las activas, pero permitir filtro
+            activo = request.query_params.get('activo', 'true')
+            
+            acciones = AccionesCobroPersuasivo.objects.all().order_by('nombre')
+            
+            if activo and activo != '':
+                Utils.validador_dato_tipo("booleano", activo)
+                if activo.lower() == 'true':
+                    acciones = acciones.filter(activo=True)
+                elif activo.lower() == 'false':
+                    acciones = acciones.filter(activo=False)
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not acciones.exists():
+                return Response({
+                    "success": True,
+                    "detail": "No se encontraron acciones de cobro persuasivo.",
+                    "data": []
+                }, status=status.HTTP_200_OK)
+            
+            # Crear respuesta simplificada con solo ID y nombre
+            data = [
+                {
+                    "id_accion_cobro_persuasivo": accion.id_accion_cobro_persuasivo,
+                    "nombre": accion.nombre
+                }
+                for accion in acciones
+            ]
+            
+            return Response({
+                "success": True,
+                "detail": "Acciones de cobro persuasivo consultadas exitosamente.",
+                "data": data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al consultar acciones: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+

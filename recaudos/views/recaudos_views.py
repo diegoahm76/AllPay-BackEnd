@@ -1666,17 +1666,17 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
-            # data_alerta = {}
-            # data_alerta['cod_clase_alerta'] = 'Com_RegCom'
-            # data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
-
-            # # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # # if configuracion_alerta.activa:
-            # #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_RegCom'
+            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # if configuracion_alerta and configuracion_alerta.activa:
+            # if configuracion_alerta.activa:
             #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # Auditoría
             persona = request.user.persona
@@ -2207,7 +2207,7 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         data_alerta['informacion_complemento_mensaje'] = f"Se consultaron los detalles de la factura con el número: {factura.nro_factura_unica}"
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta.activa:
+        if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
@@ -3434,6 +3434,14 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 recaudadores_kilos[recaudador] = 0
             recaudadores_kilos[recaudador] += factura.total_kilos
 
+        valor_total_facturas = 0
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            valor_total_facturas += factura.valor_neto
+
+        valor_total_facturas_formateado = f"{valor_total_facturas:,.2f}"
+        facturas_registradas = len(facturas_creadas)
+
         # Enviar notificaciones a cada recaudador
         for recaudador, total_kilos in recaudadores_kilos.items():
             # Formatear los números con separadores de miles
@@ -3457,19 +3465,32 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     template,
                     fecha_registro=fecha_actual_formateada,
                     total_kilos_reportados=total_kilos_formateado,
+                    facturas_registradas=facturas_registradas,
+                    valor_total_facturas=valor_total_facturas_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
 
-            # Enviar SMS de notificación
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
-            )
+            # # Enviar SMS de notificación
+            # sms = (
+            #     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+            #     f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
+            # )
 
-            # Obtener el teléfono del recaudador, priorizando el celular
-            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-            if telefono_recaudador:
-                Util.send_sms(telefono_recaudador, sms)
+            # # Obtener el teléfono del recaudador, priorizando el celular
+            # telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            # if telefono_recaudador:
+            #     Util.send_sms(telefono_recaudador, sms)
+
+        # Enviar solo un SMS de resumen al usuario que hizo el cargue
+        telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
+
+        sms = (
+            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao - Cargue masivo completado: {facturas_registradas} facturas, "
+            f"Kilos: {total_kilos_reportados:,.2f}, Valor: ${valor_total_facturas_formateado}"
+        )
+
+        if telefono_usuario:
+            Util.send_sms(telefono_usuario, sms)
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -3916,6 +3937,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 recaudadores_kilos[recaudador] = 0
             recaudadores_kilos[recaudador] += factura.total_kilos
 
+
+        valor_total_facturas = 0
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            valor_total_facturas += factura.valor_neto
+
+        valor_total_facturas_formateado = f"{valor_total_facturas:,.2f}"
+        facturas_registradas = len(facturas_creadas)
+
         # Enviar notificaciones a cada recaudador
         for recaudador, total_kilos in recaudadores_kilos.items():
             # Formatear los números con separadores de miles
@@ -3981,7 +4011,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         data_alerta['informacion_complemento_mensaje'] = f"Las facturas son: {', '.join(str(numero) for numero in facturas)}"
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta.activa:
+        if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({

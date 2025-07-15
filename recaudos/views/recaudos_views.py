@@ -1120,14 +1120,18 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
 
-                # # Validar rango de valor_kilo según el tipo de cacao
-                # valor_minimo = tipo_cacao.valor_minimo
-                # valor_maximo = tipo_cacao.valor_maximo
-                # if valor_minimo is not None and valor_maximo is not None:
-                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #         raise Exception(
-                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #         )
+                # Validar rango de valor_kilo según el tipo de cacao
+                valor_minimo = tipo_cacao.valor_minimo
+                valor_maximo = tipo_cacao.valor_maximo
+                if valor_minimo is not None and valor_maximo is not None:
+                    if not (valor_minimo <= valor_kilo <= valor_maximo):
+                        data_alerta = {}
+                        data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                        data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                        if configuracion_alerta and configuracion_alerta.activa:
+                            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -2560,14 +2564,18 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # # Validar rango de valor_kilo según el tipo de cacao
-                    # valor_minimo = tipo_cacao.valor_minimo
-                    # valor_maximo = tipo_cacao.valor_maximo
-                    # if valor_minimo is not None and valor_maximo is not None:
-                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                    #         raise Exception(
-                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                    #         )
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            data_alerta = {}
+                            data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                            data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                            if configuracion_alerta and configuracion_alerta.activa:
+                                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -2874,14 +2882,18 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # # Validar rango de valor_kilo según el tipo de cacao
-                    # valor_minimo = tipo_cacao.valor_minimo
-                    # valor_maximo = tipo_cacao.valor_maximo
-                    # if valor_minimo is not None and valor_maximo is not None:
-                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                    #         raise Exception(
-                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                    #         )
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            data_alerta = {}
+                            data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                            data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                            if configuracion_alerta and configuracion_alerta.activa:
+                                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
                     
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True

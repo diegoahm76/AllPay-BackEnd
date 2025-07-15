@@ -14673,7 +14673,10 @@ class InfoRecaudadorCuotaPlanPagoPSEView(APIView):
             },
             "facturas": facturas_arr,
             "valor_total": round(valor_total, 2),
-            "dias_mora_max": dias_mora_max
+            "dias_mora_max": dias_mora_max,
+            "cuota_fomento_total": round(sum(f["cuota_fomento"] for f in facturas_arr), 2),
+            "interes_mora_total": round(sum(f["intereses"] for f in facturas_arr), 2),
+            "valor_total_general": round(sum(f["valor_total_factura"] for f in facturas_arr), 2),
         }
         return Response(response, status=status.HTTP_200_OK)
 

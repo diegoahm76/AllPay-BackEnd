@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import (
+    DetallesFacturaUnica,
     FacturaUnica,
     CargueSicex,
     FechasVigencia,
@@ -1434,6 +1435,19 @@ class FacturasPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
+    def get_total_kilos_certificados(self, obj):
+        detalle_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica)
+        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+        total_kilos_certificados = 0
+        
+        if detalle_factura.exists():
+            for detalle in detalle_factura:
+                if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
+                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                else:
+                    total_kilos_certificados += detalle.nro_kilos
+        return total_kilos_certificados
+
     def get_persona(self, user):
         """Obtiene la persona asociada al usuario autenticado."""
         return getattr(user, 'persona', None)
@@ -1462,7 +1476,8 @@ class FacturasPagadasView(APIView):
             kilos_reportados = PazYSalvoFacturas.objects.filter(
                 id_factura_unica=factura.id_factura_unica
             ).aggregate(total=Sum('kilos_reportados'))['total'] or 0
-            if factura.total_kilos > kilos_reportados:
+            kilos_certificados = self.get_total_kilos_certificados(factura)
+            if kilos_certificados > kilos_reportados:
                 # fac_pagada = pagos.filter(id_liquidacion_pago = factura.id_liq_factura_unica,
                 #                         fecha_pago__lte=fecha_limite).first()
                 # if fac_pagada:                      

@@ -2423,38 +2423,69 @@ class CobroPersuasivoView(APIView):
                             print(f"DEBUG: Procesando factura {factura.nro_factura_unica}")
                             
                             # Calcular variables para el documento ID 2
-                            fecha_liquidacion = factura.fecha_liquidacion.strftime('%Y-%m-%d') if factura.fecha_liquidacion else ''
-                            fechadepago = fecha_liquidacion  # Usando fecha de liquidación como fecha de pago
-                            nombre_recaudador = cobro.id_recaudador.nombre_completo if cobro.id_recaudador else ''
-                            ndocumento = cobro.id_recaudador.numero_documento if cobro.id_recaudador else ''
-                            
-                            # Calcular meses y años en mora
-                            fecha_vencimiento = factura.fecha_vencimiento if factura.fecha_vencimiento else factura.fecha_compra
                             fecha_actual = datetime.now().date()
                             
+                            # fechadepago - usar fecha de liquidación si existe, sino fecha actual
+                            fechadepago = ''
+                            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.fecha_liquidacion:
+                                fechadepago = factura.id_liq_factura_unica.fecha_liquidacion.strftime('%Y-%m-%d')
+                            else:
+                                fechadepago = fecha_actual.strftime('%Y-%m-%d')
+                            
+                            # Información del recaudador
+                            recaudador = factura.id_persona_recaudador
+                            if recaudador:
+                                if recaudador.tipo_persona == 'N':
+                                    nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                                else:
+                                    nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
+                                ndocumento = str(recaudador.numero_documento) if recaudador.numero_documento else ''
+                            else:
+                                nombre_recaudador = ''
+                                ndocumento = ''
+                            
+                            # Calcular meses y años en mora
+                            fecha_vencimiento = None
+                            if factura.fecha_compra:
+                                # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                            
                             if fecha_vencimiento:
-                                dias_mora = (fecha_actual - fecha_vencimiento).days
-                                meses_mora = max(0, dias_mora // 30)
+                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                meses_mora = dias_mora // 30
                                 anos_compra = factura.fecha_compra.year if factura.fecha_compra else ''
+                                fecha_vencimiento_str = fecha_vencimiento.strftime('%Y-%m-%d')
                             else:
                                 dias_mora = 0
                                 meses_mora = 0
                                 anos_compra = ''
+                                fecha_vencimiento_str = ''
                             
+                            # Otras variables
                             nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
                             valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
-                            fecha_vencimiento_str = fecha_vencimiento.strftime('%Y-%m-%d') if fecha_vencimiento else ''
                             mes_en_letras = calendar.month_name[factura.fecha_compra.month] if factura.fecha_compra else ''
                             fecha_compra = factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else ''
                             
-                            # Tasa y otros valores (ajustar según la lógica de negocio)
-                            tasa = '0.5'  # Ejemplo, ajustar según lógica de negocio
+                            # Tasa de interés (obtener de la configuración)
+                            tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                            tasa = f'{(tasa_interes_obj.valor * 100):.2f}' if tasa_interes_obj else '0.50'
+                            
                             ndias = str(dias_mora)
-                            valor_interes = Utils.formato_peso(str(factura.valor_neto - factura.cuota_fomento)) if factura.valor_neto and factura.cuota_fomento else '0'
+                            
+                            # Calcular valor de intereses
+                            valor_interes_calculado = 0
+                            if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                            
+                            valor_interes = Utils.formato_peso(str(valor_interes_calculado))
+                            valor_total_intereses = valor_interes  # Mismo valor para ambos campos
                             
                             print(f"DEBUG: Variables calculadas para ID 2 - fechadepago: {fechadepago}, nombre_recaudador: {nombre_recaudador}, ndocumento: {ndocumento}")
                             
-                            # Variables para la plantilla ID 101
+                            # Variables para la plantilla ID 101 - exactamente como las especificó el usuario
                             variables = {
                                 "fechadepago": fechadepago,
                                 "NOMBRERECAUDADOR": nombre_recaudador,
@@ -2469,14 +2500,15 @@ class CobroPersuasivoView(APIView):
                                 "fcompra": fecha_compra,
                                 "tasa": tasa,
                                 "ndias": ndias,
-                                "valorinteres": valor_interes
+                                "valorinteres": valor_interes,
+                                "VALORTOTALINTERESES": valor_total_intereses
                             }
                             
                             # Verificar si existe la plantilla
                             plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=101).first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 101")
-                                continue
+                                break  # Cambiar continue por break
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
@@ -2583,11 +2615,17 @@ class CobroPersuasivoView(APIView):
                             mes = calendar.month_name[fecha_actual.month]
                             ano = str(fecha_actual.year)
                             
-                            # Observaciones
-                            observaciones_cobro = cobro.observaciones if cobro.observaciones else "Sin observaciones"
+                            # Observaciones - usar descripción del cobro o valor por defecto
+                            observaciones_cobro = cobro.descripcion if cobro.descripcion else "Sin observaciones adicionales"
                             
                             # Mes y año de inicio de mora
-                            fecha_vencimiento = factura.fecha_vencimiento if factura.fecha_vencimiento else factura.fecha_compra
+                            fecha_vencimiento = None
+                            if factura.fecha_compra:
+                                # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                            
                             if fecha_vencimiento:
                                 mes_inicio_mora = calendar.month_name[fecha_vencimiento.month]
                                 ano_inicio_mora = str(fecha_vencimiento.year)
@@ -2596,7 +2634,14 @@ class CobroPersuasivoView(APIView):
                                 ano_inicio_mora = ""
                             
                             # Valor de interés
-                            valor_interes = Utils.formato_peso(str(factura.valor_neto - factura.cuota_fomento)) if factura.valor_neto and factura.cuota_fomento else '0'
+                            valor_interes_calculado = 0
+                            if factura.fecha_compra and fecha_vencimiento:
+                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                                if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                    valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                            
+                            valor_interes = Utils.formato_peso(str(valor_interes_calculado))
                             
                             print(f"DEBUG: Variables calculadas para ID 3 - ciudad: {ciudad}, consecutivo_adm: {consecutivo_adm}, nombre_empresa: {nombre_empresa}")
                             
@@ -2633,14 +2678,14 @@ class CobroPersuasivoView(APIView):
                             plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=104).first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 104")
-                                continue
+                                break  # Cambiar continue por break
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
                             # Generar documento usando la plantilla con id_plantilla_doc = 104
                             try:
                                 print(f"DEBUG: Intentando generar documento con plantilla ID 104")
-                                id_documento_generado = obtener_url_documento(request, 104, variables, True)
+                                id_documento_generado = obtener_url_documento(request, 104, variables, False)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

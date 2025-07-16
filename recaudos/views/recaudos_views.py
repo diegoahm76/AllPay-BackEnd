@@ -14473,7 +14473,6 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                 "tipo_documento": str(persona.tipo_documento) if persona and persona.tipo_documento else None,
                 "numero_documento": persona.numero_documento if persona else None,
                 "doc_liquidacion_url": doc_liquidacion_url,
-
                 "nombre_recaudador": (
                     f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
                     f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
@@ -14794,6 +14793,12 @@ class ConsultarCuotasPagadasInternoView(APIView):
             'id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago'
         )
 
+        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
+        cuotas_pagadas = cuotas_pagadas.order_by(
+            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+            'nro_cuota'
+        )
+
         if id_persona:
             cuotas_pagadas_qs = cuotas_pagadas_qs.filter(
                 id_plan_pago__id_solicitud_acuerdo_pago__id_persona_solicita__id_persona=id_persona
@@ -14936,11 +14941,8 @@ class ConsultarCuotasPagadasExternoView(APIView):
                 "cuotas_pagadas": []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
-        cuotas_pagadas = cuotas_pagadas.order_by(
-            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
-            'nro_cuota'
-        )
+        # Ordenar por id_cuota_acuerdo_pago y nro_cuota de forma descendente
+        cuotas_pagadas = cuotas_pagadas.order_by('-id_cuota_acuerdo_pago', '-nro_cuota')
 
         cuotas_data = []
         for cuota in cuotas_pagadas:

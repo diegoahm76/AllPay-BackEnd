@@ -14794,7 +14794,7 @@ class ConsultarCuotasPagadasInternoView(APIView):
         )
 
         # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
-        cuotas_pagadas = cuotas_pagadas.order_by(
+        cuotas_pagadas = cuotas_pagadas_qs.order_by(
             'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
             'nro_cuota'
         )

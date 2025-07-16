@@ -14413,7 +14413,7 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     "id_factura_unica": factura.id_factura_unica,
                     "nro_factura_unica": factura.nro_factura_unica,
                     "doc_pago_url": doc_pago_url,
-                    "doc_liquidacion_url": doc_liquidacion_url
+                    # "doc_liquidacion_url": doc_liquidacion_url
 
                 })
 
@@ -14472,6 +14472,8 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                 "id_recaudador": persona.id_persona if persona else None,
                 "tipo_documento": str(persona.tipo_documento) if persona and persona.tipo_documento else None,
                 "numero_documento": persona.numero_documento if persona else None,
+                "doc_liquidacion_url": doc_liquidacion_url,
+
                 "nombre_recaudador": (
                     f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
                     f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()

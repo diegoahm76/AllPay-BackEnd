@@ -2685,7 +2685,7 @@ class CobroPersuasivoView(APIView):
                             # Generar documento usando la plantilla con id_plantilla_doc = 104
                             try:
                                 print(f"DEBUG: Intentando generar documento con plantilla ID 104")
-                                id_documento_generado = obtener_url_documento(request, 104, variables, False)
+                                id_documento_generado = obtener_url_documento(request, 104, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

@@ -15,7 +15,6 @@ from django.utils.timezone import now
 from django.db.models import Sum
 from seguridad.utils import Util
 from recaudos.choices.cod_tipo_paz_y_salvo_choices import cod_tipo_paz_y_salvo_CHOICES
-from rest_framework.exceptions import ValidationError
 
 
 class FechasCierreSerializer(serializers.ModelSerializer):
@@ -1084,7 +1083,6 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     factura_asociada = serializers.SerializerMethodField()
     doc_persuasivo_url = serializers.SerializerMethodField()
     accion_cobro_persuasivo_info = serializers.SerializerMethodField()
-    documento_generado_info = serializers.SerializerMethodField()
     
     class Meta:
         model = CobroPersuasivo
@@ -1106,18 +1104,6 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     def get_doc_persuasivo_url(self, obj):
         if obj.doc_persuasivo and obj.doc_persuasivo.documento_generado:
             return Util.obtener_archivos(obj.doc_persuasivo.documento_generado.name) if len(obj.doc_persuasivo.documento_generado.name) > 0 else None
-        return None
-    
-    def get_documento_generado_info(self, obj):
-        """Información completa del documento generado"""
-        if obj.doc_persuasivo:
-            return {
-                'id_documento_generado': obj.doc_persuasivo.id_documento_generado,
-                'documento_generado': obj.doc_persuasivo.documento_generado.name if obj.doc_persuasivo.documento_generado else None,
-                'archivo_url': Util.obtener_archivos(obj.doc_persuasivo.documento_generado.name) if obj.doc_persuasivo.documento_generado and len(obj.doc_persuasivo.documento_generado.name) > 0 else None,
-                'finalizado': obj.doc_persuasivo.finalizado if hasattr(obj.doc_persuasivo, 'finalizado') else None,
-                'fecha_generacion': obj.doc_persuasivo.fecha_consecutivo if hasattr(obj.doc_persuasivo, 'fecha_consecutivo') else None
-            }
         return None
     
     def get_accion_cobro_persuasivo_info(self, obj):
@@ -1294,82 +1280,7 @@ class CobroPersuasivoCreateSerializer(serializers.ModelSerializer):
             cobro_persuasivo.delete()
             raise serializers.ValidationError(f"La factura con ID {factura_id} no existe.")
         
-        # Generar documento si se selecciona la acción "Enviar Mensaje Correo Electronico / SMS"
-        if (validated_data.get('id_accion_cobro_persuasivo') and 
-            validated_data['id_accion_cobro_persuasivo'].nombre == "Enviar Mensaje Correo Electronico / SMS"):
-            
-            try:
-                documento_id = self._generar_documento_cobro_persuasivo(cobro_persuasivo, factura)
-                if documento_id:
-                    cobro_persuasivo.doc_persuasivo_id = documento_id
-                    cobro_persuasivo.save()
-                    
-                    # Marcar la acción como ya usada
-                    accion = validated_data['id_accion_cobro_persuasivo']
-                    accion.item_ya_usado = True
-                    accion.save()
-                    
-            except Exception as e:
-                # Si hay error en la generación del documento, no eliminar el cobro
-                # pero agregar información del error en el log
-                print(f"Error al generar documento para cobro persuasivo {cobro_persuasivo.id_cobro_persuasivo}: {str(e)}")
-        
         return cobro_persuasivo
-    
-    def _generar_documento_cobro_persuasivo(self, cobro_persuasivo, factura):
-        """Generar documento automáticamente para cobro persuasivo usando plantilla ID 100"""
-        from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados
-        from recaudos.views.cartera_view import obtener_url_documento
-        from recaudos.utils import Utils
-        from django.utils.timezone import now
-        
-        try:
-            # Verificar que la plantilla existe
-            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=100).first()
-            if not plantilla:
-                raise ValidationError("No se encontró la plantilla con ID 100 para generar el documento.")
-            
-            # Obtener datos del recaudador y la factura
-            recaudador = factura.id_persona_recaudador
-            fecha_actual = now().date()
-            
-            # Construir nombre completo del recaudador
-            if recaudador.tipo_persona == 'N':  # Persona Natural
-                nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
-            else:  # Persona Jurídica
-                nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
-            
-            # Generar variables para el documento (similar a paz y salvo)
-            variables = {
-                "consecutivo": cobro_persuasivo.consecutivo or '',
-                "fecha_actual": Utils.formatear_fecha(str(fecha_actual)) if hasattr(Utils, 'formatear_fecha') else str(fecha_actual),
-                "nombre_recaudador": nombre_recaudador.upper(),
-                "documento_recaudador": str(recaudador.numero_documento),
-                "nro_factura": str(factura.nro_factura_unica),
-                "fecha_compra": Utils.formatear_fecha(str(factura.fecha_compra.date())) if hasattr(Utils, 'formatear_fecha') else str(factura.fecha_compra.date()),
-                "valor_cuota_fomento": Utils.formato_peso(str(factura.cuota_fomento)) if hasattr(Utils, 'formato_peso') else str(factura.cuota_fomento),
-                "descripcion_accion": cobro_persuasivo.descripcion or '',
-                "email_recaudador": cobro_persuasivo.email_recaudador or recaudador.email or '',
-                "celular_recaudador": cobro_persuasivo.celular_recaudador or recaudador.nro_celular or '',
-                "accion_cobro": cobro_persuasivo.id_accion_cobro_persuasivo.nombre if cobro_persuasivo.id_accion_cobro_persuasivo else ''
-            }
-            
-            # Generar el documento usando la función helper
-            request = self.context.get('request')
-            if not request:
-                raise ValidationError("No se pudo obtener el contexto de la request para generar el documento.")
-            
-            documento_id = obtener_url_documento(
-                request, 
-                100,  # ID de la plantilla
-                variables, 
-                pdf=True  # Generar en PDF
-            )
-            
-            return documento_id
-            
-        except Exception as e:
-            raise ValidationError(f"Error al generar documento: {str(e)}")
 
 
 class CobroPersuasivoListSerializer(serializers.ModelSerializer):

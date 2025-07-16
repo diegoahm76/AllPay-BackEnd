@@ -2329,14 +2329,95 @@ class CobroPersuasivoView(APIView):
             if serializer.is_valid():
                 cobro = serializer.save()
                 
+                # Verificar si se debe generar documento para la acción "Enviar Mensaje Correo Electronico / SMS"
+                if cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 1:
+                    print(f"DEBUG: Acción seleccionada es 1, procediendo a generar documento")
+                    
+                    # Obtener las facturas asociadas al cobro persuasivo
+                    persuasivo_facturas = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro)
+                    print(f"DEBUG: Encontradas {persuasivo_facturas.count()} facturas asociadas")
+                    
+                    if persuasivo_facturas.exists():
+                        # Generar documento para cada factura
+                        documentos_generados = []
+                        
+                        for persuasivo_factura in persuasivo_facturas:
+                            factura = persuasivo_factura.factura
+                            print(f"DEBUG: Procesando factura {factura.nro_factura_unica}")
+                            
+                            # Calcular variables para el documento
+                            fecha_compra = factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else ''
+                            nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
+                            kilos = str(factura.total_kilos) if factura.total_kilos else '0'
+                            valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
+                            valor_interes = Utils.formato_peso(str(factura.valor_neto - factura.cuota_fomento)) if factura.valor_neto and factura.cuota_fomento else '0'
+                            
+                            print(f"DEBUG: Variables calculadas - fecha_compra: {fecha_compra}, nro_factura: {nro_factura}, kilos: {kilos}, valor_cuota: {valor_cuota}, valor_interes: {valor_interes}")
+                            
+                            # Variables para la plantilla
+                            variables = {
+                                "fechacompra": fecha_compra,
+                                "nfactura": nro_factura,
+                                "kilos": kilos,
+                                "valorcuota": valor_cuota,
+                                "valorinteres": valor_interes
+                            }
+                            
+                            # Verificar si existe la plantilla
+                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=100).first()
+                            if not plantilla:
+                                print(f"ERROR: No existe la plantilla con ID 100")
+                                continue
+                            else:
+                                print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+                            
+                            # Generar documento usando la plantilla con id_plantilla_doc = 100
+                            try:
+                                print(f"DEBUG: Intentando generar documento con plantilla ID 100")
+                                id_documento_generado = obtener_url_documento(request, 100, variables, True)  # Cambiar True a False
+                                print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
+                                
+                                if id_documento_generado and id_documento_generado != "No se generó el documento":
+                                    # Actualizar el cobro persuasivo con el documento generado
+                                    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+                                    if documento:
+                                        print(f"DEBUG: Documento encontrado en BD - ID: {documento.id_documento_generado}")
+                                        cobro.doc_persuasivo = documento
+                                        cobro.save()
+                                        print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        documentos_generados.append({
+                                            "factura": nro_factura,
+                                            "id_documento_generado": documento.id_documento_generado,
+                                            "documento_generado": documento.documento_generado.name,
+                                            "archivo": Util.obtener_archivos(documento.documento_generado.name)
+                                        })
+                                    else:
+                                        print(f"ERROR: No se encontró el documento generado en BD con ID: {id_documento_generado}")
+                                else:
+                                    print(f"ERROR: No se pudo generar el documento - resultado: {id_documento_generado}")
+                                
+                            except Exception as e:
+                                print(f"ERROR generando documento para factura {nro_factura}: {str(e)}")
+                    else:
+                        print(f"DEBUG: No se encontraron facturas asociadas al cobro persuasivo")
+                else:
+                    print(f"DEBUG: Acción seleccionada no es 1 - ID: {cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if cobro.id_accion_cobro_persuasivo else 'None'}")
+                
                 # Serializar la respuesta completa
                 response_serializer = CobroPersuasivoSerializer(cobro, context={'request': request})
                 
-                return Response({
+                response_data = {
                     'success': True,
                     'data': response_serializer.data,
                     'message': 'Cobro persuasivo creado exitosamente.'
-                }, status=status.HTTP_201_CREATED)
+                }
+                
+                # Agregar información de documentos generados si existen
+                if 'documentos_generados' in locals() and documentos_generados:
+                    response_data['documentos_generados'] = documentos_generados
+                
+                return Response(response_data, status=status.HTTP_201_CREATED)
             else:
                 return Response({
                     'success': False,

@@ -2693,31 +2693,31 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         #     "descripcion": descripcion,
         # })    
 
-        # Enviar el correo de notificación**
+        # # Enviar el correo de notificación**
         
-        subject = "Representante Legal Registrado"
-        template = "email-representante-legal.html"
+        # subject = "Representante Legal Registrado"
+        # template = "email-representante-legal.html"
         
-        # Se pasan el primer nombre y el primer apellido de la persona al template
-        Util.notificacion(representante, subject, template, 
-                        primer_nombre=representante.primer_nombre, 
-                        primer_apellido=representante.primer_apellido)
+        # # Se pasan el primer nombre y el primer apellido de la persona al template
+        # Util.notificacion(representante, subject, template, 
+        #                 primer_nombre=representante.primer_nombre, 
+        #                 primer_apellido=representante.primer_apellido)
        
 
-        # Enviar notificación por SMS**
-        sms = (
-            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-            f"representante legal registrado con documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
-        )
-        # Verificar si tiene teléfono celular 
-        if representante.telefono_celular:
-            telefono_a_usar = representante.telefono_celular 
+        # # Enviar notificación por SMS**
+        # sms = (
+        #     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+        #     f"representante legal registrado con documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
+        # )
+        # # Verificar si tiene teléfono celular 
+        # if representante.telefono_celular:
+        #     telefono_a_usar = representante.telefono_celular 
 
-        # Enviar SMS si se encontró un teléfono válido
-        if telefono_a_usar:
-            Util.send_sms(telefono_a_usar, sms)
-        else:
-            print("No se encontró teléfono válido para enviar el SMS.")
+        # # Enviar SMS si se encontró un teléfono válido
+        # if telefono_a_usar:
+        #     Util.send_sms(telefono_a_usar, sms)
+        # else:
+        #     print("No se encontró teléfono válido para enviar el SMS.")
         
 
         # Devuelve el representante legal creado con la serialización
@@ -2946,32 +2946,32 @@ class ProovedorCreateView(generics.CreateAPIView):
   
         )
 
-        # Notificaciones
-        subject = "Proveedor Registrado"
-        template = "email-proovedor.html"
-        nombre_de_usuario = request.user.nombre_de_usuario
+        # # Notificaciones
+        # subject = "Proveedor Registrado"
+        # template = "email-proovedor.html"
+        # nombre_de_usuario = request.user.nombre_de_usuario
 
-        Util.notificacion(
-            proveedor,
-            subject,
-            template,
-            primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
-            primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
-            nombre_de_usuario=nombre_de_usuario
-        )
+        # Util.notificacion(
+        #     proveedor,
+        #     subject,
+        #     template,
+        #     primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
+        #     primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
+        #     nombre_de_usuario=nombre_de_usuario
+        # )
 
-        # SMS
-        telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
-        if telefono_a_usar:
-            nombre_identificacion = (
-                proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
-                else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
-            )
-            mensaje_sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: nuevo proveedor "
-                f"identificado con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
-            )
-            Util.send_sms(telefono_a_usar, mensaje_sms)
+        # # SMS
+        # telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
+        # if telefono_a_usar:
+        #     nombre_identificacion = (
+        #         proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
+        #         else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+        #     )
+        #     mensaje_sms = (
+        #         f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: nuevo proveedor "
+        #         f"identificado con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
+        #     )
+        #     Util.send_sms(telefono_a_usar, mensaje_sms)
 
         return Response({
             "success": True,

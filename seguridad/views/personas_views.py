@@ -1914,7 +1914,11 @@ class GetPersonasByFilters(generics.ListAPIView):
 
         # Filtrar personas y asegurarse de que tengan un usuario existente
         personas = self.queryset.filter(**filter_conditions, user__isnull=False).distinct()
-
+        interno = request.query_params.get('interno', None)
+        if interno is not None and interno.lower() == 'true':
+            usuarios = User.objects.filter(tipo_usuario='I')
+            personas = personas.filter(user__in=usuarios)
+            
         # Aplicar paginación correctamente
         if request.query_params.get('page'):
             page = self.paginate_queryset(personas)

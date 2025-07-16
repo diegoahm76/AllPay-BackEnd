@@ -2052,7 +2052,7 @@ class PazySalvoUpdateView(APIView):
         data_alerta['cod_clase_alerta'] = 'Com_GenPS'
         data_alerta['informacion_complemento_mensaje'] = f"Se ha actualizado el Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}"
         data_alerta['id_elemento_implicado'] = paz_y_salvo.id_paz_y_salvo
-        data_alerta['id_persona'] = persona.id_persona
+     
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta and configuracion_alerta.activa:

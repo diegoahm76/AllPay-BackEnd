@@ -1283,7 +1283,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Formatear los números con separadores de miles
             nro_kilos_formateado = f"{total_kilos:,}"
             valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
-            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.0f}"
 
             # Verificar que el recaudador tenga un correo electrónico registrado
             if recaudador and recaudador.email:
@@ -1645,7 +1645,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Formatear los números con separadores de miles
             nro_kilos_formateado = f"{total_kilos:,}"
             valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
-            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.0f}"
 
             # Verificar que el recaudador tenga un correo electrónico registrado
             if recaudador and recaudador.email:
@@ -3455,13 +3455,13 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             valor_total_facturas += factura.valor_neto
 
-        valor_total_facturas_formateado = f"{valor_total_facturas:,.2f}"
+        valor_total_facturas_formateado = f"{valor_total_facturas:,.0f}"
         facturas_registradas = len(facturas_creadas)
 
         # Enviar notificaciones a cada recaudador
         for recaudador, total_kilos in recaudadores_kilos.items():
             # Formatear los números con separadores de miles
-            total_kilos_formateado = f"{total_kilos:,.2f}"
+            total_kilos_formateado = f"{total_kilos:,.0f}"
 
             # Asunto del correo
             subject = "Compra Masiva Registrada"
@@ -3959,13 +3959,13 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             valor_total_facturas += factura.valor_neto
 
-        valor_total_facturas_formateado = f"{valor_total_facturas:,.2f}"
+        valor_total_facturas_formateado = f"{valor_total_facturas:,.0f}"
         facturas_registradas = len(facturas_creadas)
 
         # Enviar notificaciones a cada recaudador
         for recaudador, total_kilos in recaudadores_kilos.items():
             # Formatear los números con separadores de miles
-            total_kilos_formateado = f"{total_kilos:,.2f}"
+            total_kilos_formateado = f"{total_kilos:,.0f}"
 
             # Asunto del correo
             subject = "Compra Masiva Registrada"
@@ -3985,19 +3985,32 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     template,
                     fecha_registro=fecha_actual_formateada,
                     total_kilos_reportados=total_kilos_formateado,
+                    facturas_registradas=facturas_registradas,
+                    valor_total_facturas=valor_total_facturas_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
 
-            # Enviar SMS de notificación
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
-            )
+            # # Enviar SMS de notificación
+            # sms = (
+            #     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+            #     f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
+            # )
 
-            # Obtener el teléfono del recaudador, priorizando el celular
-            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-            if telefono_recaudador:
-                Util.send_sms(telefono_recaudador, sms)
+            # # Obtener el teléfono del recaudador, priorizando el celular
+            # telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            # if telefono_recaudador:
+            #     Util.send_sms(telefono_recaudador, sms)
+
+        # Enviar solo un SMS de resumen al usuario que hizo el cargue
+        telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
+
+        sms = (
+            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao - Cargue masivo completado: {facturas_registradas} facturas, "
+            f"Kilos: {total_kilos_reportados:,.2f}, Valor: ${valor_total_facturas_formateado}"
+        )
+
+        if telefono_usuario:
+            Util.send_sms(telefono_usuario, sms)
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -5849,6 +5862,15 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = facturas_existentes
+
+        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
+
+        if facturas_liquidadas.exists():
+            nro_facturas_liquidadas = list(facturas_liquidadas.values_list('nro_factura_unica', flat=True))
+            return Response({
+                "success": False,
+                "detail": f"Las siguientes facturas ya están liquidadas y no pueden asociarse a un acuerdo de pago: {nro_facturas_liquidadas}"
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas_con_acuerdo = DetalleAcuerdoPago.objects.filter(
             id_factura_unica__in=id_facturas
@@ -10485,7 +10507,7 @@ class AprobacionAcuerdoDireccionView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Plan de pago aprobado por dirección correctamente.",
+            "detail": "Plan de pago aprobado por gerencia correctamente.",
             "data": {
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado": plan_pago.estado,
@@ -14378,11 +14400,21 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     doc_pago = factura.id_liq_factura_unica.doc_pago
                     if hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                         doc_pago_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                
+                #Buscar documento de liquidacion asociado a la factura
+                doc_liquidacion_url = None
+                for factura in facturas:
+                    if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                        doc_pago = factura.id_liq_factura_unica.doc_pago
+                        if hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
+                            doc_liquidacion_url = Util.obtener_archivos(doc_pago.documento_generado.name)
 
                 facturas_info.append({
                     "id_factura_unica": factura.id_factura_unica,
                     "nro_factura_unica": factura.nro_factura_unica,
-                    "doc_pago_url": doc_pago_url
+                    "doc_pago_url": doc_pago_url,
+                    "doc_liquidacion_url": doc_liquidacion_url
+
                 })
 
             # Agregar arreglo de cuotas liquidadas asociadas a este plan de pago, ordenadas ascendentemente

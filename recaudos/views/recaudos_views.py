@@ -10507,7 +10507,7 @@ class AprobacionAcuerdoDireccionView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Plan de pago aprobado por dirección correctamente.",
+            "detail": "Plan de pago aprobado por gerencia correctamente.",
             "data": {
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado": plan_pago.estado,

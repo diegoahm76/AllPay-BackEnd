@@ -4243,11 +4243,20 @@ class CreateLiquidacionExternoView(APIView):
             })
 
         if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+            detalles = [
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
+            return Response({
+                "success": False,
+                "detail": mensaje,
+                "facturas_no_liquidables": facturas_no_liquidables
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -5024,9 +5033,18 @@ class GetLiquidacionDocumentoView(APIView):
             })
 
         if facturas_no_liquidables:
+            detalles = [
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
             return Response({
                 "success": False,
-                "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
+                "detail": mensaje,
                 "facturas_no_liquidables": facturas_no_liquidables
             }, status=status.HTTP_400_BAD_REQUEST)
         

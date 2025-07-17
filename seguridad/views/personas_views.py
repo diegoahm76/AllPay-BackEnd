@@ -179,7 +179,7 @@ class GetMunicipio(generics.GenericAPIView):
 
     def get(self, request, pk):
         if pk:
-            municipios = Municipio.objects.filter(cod_departamento=pk)
+            municipios = Municipio.objects.filter(cod_departamento=pk).order_by('nombre')
             if municipios:
                 serializer = self.serializer_class(municipios, many=True)
                 return Response({'success':True, 'detail':'Se encontraron los siguientes municipios', 'data': serializer.data}, status=status.HTTP_200_OK)
@@ -201,7 +201,7 @@ class GetMunicipiosCacaoteros(generics.GenericAPIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Filtrar municipios cacaoteros del departamento
-        municipios = Municipio.objects.filter(cod_departamento=pk, es_cacaotero=True)
+        municipios = Municipio.objects.filter(cod_departamento=pk, es_cacaotero=True).order_by('nombre')
         if municipios.exists():
             serializer = self.serializer_class(municipios, many=True)
             return Response({

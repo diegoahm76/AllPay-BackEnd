@@ -4243,11 +4243,20 @@ class CreateLiquidacionExternoView(APIView):
             })
 
         if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+            detalles = [
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
+            return Response({
+                "success": False,
+                "detail": mensaje,
+                "facturas_no_liquidables": facturas_no_liquidables
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -4700,8 +4709,8 @@ class CreateLiquidacionInternoView(APIView):
                 else:
                     nombre_de_usuario = recaudador.razon_social
 
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+                total_kilos_formateado = f"{factura.total_kilos:,.0f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.0f}"
 
                 # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
@@ -5024,9 +5033,18 @@ class GetLiquidacionDocumentoView(APIView):
             })
 
         if facturas_no_liquidables:
+            detalles = [
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
             return Response({
                 "success": False,
-                "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
+                "detail": mensaje,
                 "facturas_no_liquidables": facturas_no_liquidables
             }, status=status.HTTP_400_BAD_REQUEST)
         
@@ -5963,8 +5981,8 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             else:
                 nombre_de_usuario = recaudador.razon_social
 
-            total_kilos_formateado = f"{total_kilos:,.2f}"
-            total_pago_formateado = f"{valor_total_pagar:,.2f}"
+            total_kilos_formateado = f"{total_kilos:,.0f}"
+            total_pago_formateado = f"{valor_total_pagar:,.0f}"
 
             subject = "Solicitud de Acuerdo de Pago Registrada"
             template = "solicitud-acuerdo-pago.html"
@@ -10811,9 +10829,9 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     subject,
                     template,
                     fecha_registro=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    nsolicitud=solicitud.id_solicitud_acuerdo_pago,
+                    nsolicitud=solicitud.nro_solicitud,
                     faprobada=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    valortotalcuota=plan_pago.valor_total_pagar
+                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))
                 )
 
                 # Enviar SMS de notificación al recaudador
@@ -10822,7 +10840,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     mensaje_sms = (
                         f"Fedecacao - Fondo Nacional del Cacao: Acuerdo de Pago aprobado. "
                         f"Solicitud N° {solicitud.nro_solicitud}, "
-                        f"Valor total a pagar: {plan_pago.valor_total_pagar}."
+                        f"Valor total a pagar: {Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))}."
                     )
                     Util.send_sms(telefono_a_usar, mensaje_sms)
 
@@ -11769,8 +11787,8 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 else:
                     nombre_de_usuario = recaudador.razon_social
 
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+                total_kilos_formateado = f"{factura.total_kilos:,.0f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.0f}"
 
                 # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
@@ -13625,8 +13643,8 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 else:
                     nombre_de_usuario = recaudador.razon_social
 
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+                total_kilos_formateado = f"{factura.total_kilos:,.0f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.0f}"
 
                 # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"

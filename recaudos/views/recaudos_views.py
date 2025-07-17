@@ -10811,7 +10811,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     subject,
                     template,
                     fecha_registro=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    nsolicitud=solicitud.id_solicitud_acuerdo_pago.nro_solicitud,
+                    nsolicitud=solicitud.nro_solicitud,
                     faprobada=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
                     valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))
                 )

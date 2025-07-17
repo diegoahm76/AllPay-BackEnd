@@ -13,6 +13,7 @@ from recaudos.models.recaudos_models import (
     DetallesFacturaUnica,
     FacturaUnica,
     CargueSicex,
+    FechasCierre,
     FechasVigencia,
     LiquidacionesFacturaUnica,
     Pagos,
@@ -831,12 +832,14 @@ class CarteraDownloadView(APIView):
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
         fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
-        dia_limite = 10
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
         if not fecha_compra:
             raise ValidationError("La fecha de compra no es válida.")
 
         mes_compra = fecha_compra.month + 1 if fecha_compra.month < 12 else 1
         anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
+        
         fecha_limite = datetime(anio_compra, mes_compra, dia_limite).date()
 
 
@@ -950,7 +953,9 @@ class CarteraInternoView(generics.ListAPIView):
                     for factura in facturas:
                         mes_fecha_compra = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
                         anio_fecha_compra = factura.fecha_compra.year if mes_fecha_compra > 1 else factura.fecha_compra.year + 1
-                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+                        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+                        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
                         dias_mora = (now().date() - fecha_limite_pago.date()).days
                         if dias_mora < 0:
                             dias_mora = 0

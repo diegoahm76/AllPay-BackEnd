@@ -11774,15 +11774,6 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Paso 1: Validar el arreglo de cuotas
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
             return Response({
@@ -11790,7 +11781,6 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'detail': "Se debe proporcionar un arreglo de IDs de cuotas en el campo 'id_cuotas'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Buscar todas las cuotas y validar que todas pertenezcan a un plan en estado "RA"
         cuotas = CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).select_related('id_plan_pago')
         if cuotas.count() != len(ids_cuotas):
             return Response({
@@ -11798,6 +11788,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -11814,6 +11805,32 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -12158,6 +12175,14 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+        now_date = timezone.now().date()
+
         ids_cuotas = data.get('id_cuotas', [])
         doc_pago_id = data.get('doc_pago_id')
         codigo_barras = data.get('codigo_barras')
@@ -12174,21 +12199,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'success': False,
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
@@ -12208,6 +12219,32 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -13637,15 +13674,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Paso 1: Validar los IDs de cuotas
+        
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
             return Response({
@@ -13653,7 +13682,6 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'detail': "Se debe proporcionar un arreglo de IDs de cuotas en el campo 'id_cuotas'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Buscar todas las cuotas y validar que todas pertenezcan a un plan en estado "RA"
         cuotas = CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).select_related('id_plan_pago')
         if cuotas.count() != len(ids_cuotas):
             return Response({
@@ -13661,6 +13689,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -13677,6 +13706,32 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -14000,6 +14055,14 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+        now_date = timezone.now().date()
+
         ids_cuotas = data.get('id_cuotas', [])
         doc_pago_id = data.get('doc_pago_id')
         codigo_barras = data.get('codigo_barras')
@@ -14017,20 +14080,6 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
@@ -14050,6 +14099,32 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)

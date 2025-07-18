@@ -905,9 +905,9 @@ class CarteraInternoView(generics.ListAPIView):
 
     def get_totales(self, facturas_data):
         return {
-            'total_kilos': sum(float(f['total_kilos']) for f in facturas_data),
-            'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
-            'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
+            'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
+            'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
+            'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
         }
     
     def get_facturas_pagadas(self):
@@ -998,9 +998,9 @@ class CarteraExternoView(APIView):
 
     def get_totales(self, facturas_data):
         return {
-            'total_kilos': sum(float(f['total_kilos']) for f in facturas_data),
-            'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
-            'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
+            'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
+            'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
+            'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
         }
 
     def get_facturas_pagadas(self):

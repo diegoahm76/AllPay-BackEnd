@@ -2210,7 +2210,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         #Crear alerta de evento inmediato
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-        data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}"
+        data_alerta['informacion_complemento_mensaje'] = f"Un registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}, activar usuario: {nombre_de_usuario}."
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta.activa:
@@ -2465,7 +2465,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento}"
+            data_alerta['informacion_complemento_mensaje'] = f"Se registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento} activar usuario: {nombre_de_usuario}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:

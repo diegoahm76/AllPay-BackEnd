@@ -533,6 +533,10 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
+        
+        historico_direcciones_validacion(request.data, persona, False)
+
+
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
@@ -570,6 +574,8 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
                 
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        
 
         # Auditoría de actualización de persona
         usuario_id = request.user.id_usuario
@@ -1750,7 +1756,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             extension = archivo.name.split('.')[-1]
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
-            
+
+        historico_direcciones_validacion(request.data, persona, False)         
 
         # Serialización y validación de datos**
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -1811,6 +1818,28 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
                 return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
             else:
                 return Response({'success':False, 'detail':'No se encontraron datos relacionados a la busqueda', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('Debe ingresar id de la persona')
+        
+
+class HistoricoDireccionByIdPersonaCreate(generics.CreateAPIView):
+    serializer_class = HistoricoDireccionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if pk:
+            persona = Personas.objects.filter(id_persona=pk).first()
+            if not persona:
+                raise NotFound('No existe la persona con el id proporcionado')
+
+            data = request.data
+            data['id_persona'] = persona.id_persona
+
+            serializer = self.serializer_class(data=data)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+            return Response({'success':True, 'detail':'Se ha creado el historico de dirección exitosamente'}, status=status.HTTP_201_CREATED)
         else:
             raise NotFound('Debe ingresar id de la persona')
 

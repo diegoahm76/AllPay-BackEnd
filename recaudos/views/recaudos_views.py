@@ -6456,6 +6456,63 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
 class InfoVentanaEmergenteConsultaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
+    def _calcular_totales(self, obj):
+        cuota_fomento_total = Decimal("0")
+        intereses_total = Decimal("0")
+        dias_mora_max = 0
+        fecha_actual = now().date()
+
+        factura_ids = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=obj
+        ).values_list('id_factura_unica', flat=True)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=factura_ids)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago_interes', flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        if dias_pago is None or dias_pago_interes is None:
+            return {
+                "cuota_fomento_total": Decimal("0"),
+                "valor_total_pagar": Decimal("0"),
+                "intereses_total": Decimal("0"),
+                "dias_mora": 0
+            }
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+
+            intereses = Decimal("0")
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            intereses_total += intereses
+
+        valor_total_pagar = cuota_fomento_total + intereses_total
+
+        return {
+            "cuota_fomento_total": round(cuota_fomento_total, 5),
+            "valor_total_pagar": round(valor_total_pagar, 5),
+            "intereses_total": round(intereses_total, 5),
+            "dias_mora": dias_mora_max
+        }
+
     def get_doc_soporte_url(self, obj):
         # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
@@ -6520,7 +6577,9 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-            valor_total += factura.valor_neto + intereses
+            totales = self._calcular_totales(solicitud)
+            valor_total_sin_intereses = totales["cuota_fomento_total"]
+            valor_total = totales["valor_total_pagar"]
 
         data = {
             "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
@@ -6528,6 +6587,8 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             "fecha_solicitud": solicitud.fecha_solicitud,
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "valor_total_facturas": round(valor_total, 2),
+            "valor_total_sin_intereses": round(valor_total_sin_intereses, 2),
+            "dias_mora": totales["dias_mora"],
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
@@ -6645,6 +6706,63 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
 class InfoVentanaEmergenteConsultaInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
+    def _calcular_totales(self, obj):
+        cuota_fomento_total = Decimal("0")
+        intereses_total = Decimal("0")
+        dias_mora_max = 0
+        fecha_actual = now().date()
+
+        factura_ids = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=obj
+        ).values_list('id_factura_unica', flat=True)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=factura_ids)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago_interes', flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        if dias_pago is None or dias_pago_interes is None:
+            return {
+                "cuota_fomento_total": Decimal("0"),
+                "valor_total_pagar": Decimal("0"),
+                "intereses_total": Decimal("0"),
+                "dias_mora": 0
+            }
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+
+            intereses = Decimal("0")
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            intereses_total += intereses
+
+        valor_total_pagar = cuota_fomento_total + intereses_total
+
+        return {
+            "cuota_fomento_total": round(cuota_fomento_total, 5),
+            "valor_total_pagar": round(valor_total_pagar, 5),
+            "intereses_total": round(intereses_total, 5),
+            "dias_mora": dias_mora_max
+        }
+
     def get_doc_soporte_url(self, obj):
         # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
@@ -6711,7 +6829,9 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-            valor_total += factura.valor_neto + intereses
+            totales = self._calcular_totales(solicitud)
+            valor_total_sin_intereses = totales["cuota_fomento_total"]
+            valor_total = totales["valor_total_pagar"]
 
         response_data = {
             "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
@@ -6719,6 +6839,8 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             "fecha_solicitud": solicitud.fecha_solicitud,
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "valor_total_facturas": round(valor_total, 2),
+            "valor_total_sin_intereses": round(valor_total_sin_intereses, 2),
+            "dias_mora": totales["dias_mora"],
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,

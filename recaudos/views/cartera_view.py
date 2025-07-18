@@ -2332,6 +2332,126 @@ class CobroPersuasivoView(APIView):
         except Exception as e:
             print(f"ERROR asignando consecutivo: {str(e)}")
 
+    def enviar_correo_cobro_persuasivo(self, cobro, documento, factura, tipo_accion):
+        """Enviar correo con documento de cobro persuasivo adjunto"""
+        try:
+            # Obtener el email del recaudador desde el cobro
+            email_recaudador = cobro.email_recaudador
+            
+            if not email_recaudador:
+                print(f"WARNING: No se encontró email para el cobro {cobro.id_cobro_persuasivo}")
+                return
+            
+            # Obtener información del recaudador desde la factura
+            recaudador = factura.id_persona_recaudador
+            if recaudador and recaudador.tipo_persona == 'N':
+                nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.primer_apellido or ''}".strip()
+            elif recaudador:
+                nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
+            else:
+                nombre_recaudador = cobro.nombre_recaudador or "Estimado(a) recaudador(a)"
+            
+            # Definir asunto y contenido según el tipo de acción
+            if tipo_accion == "ID1":
+                subject = "Notificación de Cobro - Mensaje por Correo Electrónico"
+                mensaje_tipo = "notificación de recordatorio de pago"
+            elif tipo_accion == "ID2":
+                subject = "Recordatorio de Pago por Correo Electrónico"
+                mensaje_tipo = "recordatorio detallado de pago"
+            elif tipo_accion == "ID3":
+                subject = "Comunicación Administrativa - Cobro Persuasivo"
+                mensaje_tipo = "comunicación administrativa"
+            else:
+                subject = "Notificación de Cobro Persuasivo"
+                mensaje_tipo = "notificación de cobro"
+            
+            # Crear el contenido HTML del correo
+            html_content = f"""
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <style>
+                    body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
+                    .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
+                    .header {{ background-color: #562707; color: white; padding: 20px; text-align: center; }}
+                    .content {{ background-color: #f9f9f9; padding: 20px; }}
+                    .footer {{ background-color: #EFE8E0; padding: 15px; text-align: center; font-size: 12px; }}
+                    .highlight {{ background-color: #562707; color: white; padding: 10px; border-radius: 5px; }}
+                </style>
+            </head>
+            <body>
+                <div class="container">
+                    <div class="header">
+                        <h2>FEDECACAO - FONDO NACIONAL DEL CACAO</h2>
+                        <h3>Cobro Persuasivo</h3>
+                    </div>
+                    
+                    <div class="content">
+                        <p>Estimado(a) <strong>{nombre_recaudador}</strong>,</p>
+                        
+                        <p>Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.</p>
+                        
+                        <div class="highlight">
+                            <p><strong>Detalles del Cobro:</strong></p>
+                            <p>• Consecutivo: {cobro.consecutivo or 'N/A'}</p>
+                            <p>• Factura: {factura.nro_factura_unica}</p>
+                            <p>• Cuota de Fomento: ${factura.cuota_fomento:,.2f}</p>
+                            <p>• Fecha de Compra: {factura.fecha_compra.strftime('%d/%m/%Y') if factura.fecha_compra else 'N/A'}</p>
+                        </div>
+                        
+                        <p>Adjunto encontrará el documento correspondiente con la información detallada.</p>
+                        
+                        <p>Para cualquier consulta o aclaración, puede contactarnos a través de nuestros canales oficiales.</p>
+                        
+                        <p>Cordialmente,<br>
+                        <strong>Equipo de Recaudo<br>
+                        FEDECACAO - Fondo Nacional del Cacao</strong></p>
+                    </div>
+                    
+                    <div class="footer">
+                        <p>Este es un correo automático, por favor no responda a esta dirección.</p>
+                        <p>FEDECACAO - Calle 31 No. 17-27, Bogotá D.C., Colombia</p>
+                    </div>
+                </div>
+            </body>
+            </html>
+            """
+            
+            # Preparar datos para el envío
+            email_data = {
+                'email_subject': subject,
+                'template': html_content,
+                'to_email': email_recaudador
+            }
+            
+            # Obtener el archivo del documento desde S3
+            if documento and documento.documento_generado:
+                try:
+                    # Usar el método send_email_file con el archivo adjunto
+                    with documento.documento_generado.open('rb') as file:
+                        response = Util.send_email_file(email_data, file)
+                        
+                    if response:
+                        print(f"DEBUG: Correo enviado exitosamente para {tipo_accion} al email {email_recaudador}")
+                    else:
+                        print(f"ERROR: No se pudo enviar el correo para {tipo_accion}")
+                        
+                except Exception as e:
+                    print(f"ERROR enviando correo con adjunto: {str(e)}")
+                    # Si falla con adjunto, enviar sin adjunto
+                    response = Util.send_email(email_data)
+                    if response:
+                        print(f"DEBUG: Correo enviado sin adjunto para {tipo_accion}")
+            else:
+                # Enviar sin adjunto si no hay documento
+                response = Util.send_email(email_data)
+                if response:
+                    print(f"DEBUG: Correo enviado sin adjunto para {tipo_accion}")
+                    
+        except Exception as e:
+            print(f"ERROR enviando correo para cobro persuasivo: {str(e)}")
+
     def get(self, request):
         """Listar todos los cobros persuasivos"""
         try:
@@ -2445,6 +2565,9 @@ class CobroPersuasivoView(APIView):
                                         cobro.doc_persuasivo = documento
                                         cobro.save()
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2582,6 +2705,9 @@ class CobroPersuasivoView(APIView):
                                         cobro.doc_persuasivo = documento
                                         cobro.save()
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2752,6 +2878,9 @@ class CobroPersuasivoView(APIView):
                                         cobro.doc_persuasivo = documento
                                         cobro.save()
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
                                         
                                         documentos_generados.append({
                                             "factura": factura.nro_factura_unica,

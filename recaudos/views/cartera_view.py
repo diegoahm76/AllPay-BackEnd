@@ -2299,6 +2299,39 @@ class CobroPersuasivoView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
+    def asignar_consecutivo(self, cobro):
+        """Asignar consecutivo automático al cobro persuasivo"""
+        try:
+            # Obtener la configuración de consecutivo para CPER
+            config_consecutivo = ConfiguracionConsecutivo.objects.filter(
+                prefijo_consecutivo='CPER'
+            ).first()
+            
+            if not config_consecutivo:
+                print("WARNING: No se encontró configuración de consecutivo para CPER")
+                return
+            
+            # Incrementar el consecutivo actual
+            config_consecutivo.consecutivo_actual += 1
+            config_consecutivo.fecha_consecutivo_actual = datetime.now()
+            config_consecutivo.save()
+            
+            # Generar el consecutivo formateado
+            consecutivo = (
+                config_consecutivo.prefijo_consecutivo +
+                str(config_consecutivo.anio_consecutivo) +
+                str(config_consecutivo.consecutivo_actual).zfill(config_consecutivo.cantidad_digitos)
+            )
+            
+            # Asignar el consecutivo al cobro
+            cobro.consecutivo = consecutivo
+            cobro.save()
+            
+            print(f"DEBUG: Consecutivo asignado al cobro {cobro.id_cobro_persuasivo}: {consecutivo}")
+            
+        except Exception as e:
+            print(f"ERROR asignando consecutivo: {str(e)}")
+
     def get(self, request):
         """Listar todos los cobros persuasivos"""
         try:
@@ -2352,6 +2385,9 @@ class CobroPersuasivoView(APIView):
             
             if serializer.is_valid():
                 cobro = serializer.save()
+                
+                # Generar consecutivo automático para el cobro persuasivo
+                self.asignar_consecutivo(cobro)
                 
                 # Verificar si se debe generar documento para la acción "Enviar Mensaje Correo Electronico / SMS"
                 if cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 1:
@@ -2528,7 +2564,7 @@ class CobroPersuasivoView(APIView):
                             plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=101).first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 101")
-                                break  # Cambiar continue por break
+                                continue  # Saltar a la siguiente iteración
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
@@ -2698,7 +2734,7 @@ class CobroPersuasivoView(APIView):
                             plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=104).first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 104")
-                                break  # Cambiar continue por break
+                                continue  # Saltar a la siguiente iteración
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             

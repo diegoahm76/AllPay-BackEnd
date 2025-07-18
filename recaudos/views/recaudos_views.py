@@ -4088,21 +4088,6 @@ class CreateLiquidacionExternoView(APIView):
 
         data = request.data
 
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
         if not ids_facturas:
@@ -4117,6 +4102,43 @@ class CreateLiquidacionExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+
+        # Paso 2: Verificar si alguna factura genera intereses
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Paso 2: Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
         
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -4474,21 +4496,6 @@ class CreateLiquidacionInternoView(APIView):
 
         data = request.data
 
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
         if not ids_facturas:
@@ -4496,13 +4503,50 @@ class CreateLiquidacionInternoView(APIView):
                 'success': False,
                 'detail': "Se deben proporcionar IDs de facturas."
             }, status=status.HTTP_400_BAD_REQUEST)
-
+        
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
         if not facturas.exists():
             return Response({
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+
+        # Paso 2: Verificar si alguna factura genera intereses
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Paso 2: Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
 
         # Validar si alguna factura ya tiene una liquidación
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
@@ -4880,14 +4924,36 @@ class GetLiquidacionDocumentoView(APIView):
             5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
+        # Paso 1: Verificar si alguna factura genera intereses
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            now_date = timezone.now().date()
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
@@ -5186,15 +5252,37 @@ class GetLiquidacionDocumentoInternoView(APIView):
             5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # Paso 1: Verificar si alguna factura genera intereses
 
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        now_date = timezone.now().date()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            now_date = timezone.now().date()
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(

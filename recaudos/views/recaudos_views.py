@@ -11852,7 +11852,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -11860,7 +11860,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -12279,14 +12279,14 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -12734,7 +12734,7 @@ class ConsultaSolicitudesLiquidacionExternoGet(APIView):
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -12916,7 +12916,7 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -13101,7 +13101,7 @@ class DocumentoDetallesPlanesPagoLiquidacionExterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -13217,7 +13217,7 @@ class ConsultaSolicitudesLiquidacionInternoView(APIView):
         data = []
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -13408,7 +13408,7 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -13595,7 +13595,7 @@ class DocumentoDetallesPlanesPagoLiquidacionInterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -13752,7 +13752,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -13760,7 +13760,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -14159,14 +14159,14 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -14705,7 +14705,7 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
 
             # Calcular intereses_total y dias_mora (máximo de las facturas)
             fecha_actual = timezone.now().date()
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list("dias_pago", flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else 0
 
@@ -14865,7 +14865,7 @@ class ConsultadDetallesPlanesPagoPSEExternoGet(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()

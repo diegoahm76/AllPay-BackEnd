@@ -899,6 +899,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     municipio = serializers.SerializerMethodField()
     departamento = serializers.SerializerMethodField()
     pais = serializers.SerializerMethodField()
+    cargo = serializers.ReadOnlyField(source='id_cargo.nombre', default=None)
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -1016,7 +1017,8 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'municipio',
             'departamento',
             'pais',
-            'cod_tipo_comprador'
+            'cod_tipo_comprador',
+            'cargo'
         ]
 
 

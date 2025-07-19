@@ -4129,7 +4129,7 @@ class CreateLiquidacionExternoView(APIView):
                 alguna_tiene_intereses = True
                 break
 
-        # Paso 2: Solo si alguna factura tiene intereses, validar PI actualizado
+        # Paso 3: Solo si alguna factura tiene intereses, validar PI actualizado
         if alguna_tiene_intereses:
             historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
             mes_actual = MESES_ES[now_date.month]
@@ -4140,14 +4140,19 @@ class CreateLiquidacionExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
@@ -4320,7 +4325,7 @@ class CreateLiquidacionExternoView(APIView):
                 "fecha_liquidacion": timezone.now(),
             })
 
-        # Paso 4: Crear la liquidación general
+        # Paso 4: Crear o actualizar la liquidación general
         try:
             doc_pago_id = data.get('doc_pago_id')
             doc_pago = DocumentosGenerados.objects.filter(id_documento_generado=doc_pago_id).first()
@@ -4349,25 +4354,53 @@ class CreateLiquidacionExternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
-            
-            
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                # Guardar referencia al documento anterior
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar campos de la liquidación con el nuevo doc_pago
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Ahora sí, borra el documento anterior (ya no está referenciado)
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las facturas para que apunten a la liquidación actualizada
+                facturas_a_reliquidar.update(id_liq_factura_unica=liquidacion)
+                if facturas_nuevas.exists():
+                    facturas_nuevas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
 
             # Enviar correo y SMS por cada factura ===
@@ -4537,7 +4570,7 @@ class CreateLiquidacionInternoView(APIView):
                 alguna_tiene_intereses = True
                 break
 
-        # Paso 2: Solo si alguna factura tiene intereses, validar PI actualizado
+        # Paso 3: Solo si alguna factura tiene intereses, validar PI actualizado
         if alguna_tiene_intereses:
             historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
             mes_actual = MESES_ES[now_date.month]
@@ -4548,14 +4581,19 @@ class CreateLiquidacionInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
@@ -4719,7 +4757,7 @@ class CreateLiquidacionInternoView(APIView):
                 "fecha_liquidacion": timezone.now(),
             })
 
-        # Paso 4: Crear la liquidación general
+        # Paso 4: Crear o actualizar la liquidación general
         try:
             doc_pago_id = data.get('doc_pago_id')
             doc_pago = DocumentosGenerados.objects.filter(id_documento_generado=doc_pago_id).first()
@@ -4735,12 +4773,6 @@ class CreateLiquidacionInternoView(APIView):
                     'detail': "El documento de pago no tiene un consecutivo válido."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
-                return Response({
-                    'success': False,
-                    'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
             codigo_barras = data.get('codigo_barras', None)
             if not codigo_barras:
                 return Response({
@@ -4748,27 +4780,56 @@ class CreateLiquidacionInternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                # Guardar referencia al documento anterior
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar campos de la liquidación con el nuevo doc_pago
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Ahora sí, borra el documento anterior (ya no está referenciado)
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las facturas para que apunten a la liquidación actualizada
+                facturas_a_reliquidar.update(id_liq_factura_unica=liquidacion)
+                if facturas_nuevas.exists():
+                    facturas_nuevas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            
-            
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
-                
+
+
             # Enviar correo y SMS por cada factura
             fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
 
@@ -4987,14 +5048,19 @@ class GetLiquidacionDocumentoView(APIView):
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
         print(f"Facturas obtenidas: {facturas_ids}") 
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -5315,14 +5381,19 @@ class GetLiquidacionDocumentoInternoView(APIView):
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
         print(f"Facturas obtenidas: {facturas_ids}") 
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -11832,14 +11903,19 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                     "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
 
         # Paso 2: Calcular los valores globales
@@ -12006,27 +12082,52 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar la liquidación con el nuevo doc_pago y datos
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Eliminar el documento anterior si es diferente al nuevo
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las cuotas y facturas para que apunten a la liquidación actualizada
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            # Asociar la liquidación a las cuotas seleccionadas
-            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
-            
-
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
 
             # Enviar correo y SMS por cada factura ===
@@ -12246,14 +12347,19 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                     "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna cuota tiene todas sus facturas liquidadas
         cuotas_con_facturas_liquidadas = []
@@ -13733,14 +13839,19 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                     "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -13902,26 +14013,52 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar la liquidación con el nuevo doc_pago y datos
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Eliminar el documento anterior si es diferente al nuevo
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las cuotas y facturas para que apunten a la liquidación actualizada
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            # Asociar la liquidación a las cuotas seleccionadas
-            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
-
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
                 
             # Enviar correo y SMS por cada factura
@@ -14126,14 +14263,19 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                     "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna cuota tiene todas sus facturas liquidadas
         cuotas_con_facturas_liquidadas = []

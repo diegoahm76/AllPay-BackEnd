@@ -1910,6 +1910,11 @@ class GetAllFacturasView(generics.ListAPIView):
 
         facturas = self.queryset
 
+        # Filtro para retornar solo facturas no pagadas si se solicita
+        solo_no_pagadas = request.query_params.get('solo_no_pagadas')
+        if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
+            facturas = facturas.exclude(id_liq_factura_unica__cod_estado="P")
+
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
         if liquidadas is not None:

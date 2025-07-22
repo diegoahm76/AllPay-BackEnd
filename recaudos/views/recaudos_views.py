@@ -12366,22 +12366,22 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
         facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
         facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
-        # Validar si alguna cuota tiene todas sus facturas liquidadas
-        cuotas_con_facturas_liquidadas = []
-        for cuota in cuotas:
-            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
-            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
-            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
-                cuotas_con_facturas_liquidadas.append({
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "nro_cuota": cuota.nro_cuota
-                })
-        if cuotas_con_facturas_liquidadas:
-            return Response({
-                'success': False,
-                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
-                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # # Validar si alguna cuota tiene todas sus facturas liquidadas
+        # cuotas_con_facturas_liquidadas = []
+        # for cuota in cuotas:
+        #     detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+        #     facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+        #     if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+        #         cuotas_con_facturas_liquidadas.append({
+        #             "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+        #             "nro_cuota": cuota.nro_cuota
+        #         })
+        # if cuotas_con_facturas_liquidadas:
+        #     return Response({
+        #         'success': False,
+        #         'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+        #         'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+        #     }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -14282,22 +14282,22 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
         facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
         facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
-        # Validar si alguna cuota tiene todas sus facturas liquidadas
-        cuotas_con_facturas_liquidadas = []
-        for cuota in cuotas:
-            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
-            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
-            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
-                cuotas_con_facturas_liquidadas.append({
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "nro_cuota": cuota.nro_cuota
-                })
-        if cuotas_con_facturas_liquidadas:
-            return Response({
-                'success': False,
-                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
-                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # # Validar si alguna cuota tiene todas sus facturas liquidadas
+        # cuotas_con_facturas_liquidadas = []
+        # for cuota in cuotas:
+        #     detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+        #     facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+        #     if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+        #         cuotas_con_facturas_liquidadas.append({
+        #             "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+        #             "nro_cuota": cuota.nro_cuota
+        #         })
+        # if cuotas_con_facturas_liquidadas:
+        #     return Response({
+        #         'success': False,
+        #         'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+        #         'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+        #     }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0

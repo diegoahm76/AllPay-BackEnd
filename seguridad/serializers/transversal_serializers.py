@@ -1025,7 +1025,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
 class UsuarioAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id_usuario', 'nombre_de_usuario']
+        fields = ['id_usuario', 'nombre_de_usuario','tipo_usuario']
 
 class PersonasFilterAdminUserSerializer(PersonasFilterSerializer):
     usuarios = serializers.SerializerMethodField()

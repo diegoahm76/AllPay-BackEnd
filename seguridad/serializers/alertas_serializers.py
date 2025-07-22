@@ -67,6 +67,7 @@ class PersonasAAlertarPostSerializer(serializers.ModelSerializer):
 class PersonasAAlertarGetSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
     numero_documento=serializers.ReadOnlyField(source='id_persona.numero_documento', default=None)
+    cargo=serializers.ReadOnlyField(source='id_persona.id_cargo.nombre', default=None)
     class Meta:
         model=PersonasAAlertar
         fields=('__all__')

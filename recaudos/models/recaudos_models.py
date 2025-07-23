@@ -223,9 +223,15 @@ class PuertosExportacion(models.Model):
 
 
 class AccionesCobroPersuasivo(models.Model):
+    TIPO_COBRO_CHOICES = [
+        ('PERSUASIVO', 'Cobro Persuasivo'),
+        ('COACTIVO', 'Cobro Coactivo'),
+    ]
+    
     id_accion_cobro_persuasivo = models.AutoField(primary_key=True, editable=False, db_column='IdAccionCobroPersuasivo')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
+    tipo_cobro = models.CharField(max_length=20, choices=TIPO_COBRO_CHOICES, default='PERSUASIVO', db_column='tipoCobro')
     activo = models.BooleanField(default=True, db_column='activo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')

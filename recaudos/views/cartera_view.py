@@ -2954,7 +2954,7 @@ class CobroPersuasivoView(APIView):
                             # Generar documento usando la plantilla con id_plantilla_doc = 104
                             try:
                                 print(f"DEBUG: Intentando generar documento con plantilla ID 104")
-                                id_documento_generado = obtener_url_documento(request, 104, variables, True)
+                                id_documento_generado = obtener_url_documento(request, 104, variables, False)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -3274,6 +3274,8 @@ class AccionesCobroPersuasivoView(APIView):
         try:
             activo = request.query_params.get('activo')
             activo = activo if activo != '' else None
+            tipo_cobro = request.query_params.get('tipo_cobro')
+            tipo_cobro = tipo_cobro if tipo_cobro != '' else None
             
             acciones = AccionesCobroPersuasivo.objects.all().order_by('nombre')
             
@@ -3287,6 +3289,15 @@ class AccionesCobroPersuasivoView(APIView):
                     return Response({
                         "success": False,
                         "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if tipo_cobro:
+                if tipo_cobro.upper() in ['PERSUASIVO', 'COACTIVO']:
+                    acciones = acciones.filter(tipo_cobro=tipo_cobro.upper())
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'tipo_cobro' debe ser 'PERSUASIVO' o 'COACTIVO'."
                     }, status=status.HTTP_400_BAD_REQUEST)
             
             if not acciones.exists():
@@ -3441,7 +3452,8 @@ class AccionesCobroPersuasivoSimpleView(APIView):
             # Por defecto solo devolver las activas, pero permitir filtro
             activo = request.query_params.get('activo', 'true')
             
-            acciones = AccionesCobroPersuasivo.objects.all().order_by('nombre')
+            # Filtrar solo acciones de tipo PERSUASIVO
+            acciones = AccionesCobroPersuasivo.objects.filter(tipo_cobro='PERSUASIVO').order_by('nombre')
             
             if activo and activo != '':
                 Utils.validador_dato_tipo("booleano", activo)

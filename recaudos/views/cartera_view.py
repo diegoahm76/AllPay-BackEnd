@@ -898,10 +898,10 @@ class CarteraDownloadView(APIView):
             "archivo": archivo
         }, status=status.HTTP_200_OK)
 
-class CarteraInternoView(generics.ListAPIView):
+
+class  CarteraTotalesView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCartera]
-    serializer_class = FacturasCarteraSerializer
-    serializer_class_totales = FacturasCarteraTotalSerializer
+    serializer_class = FacturasCarteraTotalSerializer
 
     def get_totales(self, facturas_data):
         return {
@@ -909,6 +909,62 @@ class CarteraInternoView(generics.ListAPIView):
             'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
             'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
         }
+
+    def get_facturas_pagadas(self):
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
+        return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
+    
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        numero_documento = request.query_params.get('numero_documento')
+
+        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+        facturas_pagadas = self.get_facturas_pagadas()
+
+        if facturas_pagadas:
+            facturas = facturas.exclude(id_factura_unica__in=facturas_pagadas)
+
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+
+                facturas = facturas.filter(fecha_compra__range=[fecha_inicio, fecha_fin])
+
+            if numero_documento:
+                Utils.validador_dato_tipo("entero", numero_documento)
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+        except (ValueError, ValidationError) as e:
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(facturas, many=True)
+
+        return Response({
+            "success": True,
+            "detail": "Se encontraron las siguientes facturas",
+            "data": self.get_totales(serializer.data),  # O usa `data` si prefieres
+        })
+
+
+class CarteraInternoView(generics.ListAPIView):
+    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+    serializer_class = FacturasCarteraSerializer
+    # serializer_class_totales = FacturasCarteraTotalSerializer
+
+    # def get_totales(self, facturas_data):
+    #     return {
+    #         'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
+    #         'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
+    #         'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
+    #     }
     
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
@@ -971,7 +1027,7 @@ class CarteraInternoView(generics.ListAPIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
         
-        serializer_totales = self.serializer_class_totales(facturas, many=True)
+        # serializer_totales = self.serializer_class_totales(facturas, many=True)
 
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
@@ -986,7 +1042,7 @@ class CarteraInternoView(generics.ListAPIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
+            # "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
 
@@ -994,14 +1050,14 @@ class CarteraInternoView(generics.ListAPIView):
 class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCarteraExterno]
     serializer_class = FacturasCarteraSerializer
-    serializer_class_totales = FacturasCarteraTotalSerializer
+    # serializer_class_totales = FacturasCarteraTotalSerializer
 
-    def get_totales(self, facturas_data):
-        return {
-            'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
-            'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
-            'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
-        }
+    # def get_totales(self, facturas_data):
+    #     return {
+    #         'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
+    #         'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
+    #         'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
+    #     }
 
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
@@ -1038,7 +1094,7 @@ class CarteraExternoView(APIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
-        serializer_totales = self.serializer_class_totales(facturas, many=True)
+        # serializer_totales = self.serializer_class_totales(facturas, many=True)
 
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
@@ -1053,7 +1109,7 @@ class CarteraExternoView(APIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
+            # "totales": self.get_totales(serializer_totales.data), 
             "data": data
         })
     

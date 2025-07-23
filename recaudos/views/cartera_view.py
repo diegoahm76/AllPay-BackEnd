@@ -2367,55 +2367,142 @@ class CobroPersuasivoView(APIView):
             
             # Crear el contenido HTML del correo
             html_content = f"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <style>
-                    body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
-                    .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
-                    .header {{ background-color: #562707; color: white; padding: 20px; text-align: center; }}
-                    .content {{ background-color: #f9f9f9; padding: 20px; }}
-                    .footer {{ background-color: #EFE8E0; padding: 15px; text-align: center; font-size: 12px; }}
-                    .highlight {{ background-color: #562707; color: white; padding: 10px; border-radius: 5px; }}
-                </style>
-            </head>
-            <body>
-                <div class="container">
-                    <div class="header">
-                        <h2>FEDECACAO - FONDO NACIONAL DEL CACAO</h2>
-                        <h3>Cobro Persuasivo</h3>
-                    </div>
-                    
-                    <div class="content">
-                        <p>Estimado(a) <strong>{nombre_recaudador}</strong>,</p>
-                        
-                        <p>Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.</p>
-                        
-                        <div class="highlight">
-                            <p><strong>Detalles del Cobro:</strong></p>
-                            <p>• Consecutivo: {cobro.consecutivo or 'N/A'}</p>
-                            <p>• Factura: {factura.nro_factura_unica}</p>
-                            <p>• Cuota de Fomento: ${factura.cuota_fomento:,.2f}</p>
-                            <p>• Fecha de Compra: {factura.fecha_compra.strftime('%d/%m/%Y') if factura.fecha_compra else 'N/A'}</p>
-                        </div>
-                        
-                        <p>Adjunto encontrará el documento correspondiente con la información detallada.</p>
-                        
-                        <p>Para cualquier consulta o aclaración, puede contactarnos a través de nuestros canales oficiales.</p>
-                        
-                        <p>Cordialmente,<br>
-                        <strong>Equipo de Recaudo<br>
-                        FEDECACAO - Fondo Nacional del Cacao</strong></p>
-                    </div>
-                    
-                    <div class="footer">
-                        <p>Este es un correo automático, por favor no responda a esta dirección.</p>
-                        <p>FEDECACAO - Calle 31 No. 17-27, Bogotá D.C., Colombia</p>
-                    </div>
-                </div>
-            </body>
-            </html>
+            <!-- Contenedor Principal -->
+            <div style="padding: 0; margin: 0; display: block; min-width: 100%; width: 100%; background: #f6f8f9;">
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f6f8f9">
+                    <tr>
+                        <td align="center" valign="top">
+                            <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px;">
+                                <tr>
+                                    <td style="padding: 55px 0;">
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#EFE8E0" style="width: 100%; padding: 0;">
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px; background: #ffffff; border-radius: 12px;">
+                                                        <!-- Encabezado -->
+                                                        <tr>
+                                                            <td style="padding: 0; margin: 0; background: #EFE8E0; border-radius: 12px 12px 0 0;">
+                                                                <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546716/banner_fede_lml8tc.png"
+                                                                    style="width: 100%; max-width: 650px; height: auto; display: block; border-radius: 12px 12px 0 0;"
+                                                                    alt="Logo de Fedecacao">
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                        </table>
+
+                                        <!-- Contenido Principal -->
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="10" bgcolor="#ffffff">
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 22px; line-height: 25px; text-align: center; font-weight: bold;">
+                                                    COBRO PERSUASIVO
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
+                                                    Estimado(a) <strong>{nombre_recaudador}</strong>,
+                                                    <br><br>
+                                                    Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.
+                                                    <br><br>
+                                                    A continuación encontrará los detalles del cobro:
+                                                </td>
+                                            </tr>
+
+                                            <!-- Detalles del Cobro -->
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="100%" cellpadding="15" cellspacing="0" style="background-color: #562707; border-radius: 10px;">
+                                                        <tr>
+                                                            <td style="color: #ffffff; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: center;">
+                                                                <span style="color: #FFFFFF;">Consecutivo:</span> <strong style="color: #FFFFFF;">{cobro.consecutivo or 'N/A'}</strong><br>
+                                                                <span style="color: #FFFFFF;">Factura:</span> <strong style="color: #FFFFFF;">{factura.nro_factura_unica}</strong><br>
+                                                                <span style="color: #FFFFFF;">Cuota de Fomento:</span> <strong style="color: #FFFFFF;">${factura.cuota_fomento:,.2f}</strong><br>
+                                                                <span style="color: #FFFFFF;">Fecha de Compra:</span> <strong style="color: #FFFFFF;">{factura.fecha_compra.strftime('%d/%m/%Y') if factura.fecha_compra else 'N/A'}</strong>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left; padding-top: 20px;">
+                                                    Adjunto encontrará el documento correspondiente con la información detallada de este {mensaje_tipo}.
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left;">
+                                                    Para cualquier consulta o aclaración, puede contactarnos a través de nuestros canales oficiales.
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left; padding-top: 10px;">
+                                                    Cordialmente,<br>
+                                                    <strong>Equipo de Recaudo<br>
+                                                    FEDECACAO - Fondo Nacional del Cacao</strong>
+                                                </td>
+                                            </tr>
+
+                                            <!-- Nota final -->
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 14px; text-align: center; padding-top: 30px;">
+                                                    Este correo electrónico fue generado de forma automática, este no dará respuesta a solicitudes futuras.
+                                                </td>
+                                            </tr>
+                                        </table>
+
+                                        <!-- Pie de Página -->
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#EFE8E0" style="padding: 30px;">
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px;">
+                                                        <tr>
+                                                            <!-- Logo -->
+                                                            <td width="30%" align="left" style="padding: 10px;">
+                                                                <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546706/logo_fedecacao_1_i6mvhq.avif" width="250" alt="Logo de Fedecacao">
+                                                            </td>
+                                                            <!-- Información adicional y Banner GOV.CO -->
+                                                            <td width="30%" align="left" style="color: #562707; font-family: Arial, sans-serif; font-size: 14px; line-height: 20px;">
+                                                                <strong>Fedecacao - Fondo Nacional del Cacao</strong><br>
+                                                                Calle 31 No. 17-27, Bogotá D.C., Colombia<br>
+                                                                PBX: +57 (601) 327 3000<br>
+                                                                Notificaciones Judiciales: <a href="mailto:notificaciones.judiciales@fedecacao.com.co" style="color: #562707; text-decoration: none;">notificaciones.judiciales@fedecacao.com.co</a><br>
+                                                                Correo institucional: <a href="mailto:info@fedecacao.com.co" style="color: #562707; text-decoration: none;">info@fedecacao.com.co</a><br>
+                                                                <br>
+                                                                <!-- Banner de GOV.CO -->
+                                                                <div style="background-color: #EFE8E0;">
+                                                                    <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546694/logo_footer_duyhji.png" 
+                                                                    style="width: 85%; height: 55px; margin: auto;"
+                                                                        alt="GOV.CO">
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                        <!-- Línea divisoria -->
+                                        <hr style="border: 0; height: 1px; background-color: #562707; margin: 0; padding: 0;">
+
+                                        <!-- Copyright -->
+                                        <table width="100%" bgcolor="#562707" style="padding: 10px;">
+                                            <tr>
+                                                <td align="center">
+                                                    <p style="color: #EFE8E0; font-family: Arial, sans-serif; font-size: 12px; text-align: center;">
+                                                        Fedecacao® - Fondo Nacional del Cacao es una Marca Registrada - Todos los derechos reservados<br>
+                                                        Site Creado por <a href="https://tiendabandera.com" style="color: #EFE8E0; text-decoration: none;">tiendabandera.com</a>
+                                                    </p>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                        <!-- Fin del Contenido -->
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </div>
             """
             
             # Preparar datos para el envío

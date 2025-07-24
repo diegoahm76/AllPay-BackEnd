@@ -2407,19 +2407,29 @@ class CobroPersuasivoView(APIView):
             else:
                 nombre_recaudador = cobro.nombre_recaudador or "Estimado(a) recaudador(a)"
             
+            # Obtener el nombre de la acción de cobro persuasivo
+            nombre_accion = "Notificación de Cobro"
+            if cobro.id_accion_cobro_persuasivo:
+                nombre_accion = cobro.id_accion_cobro_persuasivo.nombre
+            
             # Definir asunto y contenido según el tipo de acción
             if tipo_accion == "ID1":
-                subject = "Notificación de Cobro - Mensaje por Correo Electrónico"
-                mensaje_tipo = "notificación de recordatorio de pago"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = """Como Administradores del Fondo Nacional del Cacao, es nuestro deber informarles que, con base en lo dispuesto en la Ley 67 de 1983 y el Decreto 1000 de 1984, que:
+                                <br><br>"""
             elif tipo_accion == "ID2":
-                subject = "Recordatorio de Pago por Correo Electrónico"
-                mensaje_tipo = "recordatorio detallado de pago"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             elif tipo_accion == "ID3":
-                subject = "Comunicación Administrativa - Cobro Persuasivo"
-                mensaje_tipo = "comunicación administrativa"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             else:
-                subject = "Notificación de Cobro Persuasivo"
-                mensaje_tipo = "notificación de cobro"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             
             # Crear el contenido HTML del correo
             html_content = f"""
@@ -2457,6 +2467,7 @@ class CobroPersuasivoView(APIView):
                                                 <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
                                                     Estimado(a) <strong>{nombre_recaudador}</strong>,
                                                     <br><br>
+                                                    {texto_inicial}
                                                     Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.
                                                     <br><br>
                                                     A continuación encontrará los detalles del cobro:
@@ -2710,7 +2721,7 @@ class CobroPersuasivoView(APIView):
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
                                         
                                         # Enviar correo con el documento adjunto
-                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID1")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2746,6 +2757,13 @@ class CobroPersuasivoView(APIView):
                             
                             # Calcular variables para el documento ID 2
                             fecha_actual = datetime.now().date()
+                            
+                            # Diccionario de meses en español
+                            meses_espanol = {
+                                1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                            }
                             
                             # fechadepago - usar fecha de liquidación si existe, sino fecha actual
                             fechadepago = ''
@@ -2788,7 +2806,7 @@ class CobroPersuasivoView(APIView):
                             # Otras variables
                             nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
                             valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
-                            mes_en_letras = calendar.month_name[factura.fecha_compra.month] if factura.fecha_compra else ''
+                            mes_en_letras = meses_espanol.get(factura.fecha_compra.month, '') if factura.fecha_compra else ''
                             fecha_compra = factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else ''
                             
                             # Tasa de interés (obtener de la configuración)
@@ -2850,7 +2868,7 @@ class CobroPersuasivoView(APIView):
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
                                         
                                         # Enviar correo con el documento adjunto
-                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID2")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2904,12 +2922,11 @@ class CobroPersuasivoView(APIView):
                                     aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
                                     region_name=settings.AWS_S3_REGION_NAME
                                 )
-                                buffer = BytesIO()
-                                s3_client.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, firma_key, buffer)
-                                buffer.seek(0)
-                                return base64.b64encode(buffer.read()).decode('utf-8')
+                                
+                                response = s3_client.get_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=firma_key)
+                                return base64.b64encode(response['Body'].read()).decode('utf-8')
                             except Exception as e:
-                                print(f"[ERROR] No se pudo obtener firma desde S3: {e}")
+                                print(f"ERROR obteniendo firma desde S3 con key {firma_key}: {str(e)}")
                                 return None
                         
                         for persuasivo_factura in persuasivo_facturas:
@@ -2931,13 +2948,20 @@ class CobroPersuasivoView(APIView):
                             nombre_empresa = fedecacao.razon_social if fedecacao else "FEDERACIÓN NACIONAL DE CACAOTEROS"
                             correo_empresa = fedecacao.email if fedecacao and fedecacao.email else "info@fedecacao.com.co"
                             
+                            # Diccionario de meses en español
+                            meses_espanol = {
+                                1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                            }
+                            
                             # ID cuota de fomento y cuenta de cobro
                             id_cuota_fomento = f"CF-{factura.id_factura_unica}"
                             cuenta_cobro = f"CC-{factura.nro_factura_unica}"
                             
                             # Fecha actual descompuesta
                             dia = str(fecha_actual.day)
-                            mes = calendar.month_name[fecha_actual.month]
+                            mes = meses_espanol.get(fecha_actual.month, '')
                             ano = str(fecha_actual.year)
                             
                             # Observaciones - usar descripción del cobro o valor por defecto
@@ -2952,7 +2976,7 @@ class CobroPersuasivoView(APIView):
                                 fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
                             
                             if fecha_vencimiento:
-                                mes_inicio_mora = calendar.month_name[fecha_vencimiento.month]
+                                mes_inicio_mora = meses_espanol.get(fecha_vencimiento.month, '')
                                 ano_inicio_mora = str(fecha_vencimiento.year)
                             else:
                                 mes_inicio_mora = ""
@@ -2974,7 +2998,7 @@ class CobroPersuasivoView(APIView):
                             # En un sistema real, estos deberían ser configurables o venir de una tabla de configuración
                             firma_representante_legal_suplente = get_firma_por_rol("123456789")  # Número de documento del RL suplente
                             firma_asesor_juridico = get_firma_por_rol("987654321")  # Número de documento del asesor jurídico
-                            firma_coordinadora_estadistica = get_firma_por_rol("456789123")  # Número de documento de la coordinadora
+                            firma_coordinadora_estadistica = get_firma_por_rol("456789123")
                             
                             # Variables para la plantilla ID 104
                             variables = {
@@ -3010,7 +3034,7 @@ class CobroPersuasivoView(APIView):
                             # Generar documento usando la plantilla con id_plantilla_doc = 104
                             try:
                                 print(f"DEBUG: Intentando generar documento con plantilla ID 104")
-                                id_documento_generado = obtener_url_documento(request, 104, variables, False)
+                                id_documento_generado = obtener_url_documento(request, 104, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

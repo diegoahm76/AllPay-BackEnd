@@ -12156,8 +12156,8 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -12165,21 +12165,24 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"${cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
+
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
                 if telefono_recaudador:
@@ -14086,8 +14089,8 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -14095,20 +14098,22 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"${cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa

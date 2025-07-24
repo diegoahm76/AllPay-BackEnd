@@ -13,7 +13,7 @@ class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     municipio_cacao_nombre = serializers.CharField(source='id_municipio_cacao.nombre')
     departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
     nombre_proveedor = serializers.SerializerMethodField()
-    valor_kilo = serializers.SerializerMethodField()
+    valores_kilo = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -30,7 +30,7 @@ class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
             'valor_bruto',
             'cuota_fomento',
             'valor_neto',
-            'valor_kilo',
+            'valores_kilo',
         ]
 
     def get_nombre_proveedor(self, obj):
@@ -40,6 +40,6 @@ class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
         else:
             return proveedor.razon_social or proveedor.nombre_comercial
 
-    def get_valor_kilo(self, obj):
-        detalle = DetallesFacturaUnica.objects.filter(id_factura_unica=obj).first()
-        return float(detalle.valor_kilo) if detalle else None
+    def get_valores_kilo(self, obj):  # Cambia aquí
+        detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=obj)
+        return [float(detalle.valor_kilo) for detalle in detalles]

@@ -4304,7 +4304,7 @@ class CreateLiquidacionExternoView(APIView):
 
         if facturas_no_liquidables:
             detalles = [
-                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
                 for f in facturas_no_liquidables
             ]
             mensaje = (
@@ -5199,7 +5199,7 @@ class GetLiquidacionDocumentoView(APIView):
 
         if facturas_no_liquidables:
             detalles = [
-                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
                 for f in facturas_no_liquidables
             ]
             mensaje = (
@@ -5755,7 +5755,7 @@ class FacturasNoPagadasView(APIView):
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
             # Solo incluir si tiene al menos 1 día de mora
-            if dias_mora != 0:
+            if dias_mora <= 1:
                 continue
 
             intereses = Decimal("0")

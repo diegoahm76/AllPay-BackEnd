@@ -1274,7 +1274,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
 
             #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
+            subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
             template = "compra-factura-unica.html"
 
             # Obtener el recaudador asociado a la factura
@@ -1636,7 +1636,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 detalle_factura.save()
 
             #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
+            subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
             template = "compra-factura-unica.html"
 
             # Obtener el recaudador asociado a la factura
@@ -4428,8 +4428,8 @@ class CreateLiquidacionExternoView(APIView):
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
+                # Asunto del correo con el número de factura
+                subject = f"Liquidación Registrada - Factura N° {factura.nro_factura_unica}"
                 template = "liquidacion-factura-unica.html"
 
                 # Enviar email (si tiene correo)
@@ -4854,8 +4854,8 @@ class CreateLiquidacionInternoView(APIView):
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
+                # Asunto del correo con el número de factura
+                subject = f"Liquidación Registrada - Factura N° {factura.nro_factura_unica}"
                 template = "liquidacion-factura-unica.html"
 
                 # Enviar email (si tiene correo)
@@ -5714,7 +5714,12 @@ class FacturasNoPagadasView(APIView):
                 if factura.estado_factura else None
             )
 
-            if cod_estado == 'P':
+            # Validar estado en FacturaUnica y LiquidacionesFacturaUnica
+            cod_estado_liq = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
+            estado_factura = factura.estado_factura
+
+            # Excluir facturas pagadas (en liquidación o factura)
+            if cod_estado_liq == 'P' or estado_factura == 'PA':
                 continue
 
             dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
@@ -5748,6 +5753,10 @@ class FacturasNoPagadasView(APIView):
             fecha_actual = timezone.now().date()
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Solo incluir si tiene al menos 1 día de mora
+            if dias_mora != 0:
+                continue
 
             intereses = Decimal("0")
             if fecha_actual > fecha_limite_pago.date():
@@ -14104,7 +14113,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                         nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_cuota_formateado = f"${cuota.valor_cuota:,.0f}",
+                        valor_cuota_formateado = f"{cuota.valor_cuota:,.0f}",
                         nombre_de_usuario=nombre_de_usuario
                     )
 

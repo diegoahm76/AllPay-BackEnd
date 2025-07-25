@@ -1469,13 +1469,23 @@ class LiquidacionesPagadasView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Obtener queryset filtrado
-        liquidaciones_pagadas = self.get_queryset()
+        liquidaciones_pagadas = self.get_queryset().order_by('-nro_doc_pago')
 
         if not liquidaciones_pagadas.exists():
             return Response({
                 "success": False,
                 "detail": "No se encontraron liquidaciones pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Filtrado por facturas pagadas y paz y salvo
+        liquidaciones_filtradas = []
+        instancia_facturas_pagadas = FacturasPagadasView()
+        for liquidacion in liquidaciones_pagadas:
+            facturas_pagadas = instancia_facturas_pagadas.obtener_facturas_pagadas(
+                persona, [liquidacion.id_liq_factura_unica]
+            )
+            if facturas_pagadas:
+                liquidaciones_filtradas.append(liquidacion)
 
         # Paginación
         paginator = self.pagination_class()
@@ -1504,9 +1514,9 @@ class FacturasPagadasView(APIView):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                    total_kilos_certificados += round(detalle.nro_kilos*porcentaje_cacao.valor)
                 else:
-                    total_kilos_certificados += detalle.nro_kilos
+                    total_kilos_certificados += round(detalle.nro_kilos)
         return total_kilos_certificados
 
     def get_persona(self, user):
@@ -1543,8 +1553,6 @@ class FacturasPagadasView(APIView):
                 #                         fecha_pago__lte=fecha_limite).first()
                 # if fac_pagada:                      
                 facturas_filtradas.append(factura)
-
-        
 
         return facturas_filtradas
 

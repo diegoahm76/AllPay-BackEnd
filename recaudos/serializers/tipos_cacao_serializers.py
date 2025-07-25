@@ -502,41 +502,6 @@ class CargueSicexSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
-    dias_mora = serializers.SerializerMethodField()
-    valor_intereses = serializers.SerializerMethodField()
-
-    class Meta:
-        model = FacturaUnica
-        fields = ['id_factura_unica','fecha_compra', 'total_kilos',
-                  'cuota_fomento','dias_mora', 'valor_intereses']
-    
-    def get_dias_mora(self, obj):
-        mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
-        anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
-        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
-        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
-        dias_mora = (now().date() - fecha_limite_pago.date()).days
-        if dias_mora < 0:
-            dias_mora = 0
-        return dias_mora
-
-    def get_valor_intereses(self, obj):
-        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-        tasa_dian = tasa_dian.valor if tasa_dian else 0
-        dias_mora = self.get_dias_mora(obj)
-        valor_intereses = 0.00
-        if dias_mora is None:
-            return valor_intereses
-        else:
-            cuota_fomento = obj.cuota_fomento
-            if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
-                return round(valor_intereses, 2)
-            else:
-                return valor_intereses
-
 class FacturasCarteraSerializer(serializers.ModelSerializer):
     nro_documento_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
     razon_social_recaudador = serializers.SerializerMethodField()

@@ -639,15 +639,18 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
 
 class LiquidacionFacturaPagadasSerializer(serializers.ModelSerializer):
     archivo = serializers.SerializerMethodField()
+
     class Meta:
         model = LiquidacionesFacturaUnica
-        fields = '__all__'
+        fields = '__all__'  # Considera especificar los campos si no necesitas todos
 
     def get_archivo(self, obj):
-        if obj.doc_pago:
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=obj.doc_pago.id_documento_generado).first()
-            if documento and documento.documento_generado:
-                return Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+        documento = obj.doc_pago  # Ya tienes acceso directo al modelo DocumentosGenerados
+
+        if documento and documento.documento_generado:
+            return Util.obtener_archivos(documento.documento_generado.name)
+        return None
+
 
 
 class DatosRecaudadorSerializer (serializers.ModelSerializer):

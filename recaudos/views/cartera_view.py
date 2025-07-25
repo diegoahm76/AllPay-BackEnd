@@ -54,7 +54,7 @@ from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
-from django.db.models import Max, Min, Count, Sum
+from django.db.models import Max, Min, Count, Sum, Prefetch
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -1443,55 +1443,51 @@ class LiquidacionesPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_queryset(self):
-        usuario = self.request.user
-        persona = getattr(usuario, 'persona', None)
-
-        if not persona:
-            return LiquidacionesFacturaUnica.objects.none()
-
-        # Filtro de liquidaciones con estado 'P' asociadas al recaudador actual
-        queryset = LiquidacionesFacturaUnica.objects.filter(
+    def get_queryset(self, persona):
+        return LiquidacionesFacturaUnica.objects.filter(
             cod_estado='P',
             facturaunica__id_persona_recaudador=persona
-        ).distinct().order_by('id_liq_factura_unica')
+        ).select_related(
+            'doc_pago'
+        ).order_by('-nro_doc_pago').distinct()
 
-        return queryset
+    # def get_facturas_pagadas(self, liquidacion_id):
+    #     """Reutiliza la lógica de FacturasPagadasView para obtener facturas pagadas."""
+    #     facturas_view = FacturasPagadasView()
+    #     return facturas_view.obtener_facturas_pagadas([liquidacion_id])
 
     def get(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
+        persona = getattr(request.user, 'persona', None)
+
         if not persona:
             return Response({
                 "success": False,
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener queryset filtrado
-        liquidaciones_pagadas = self.get_queryset().order_by('-nro_doc_pago')
+        liquidaciones = self.get_queryset(persona)
 
-        if not liquidaciones_pagadas.exists():
+        if not liquidaciones.exists():
             return Response({
                 "success": False,
                 "detail": "No se encontraron liquidaciones pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
-        
-        # Filtrado por facturas pagadas y paz y salvo
-        liquidaciones_filtradas = []
-        instancia_facturas_pagadas = FacturasPagadasView()
-        for liquidacion in liquidaciones_pagadas:
-            facturas_pagadas = instancia_facturas_pagadas.obtener_facturas_pagadas(
-                persona, [liquidacion.id_liq_factura_unica]
-            )
-            if facturas_pagadas:
-                liquidaciones_filtradas.append(liquidacion)
 
-        # Paginación
+        # Filtrado: solo incluir las liquidaciones que tengan facturas pagadas
+        # liquidaciones_filtradas = [
+        #     liq for liq in liquidaciones
+        #     if self.get_facturas_pagadas(liq.id_liq_factura_unica)
+        # ]
+
+        # if not liquidaciones_filtradas:
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se encontraron liquidaciones con facturas pagadas."
+        #     }, status=status.HTTP_404_NOT_FOUND)
+
+        # Paginación y serialización
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(liquidaciones_pagadas, request)
-
-        # Serialización
+        page = paginator.paginate_queryset(liquidaciones, request)
         serializer = self.serializer_class(page, many=True)
 
         return paginator.get_paginated_response({
@@ -1501,144 +1497,192 @@ class LiquidacionesPagadasView(APIView):
         })
 
 
+# class LiquidacionesPagadasView(APIView):
+#     serializer_class = LiquidacionFacturaPagadasSerializer
+#     permission_classes = [IsAuthenticated]
+#     pagination_class = CustomPagination
+
+#     def get_queryset(self, persona):
+#         return LiquidacionesFacturaUnica.objects.filter(
+#             cod_estado='P',
+#             facturaunica__id_persona_recaudador=persona
+#         ).select_related(
+#             'doc_pago'
+#         ).order_by('-nro_doc_pago').distinct()
+
+#     def get(self, request):
+#         persona = getattr(request.user, 'persona', None)
+
+#         if not persona:
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron datos del recaudador."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # Obtener todas las liquidaciones asociadas
+#         liquidaciones = self.get_queryset(persona)
+
+#         if not liquidaciones.exists():
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron liquidaciones pagadas."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # ✅ Reutilizamos FacturasPagadasView de forma masiva
+#         facturas_view = FacturasPagadasView()
+#         all_ids = [liq.id_liq_factura_unica for liq in liquidaciones]
+#         facturas_pagadas = facturas_view.obtener_facturas_pagadas(all_ids)
+
+#         # ✅ Creamos un set de IDs de liquidaciones que tienen facturas pagadas
+#         ids_con_facturas_pagadas = {
+#             factura.id_liq_factura_unica.id_liq_factura_unica
+#             for factura in facturas_pagadas
+#         }
+
+#         # ✅ Filtramos las liquidaciones de forma eficiente
+#         liquidaciones_filtradas = [
+#             liq for liq in liquidaciones
+#             if liq.id_liq_factura_unica in ids_con_facturas_pagadas
+#         ]
+
+#         if not liquidaciones_filtradas:
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron liquidaciones con facturas pagadas."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # Paginación y serialización
+#         paginator = self.pagination_class()
+#         page = paginator.paginate_queryset(liquidaciones_filtradas, request)
+#         serializer = self.serializer_class(page, many=True)
+
+#         return paginator.get_paginated_response({
+#             "success": True,
+#             "detail": "Liquidaciones pagadas encontradas correctamente.",
+#             "data": serializer.data
+#         })
+
+
+
 class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_total_kilos_certificados(self, obj):
-        detalle_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica)
-        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
-        total_kilos_certificados = 0
-        
-        if detalle_factura.exists():
-            for detalle in detalle_factura:
-                if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += round(detalle.nro_kilos*porcentaje_cacao.valor)
-                else:
-                    total_kilos_certificados += round(detalle.nro_kilos)
-        return total_kilos_certificados
+
+    def get_total_kilos_certificados(self, factura, detalles, porcentaje_cacao):
+        total_kilos = 0
+
+        for detalle in detalles:
+            if detalle.id_tipo_cacao.nombre == 'Cacao en baba' and porcentaje_cacao:
+                total_kilos += round(detalle.nro_kilos * porcentaje_cacao.valor)
+            else:
+                total_kilos += round(detalle.nro_kilos)
+
+        return total_kilos
 
     def get_persona(self, user):
-        """Obtiene la persona asociada al usuario autenticado."""
         return getattr(user, 'persona', None)
 
-    def obtener_facturas_pagadas(self, persona, liquidacion_ids):
-        # facturas = FacturaUnica.objects.filter(
-        #     id_persona_recaudador=persona.id_persona,
-        #     id_porcentaje_cobro=2,
-        #     estado_factura='PA',
-        #     id_liq_factura_unica=liquidacion
-        # ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
-
-        facturas = FacturaUnica.objects.filter(
-            id_liq_factura_unica__in=liquidacion_ids,
-        ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
-
-        fechaVigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
-        dias_pagados = fechaVigencia.dias_vigencia if fechaVigencia else 0
+    def obtener_facturas_pagadas(self, liquidacion_ids):
+        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+        fecha_vigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
+        dias_pagados = fecha_vigencia.dias_vigencia if fecha_vigencia else 0
         fecha_limite = now().date() - timedelta(days=dias_pagados)
 
-        pagos = Pagos.objects.all()
-       
+        facturas = FacturaUnica.objects.filter(
+            id_liq_factura_unica__in=liquidacion_ids
+        ).select_related('id_liq_factura_unica').prefetch_related(
+            Prefetch('detallesfacturaunica_set'),
+            Prefetch('pazysalvofacturas_set')
+        ).order_by('-fecha_creacion')
 
-        facturas_filtradas = []
+        facturas_validas = []
+
         for factura in facturas:
-            kilos_reportados = PazYSalvoFacturas.objects.filter(
-                id_factura_unica=factura.id_factura_unica
-            ).aggregate(total=Sum('kilos_reportados'))['total'] or 0
-            kilos_certificados = self.get_total_kilos_certificados(factura)
-            if kilos_certificados > kilos_reportados:
-                # fac_pagada = pagos.filter(id_liquidacion_pago = factura.id_liq_factura_unica,
-                #                         fecha_pago__lte=fecha_limite).first()
-                # if fac_pagada:                      
-                facturas_filtradas.append(factura)
+            detalles = list(factura.detallesfacturaunica_set.all())
+            kilos_certificados = self.get_total_kilos_certificados(factura, detalles, porcentaje_cacao)
 
-        return facturas_filtradas
+            kilos_reportados = factura.pazysalvofacturas_set.aggregate(
+                total=Sum('kilos_reportados')
+            )['total'] or 0
+
+            if kilos_certificados > kilos_reportados:
+                facturas_validas.append(factura)
+
+        return facturas_validas
+
+    def validar_fechas(self, fecha_inicio, fecha_fin):
+        try:
+            # Validar formato con datetime y tu validador
+            fecha_inicio_dt = datetime.strptime(fecha_inicio, "%Y-%m-%d").date()
+            fecha_fin_dt = datetime.strptime(fecha_fin, "%Y-%m-%d").date()
+            Utils.validador_dato_tipo("fecha", fecha_inicio)
+            Utils.validador_dato_tipo("fecha", fecha_fin)
+
+            if fecha_inicio_dt > fecha_fin_dt:
+                raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+            return fecha_inicio_dt, fecha_fin_dt
+        except (ValueError, ValidationError) as e:
+            raise ValidationError(str(e))
+
+    def filtrar_por_fechas(self, facturas, fecha_inicio, fecha_fin):
+        return [
+            f for f in facturas
+            if fecha_inicio <= f.id_liq_factura_unica.fecha_pago.date() <= fecha_fin
+        ]
 
     def get(self, request):
-        liquidacion_ids = request.query_params.get('ids_liquidacion', None)
-        if liquidacion_ids:
-            liquidacion_ids = liquidacion_ids.split(',')
-            liquidacion_ids = [int(id_liquidacion) for id_liquidacion in liquidacion_ids if id_liquidacion.isdigit()]
-       
-        if not liquidacion_ids or liquidacion_ids == []:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron liquidaciones pagadas."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        usuario = request.user
-        persona = self.get_persona(usuario)
-        liquidaciones = LiquidacionesFacturaUnica.objects.filter(id_liq_factura_unica__in=liquidacion_ids, cod_estado='P')
-        if not liquidaciones:
-            return Response({
-                "success": False,
-                "detail": "Liquidación no encontrada."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        if len(liquidacion_ids) != liquidaciones.count():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron todas las liquidaciones pagadas."
-            }, status=status.HTTP_404_NOT_FOUND)
+        ids_param = request.query_params.get('ids_liquidacion')
+        if not ids_param:
+            return Response({"success": False, "detail": "No se proporcionaron IDs de liquidación."}, status=400)
 
+        liquidacion_ids = [int(i) for i in ids_param.split(',') if i.isdigit()]
+        if not liquidacion_ids:
+            return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
+
+        persona = self.get_persona(request.user)
         if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
+            return Response({"success": False, "detail": "No se encontraron datos del recaudador."}, status=404)
 
-        # Obtener facturas válidas
-        facturas_pagadas = self.obtener_facturas_pagadas(persona, liquidacion_ids)
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(
+            id_liq_factura_unica__in=liquidacion_ids,
+            cod_estado='P'
+        )
 
+        if not liquidaciones.exists() or liquidaciones.count() != len(liquidacion_ids):
+            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas."}, status=404)
+
+        facturas_pagadas = self.obtener_facturas_pagadas(liquidacion_ids)
         if not facturas_pagadas:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
+            return Response({"success": False, "detail": "No se encontraron registros."}, status=404)
 
-        # Filtrado por rango de fechas
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
         if fecha_inicio and fecha_fin:
             try:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
-
-                if fecha_inicio > fecha_fin:
-                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-
-                facturas_pagadas = [
-                    factura for factura in facturas_pagadas
-                    if fecha_inicio <= str(factura.id_liq_factura_unica.fecha_pago) <= fecha_fin
-                ]
+                fi, ff = self.validar_fechas(fecha_inicio, fecha_fin)
+                facturas_pagadas = self.filtrar_por_fechas(facturas_pagadas, fi, ff)
 
                 if not facturas_pagadas:
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
+                    }, status=404)
+            except ValidationError as e:
+                return Response({"success": False, "detail": str(e)}, status=400)
 
-            except (ValueError, ValidationError) as e:
-                return Response({
-                    "success": False,
-                    "detail": str(e)
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-        # Aplicar paginación
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(facturas_pagadas, request)
-        
-        # Serializar resultados
         serializer = self.serializer_class(page, many=True)
 
         return paginator.get_paginated_response({
             "success": True,
-            "detail": "Acuerdos de pago encontrados correctamente.",
+            "detail": "Facturas pagadas encontradas correctamente.",
             "data": serializer.data
         })
+
 
 
 class FacturasPagadasSeleccionadasView(APIView):

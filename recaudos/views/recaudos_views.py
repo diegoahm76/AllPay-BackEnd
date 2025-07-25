@@ -1274,7 +1274,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
 
             #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
+            subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
             template = "compra-factura-unica.html"
 
             # Obtener el recaudador asociado a la factura
@@ -1636,7 +1636,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 detalle_factura.save()
 
             #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
+            subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
             template = "compra-factura-unica.html"
 
             # Obtener el recaudador asociado a la factura
@@ -4304,7 +4304,7 @@ class CreateLiquidacionExternoView(APIView):
 
         if facturas_no_liquidables:
             detalles = [
-                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                f"N° Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
                 for f in facturas_no_liquidables
             ]
             mensaje = (
@@ -4428,8 +4428,8 @@ class CreateLiquidacionExternoView(APIView):
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
+                # Asunto del correo con el número de factura
+                subject = f"Liquidación Registrada - Factura N° {factura.nro_factura_unica}"
                 template = "liquidacion-factura-unica.html"
 
                 # Enviar email (si tiene correo)
@@ -4854,8 +4854,8 @@ class CreateLiquidacionInternoView(APIView):
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
+                # Asunto del correo con el número de factura
+                subject = f"Liquidación Registrada - Factura N° {factura.nro_factura_unica}"
                 template = "liquidacion-factura-unica.html"
 
                 # Enviar email (si tiene correo)
@@ -5199,7 +5199,7 @@ class GetLiquidacionDocumentoView(APIView):
 
         if facturas_no_liquidables:
             detalles = [
-                f"Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes']})"
+                f"N° Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
                 for f in facturas_no_liquidables
             ]
             mensaje = (
@@ -5714,7 +5714,12 @@ class FacturasNoPagadasView(APIView):
                 if factura.estado_factura else None
             )
 
-            if cod_estado == 'P':
+            # Validar estado en FacturaUnica y LiquidacionesFacturaUnica
+            cod_estado_liq = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
+            estado_factura = factura.estado_factura
+
+            # Excluir facturas pagadas (en liquidación o factura)
+            if cod_estado_liq == 'P' or estado_factura == 'PA':
                 continue
 
             dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
@@ -5748,6 +5753,10 @@ class FacturasNoPagadasView(APIView):
             fecha_actual = timezone.now().date()
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Solo incluir si tiene al menos 1 día de mora
+            if dias_mora <= 1:
+                continue
 
             intereses = Decimal("0")
             if fecha_actual > fecha_limite_pago.date():
@@ -12156,8 +12165,8 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -12165,21 +12174,24 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"${cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
+
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
                 if telefono_recaudador:
@@ -14086,8 +14098,8 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -14095,20 +14107,22 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"{cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa

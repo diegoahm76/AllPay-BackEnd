@@ -2415,19 +2415,29 @@ class CobroPersuasivoView(APIView):
             else:
                 nombre_recaudador = cobro.nombre_recaudador or "Estimado(a) recaudador(a)"
             
+            # Obtener el nombre de la acción de cobro persuasivo
+            nombre_accion = "Notificación de Cobro"
+            if cobro.id_accion_cobro_persuasivo:
+                nombre_accion = cobro.id_accion_cobro_persuasivo.nombre
+            
             # Definir asunto y contenido según el tipo de acción
             if tipo_accion == "ID1":
-                subject = "Notificación de Cobro - Mensaje por Correo Electrónico"
-                mensaje_tipo = "notificación de recordatorio de pago"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = """Como Administradores del Fondo Nacional del Cacao, es nuestro deber informarles que, con base en lo dispuesto en la Ley 67 de 1983 y el Decreto 1000 de 1984, que:
+                                <br><br>"""
             elif tipo_accion == "ID2":
-                subject = "Recordatorio de Pago por Correo Electrónico"
-                mensaje_tipo = "recordatorio detallado de pago"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             elif tipo_accion == "ID3":
-                subject = "Comunicación Administrativa - Cobro Persuasivo"
-                mensaje_tipo = "comunicación administrativa"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             else:
-                subject = "Notificación de Cobro Persuasivo"
-                mensaje_tipo = "notificación de cobro"
+                subject = f"{nombre_accion}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
             
             # Crear el contenido HTML del correo
             html_content = f"""
@@ -2465,6 +2475,7 @@ class CobroPersuasivoView(APIView):
                                                 <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
                                                     Estimado(a) <strong>{nombre_recaudador}</strong>,
                                                     <br><br>
+                                                    {texto_inicial}
                                                     Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.
                                                     <br><br>
                                                     A continuación encontrará los detalles del cobro:
@@ -2660,6 +2671,11 @@ class CobroPersuasivoView(APIView):
                 # Generar consecutivo automático para el cobro persuasivo
                 self.asignar_consecutivo(cobro)
                 
+                print(f"DEBUG: Cobro creado con ID: {cobro.id_cobro_persuasivo}")
+                print(f"DEBUG: Acción asignada ID: {cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if cobro.id_accion_cobro_persuasivo else 'None'}")
+                print(f"DEBUG: Acción nombre: {cobro.id_accion_cobro_persuasivo.nombre if cobro.id_accion_cobro_persuasivo else 'None'}")
+                print(f"DEBUG: Consecutivo asignado: {cobro.consecutivo}")
+                
                 # Verificar si se debe generar documento para la acción "Enviar Mensaje Correo Electronico / SMS"
                 if cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 1:
                     print(f"DEBUG: Acción seleccionada es 1, procediendo a generar documento")
@@ -2718,7 +2734,7 @@ class CobroPersuasivoView(APIView):
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
                                         
                                         # Enviar correo con el documento adjunto
-                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID1")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2755,14 +2771,17 @@ class CobroPersuasivoView(APIView):
                             # Calcular variables para el documento ID 2
                             fecha_actual = datetime.now().date()
                             
-                            # fechadepago - usar fecha de liquidación si existe, sino fecha actual
-                            fechadepago = ''
-                            if factura.id_liq_factura_unica and factura.id_liq_factura_unica.fecha_liquidacion:
-                                fechadepago = factura.id_liq_factura_unica.fecha_liquidacion.strftime('%Y-%m-%d')
-                            else:
-                                fechadepago = fecha_actual.strftime('%Y-%m-%d')
+                            # Diccionario de meses en español
+                            meses_espanol = {
+                                1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                            }
                             
-                            # Información del recaudador
+                            # fechadepago - FECHA DE LIQUIDACIÓN: fecha en que se está haciendo el cálculo
+                            fechadepago = fecha_actual.strftime('%d-%b-%Y').lower()
+                            
+                            # Información del recaudador - NOMBRE RECAUDADOR
                             recaudador = factura.id_persona_recaudador
                             if recaudador:
                                 if recaudador.tipo_persona == 'N':
@@ -2774,7 +2793,7 @@ class CobroPersuasivoView(APIView):
                                 nombre_recaudador = ''
                                 ndocumento = ''
                             
-                            # Calcular meses y años en mora
+                            # Calcular fechas y mora
                             fecha_vencimiento = None
                             if factura.fecha_compra:
                                 # Calcular fecha de vencimiento (mes siguiente, día 10)
@@ -2784,68 +2803,111 @@ class CobroPersuasivoView(APIView):
                             
                             if fecha_vencimiento:
                                 dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
-                                meses_mora = dias_mora // 30
-                                anos_compra = factura.fecha_compra.year if factura.fecha_compra else ''
-                                fecha_vencimiento_str = fecha_vencimiento.strftime('%Y-%m-%d')
+                                # AÑO(S): año en el que se hizo la compra del cacao
+                                anos_compra = factura.fecha_compra.year if factura.fecha_compra else fecha_actual.year
+                                fecha_vencimiento_str = fecha_vencimiento.strftime('%d-%b-%Y').lower()
                             else:
                                 dias_mora = 0
-                                meses_mora = 0
-                                anos_compra = ''
+                                anos_compra = fecha_actual.year
                                 fecha_vencimiento_str = ''
                             
-                            # Otras variables
+                            # MES(ES) EN MORA: mes o meses en que no se pagó la cuota a tiempo
+                            mes_mora_numero = fecha_vencimiento.month if fecha_vencimiento else factura.fecha_compra.month if factura.fecha_compra else fecha_actual.month
+                            numeromesesmora = meses_espanol.get(mes_mora_numero, '').upper()
+                            
+                            # Variables básicas
                             nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
-                            valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
-                            mes_en_letras = calendar.month_name[factura.fecha_compra.month] if factura.fecha_compra else ''
-                            fecha_compra = factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else ''
+                            valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '$0'
                             
-                            # Tasa de interés (obtener de la configuración)
+                            # Para la tabla de detalle mensual
+                            # AÑO: año de la factura de compra del cacao (año de la obligación)
+                            ano = str(anos_compra)
+                            
+                            # MES: nombre del mes en letras del mes de vencimiento
+                            mesenletras = meses_espanol.get(mes_mora_numero, '').capitalize()
+                            
+                            # FECHA: fecha de corte para ese mes (último día del mes de vencimiento)
+                            if fecha_vencimiento:
+                                # Obtener el último día del mes de vencimiento
+                                import calendar
+                                ultimo_dia = calendar.monthrange(fecha_vencimiento.year, fecha_vencimiento.month)[1]
+                                fecha_corte = datetime(fecha_vencimiento.year, fecha_vencimiento.month, ultimo_dia).date()
+                                fcompra = fecha_corte.strftime('%d-%b-%Y').lower()
+                            else:
+                                fcompra = ''
+                            
+                            # TASA: tasa de interés moratorio anual (%) vigente
                             tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-                            tasa = f'{(tasa_interes_obj.valor * 100):.2f}' if tasa_interes_obj else '0.50'
+                            if tasa_interes_obj:
+                                tasa_decimal = tasa_interes_obj.valor
+                                tasa = f'{(tasa_decimal * 100):.2f}%'
+                            else:
+                                tasa_decimal = 0.3297  # 32.97% por defecto
+                                tasa = '32,97%'
                             
+                            # No. DÍAS: número de días en mora acumulados
                             ndias = str(dias_mora)
                             
-                            # Calcular valor de intereses
+                            # VALOR INTERESES: cálculo del interés
+                            # Fórmula: (valorcuota × tasa/100) × ndias/365
                             valor_interes_calculado = 0
-                            if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
-                                valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                            if factura.cuota_fomento and dias_mora > 0:
+                                valor_interes_calculado = (factura.cuota_fomento * tasa_decimal * dias_mora) / 365
                             
-                            valor_interes = Utils.formato_peso(str(valor_interes_calculado))
-                            valor_total_intereses = valor_interes  # Mismo valor para ambos campos
+                            valor_interes = f"{int(valor_interes_calculado):,}".replace(',', '.')
+                            valor_total_intereses = valor_interes  # TOTAL INTERESES DE MORA LIQUIDADOS
                             
-                            print(f"DEBUG: Variables calculadas para ID 2 - fechadepago: {fechadepago}, nombre_recaudador: {nombre_recaudador}, ndocumento: {ndocumento}")
+                            print(f"DEBUG ID2: Variables calculadas para formato REF-FT-08:")
+                            print(f"  - fechadepago (FECHA DE LIQUIDACIÓN): {fechadepago}")
+                            print(f"  - NOMBRERECAUDADOR: {nombre_recaudador}")
+                            print(f"  - Ndocumento: {ndocumento}")
+                            print(f"  - numeromesesmora (MES EN MORA): {numeromesesmora}")
+                            print(f"  - anoscompra (AÑO DE COMPRA): {anos_compra}")
+                            print(f"  - valorcuota (VALOR CUOTA FOMENTO): {valor_cuota}")
+                            print(f"  - fechavencimiento: {fecha_vencimiento_str}")
+                            print(f"  - numerodiasmora: {dias_mora}")
+                            print(f"  - ano (AÑO tabla): {ano}")
+                            print(f"  - mesenletras (MES tabla): {mesenletras}")
+                            print(f"  - fcompra (FECHA corte): {fcompra}")
+                            print(f"  - tasa: {tasa}")
+                            print(f"  - ndias: {ndias}")
+                            print(f"  - valorinteres: {valor_interes}")
                             
-                            # Variables para la plantilla ID 101 - exactamente como las especificó el usuario
+                            # Variables para la plantilla ID 106 - Formato REF-FT-08 versión 3
                             variables = {
-                                "fechadepago": fechadepago,
-                                "NOMBRERECAUDADOR": nombre_recaudador,
-                                "Ndocumento": ndocumento,
-                                "numeromesesmora": str(meses_mora),
-                                "anoscompra": str(anos_compra),
-                                "valorcuota": valor_cuota,
-                                "fechavencimiento": fecha_vencimiento_str,
-                                "numerodiasmora": str(dias_mora),
-                                "nfactura": nro_factura,
-                                "mesenletras": mes_en_letras,
-                                "fcompra": fecha_compra,
-                                "tasa": tasa,
-                                "ndias": ndias,
-                                "valorinteres": valor_interes,
-                                "VALORTOTALINTERESES": valor_total_intereses
+                                # ENCABEZADO GENERAL
+                                "fechadepago": fechadepago,                    # FECHA DE LIQUIDACIÓN
+                                "NOMBRERECAUDADOR": nombre_recaudador,         # NOMBRE RECAUDADOR
+                                "Ndocumento": ndocumento,                      # No DE IDENTIFICACIÓN
+                                "numeromesesmora": numeromesesmora,            # MES(ES) EN MORA
+                                "anoscompra": str(anos_compra),               # AÑO(S)
+                                # INFORMACIÓN DE LA OBLIGACIÓN
+                                "valorcuota": valor_cuota,                     # VALOR CUOTA DE FOMENTO
+                                "fechavencimiento": fecha_vencimiento_str,     # FECHA DE VENCIMIENTO
+                                "numerodiasmora": str(dias_mora),             # DÍAS EN MORA
+                                "nfactura": nro_factura,                      # Número de factura
+                                # DETALLE MENSUAL DE CÁLCULO DE INTERESES
+                                "ano": ano,                                   # AÑO (tabla)
+                                "mesenletras": mesenletras,                   # MES (tabla)
+                                "fcompra": fcompra,                           # FECHA (tabla)
+                                "tasa": tasa,                                 # TASA (tabla)
+                                "ndias": ndias,                               # No. DÍAS (tabla)
+                                "valorinteres": valor_interes,                # VALOR INTERESES (tabla)
+                                "VALORTOTALINTERESES": valor_total_intereses   # TOTAL INTERESES
                             }
                             
                             # Verificar si existe la plantilla
-                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=101).first()
+                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=106).first()
                             if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 101")
+                                print(f"ERROR: No existe la plantilla con ID 106")
                                 continue  # Saltar a la siguiente iteración
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
-                            # Generar documento usando la plantilla con id_plantilla_doc = 101
+                            # Generar documento usando la plantilla con id_plantilla_doc = 106
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 101")
-                                id_documento_generado = obtener_url_documento(request, 101, variables, True)
+                                print(f"DEBUG: Intentando generar documento con plantilla ID 106")
+                                id_documento_generado = obtener_url_documento(request, 106, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -2858,7 +2920,7 @@ class CobroPersuasivoView(APIView):
                                         print(f"DEBUG: Cobro persuasivo actualizado con documento")
                                         
                                         # Enviar correo con el documento adjunto
-                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID2")
                                         
                                         documentos_generados.append({
                                             "factura": nro_factura,
@@ -2878,13 +2940,15 @@ class CobroPersuasivoView(APIView):
                 
                 # Verificar si se debe generar documento para la acción con ID 3
                 elif cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 3:
-                    print(f"DEBUG: Acción seleccionada es 3, procediendo a generar documento")
+                    print(f"DEBUG ID3: Acción seleccionada es 3, procediendo a generar documento")
+                    print(f"DEBUG ID3: Cobro ID: {cobro.id_cobro_persuasivo}, Consecutivo: {cobro.consecutivo}")
                     
                     # Obtener las facturas asociadas al cobro persuasivo
                     persuasivo_facturas = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro)
-                    print(f"DEBUG: Encontradas {persuasivo_facturas.count()} facturas asociadas")
+                    print(f"DEBUG ID3: Encontradas {persuasivo_facturas.count()} facturas asociadas")
                     
                     if persuasivo_facturas.exists():
+                        print(f"DEBUG ID3: Iniciando generación de documentos para {persuasivo_facturas.count()} facturas")
                         # Generar documento para cada factura
                         documentos_generados = []
                         
@@ -2892,13 +2956,15 @@ class CobroPersuasivoView(APIView):
                         def get_firma_por_rol(numero_documento_usuario):
                             """Obtener firma de un usuario específico por su número de documento"""
                             try:
+                                print(f"DEBUG ID3: Buscando firma para documento: {numero_documento_usuario}")
                                 persona = Personas.objects.filter(numero_documento=numero_documento_usuario).first()
                                 if persona:
                                     usuario = User.objects.filter(persona=persona).first()
                                     if usuario and usuario.firma_usuario:
                                         return get_firma_base64(usuario.firma_usuario.name)
+                                print(f"DEBUG ID3: No se encontró firma para documento: {numero_documento_usuario}")
                             except Exception as e:
-                                print(f"ERROR obteniendo firma para documento {numero_documento_usuario}: {str(e)}")
+                                print(f"ERROR ID3: Error obteniendo firma para documento {numero_documento_usuario}: {str(e)}")
                             return None
                         
                         def get_firma_base64(firma_key):
@@ -2912,123 +2978,146 @@ class CobroPersuasivoView(APIView):
                                     aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
                                     region_name=settings.AWS_S3_REGION_NAME
                                 )
-                                buffer = BytesIO()
-                                s3_client.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, firma_key, buffer)
-                                buffer.seek(0)
-                                return base64.b64encode(buffer.read()).decode('utf-8')
+                                
+                                response = s3_client.get_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=firma_key)
+                                return base64.b64encode(response['Body'].read()).decode('utf-8')
                             except Exception as e:
-                                print(f"[ERROR] No se pudo obtener firma desde S3: {e}")
+                                print(f"ERROR ID3: Error obteniendo firma desde S3 con key {firma_key}: {str(e)}")
                                 return None
                         
                         for persuasivo_factura in persuasivo_facturas:
                             factura = persuasivo_factura.factura
-                            print(f"DEBUG: Procesando factura {factura.nro_factura_unica}")
+                            print(f"DEBUG ID3: Procesando factura {factura.nro_factura_unica}")
                             
-                            # Calcular variables para el documento ID 3
-                            fecha_actual = datetime.now().date()
-                            fecha_registro_cobro = cobro.fecha_creacion.strftime('%Y-%m-%d') if cobro.fecha_creacion else ''
-                            
-                            # Ciudad (obtener de la configuración o del usuario)
-                            ciudad = "Bogotá D.C."  # Valor por defecto, ajustar según configuración
-                            
-                            # Consecutivo administrativo
-                            consecutivo_adm = f"ADM-{cobro.id_cobro_persuasivo:06d}"
-                            
-                            # Datos de la empresa (Fedecacao)
-                            fedecacao = Personas.objects.filter(numero_documento='899999175').first()
-                            nombre_empresa = fedecacao.razon_social if fedecacao else "FEDERACIÓN NACIONAL DE CACAOTEROS"
-                            correo_empresa = fedecacao.email if fedecacao and fedecacao.email else "info@fedecacao.com.co"
-                            
-                            # ID cuota de fomento y cuenta de cobro
-                            id_cuota_fomento = f"CF-{factura.id_factura_unica}"
-                            cuenta_cobro = f"CC-{factura.nro_factura_unica}"
-                            
-                            # Fecha actual descompuesta
-                            dia = str(fecha_actual.day)
-                            mes = calendar.month_name[fecha_actual.month]
-                            ano = str(fecha_actual.year)
-                            
-                            # Observaciones - usar descripción del cobro o valor por defecto
-                            observaciones_cobro = cobro.descripcion if cobro.descripcion else "Sin observaciones adicionales"
-                            
-                            # Mes y año de inicio de mora
-                            fecha_vencimiento = None
-                            if factura.fecha_compra:
-                                # Calcular fecha de vencimiento (mes siguiente, día 10)
-                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
-                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
-                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
-                            
-                            if fecha_vencimiento:
-                                mes_inicio_mora = calendar.month_name[fecha_vencimiento.month]
-                                ano_inicio_mora = str(fecha_vencimiento.year)
-                            else:
-                                mes_inicio_mora = ""
-                                ano_inicio_mora = ""
-                            
-                            # Valor de interés
-                            valor_interes_calculado = 0
-                            if factura.fecha_compra and fecha_vencimiento:
-                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
-                                tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-                                if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
-                                    valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
-                            
-                            valor_interes = Utils.formato_peso(str(valor_interes_calculado))
-                            
-                            print(f"DEBUG: Variables calculadas para ID 3 - ciudad: {ciudad}, consecutivo_adm: {consecutivo_adm}, nombre_empresa: {nombre_empresa}")
-                            
-                            # Obtener firmas específicas (estos números de documento son ejemplos, ajustar según el sistema real)
-                            # En un sistema real, estos deberían ser configurables o venir de una tabla de configuración
-                            firma_representante_legal_suplente = get_firma_por_rol("123456789")  # Número de documento del RL suplente
-                            firma_asesor_juridico = get_firma_por_rol("987654321")  # Número de documento del asesor jurídico
-                            firma_coordinadora_estadistica = get_firma_por_rol("456789123")  # Número de documento de la coordinadora
-                            
-                            # Variables para la plantilla ID 104
-                            variables = {
-                                "CIUDAD": ciudad,
-                                "FECHA_REGISTRO_COBRO_PERSUASIVO": fecha_registro_cobro,
-                                "CONSECUTIVO_ADM": consecutivo_adm,
-                                "NOMBRE_EMPRESA": nombre_empresa,
-                                "CORREO_EMPRESA": correo_empresa,
-                                "ID_CUOTA_FOMENTO": id_cuota_fomento,
-                                "CUENTA_COBRO": cuenta_cobro,
-                                "DIA": dia,
-                                "MES": mes,
-                                "ANO": ano,
-                                "OBSERVACIONES_COBRO_CUOTA": observaciones_cobro,
-                                "MES_INICIO_MORA": mes_inicio_mora,
-                                "ANO_INICIO_MORA": ano_inicio_mora,
-                                "VALOR_INTERES": valor_interes,
-                                "firmasdoc": {
-                                    "FIRMA_REPRESENTANTE_LEGAL_SUPLENTE": firma_representante_legal_suplente,
-                                    "FIRMA_ASESOR_JURIDICO": firma_asesor_juridico,
-                                    "FIRMA_COORDINADORA_ESTADISTICA_Y_RECAUDO": firma_coordinadora_estadistica
-                                }
-                            }
-                            
-                            # Verificar si existe la plantilla
-                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=104).first()
-                            if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 104")
-                                continue  # Saltar a la siguiente iteración
-                            else:
-                                print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
-                            
-                            # Generar documento usando la plantilla con id_plantilla_doc = 104
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 104")
-                                id_documento_generado = obtener_url_documento(request, 104, variables, False)
-                                print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
+                                # Calcular variables para el documento ID 3
+                                fecha_actual = datetime.now().date()
+                                fecha_registro_cobro = cobro.fecha_creacion.strftime('%Y-%m-%d') if cobro.fecha_creacion else ''
+                                
+                                # Ciudad (obtener de la configuración o del usuario)
+                                ciudad = "Bogotá D.C."  # Valor por defecto, ajustar según configuración
+                                
+                                # Usar el consecutivo real del cobro
+                                consecutivo_adm = cobro.consecutivo or f"ADM-{cobro.id_cobro_persuasivo:06d}"
+                                
+                                # Datos de la empresa (Fedecacao)
+                                fedecacao = Personas.objects.filter(numero_documento='899999175').first()
+                                nombre_empresa = fedecacao.razon_social if fedecacao else "FEDERACIÓN NACIONAL DE CACAOTEROS"
+                                correo_empresa = fedecacao.email if fedecacao and fedecacao.email else "info@fedecacao.com.co"
+                                
+                                # Diccionario de meses en español
+                                meses_espanol = {
+                                    1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                    5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                    9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                                }
+                                
+                                # ID cuota de fomento y cuenta de cobro
+                                id_cuota_fomento = f"CF-{factura.id_factura_unica}"
+                                cuenta_cobro = f"CC-{factura.nro_factura_unica}"
+                                
+                                # Fecha actual descompuesta
+                                dia = str(fecha_actual.day)
+                                mes = meses_espanol.get(fecha_actual.month, '')
+                                ano = str(fecha_actual.year)
+                                
+                                # Observaciones - usar descripción del cobro o valor por defecto
+                                observaciones_cobro = cobro.descripcion if cobro.descripcion else "Sin observaciones adicionales"
+                                
+                                # Mes y año de inicio de mora
+                                fecha_vencimiento = None
+                                if factura.fecha_compra:
+                                    # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                    mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                    ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                    fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                                
+                                if fecha_vencimiento:
+                                    mes_inicio_mora = meses_espanol.get(fecha_vencimiento.month, '')
+                                    ano_inicio_mora = str(fecha_vencimiento.year)
+                                else:
+                                    mes_inicio_mora = ""
+                                    ano_inicio_mora = ""
+                                
+                                # Valor de interés
+                                valor_interes_calculado = 0
+                                if factura.fecha_compra and fecha_vencimiento:
+                                    dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                    tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                                    if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                        valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                                
+                                valor_interes = f"{int(valor_interes_calculado):,}".replace(',', '.')
+                                
+                                print(f"DEBUG ID3: Variables calculadas - ciudad: {ciudad}, consecutivo_adm: {consecutivo_adm}, nombre_empresa: {nombre_empresa}")
+                                
+                                # Obtener firmas específicas (estos números de documento son ejemplos, ajustar según el sistema real)
+                                # En un sistema real, estos deberían ser configurables o venir de una tabla de configuración
+                                firma_representante_legal_suplente = get_firma_por_rol("123456789")  # Número de documento del RL suplente
+                                firma_asesor_juridico = get_firma_por_rol("987654321")  # Número de documento del asesor jurídico
+                                firma_coordinadora_estadistica = get_firma_por_rol("456789123")
+                                
+                                # Variables para la plantilla ID 105 - nombres exactos según plantilla
+                                variables = {
+                                    # Variables principales del encabezado
+                                    "CIUDAD": ciudad,
+                                    "FECHA_REGISTRO_COBRO_PERSUASIVO": fecha_registro_cobro,
+                                    "CONSECUTIVO_ADM": consecutivo_adm,
+                                    "NOMBRE_EMPRESA": nombre_empresa,
+                                    "CORREO_EMPRESA": correo_empresa,
+                                    # Variables del cuerpo del documento
+                                    "ID_CUOTA_FOMENTO": id_cuota_fomento,
+                                    "CUENTA_COBRO": cuenta_cobro,
+                                    "DIA": dia,
+                                    "MES": mes,
+                                    "ANO": ano,
+                                    "OBSERVACIONES_COBRO_CUOTA": observaciones_cobro,
+                                    "MES_INICIO_MORA": mes_inicio_mora,
+                                    "ANO_INICIO_MORA": ano_inicio_mora,
+                                    "VALOR_INTERES": valor_interes,
+                                    # Firmas en formato firmasdoc con nombres específicos de la plantilla
+                                    "firmasdoc": {
+                                        "FIRMA_REPRESENTANTE_LEGAL_SUPLENTE": firma_representante_legal_suplente or "",
+                                        "FIRMA_ASESOR_JURIDICO": firma_asesor_juridico or "",
+                                        "FIRMA_COORDINADORA_ESTADISTICA_Y_RECAUDO": firma_coordinadora_estadistica or ""
+                                    }
+                                }
+                                
+                                print(f"DEBUG ID3: Variables preparadas: {list(variables.keys())}")
+                                print(f"DEBUG ID3: Valores de variables principales:")
+                                print(f"  - CONSECUTIVO_ADM: {variables['CONSECUTIVO_ADM']}")
+                                print(f"  - CIUDAD: {variables['CIUDAD']}")
+                                print(f"  - NOMBRE_EMPRESA: {variables['NOMBRE_EMPRESA']}")
+                                print(f"  - DIA: {variables['DIA']}, MES: {variables['MES']}, ANO: {variables['ANO']}")
+                                print(f"  - OBSERVACIONES_COBRO_CUOTA: {variables['OBSERVACIONES_COBRO_CUOTA']}")
+                                print(f"  - VALOR_INTERES: {variables['VALOR_INTERES']}")
+                                print(f"  - ID_CUOTA_FOMENTO: {variables['ID_CUOTA_FOMENTO']}")
+                                print(f"  - CUENTA_COBRO: {variables['CUENTA_COBRO']}")
+                                print(f"  - MES_INICIO_MORA: {variables['MES_INICIO_MORA']}, ANO_INICIO_MORA: {variables['ANO_INICIO_MORA']}")
+                                
+                                # Verificar si existe la plantilla
+                                plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=105).first()
+                                if not plantilla:
+                                    print(f"ERROR ID3: No existe la plantilla con ID 105")
+                                    continue  # Saltar a la siguiente iteración
+                                else:
+                                    print(f"DEBUG ID3: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+                                    print(f"DEBUG ID3: Archivo plantilla: {plantilla.doc_plantilla.name if plantilla.doc_plantilla else 'Sin archivo'}")
+                                
+                                # Generar documento usando la plantilla con id_plantilla_doc = 105
+                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 105")
+                                print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
+                                id_documento_generado = obtener_url_documento(request, 105, variables, True)
+                                print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
                                     # Actualizar el cobro persuasivo con el documento generado
                                     documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
                                     if documento:
-                                        print(f"DEBUG: Documento encontrado en BD - ID: {documento.id_documento_generado}")
+                                        print(f"DEBUG ID3: Documento encontrado en BD - ID: {documento.id_documento_generado}")
                                         cobro.doc_persuasivo = documento
                                         cobro.save()
-                                        print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        print(f"DEBUG ID3: Cobro persuasivo actualizado con documento")
                                         
                                         # Enviar correo con el documento adjunto
                                         self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
@@ -3039,17 +3128,21 @@ class CobroPersuasivoView(APIView):
                                             "documento_generado": documento.documento_generado.name,
                                             "archivo": Util.obtener_archivos(documento.documento_generado.name)
                                         })
+                                        print(f"DEBUG ID3: Documento agregado exitosamente para factura {factura.nro_factura_unica}")
                                     else:
-                                        print(f"ERROR: No se encontró el documento generado en BD con ID: {id_documento_generado}")
+                                        print(f"ERROR ID3: No se encontró el documento generado en BD con ID: {id_documento_generado}")
                                 else:
-                                    print(f"ERROR: No se pudo generar el documento - resultado: {id_documento_generado}")
+                                    print(f"ERROR ID3: No se pudo generar el documento - resultado: {id_documento_generado}")
                                 
                             except Exception as e:
-                                print(f"ERROR generando documento para factura {factura.nro_factura_unica}: {str(e)}")
+                                print(f"ERROR ID3: Error generando documento para factura {factura.nro_factura_unica}: {str(e)}")
+                                import traceback
+                                print(f"ERROR ID3: Traceback completo: {traceback.format_exc()}")
                     else:
-                        print(f"DEBUG: No se encontraron facturas asociadas al cobro persuasivo")
+                        print(f"DEBUG ID3: No se encontraron facturas asociadas al cobro persuasivo")
                 else:
                     print(f"DEBUG: Acción seleccionada no es 1, 2 ni 3 - ID: {cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if cobro.id_accion_cobro_persuasivo else 'None'}")
+                    print(f"DEBUG: Acción nombre: {cobro.id_accion_cobro_persuasivo.nombre if cobro.id_accion_cobro_persuasivo else 'None'}")
                 
                 # Serializar la respuesta completa
                 response_serializer = CobroPersuasivoSerializer(cobro, context={'request': request})

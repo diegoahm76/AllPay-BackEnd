@@ -2443,15 +2443,26 @@ class CobroPersuasivoView(APIView):
     def enviar_correo_cobro_persuasivo(self, cobro, documento, factura, tipo_accion):
         """Enviar correo con documento de cobro persuasivo adjunto"""
         try:
-            # Obtener el email del recaudador desde el cobro
-            email_recaudador = cobro.email_recaudador
+            # Obtener el email del recaudador desde la factura (no desde el cobro)
+            email_recaudador = None
+            recaudador = factura.id_persona_recaudador
+            
+            if recaudador and recaudador.email:
+                email_recaudador = recaudador.email
+            elif cobro.email_recaudador:
+                email_recaudador = cobro.email_recaudador
+            
+            print(f"DEBUG {tipo_accion}: Enviando correo a email: {email_recaudador}")
+            print(f"DEBUG {tipo_accion}: Email desde recaudador: {recaudador.email if recaudador else 'N/A'}")
+            print(f"DEBUG {tipo_accion}: Email desde cobro: {cobro.email_recaudador if hasattr(cobro, 'email_recaudador') else 'N/A'}")
             
             if not email_recaudador:
-                print(f"WARNING: No se encontró email para el cobro {cobro.id_cobro_persuasivo}")
+                print(f"WARNING {tipo_accion}: No se encontró email para el cobro {cobro.id_cobro_persuasivo}")
+                print(f"WARNING {tipo_accion}: Recaudador ID: {recaudador.id_persona if recaudador else 'N/A'}")
+                print(f"WARNING {tipo_accion}: Recaudador email: {recaudador.email if recaudador else 'N/A'}")
                 return
             
             # Obtener información del recaudador desde la factura
-            recaudador = factura.id_persona_recaudador
             if recaudador and recaudador.tipo_persona == 'N':
                 nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.primer_apellido or ''}".strip()
             elif recaudador:

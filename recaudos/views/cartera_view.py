@@ -54,7 +54,7 @@ from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
 from decimal import Decimal
-from django.db.models import Max, Min, Count, Sum, Prefetch
+from django.db.models import Max, Min, Count, Sum, Prefetch, Q
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -2475,22 +2475,25 @@ class CobroPersuasivoView(APIView):
             if cobro.id_accion_cobro_persuasivo:
                 nombre_accion = cobro.id_accion_cobro_persuasivo.nombre
             
+            # Obtener el consecutivo del cobro
+            consecutivo_cobro = cobro.consecutivo or f"{cobro.id_cobro_persuasivo:06d}"
+            
             # Definir asunto y contenido según el tipo de acción
             if tipo_accion == "ID1":
-                subject = f"{nombre_accion}"
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
                 mensaje_tipo = nombre_accion.lower()
                 texto_inicial = """Como Administradores del Fondo Nacional del Cacao, es nuestro deber informarles que, con base en lo dispuesto en la Ley 67 de 1983 y el Decreto 1000 de 1984, que:
                                 <br><br>"""
             elif tipo_accion == "ID2":
-                subject = f"{nombre_accion}"
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
                 mensaje_tipo = nombre_accion.lower()
                 texto_inicial = ""
             elif tipo_accion == "ID3":
-                subject = f"{nombre_accion}"
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
                 mensaje_tipo = nombre_accion.lower()
                 texto_inicial = ""
             else:
-                subject = f"{nombre_accion}"
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
                 mensaje_tipo = nombre_accion.lower()
                 texto_inicial = ""
             
@@ -2752,9 +2755,28 @@ class CobroPersuasivoView(APIView):
                             nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
                             kilos = str(factura.total_kilos) if factura.total_kilos else '0'
                             valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
-                            valor_interes = Utils.formato_peso(str(factura.valor_neto - factura.cuota_fomento)) if factura.valor_neto and factura.cuota_fomento else '0'
+                            
+                            # Calcular valor de intereses moratorios correcto
+                            valor_interes_calculado = 0
+                            if factura.fecha_compra:
+                                # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                                
+                                # Calcular días en mora
+                                fecha_actual = datetime.now().date()
+                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                
+                                # Obtener tasa de interés
+                                tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                                if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                    valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                                    
+                            valor_interes = Utils.formato_peso(str(int(valor_interes_calculado))) if valor_interes_calculado > 0 else '0'
                             
                             print(f"DEBUG: Variables calculadas - fecha_compra: {fecha_compra}, nro_factura: {nro_factura}, kilos: {kilos}, valor_cuota: {valor_cuota}, valor_interes: {valor_interes}")
+                            print(f"DEBUG: Valor interés calculado: {valor_interes_calculado}, días mora: {dias_mora if 'dias_mora' in locals() else 'N/A'}")
                             
                             # Variables para la plantilla
                             variables = {
@@ -3183,6 +3205,23 @@ class CobroPersuasivoView(APIView):
                                         print(f"ERROR ID3: Error obteniendo firma para persona {persona.id_persona if persona else 'None'}: {str(e)}")
                                     return None
                                 
+                                def get_firma_por_nombre_completo(primer_nombre, primer_apellido, segundo_apellido=None):
+                                    """Obtener firma buscando por nombre completo"""
+                                    try:
+                                        query = Q(primer_nombre__iexact=primer_nombre) & Q(primer_apellido__iexact=primer_apellido)
+                                        if segundo_apellido:
+                                            query &= Q(segundo_apellido__iexact=segundo_apellido)
+                                        
+                                        persona = Personas.objects.filter(query).first()
+                                        if persona:
+                                            print(f"DEBUG ID3: Persona encontrada: {persona.primer_nombre} {persona.primer_apellido} {persona.segundo_apellido or ''}")
+                                            return get_firma_por_persona(persona)
+                                        else:
+                                            print(f"DEBUG ID3: No se encontró persona con nombre: {primer_nombre} {primer_apellido} {segundo_apellido or ''}")
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error buscando persona por nombre: {str(e)}")
+                                    return None
+                                
                                 # Obtener firmas específicas del sistema real
                                 # 1. Representante Legal de Fedecacao
                                 firma_representante_legal_suplente = None
@@ -3196,24 +3235,34 @@ class CobroPersuasivoView(APIView):
                                 except Exception as e:
                                     print(f"DEBUG ID3: Error obteniendo RL Fedecacao: {str(e)}")
                                 
-                                # 2. Buscar usuarios con roles específicos (ejemplo: asesor jurídico)
-                                # Puedes buscar por nombre de rol específico si existe
+                                # 2. Buscar firma de NUBIA STELLA CASTRO GUERRERO específicamente
                                 firma_asesor_juridico = None
                                 try:
-                                    # Buscar rol de asesor jurídico (ajustar según roles del sistema)
-                                    rol_asesor = Roles.objects.filter(nombre_rol__icontains='juridico').first()
-                                    if rol_asesor:
-                                        usuarios_asesor = UsuariosRol.objects.filter(id_rol=rol_asesor).first()
-                                        if usuarios_asesor:
-                                            firma_asesor_juridico = get_firma_por_persona(usuarios_asesor.id_usuario.persona)
-                                            print(f"DEBUG ID3: Firma Asesor Jurídico obtenida: {'Sí' if firma_asesor_juridico else 'No'}")
+                                    # Buscar por nombre completo específico
+                                    firma_asesor_juridico = get_firma_por_nombre_completo("NUBIA STELLA", "CASTRO", "GUERRERO")
+                                    if not firma_asesor_juridico:
+                                        # Intentar búsquedas alternativas
+                                        firma_asesor_juridico = get_firma_por_nombre_completo("NUBIA", "CASTRO", "GUERRERO")
+                                    if not firma_asesor_juridico:
+                                        # Buscar por rol de asesor jurídico como alternativa
+                                        rol_asesor = Roles.objects.filter(nombre_rol__icontains='juridico').first()
+                                        if rol_asesor:
+                                            usuarios_asesor = UsuariosRol.objects.filter(id_rol=rol_asesor).first()
+                                            if usuarios_asesor:
+                                                firma_asesor_juridico = get_firma_por_persona(usuarios_asesor.id_usuario.persona)
+                                    print(f"DEBUG ID3: Firma Asesor Jurídico (Nubia Stella) obtenida: {'Sí' if firma_asesor_juridico else 'No'}")
                                 except Exception as e:
-                                    print(f"DEBUG ID3: Error obteniendo Asesor Jurídico: {str(e)}")
+                                    print(f"DEBUG ID3: Error obteniendo firma de Nubia Stella: {str(e)}")
                                 
-                                # 3. Buscar coordinadora de estadística (ajustar según roles del sistema)
+                                # 3. Buscar coordinadora de estadística y recaudo
                                 firma_coordinadora_estadistica = None
                                 try:
-                                    rol_coordinadora = Roles.objects.filter(nombre_rol__icontains='estadistica').first()
+                                    # Buscar por rol específico
+                                    rol_coordinadora = Roles.objects.filter(
+                                        Q(nombre_rol__icontains='estadistica') | 
+                                        Q(nombre_rol__icontains='recaudo') |
+                                        Q(nombre_rol__icontains='coordinadora')
+                                    ).first()
                                     if rol_coordinadora:
                                         usuarios_coordinadora = UsuariosRol.objects.filter(id_rol=rol_coordinadora).first()
                                         if usuarios_coordinadora:
@@ -3222,7 +3271,7 @@ class CobroPersuasivoView(APIView):
                                 except Exception as e:
                                     print(f"DEBUG ID3: Error obteniendo Coordinadora: {str(e)}")
                                 
-                                print(f"DEBUG ID3: Resumen firmas - RL: {'Sí' if firma_representante_legal_suplente else 'No'}, Asesor: {'Sí' if firma_asesor_juridico else 'No'}, Coordinadora: {'Sí' if firma_coordinadora_estadistica else 'No'}")
+                                print(f"DEBUG ID3: Resumen firmas - RL: {'Sí' if firma_representante_legal_suplente else 'No'}, Asesor (Nubia): {'Sí' if firma_asesor_juridico else 'No'}, Coordinadora: {'Sí' if firma_coordinadora_estadistica else 'No'}")
                                 
                                 # Variables para la plantilla ID 105 - nombres exactos según plantilla
                                 variables = {
@@ -3274,7 +3323,7 @@ class CobroPersuasivoView(APIView):
                                 # Generar documento usando la plantilla con id_plantilla_doc = 105
                                 print(f"DEBUG ID3: Intentando generar documento con plantilla ID 105")
                                 print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
-                                id_documento_generado = obtener_url_documento(request, 105, variables, False)
+                                id_documento_generado = obtener_url_documento(request, 105, variables, True)
                                 print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

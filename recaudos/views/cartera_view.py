@@ -79,6 +79,7 @@ from permissions.permissions_gestor_de_deudores import (
     PermisoActualizarAdministracionPazYSalvo,
 )
 from django.template.loader import render_to_string
+from seguridad.models.seguridad_models import Roles, UsuariosRol
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -3049,16 +3050,42 @@ class CobroPersuasivoView(APIView):
                                 fecha_actual = datetime.now().date()
                                 fecha_registro_cobro = cobro.fecha_creacion.strftime('%Y-%m-%d') if cobro.fecha_creacion else ''
                                 
-                                # Ciudad (obtener de la configuración o del usuario)
-                                ciudad = "Bogotá D.C."  # Valor por defecto, ajustar según configuración
+                                # Ciudad (obtener del domicilio del recaudador)
+                                # Obtener datos del recaudador desde la factura
+                                recaudador = factura.id_persona_recaudador
+                                
+                                # CIUDAD: DE DOMICILIO DEL RECAUDADOR
+                                if recaudador and recaudador.municipio_residencia:
+                                    ciudad = recaudador.municipio_residencia.nombre
+                                    print(f"DEBUG ID3: Ciudad del domicilio del recaudador: {ciudad}")
+                                else:
+                                    ciudad = "Bogotá D.C."  # Valor por defecto si no tiene municipio de residencia
+                                    print(f"DEBUG ID3: Sin municipio de residencia, usando valor por defecto: {ciudad}")
                                 
                                 # Usar el consecutivo real del cobro
                                 consecutivo_adm = cobro.consecutivo or f"ADM-{cobro.id_cobro_persuasivo:06d}"
                                 
-                                # Datos de la empresa (Fedecacao)
-                                fedecacao = Personas.objects.filter(numero_documento='899999175').first()
-                                nombre_empresa = fedecacao.razon_social if fedecacao else "FEDERACIÓN NACIONAL DE CACAOTEROS"
-                                correo_empresa = fedecacao.email if fedecacao and fedecacao.email else "info@fedecacao.com.co"
+                                # Obtener datos del recaudador desde la factura
+                                recaudador = factura.id_persona_recaudador
+                                
+                                # NOMBRE_EMPRESA ahora viene del recaudador
+                                if recaudador:
+                                    if recaudador.tipo_persona == 'J':
+                                        nombre_empresa = recaudador.razon_social or recaudador.nombre_comercial or "Sin nombre registrado"
+                                    else:  # Persona Natural
+                                        nombre_empresa = f"{recaudador.primer_nombre or ''} {recaudador.primer_apellido or ''}".strip()
+                                        if not nombre_empresa:
+                                            nombre_empresa = "Sin nombre registrado"
+                                else:
+                                    nombre_empresa = "Recaudador no encontrado"
+                                
+                                # CORREO_EMPRESA ahora viene del recaudador
+                                if recaudador and recaudador.email:
+                                    correo_empresa = recaudador.email
+                                elif recaudador and recaudador.email_empresarial:
+                                    correo_empresa = recaudador.email_empresarial
+                                else:
+                                    correo_empresa = "Sin correo registrado"
                                 
                                 # Diccionario de meses en español
                                 meses_espanol = {
@@ -3067,15 +3094,32 @@ class CobroPersuasivoView(APIView):
                                     9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
                                 }
                                 
-                                # ID cuota de fomento y cuenta de cobro
-                                id_cuota_fomento = f"CF-{factura.id_factura_unica}"
-                                cuenta_cobro = f"CC-{factura.nro_factura_unica}"
+                                # ID cuota de fomento (siempre es el número de factura única)
+                                id_cuota_fomento = factura.nro_factura_unica
                                 
-                                # Fecha actual descompuesta
-                                dia = str(fecha_actual.day)
-                                mes = meses_espanol.get(fecha_actual.month, '')
-                                ano = str(fecha_actual.year)
+                                # CUENTA_COBRO: Si no tiene liquidación -> número de factura única, si tiene -> número del documento de liquidación
+                                if factura.id_liq_factura_unica:
+                                    cuenta_cobro = factura.id_liq_factura_unica.nro_doc_pago
+                                    print(f"DEBUG ID3: Factura tiene liquidación, usando nro_doc_pago: {cuenta_cobro}")
+                                else:
+                                    cuenta_cobro = factura.nro_factura_unica
+                                    print(f"DEBUG ID3: Factura sin liquidación, usando nro_factura_unica: {cuenta_cobro}")
                                 
+                                # DIA, MES, ANO: Si es factura única -> fecha de compra, si tiene liquidación -> fecha de liquidación
+                                if factura.id_liq_factura_unica and factura.id_liq_factura_unica.fecha_liquidacion:
+                                    fecha_referencia = factura.id_liq_factura_unica.fecha_liquidacion.date()
+                                    print(f"DEBUG ID3: Usando fecha de liquidación: {fecha_referencia}")
+                                elif factura.fecha_compra:
+                                    fecha_referencia = factura.fecha_compra
+                                    print(f"DEBUG ID3: Usando fecha de compra: {fecha_referencia}")
+                                else:
+                                    fecha_referencia = fecha_actual
+                                    print(f"DEBUG ID3: Sin fecha disponible, usando fecha actual: {fecha_referencia}")
+                                
+                                dia = str(fecha_referencia.day)
+                                mes = meses_espanol.get(fecha_referencia.month, '')
+                                ano = str(fecha_referencia.year)
+
                                 # Observaciones - usar descripción del cobro o valor por defecto
                                 observaciones_cobro = cobro.descripcion if cobro.descripcion else "Sin observaciones adicionales"
                                 
@@ -3105,12 +3149,81 @@ class CobroPersuasivoView(APIView):
                                 valor_interes = f"{int(valor_interes_calculado):,}".replace(',', '.')
                                 
                                 print(f"DEBUG ID3: Variables calculadas - ciudad: {ciudad}, consecutivo_adm: {consecutivo_adm}, nombre_empresa: {nombre_empresa}")
+                                print(f"DEBUG ID3: Datos del recaudador - email: {correo_empresa}")
+                                print(f"DEBUG ID3: ID cuota fomento (número factura): {id_cuota_fomento}")
+                                print(f"DEBUG ID3: Cuenta cobro: {cuenta_cobro}, Fecha referencia: {fecha_referencia} ({dia}/{mes}/{ano})")
                                 
-                                # Obtener firmas específicas (estos números de documento son ejemplos, ajustar según el sistema real)
-                                # En un sistema real, estos deberían ser configurables o venir de una tabla de configuración
-                                firma_representante_legal_suplente = get_firma_por_rol("123456789")  # Número de documento del RL suplente
-                                firma_asesor_juridico = get_firma_por_rol("987654321")  # Número de documento del asesor jurídico
-                                firma_coordinadora_estadistica = get_firma_por_rol("456789123")
+                                # Obtener firmas usando el sistema real del proyecto
+                                def get_firma_base64(firma_key: str) -> str | None:
+                                    """Obtener firma en base64 desde S3"""
+                                    if not firma_key:
+                                        return None
+                                    try:
+                                        s3_client = boto3.client(
+                                            's3',
+                                            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                                            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                                            region_name=settings.AWS_S3_REGION_NAME
+                                        )
+                                        
+                                        response = s3_client.get_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=firma_key)
+                                        return base64.b64encode(response['Body'].read()).decode('utf-8')
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error obteniendo firma desde S3 con key {firma_key}: {str(e)}")
+                                        return None
+                                
+                                def get_firma_por_persona(persona):
+                                    """Obtener firma de una persona específica"""
+                                    if not persona:
+                                        return None
+                                    try:
+                                        usuario = User.objects.filter(persona=persona).first()
+                                        if usuario and usuario.firma_usuario:
+                                            return get_firma_base64(usuario.firma_usuario.name)
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error obteniendo firma para persona {persona.id_persona if persona else 'None'}: {str(e)}")
+                                    return None
+                                
+                                # Obtener firmas específicas del sistema real
+                                # 1. Representante Legal de Fedecacao
+                                firma_representante_legal_suplente = None
+                                try:
+                                    fedecacao = Personas.objects.filter(numero_documento='899999175').first()
+                                    if fedecacao and fedecacao.representante_legal:
+                                        firma_representante_legal_suplente = get_firma_por_persona(fedecacao.representante_legal)
+                                        print(f"DEBUG ID3: Firma RL Fedecacao obtenida: {'Sí' if firma_representante_legal_suplente else 'No'}")
+                                    else:
+                                        print(f"DEBUG ID3: No se encontró Fedecacao o su representante legal")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo RL Fedecacao: {str(e)}")
+                                
+                                # 2. Buscar usuarios con roles específicos (ejemplo: asesor jurídico)
+                                # Puedes buscar por nombre de rol específico si existe
+                                firma_asesor_juridico = None
+                                try:
+                                    # Buscar rol de asesor jurídico (ajustar según roles del sistema)
+                                    rol_asesor = Roles.objects.filter(nombre_rol__icontains='juridico').first()
+                                    if rol_asesor:
+                                        usuarios_asesor = UsuariosRol.objects.filter(id_rol=rol_asesor).first()
+                                        if usuarios_asesor:
+                                            firma_asesor_juridico = get_firma_por_persona(usuarios_asesor.id_usuario.persona)
+                                            print(f"DEBUG ID3: Firma Asesor Jurídico obtenida: {'Sí' if firma_asesor_juridico else 'No'}")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo Asesor Jurídico: {str(e)}")
+                                
+                                # 3. Buscar coordinadora de estadística (ajustar según roles del sistema)
+                                firma_coordinadora_estadistica = None
+                                try:
+                                    rol_coordinadora = Roles.objects.filter(nombre_rol__icontains='estadistica').first()
+                                    if rol_coordinadora:
+                                        usuarios_coordinadora = UsuariosRol.objects.filter(id_rol=rol_coordinadora).first()
+                                        if usuarios_coordinadora:
+                                            firma_coordinadora_estadistica = get_firma_por_persona(usuarios_coordinadora.id_usuario.persona)
+                                            print(f"DEBUG ID3: Firma Coordinadora obtenida: {'Sí' if firma_coordinadora_estadistica else 'No'}")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo Coordinadora: {str(e)}")
+                                
+                                print(f"DEBUG ID3: Resumen firmas - RL: {'Sí' if firma_representante_legal_suplente else 'No'}, Asesor: {'Sí' if firma_asesor_juridico else 'No'}, Coordinadora: {'Sí' if firma_coordinadora_estadistica else 'No'}")
                                 
                                 # Variables para la plantilla ID 105 - nombres exactos según plantilla
                                 variables = {
@@ -3162,7 +3275,7 @@ class CobroPersuasivoView(APIView):
                                 # Generar documento usando la plantilla con id_plantilla_doc = 105
                                 print(f"DEBUG ID3: Intentando generar documento con plantilla ID 105")
                                 print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
-                                id_documento_generado = obtener_url_documento(request, 105, variables, True)
+                                id_documento_generado = obtener_url_documento(request, 105, variables, False)
                                 print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

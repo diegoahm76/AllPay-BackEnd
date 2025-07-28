@@ -3273,7 +3273,7 @@ class CobroPersuasivoView(APIView):
                                 
                                 print(f"DEBUG ID3: Resumen firmas - RL: {'Sí' if firma_representante_legal_suplente else 'No'}, Asesor (Nubia): {'Sí' if firma_asesor_juridico else 'No'}, Coordinadora: {'Sí' if firma_coordinadora_estadistica else 'No'}")
                                 
-                                # Variables para la plantilla ID 105 - nombres exactos según plantilla
+                                # Variables para la plantilla ID 108 - nombres exactos según plantilla
                                 variables = {
                                     # Variables principales del encabezado
                                     "CIUDAD": ciudad,
@@ -3287,7 +3287,6 @@ class CobroPersuasivoView(APIView):
                                     "DIA": dia,
                                     "MES": mes,
                                     "ANO": ano,
-                                    "OBSERVACIONES_COBRO_CUOTA": observaciones_cobro,
                                     "MES_INICIO_MORA": mes_inicio_mora,
                                     "ANO_INICIO_MORA": ano_inicio_mora,
                                     "VALOR_INTERES": valor_interes,
@@ -3312,18 +3311,18 @@ class CobroPersuasivoView(APIView):
                                 print(f"  - MES_INICIO_MORA: {variables['MES_INICIO_MORA']}, ANO_INICIO_MORA: {variables['ANO_INICIO_MORA']}")
                                 
                                 # Verificar si existe la plantilla
-                                plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=105).first()
+                                plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=108).first()
                                 if not plantilla:
-                                    print(f"ERROR ID3: No existe la plantilla con ID 105")
+                                    print(f"ERROR ID3: No existe la plantilla con ID 108")
                                     continue  # Saltar a la siguiente iteración
                                 else:
                                     print(f"DEBUG ID3: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                                     print(f"DEBUG ID3: Archivo plantilla: {plantilla.doc_plantilla.name if plantilla.doc_plantilla else 'Sin archivo'}")
                                 
-                                # Generar documento usando la plantilla con id_plantilla_doc = 105
-                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 105")
+                                # Generar documento usando la plantilla con id_plantilla_doc = 108
+                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 108")
                                 print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
-                                id_documento_generado = obtener_url_documento(request, 105, variables, True)
+                                id_documento_generado = obtener_url_documento(request, 108, variables, True)
                                 print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

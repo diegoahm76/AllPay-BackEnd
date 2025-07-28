@@ -3304,7 +3304,6 @@ class CobroPersuasivoView(APIView):
                                 print(f"  - CIUDAD: {variables['CIUDAD']}")
                                 print(f"  - NOMBRE_EMPRESA: {variables['NOMBRE_EMPRESA']}")
                                 print(f"  - DIA: {variables['DIA']}, MES: {variables['MES']}, ANO: {variables['ANO']}")
-                                print(f"  - OBSERVACIONES_COBRO_CUOTA: {variables['OBSERVACIONES_COBRO_CUOTA']}")
                                 print(f"  - VALOR_INTERES: {variables['VALOR_INTERES']}")
                                 print(f"  - ID_CUOTA_FOMENTO: {variables['ID_CUOTA_FOMENTO']}")
                                 print(f"  - CUENTA_COBRO: {variables['CUENTA_COBRO']}")

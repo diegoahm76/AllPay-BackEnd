@@ -31,8 +31,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
     DetallePazYSalvoSerializer, 
     FacturasCarteraSerializer, 
-    DatosRecaudadorSerializer, 
-    FacturasCarteraTotalSerializer, 
+    DatosRecaudadorSerializer,
     FacturasPagadasSerializer,
     LiquidacionFacturaSerializer,
     PazySalvoGetSerializer, 
@@ -54,6 +53,7 @@ from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
 from django.db import transaction
 import pandas as pd
+from decimal import Decimal
 from django.db.models import Max, Min, Count, Sum, Prefetch
 from rest_framework.views import APIView
 from django.forms import ValidationError
@@ -900,39 +900,27 @@ class CarteraDownloadView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-class  CarteraTotalesView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
-    serializer_class = FacturasCarteraTotalSerializer
+class CarteraTotalesView(APIView):
+    permission_classes = [IsAuthenticated]
 
-    def get_totales(self, facturas_data):
-        return {
-            'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
-            'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
-            'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
-        }
-
-    def get_facturas_pagadas(self):
-        liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
-        return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
-    
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
 
-        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
-        facturas_pagadas = self.get_facturas_pagadas()
+        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
 
-        if facturas_pagadas:
-            facturas = facturas.exclude(id_factura_unica__in=facturas_pagadas)
+        # Excluir pagadas
+        liquidaciones_pagadas = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
+        facturas = facturas.exclude(id_liq_factura_unica__in=liquidaciones_pagadas)
 
+        # Filtrar por fechas
         try:
             if fecha_inicio and fecha_fin:
                 Utils.validador_dato_tipo("fecha", fecha_inicio)
                 Utils.validador_dato_tipo("fecha", fecha_fin)
                 if fecha_inicio > fecha_fin:
                     raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-
                 facturas = facturas.filter(fecha_compra__range=[fecha_inicio, fecha_fin])
 
             if numero_documento:
@@ -945,32 +933,55 @@ class  CarteraTotalesView(generics.ListAPIView):
 
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
-        
-        serializer = self.serializer_class(facturas, many=True)
+
+        # Obtener tasa interés DIAN
+        porcentaje = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_dian = Decimal(porcentaje.valor) if porcentaje else Decimal('0.00')
+
+        # Cálculo optimizado de valor_intereses en el queryset
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+
+        hoy = now().date()
+
+        facturas_data = []
+        for factura in facturas:
+            mes = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+            anio = factura.fecha_compra.year if mes > 1 else factura.fecha_compra.year + 1
+            fecha_limite_pago = datetime(anio, mes, dia_limite).date()
+            dias_mora = max((hoy - fecha_limite_pago).days, 0)
+
+            interes = (factura.cuota_fomento * tasa_dian * dias_mora) / Decimal('365') if factura.cuota_fomento > 0 else 0
+
+            facturas_data.append({
+                'total_kilos': float(factura.total_kilos),
+                'cuota_fomento': float(factura.cuota_fomento),
+                'valor_intereses': round(float(interes), 2)
+            })
+
+        # Calcular totales
+        total_kilos = sum(f['total_kilos'] for f in facturas_data)
+        total_cuota_fomento = sum(f['cuota_fomento'] for f in facturas_data)
+        total_interes = sum(f['valor_intereses'] for f in facturas_data)
 
         return Response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "data": self.get_totales(serializer.data),  # O usa `data` si prefieres
+            "data": {
+                'total_kilos': round(total_kilos, 2),
+                'total_cuota_fomento': round(total_cuota_fomento, 2),
+                'total_interes': round(total_interes, 2)
+            }
         })
 
 
 class CarteraInternoView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCartera]
     serializer_class = FacturasCarteraSerializer
-    # serializer_class_totales = FacturasCarteraTotalSerializer
 
-    # def get_totales(self, facturas_data):
-    #     return {
-    #         'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
-    #         'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
-    #         'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
-    #     }
-    
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
         return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
-
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
@@ -1028,8 +1039,6 @@ class CarteraInternoView(generics.ListAPIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
         
-        # serializer_totales = self.serializer_class_totales(facturas, many=True)
-
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
 
@@ -1043,7 +1052,6 @@ class CarteraInternoView(generics.ListAPIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            # "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
 
@@ -1051,14 +1059,6 @@ class CarteraInternoView(generics.ListAPIView):
 class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCarteraExterno]
     serializer_class = FacturasCarteraSerializer
-    # serializer_class_totales = FacturasCarteraTotalSerializer
-
-    # def get_totales(self, facturas_data):
-    #     return {
-    #         'total_kilos': int(sum(float(f['total_kilos']) for f in facturas_data)),
-    #         'total_cuota_fomento': int(sum(float(f['cuota_fomento']) for f in facturas_data)),
-    #         'total_interes': int(sum(float(f['valor_intereses']) for f in facturas_data)),
-    #     }
 
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
@@ -1109,8 +1109,7 @@ class CarteraExternoView(APIView):
 
         return paginator.get_paginated_response({
             "success": True,
-            "detail": "Se encontraron las siguientes facturas",
-            # "totales": self.get_totales(serializer_totales.data), 
+            "detail": "Se encontraron las siguientes facturas", 
             "data": data
         })
     

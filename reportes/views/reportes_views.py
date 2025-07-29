@@ -39,6 +39,8 @@ from rest_framework.permissions import IsAuthenticated
 from django.db.models import Q, Sum, F
 from django.db.models.functions import Coalesce
 from datetime import datetime
+from seguridad.models.transversal_models import TipoComprador
+
 class CustomPagination(PageNumberPagination):
     page_size = 10
     page_size_query_param = 'page_size' 
@@ -487,182 +489,7 @@ class ReporteConsolidadoPagoCuotaFomentoView(APIView):
         })
     
 
-class ReporteConsolidadoPagoCuotaFomentoDetalleView(APIView):
-    def get_nombres_tipo_comprador(self, persona_obj):
-        cod_tipo_comprador = getattr(persona_obj, 'cod_tipo_comprador', None)
-        if not cod_tipo_comprador:
-            return None
 
-        from seguridad.models.transversal_models import TipoComprador
-        nombres_tipo_comprador = []
-        codigos = cod_tipo_comprador.split('|')
-        for codigo in codigos:
-            try:
-                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
-                nombres_tipo_comprador.append(tipo_comprador.nombre)
-            except TipoComprador.DoesNotExist:
-                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
-
-        return " | ".join(nombres_tipo_comprador)
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        fecha_inicio = request.query_params.get('fecha_inicio')
-        fecha_fin = request.query_params.get('fecha_fin')
-
-        if fecha_inicio:
-            fecha_inicio = parse_date(fecha_inicio)
-        if fecha_fin:
-            fecha_fin = parse_date(fecha_fin)
-
-        # --- 1. RECAUDO CUOTA DE FOMENTO REGULAR ---
-        facturas_regulares = FacturaUnica.objects.filter(
-            id_liq_factura_unica__fecha_pago__date__gte=fecha_inicio if fecha_inicio else None,
-            id_liq_factura_unica__fecha_pago__date__lte=fecha_fin if fecha_fin else None,
-        )
-
-        arreglo_regular = []
-        sum_kilos = sum_cuota = sum_precio_promedio = sum_intereses = 0
-
-        for f in facturas_regulares:
-            precio_promedio = float(f.valor_bruto) / float(f.total_kilos) if f.total_kilos else 0
-            intereses = f.id_liq_factura_unica.valor_intereses if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses else 0
-            arreglo_regular.append({
-                'fecha_creacion': f.fecha_creacion,
-                'tipo_documento_recaudador': str(f.id_persona_recaudador.tipo_documento),
-                'numero_documento_recaudador': f.id_persona_recaudador.numero_documento,
-                'cod_tipo_comprador_recaudador': f.id_persona_recaudador.cod_tipo_comprador if hasattr(f.id_persona_recaudador, 'cod_tipo_comprador') else '',
-                'nombres_tipo_comprador': self.get_nombres_tipo_comprador(f.id_persona_recaudador),
-                'total_kilos': f.total_kilos,
-                'valor_cuota_fomento': f.cuota_fomento,
-                'precio_promedio': precio_promedio,
-                'valor_intereses': intereses,
-                'nro_doc_pago': f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else None,
-                'fecha_pago': f.id_liq_factura_unica.fecha_pago if f.id_liq_factura_unica else None,
-            })
-            sum_kilos += f.total_kilos or 0
-            sum_cuota += f.cuota_fomento or 0
-            sum_precio_promedio += precio_promedio
-            sum_intereses += intereses
-
-        sum_regular = {
-            'sumatoria_kilos': sum_kilos,
-            'sumatoria_valor_cuota_fomento': sum_cuota,
-            'sumatoria_precio_promedio': sum_precio_promedio,
-            'sumatoria_valor_intereses': sum_intereses,
-        }
-
-        # --- 2. RECAUDO POR ACUERDOS DE PAGO ---
-        # Buscar acuerdos por fecha de pago de las cuotas asociadas
-        cuotas = CuotasAcuerdoPago.objects.filter(
-            fecha_pago__date__gte=fecha_inicio if fecha_inicio else None,
-            fecha_pago__date__lte=fecha_fin if fecha_fin else None,
-        )
-        acuerdos_ids = cuotas.values_list('id_plan_pago__id_solicitud_acuerdo_pago', flat=True).distinct()
-        acuerdos = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdos_ids)
-        arreglo_acuerdo = []
-        sum_kilos_a = sum_cuota_a = sum_precio_promedio_a = sum_intereses_a = 0
-
-        for acuerdo in acuerdos:
-            # Obtener todas las facturas asociadas a los detalles del acuerdo
-            facturas_ids = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=acuerdo).values_list('id_factura_unica', flat=True)
-            # Para depuración, mostrar cuántos IDs se obtienen
-            print(f"Acuerdo {acuerdo.id_solicitud_acuerdo_pago}: {len(facturas_ids)} facturas asociadas")
-            # Quitar filtro de fechas temporalmente para validar si hay datos
-            facturas_acuerdo = FacturaUnica.objects.filter(
-                pk__in=facturas_ids
-            )
-            total_kilos = sum([f.total_kilos or 0 for f in facturas_acuerdo])
-            valor_cuota_fomento = sum([f.cuota_fomento or 0 for f in facturas_acuerdo])
-            valor_intereses = sum([f.id_liq_factura_unica.valor_intereses or 0 for f in facturas_acuerdo if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses])
-            total_valor_bruto = sum([f.valor_bruto or 0 for f in facturas_acuerdo])
-            precio_promedio = (total_valor_bruto / total_kilos) if total_kilos else 0
-
-            # Obtener fechas de pago de las cuotas asociadas al acuerdo
-            cuotas_acuerdo = CuotasAcuerdoPago.objects.filter(
-                id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
-                fecha_pago__date__gte=fecha_inicio if fecha_inicio else None,
-                fecha_pago__date__lte=fecha_fin if fecha_fin else None,
-            )
-            fechas_pago_cuotas = ','.join([str(cuota.fecha_pago) for cuota in cuotas_acuerdo if cuota.fecha_pago])
-            arreglo_acuerdo.append({
-                'fecha_creacion': acuerdo.fecha_solicitud,
-                'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
-                'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
-                'cod_tipo_comprador_recaudador': acuerdo.id_persona_solicita.cod_tipo_comprador if hasattr(acuerdo.id_persona_solicita, 'cod_tipo_comprador') else '',
-                'nombres_tipo_comprador': self.get_nombres_tipo_comprador(acuerdo.id_persona_solicita),
-                'total_kilos': total_kilos,
-                'valor_cuota_fomento': valor_cuota_fomento,
-                'precio_promedio': precio_promedio,
-                'valor_intereses': valor_intereses,
-                'nro_doc_pago': ','.join([f.id_liq_factura_unica.nro_doc_pago for f in facturas_acuerdo if f.id_liq_factura_unica]),
-                'fecha_pago': fechas_pago_cuotas,
-            })
-            sum_kilos_a += total_kilos
-            sum_cuota_a += valor_cuota_fomento
-            sum_precio_promedio_a += precio_promedio
-            sum_intereses_a += valor_intereses
-
-        sum_acuerdo = {
-            'sumatoria_kilos': sum_kilos_a,
-            'sumatoria_valor_cuota_fomento': sum_cuota_a,
-            'sumatoria_precio_promedio': sum_precio_promedio_a,
-            'sumatoria_valor_intereses': sum_intereses_a,
-        }
-
-        # --- 3. RECAUDO POR INTERESES DE ACUERDO DE PAGO ---
-        arreglo_intereses = []
-        sum_intereses_total = 0
-
-        for acuerdo in acuerdos:
-            # Obtener todas las facturas asociadas a los detalles del acuerdo
-            facturas_ids = DetalleAcuerdoPago.objects.filter(id_Solicitud_acuerdo_pago=acuerdo).values_list('id_factura_unica', flat=True)
-            facturas_acuerdo = FacturaUnica.objects.filter(pk__in=facturas_ids)
-            intereses_facturas = []
-            nro_doc_pago_facturas = []
-            for f in facturas_acuerdo:
-                if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses:
-                    intereses_facturas.append(float(f.id_liq_factura_unica.valor_intereses))
-                if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago:
-                    nro_doc_pago_facturas.append(str(f.id_liq_factura_unica.nro_doc_pago))
-            valor_intereses_acuerdo = sum(intereses_facturas)
-            sum_intereses_total += valor_intereses_acuerdo
-            nro_doc_pago_liquidaciones = ','.join(nro_doc_pago_facturas)
-            # Obtener fechas de pago de las cuotas asociadas al acuerdo
-            cuotas_acuerdo = CuotasAcuerdoPago.objects.filter(
-                id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
-                fecha_pago__date__gte=fecha_inicio if fecha_inicio else None,
-                fecha_pago__date__lte=fecha_fin if fecha_fin else None,
-            )
-            fechas_pago_cuotas = ','.join([str(cuota.fecha_pago) for cuota in cuotas_acuerdo if cuota.fecha_pago])
-            arreglo_intereses.append({
-                'fecha_creacion': acuerdo.fecha_solicitud,
-                'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
-                'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
-                'fecha_pago': fechas_pago_cuotas,
-                'nro_doc_pago': nro_doc_pago_liquidaciones,
-                'valor_intereses': valor_intereses_acuerdo,
-            })
-
-        sum_intereses_dict = {
-            'sumatoria_valor_intereses': sum_intereses_total
-        }
-
-        return Response({
-            "success": True,
-            "recaudo_cuota_fomento_regular": {
-                "items": arreglo_regular,
-                "sumatorias": sum_regular
-            },
-            "recaudo_por_acuerdos_de_pago": {
-                "items": arreglo_acuerdo,
-                "sumatorias": sum_acuerdo
-            },
-            "recaudo_por_intereses_acuerdo_pago": {
-                "items": arreglo_intereses,
-                "sumatorias": sum_intereses_dict
-            }
-        })
     
 
 # REPORTE 5 - SICEX
@@ -889,9 +716,9 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
         
         return queryset.order_by('-fecha_solicitud')
 
-    def serialize_data(self, solicitudes):
-        """Serializar los datos del reporte"""
-        data = []
+    def get_base_data(self, solicitudes):
+        """Método compartido para obtener datos base - garantiza consistencia entre ambas vistas"""
+        base_data = []
         
         for solicitud in solicitudes:
             # Obtener datos del recaudador (persona que solicita)
@@ -901,6 +728,9 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
             planes_pago = solicitud.planespago_set.all()
             
             for plan in planes_pago:
+                # Obtener cuotas del plan
+                cuotas = plan.cuotasacuerdopago_set.all()
+                
                 # Obtener facturas asociadas al plan a través de DetalleAcuerdoPago
                 detalles = solicitud.detalleacuerdopago_set.filter(
                     id_cuota_acuerdo_pago__id_plan_pago=plan
@@ -914,7 +744,6 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
                 facturas_concatenadas = "-".join(facturas_numeros) if facturas_numeros else ""
                 
                 # Calcular totales de cuotas
-                cuotas = plan.cuotasacuerdopago_set.all()
                 total_cuotas_fomento = sum([cuota.valor_cuota for cuota in cuotas])
                 
                 # Calcular total de intereses (asumiendo que está en las liquidaciones relacionadas)
@@ -926,25 +755,50 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
                 # Construir nombre completo del recaudador
                 if recaudador.tipo_persona == 'N':  # Persona Natural
                     nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
-                    nombre_recaudador = ' '.join(nombre_recaudador.split()) 
+                    nombre_recaudador = ' '.join(nombre_recaudador.split())  # Limpiar espacios extras
                 else:  # Persona Jurídica
                     nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ""
                 
-                item = {
-                    'numero_solicitud': solicitud.nro_solicitud,
-                    'fecha_solicitud': solicitud.fecha_solicitud.strftime('%Y-%m-%d %H:%M:%S'),
-                    'estado': solicitud.estado,
-                    'id_recaudador': recaudador.id_persona,
-                    'tipo_documento_recaudador': recaudador.tipo_documento.nombre if recaudador.tipo_documento else '',
-                    'nombre_recaudador': nombre_recaudador,
-                    'numero_plan_pago': plan.nro_plan_pago,
-                    'numero_cuotas': plan.nro_cuotas,
-                    'facturas_asociadas': facturas_concatenadas,
-                    'total_pagar_cuotas_fomento': float(total_cuotas_fomento),
-                    'total_pagar_intereses': total_intereses
-                }
-                
-                data.append(item)
+                # Agregar a la lista base
+                base_data.append({
+                    'solicitud': solicitud,
+                    'plan': plan,
+                    'recaudador': recaudador,
+                    'cuotas': cuotas,
+                    'facturas_concatenadas': facturas_concatenadas,
+                    'total_cuotas_fomento': float(total_cuotas_fomento),
+                    'total_intereses': total_intereses,
+                    'nombre_recaudador': nombre_recaudador
+                })
+        
+        return base_data
+
+    def serialize_data(self, solicitudes):
+        """Serializar los datos del reporte usando la lógica base compartida"""
+        base_data = self.get_base_data(solicitudes)
+        data = []
+        
+        for item_data in base_data:
+            solicitud = item_data['solicitud']
+            plan = item_data['plan']
+            recaudador = item_data['recaudador']
+            
+            item = {
+                'numero_solicitud': solicitud.nro_solicitud,
+                'fecha_solicitud': solicitud.fecha_solicitud.strftime('%Y-%m-%d %H:%M:%S'),
+                'estado': solicitud.estado,
+                'estado_display': solicitud.get_estado_display() if hasattr(solicitud, 'get_estado_display') else solicitud.estado,
+                'id_recaudador': recaudador.id_persona,
+                'tipo_documento_recaudador': recaudador.tipo_documento.nombre if recaudador.tipo_documento else '',
+                'nombre_recaudador': item_data['nombre_recaudador'],
+                'numero_plan_pago': plan.nro_plan_pago,
+                'numero_cuotas': plan.nro_cuotas,
+                'facturas_asociadas': item_data['facturas_concatenadas'],
+                'total_pagar_cuotas_fomento': item_data['total_cuotas_fomento'],
+                'total_pagar_intereses': item_data['total_intereses']
+            }
+            
+            data.append(item)
         
         return data
 
@@ -1013,14 +867,12 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
         
         total_cuotas_fomento = 0
         total_intereses = 0
-        total_registros = 0
         
         for solicitud in solicitudes:
             # Obtener planes de pago de esta solicitud
             planes_pago = solicitud.planespago_set.all()
             
             for plan in planes_pago:
-                total_registros += 1
                 
                 # Calcular totales de cuotas
                 cuotas = plan.cuotasacuerdopago_set.all()
@@ -1034,7 +886,6 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
         return {
             'total_cuotas_fomento': total_cuotas_fomento,
             'total_intereses': total_intereses,
-            'total_registros': total_registros
         }
 
     def get(self, request, *args, **kwargs):
@@ -1047,7 +898,6 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
                 'sumatorias': {
                     'total_cuotas_fomento': 0,
                     'total_intereses': 0,
-                    'total_registros': 0
                 }
             }, status=status.HTTP_404_NOT_FOUND)
 
@@ -1056,6 +906,397 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
         
         return Response({
             'success': True,
-            'detail': f'Sumatorias calculadas correctamente para {sumatorias["total_registros"]} registros',
+            'detail': f'Sumatorias calculadas correctamente',
             'sumatorias': sumatorias
         }, status=status.HTTP_200_OK)
+    
+
+class RecaudoCuotaFomentoRegularView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_nombres_tipo_comprador(self, persona_obj):
+        cod_tipo_comprador = getattr(persona_obj, 'cod_tipo_comprador', None)
+        if not cod_tipo_comprador:
+            return None
+
+        from seguridad.models.transversal_models import TipoComprador
+        nombres_tipo_comprador = []
+        codigos = cod_tipo_comprador.split('|')
+        for codigo in codigos:
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                nombres_tipo_comprador.append(tipo_comprador.nombre)
+            except TipoComprador.DoesNotExist:
+                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+
+        return " | ".join(nombres_tipo_comprador)
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if fecha_inicio:
+            fecha_inicio = parse_date(fecha_inicio)
+        if fecha_fin:
+            fecha_fin = parse_date(fecha_fin)
+
+        # RECAUDO CUOTA DE FOMENTO REGULAR - Corregir filtros
+        queryset = FacturaUnica.objects.all()
+        
+        # Aplicar filtros solo si las fechas son válidas
+        if fecha_inicio:
+            queryset = queryset.filter(id_liq_factura_unica__fecha_pago__date__gte=fecha_inicio)
+        if fecha_fin:
+            queryset = queryset.filter(id_liq_factura_unica__fecha_pago__date__lte=fecha_fin)
+        
+        # Asegurar que tienen liquidación
+        queryset = queryset.filter(id_liq_factura_unica__isnull=False)
+        
+        facturas_regulares = queryset.select_related(
+            'id_persona_recaudador',
+            'id_persona_recaudador__tipo_documento',
+            'id_liq_factura_unica'
+        )
+
+        arreglo_regular = []
+        sum_kilos = sum_cuota = sum_precio_promedio = sum_intereses = 0
+
+        for f in facturas_regulares:
+            precio_promedio = float(f.valor_bruto) / float(f.total_kilos) if f.total_kilos else 0
+            intereses = f.id_liq_factura_unica.valor_intereses if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses else 0
+            
+            item = {
+                'fecha_creacion': f.fecha_creacion,
+                'tipo_documento_recaudador': str(f.id_persona_recaudador.tipo_documento),
+                'numero_documento_recaudador': f.id_persona_recaudador.numero_documento,
+                'cod_tipo_comprador_recaudador': f.id_persona_recaudador.cod_tipo_comprador if hasattr(f.id_persona_recaudador, 'cod_tipo_comprador') else '',
+                'nombres_tipo_comprador': self.get_nombres_tipo_comprador(f.id_persona_recaudador),
+                'total_kilos': f.total_kilos,
+                'valor_cuota_fomento': f.cuota_fomento,
+                'precio_promedio': precio_promedio,
+                'valor_intereses': intereses,
+                'nro_doc_pago': f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else None,
+                'fecha_pago': f.id_liq_factura_unica.fecha_pago if f.id_liq_factura_unica else None,
+            }
+            
+            arreglo_regular.append(item)
+            sum_kilos += f.total_kilos or 0
+            sum_cuota += f.cuota_fomento or 0
+            sum_precio_promedio += precio_promedio
+            sum_intereses += intereses
+
+        sum_regular = {
+            'sumatoria_kilos': sum_kilos,
+            'sumatoria_valor_cuota_fomento': sum_cuota,
+            'sumatoria_precio_promedio': sum_precio_promedio,
+            'sumatoria_valor_intereses': sum_intereses,
+        }
+
+        # Verificar si hay datos
+        if not arreglo_regular:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron registros de recaudo cuota fomento regular con los filtros especificados',
+                'data': [],
+                'sumatorias': {
+                    'sumatoria_kilos': 0,
+                    'sumatoria_valor_cuota_fomento': 0,
+                    'sumatoria_precio_promedio': 0,
+                    'sumatoria_valor_intereses': 0,
+                }
+            }, status=404)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(arreglo_regular, request)
+        
+        if page is not None:
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": f"Recaudo cuota fomento regular encontrado. Total registros: {len(arreglo_regular)}",
+                "data": page,
+                "sumatorias": sum_regular
+            })
+        
+        # Si no hay paginación, devolver todos los datos
+        return Response({
+            "success": True,
+            "detail": f"Recaudo cuota fomento regular encontrado. Total registros: {len(arreglo_regular)}",
+            "data": arreglo_regular,
+            "sumatorias": sum_regular
+        })
+
+
+class RecaudoPorAcuerdosPagoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_nombres_tipo_comprador(self, persona_obj):
+        cod_tipo_comprador = getattr(persona_obj, 'cod_tipo_comprador', None)
+        if not cod_tipo_comprador:
+            return None
+
+        from seguridad.models.transversal_models import TipoComprador
+        nombres_tipo_comprador = []
+        codigos = cod_tipo_comprador.split('|')
+        for codigo in codigos:
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                nombres_tipo_comprador.append(tipo_comprador.nombre)
+            except TipoComprador.DoesNotExist:
+                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+
+        return " | ".join(nombres_tipo_comprador)
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if fecha_inicio:
+            fecha_inicio = parse_date(fecha_inicio)
+        if fecha_fin:
+            fecha_fin = parse_date(fecha_fin)
+
+        # RECAUDO POR ACUERDOS DE PAGO - Corregir filtros
+        cuotas_queryset = CuotasAcuerdoPago.objects.all()
+        
+        # Aplicar filtros de fecha solo si tienen valores válidos
+        if fecha_inicio:
+            cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__gte=fecha_inicio)
+        if fecha_fin:
+            cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__lte=fecha_fin)
+        
+        # Filtrar solo cuotas que tienen fecha de pago
+        cuotas = cuotas_queryset.filter(fecha_pago__isnull=False)
+        
+        acuerdos_ids = cuotas.values_list('id_plan_pago__id_solicitud_acuerdo_pago', flat=True).distinct()
+        acuerdos = SolicitudAcuerdosPago.objects.filter(
+            id_solicitud_acuerdo_pago__in=acuerdos_ids
+        ).select_related(
+            'id_persona_solicita',
+            'id_persona_solicita__tipo_documento'
+        )
+        
+        arreglo_acuerdo = []
+        sum_kilos_a = sum_cuota_a = sum_precio_promedio_a = sum_intereses_a = 0
+
+        for acuerdo in acuerdos:
+            # Obtener todas las facturas asociadas a los detalles del acuerdo
+            facturas_ids = DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=acuerdo
+            ).values_list('id_factura_unica', flat=True)
+            
+            facturas_acuerdo = FacturaUnica.objects.filter(
+                pk__in=facturas_ids
+            ).select_related('id_liq_factura_unica')
+            
+            total_kilos = sum([f.total_kilos or 0 for f in facturas_acuerdo])
+            valor_cuota_fomento = sum([f.cuota_fomento or 0 for f in facturas_acuerdo])
+            valor_intereses = sum([
+                f.id_liq_factura_unica.valor_intereses or 0 
+                for f in facturas_acuerdo 
+                if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses
+            ])
+            total_valor_bruto = sum([f.valor_bruto or 0 for f in facturas_acuerdo])
+            precio_promedio = (total_valor_bruto / total_kilos) if total_kilos else 0
+
+            # Obtener fechas de pago de las cuotas asociadas al acuerdo - Corregir filtros
+            cuotas_acuerdo_queryset = CuotasAcuerdoPago.objects.filter(
+                id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
+                fecha_pago__isnull=False
+            )
+            
+            # Aplicar filtros de fecha solo si tienen valores válidos
+            if fecha_inicio:
+                cuotas_acuerdo_queryset = cuotas_acuerdo_queryset.filter(fecha_pago__date__gte=fecha_inicio)
+            if fecha_fin:
+                cuotas_acuerdo_queryset = cuotas_acuerdo_queryset.filter(fecha_pago__date__lte=fecha_fin)
+            
+            cuotas_acuerdo = cuotas_acuerdo_queryset
+            fechas_pago_cuotas = ','.join([str(cuota.fecha_pago) for cuota in cuotas_acuerdo if cuota.fecha_pago])
+            
+            item = {
+                'fecha_creacion': acuerdo.fecha_solicitud,
+                'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
+                'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
+                'cod_tipo_comprador_recaudador': acuerdo.id_persona_solicita.cod_tipo_comprador if hasattr(acuerdo.id_persona_solicita, 'cod_tipo_comprador') else '',
+                'nombres_tipo_comprador': self.get_nombres_tipo_comprador(acuerdo.id_persona_solicita),
+                'total_kilos': total_kilos,
+                'valor_cuota_fomento': valor_cuota_fomento,
+                'precio_promedio': precio_promedio,
+                'valor_intereses': valor_intereses,
+                'nro_doc_pago': ','.join([
+                    f.id_liq_factura_unica.nro_doc_pago 
+                    for f in facturas_acuerdo 
+                    if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago
+                ]),
+                'fecha_pago': fechas_pago_cuotas,
+            }
+            
+            arreglo_acuerdo.append(item)
+            sum_kilos_a += total_kilos
+            sum_cuota_a += valor_cuota_fomento
+            sum_precio_promedio_a += precio_promedio
+            sum_intereses_a += valor_intereses
+
+        sum_acuerdo = {
+            'sumatoria_kilos': sum_kilos_a,
+            'sumatoria_valor_cuota_fomento': sum_cuota_a,
+            'sumatoria_precio_promedio': sum_precio_promedio_a,
+            'sumatoria_valor_intereses': sum_intereses_a,
+        }
+
+        # Verificar si hay datos
+        if not arreglo_acuerdo:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron registros de recaudo por acuerdos de pago con los filtros especificados',
+                'data': [],
+                'sumatorias': {
+                    'sumatoria_kilos': 0,
+                    'sumatoria_valor_cuota_fomento': 0,
+                    'sumatoria_precio_promedio': 0,
+                    'sumatoria_valor_intereses': 0,
+                }
+            }, status=404)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(arreglo_acuerdo, request)
+        
+        if page is not None:
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": f"Recaudo por acuerdos de pago encontrado. Total registros: {len(arreglo_acuerdo)}",
+                "data": page,
+                "sumatorias": sum_acuerdo
+            })
+        
+        # Si no hay paginación, devolver todos los datos
+        return Response({
+            "success": True,
+            "detail": f"Recaudo por acuerdos de pago encontrado. Total registros: {len(arreglo_acuerdo)}",
+            "data": arreglo_acuerdo,
+            "sumatorias": sum_acuerdo
+        })
+
+class RecaudoPorInteresesAcuerdoPagoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if fecha_inicio:
+            fecha_inicio = parse_date(fecha_inicio)
+        if fecha_fin:
+            fecha_fin = parse_date(fecha_fin)
+
+        # RECAUDO POR INTERESES DE ACUERDO DE PAGO - Corregir filtros
+        cuotas_queryset = CuotasAcuerdoPago.objects.all()
+        
+        # Aplicar filtros de fecha solo si tienen valores válidos
+        if fecha_inicio:
+            cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__gte=fecha_inicio)
+        if fecha_fin:
+            cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__lte=fecha_fin)
+        
+        # Filtrar solo cuotas que tienen fecha de pago
+        cuotas = cuotas_queryset.filter(fecha_pago__isnull=False)
+        
+        acuerdos_ids = cuotas.values_list('id_plan_pago__id_solicitud_acuerdo_pago', flat=True).distinct()
+        acuerdos = SolicitudAcuerdosPago.objects.filter(
+            id_solicitud_acuerdo_pago__in=acuerdos_ids
+        ).select_related(
+            'id_persona_solicita',
+            'id_persona_solicita__tipo_documento'
+        )
+        
+        arreglo_intereses = []
+        sum_intereses_total = 0
+
+        for acuerdo in acuerdos:
+            # Obtener todas las facturas asociadas a los detalles del acuerdo
+            facturas_ids = DetalleAcuerdoPago.objects.filter(
+                id_Solicitud_acuerdo_pago=acuerdo
+            ).values_list('id_factura_unica', flat=True)
+            
+            facturas_acuerdo = FacturaUnica.objects.filter(
+                pk__in=facturas_ids
+            ).select_related('id_liq_factura_unica')
+            
+            intereses_facturas = []
+            nro_doc_pago_facturas = []
+            
+            for f in facturas_acuerdo:
+                if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses:
+                    intereses_facturas.append(float(f.id_liq_factura_unica.valor_intereses))
+                if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago:
+                    nro_doc_pago_facturas.append(str(f.id_liq_factura_unica.nro_doc_pago))
+            
+            valor_intereses_acuerdo = sum(intereses_facturas)
+            sum_intereses_total += valor_intereses_acuerdo
+            nro_doc_pago_liquidaciones = ','.join(nro_doc_pago_facturas)
+            
+            # Obtener fechas de pago de las cuotas asociadas al acuerdo 
+            cuotas_acuerdo_queryset = CuotasAcuerdoPago.objects.filter(
+                id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
+                fecha_pago__isnull=False
+            )
+            
+            # Aplicar filtros de fecha solo si tienen valores válidos
+            if fecha_inicio:
+                cuotas_acuerdo_queryset = cuotas_acuerdo_queryset.filter(fecha_pago__date__gte=fecha_inicio)
+            if fecha_fin:
+                cuotas_acuerdo_queryset = cuotas_acuerdo_queryset.filter(fecha_pago__date__lte=fecha_fin)
+            
+            cuotas_acuerdo = cuotas_acuerdo_queryset
+            fechas_pago_cuotas = ','.join([str(cuota.fecha_pago) for cuota in cuotas_acuerdo if cuota.fecha_pago])
+            
+            item = {
+                'fecha_creacion': acuerdo.fecha_solicitud,
+                'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
+                'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
+                'fecha_pago': fechas_pago_cuotas,
+                'nro_doc_pago': nro_doc_pago_liquidaciones,
+                'valor_intereses': valor_intereses_acuerdo,
+            }
+            
+            arreglo_intereses.append(item)
+
+        sum_intereses_dict = {
+            'sumatoria_valor_intereses': sum_intereses_total
+        }
+
+        # Verificar si hay datos
+        if not arreglo_intereses:
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron registros de recaudo por intereses de acuerdo de pago con los filtros especificados',
+                'data': [],
+                'sumatorias': {
+                    'sumatoria_valor_intereses': 0
+                }
+            }, status=404)
+
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(arreglo_intereses, request)
+        
+        if page is not None:
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": f"Recaudo por intereses de acuerdo de pago encontrado. Total registros: {len(arreglo_intereses)}",
+                "data": page,
+                "sumatorias": sum_intereses_dict
+            })
+        
+        # Si no hay paginación, devolver todos los datos
+        return Response({
+            "success": True,
+            "detail": f"Recaudo por intereses de acuerdo de pago encontrado. Total registros: {len(arreglo_intereses)}",
+            "data": arreglo_intereses,
+            "sumatorias": sum_intereses_dict
+        })

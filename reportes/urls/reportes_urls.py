@@ -12,8 +12,10 @@ urlpatterns = [
     path('reporte-consolidado-pago-cuota-fomento/', views.ReporteConsolidadoPagoCuotaFomentoView.as_view(), name='reporte-consolidado-pago-cuota-fomento'),
 
     #Reporte 3: REPORTE CONSOLIDADO DE PAGO DE CUOTA DE FOMENTO
-    path('reporte-consolidado-pago-cuota-fomento-detalle/', views.ReporteConsolidadoPagoCuotaFomentoDetalleView.as_view(), name='reporte-consolidado-pago-cuota-fomento-detalle'),
-
+    path('recaudo-cuota-fomento-regular/', views.RecaudoCuotaFomentoRegularView.as_view(), name='recaudo-cuota-fomento-regular'),
+    path('recaudo-por-acuerdos-pago/', views.RecaudoPorAcuerdosPagoView.as_view(), name='recaudo-por-acuerdos-pago'),
+    path('recaudo-por-intereses-acuerdo-pago/', views.RecaudoPorInteresesAcuerdoPagoView.as_view(), name='recaudo-por-intereses-acuerdo-pago'),
+    
     #Reporte 5: Cargues SICEX
     path('reporte-sicex/', views.ReporteSicexView.as_view(), name='reporte-sicex'),
     path('reporte-sicex-descarga/', views.ReporteDescargaSicexView.as_view(), name='reporte-sicex-descarga'),

@@ -14,6 +14,9 @@ urlpatterns = [
     #Reporte 3: REPORTE CONSOLIDADO DE PAGO DE CUOTA DE FOMENTO
     path('reporte-consolidado-pago-cuota-fomento-detalle/', views.ReporteConsolidadoPagoCuotaFomentoDetalleView.as_view(), name='reporte-consolidado-pago-cuota-fomento-detalle'),
 
+    #Reporte 5: Cargues SICEX
+    path('reporte-sicex/', views.ReporteSicexView.as_view(), name='reporte-sicex'),
 
+    
 
 ]

@@ -14,6 +14,12 @@ from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosS
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.serializers.tipos_cacao_serializers import FacturaUnicaSerializer
+from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra
+from recaudos.models.recaudos_models import CargueSicex, FacturaUnica, Pagos
+from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
+from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
+from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
+from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
 from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from reportes import serializers
@@ -651,3 +657,97 @@ class ReporteConsolidadoPagoCuotaFomentoDetalleView(APIView):
                 "sumatorias": sum_intereses_dict
             }
         })
+    
+
+# REPORTE 5 - SICEX
+
+class ReporteSicexView(APIView):
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+    pagination_class = CustomPagination
+
+
+    def get(self, request):        
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_cargue = request.query_params.get('tipo_cargue', None)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargues_sicex = CargueSicex.objects.all()
+
+        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
+            return Response({
+                "success": False,
+                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        if fecha_inicio:
+            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
+        if fecha_fin:
+            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
+        if tipo_cargue:
+            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
+
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(cargues_sicex, request)
+        serializer = self.serializer_class(page, many=True)
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Registros encontrados.",
+            "data": serializer.data
+        })
+
+
+class ReporteDescargaSicexView(APIView):
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+    pagination_class = CustomPagination
+
+
+    def get(self, request):        
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_cargue = request.query_params.get('tipo_cargue', None)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargues_sicex = CargueSicex.objects.all()
+
+        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
+            return Response({
+                "success": False,
+                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        if fecha_inicio:
+            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
+        if fecha_fin:
+            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
+        if tipo_cargue:
+            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
+
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = self.serializer_class(cargues_sicex, many=True)
+        return Response({
+            "success": True,
+            "detail": "Registros encontrados.",
+            "data": serializer.data
+        })
+        
+

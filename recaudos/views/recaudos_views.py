@@ -1302,7 +1302,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Enviar SMS de notificación
             sms = (
                 f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
+                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
             )
             telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
             if telefono_recaudador:
@@ -1664,7 +1664,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Enviar SMS de notificación
             sms = (
                 f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
+                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
             )
             telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
             if telefono_recaudador:

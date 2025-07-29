@@ -16,7 +16,9 @@ urlpatterns = [
 
     #Reporte 5: Cargues SICEX
     path('reporte-sicex/', views.ReporteSicexView.as_view(), name='reporte-sicex'),
+    path('reporte-sicex-descarga/', views.ReporteDescargaSicexView.as_view(), name='reporte-sicex-descarga'),
 
-    
+
+
 
 ]

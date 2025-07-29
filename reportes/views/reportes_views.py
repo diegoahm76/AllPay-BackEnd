@@ -20,6 +20,7 @@ from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosS
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
+from recaudos.utils import Utils
 from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from reportes import serializers
@@ -714,7 +715,6 @@ class ReporteDescargaSicexView(APIView):
     serializer_class = CargueSicexSerializer
     pagination_class = CustomPagination
 
-
     def get(self, request):        
 
         # Obtener los parámetros de fecha de inicio y fin del request
@@ -742,12 +742,108 @@ class ReporteDescargaSicexView(APIView):
                 "success": False,
                 "detail": "No se encontraron registros."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener el archivo asociado a la factura 
+        variables = {
+            "fechainicio": Utils.formatear_fecha(fecha_inicio),
+            "fechafinal": Utils.formatear_fecha(fecha_fin),
+            "tipocargue": tipo_cargue,
+        }
+
+        items = []
+        v_totalpeso = 0
+        v_totaltonelada = 0
+        v_totalcif = 0
+        v_totalfob = 0
+
+        if tipo_cargue == 'IMP':
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Importacion").first()  
+            for cargue in cargues_sicex:
+                # Asignar los valores de cada campo del cargue a las variables
+                items.append({
+                    'aduana': str(cargue.aduana),
+                    'ciudad': str(cargue.ciudad_ingreso),
+                    'continente': str(cargue.continente),
+                    'dpto': str(cargue.departamento_destino),
+                    'arancel': str(cargue.descripcion_arancel),
+                    'importador': str(cargue.empresa_declarante),
+                    'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
+                    'nit': str(cargue.nit),
+                    'declara': str(cargue.nro_declaracion),
+                    'pais': str(cargue.pais),
+                    'posicion': str(cargue.posicion),
+                    'proveedor': str(cargue.proveedor),
+                    'tpeso': str(cargue.total_peso_neto),
+                    'toneladas': str(cargue.total_toneladas),
+                    'vcif': str(cargue.total_valor_cif),
+                    'vfob': str(cargue.total_valor_fob),
+                    'via': str(cargue.via)
+                })
+                v_totalpeso += cargue.total_peso_neto or 0
+                v_totaltonelada += cargue.total_toneladas or 0
+                v_totalcif += cargue.total_valor_cif or 0
+                v_totalfob += cargue.total_valor_fob or 0
+               
+        elif tipo_cargue == 'EXP': 
+
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Exportacion").first()
+            for cargue in cargues_sicex:
+                # Asignar los valores de cada campo del cargue a las variables
+                items.append({
+                    'aduana': str(cargue.aduana),
+                    'ciudad': str(cargue.ciudad_ingreso),
+                    'continente': str(cargue.continente),
+                    'arancel': str(cargue.descripcion_arancel),
+                    'exportador': str(cargue.empresa_declarante),
+                    'importador': str(cargue.empresa_importador),
+                    'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
+                    'nit': str(cargue.nit),
+                    'declara': str(cargue.nro_declaracion),
+                    'pais': str(cargue.pais),
+                    'posicion': str(cargue.posicion),
+                    'tpeso': str(cargue.total_peso_neto),
+                    'toneladas': str(cargue.total_toneladas),
+                    'vcif': str(cargue.total_valor_cif),
+                    'vfob': str(cargue.total_valor_fob),
+                    'via': str(cargue.via)
+                })
+                v_totalpeso += cargue.total_peso_neto or 0
+                v_totaltonelada += cargue.total_toneladas or 0
+                v_totalcif += cargue.total_valor_cif or 0
+                v_totalfob += cargue.total_valor_fob or 0
+        else:
+            return Response({
+                "success": False,
+                "detail": "Tipo de cargue no válido. Debe ser 'IMP' o 'EXP'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        variables['items'] = items
+        variables['totalpeso'] = str(v_totalpeso)
+        variables['totaltonelada'] = str(v_totaltonelada)
+        variables['totalcif'] = str(v_totalcif)
+        variables['totalfob'] = str(v_totalfob)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, False)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        if not documento_generado:
+            raise ValidationError("Documento no encontrado.")
         
-        serializer = self.serializer_class(cargues_sicex, many=True)
+        documento_generado.id_documento_generado
+        if not documento_generado.documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        data_response = {
+            "id_documento_generado": documento_generado.id_documento_generado,
+            "documento_generado": documento_generado.documento_generado.name,
+            "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+        }
+
         return Response({
             "success": True,
-            "detail": "Registros encontrados.",
-            "data": serializer.data
-        })
+            "detail": "Documento generado correctamente.",
+            "data": data_response
+        }, status=status.HTTP_200_OK)
         
 

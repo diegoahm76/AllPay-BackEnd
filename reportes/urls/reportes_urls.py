@@ -6,4 +6,14 @@ urlpatterns = [
 
     #Reporte 1: Libro de compra 
     path('reporte-libro-compras/', views.FacturasPorRecaudadorView.as_view(), name='reporte-facturas-por-recaudador'),
+    path('documento-reporte-libro-compras/', views.GenerarLibroCompraCacaoRecaudadorView.as_view(), name='documento-reporte-libro-compras'),
+
+    #Reporte 2: REPORTE CONSOLIDADO PAGO CUOTA DE FOMENTO
+    path('reporte-consolidado-pago-cuota-fomento/', views.ReporteConsolidadoPagoCuotaFomentoView.as_view(), name='reporte-consolidado-pago-cuota-fomento'),
+
+    #Reporte 3: REPORTE CONSOLIDADO DE PAGO DE CUOTA DE FOMENTO
+    path('reporte-consolidado-pago-cuota-fomento-detalle/', views.ReporteConsolidadoPagoCuotaFomentoDetalleView.as_view(), name='reporte-consolidado-pago-cuota-fomento-detalle'),
+
+
+
 ]

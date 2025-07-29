@@ -43,3 +43,74 @@ class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     def get_valores_kilo(self, obj):  # Cambia aquí
         detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=obj)
         return [float(detalle.valor_kilo) for detalle in detalles]
+
+
+class ReporteConsolidadoSerializer(serializers.ModelSerializer):
+    tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
+    nro_documento_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento')
+    municipio_cacao_nombre = serializers.CharField(source='id_municipio_cacao.nombre')
+    departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
+    nombre_proveedor = serializers.SerializerMethodField()
+    valores_kilo = serializers.SerializerMethodField()
+    fecha_pago = serializers.DateTimeField(source='id_liq_factura_unica.fecha_pago', read_only=True)
+    nro_documento_soporte = serializers.CharField(read_only=True)
+    doc_pago_url = serializers.SerializerMethodField()
+    nombre_recaudador = serializers.SerializerMethodField()
+    tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento', read_only=True)
+    nro_documento_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento', read_only=True)
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'id_persona_recaudador',
+            'nombre_recaudador',
+            'tipo_documento_recaudador',
+            'nro_documento_recaudador',
+            'nro_factura_unica',
+            'fecha_compra',
+            'fecha_creacion',
+            'tipo_documento_proveedor',
+            'nro_documento_proveedor',
+            'nombre_proveedor',
+            'id_municipio_cacao',
+            'municipio_cacao_nombre',
+            'id_departamento_cacao',
+            'departamento_cacao_nombre',
+            'total_kilos',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            'valores_kilo',
+            'fecha_pago',
+            'nro_documento_soporte',
+            'doc_pago_url',
+        ]
+
+    def get_nombre_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor.tipo_persona == 'N':
+            return f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+        else:
+            return proveedor.razon_social or proveedor.nombre_comercial
+
+    def get_valores_kilo(self, obj):
+        detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=obj)
+        return [float(detalle.valor_kilo) for detalle in detalles]
+
+    def get_doc_pago_url(self, obj):
+        liq = getattr(obj, 'id_liq_factura_unica', None)
+        if liq and liq.doc_pago:
+            if hasattr(liq.doc_pago, "documento_generado") and liq.doc_pago.documento_generado:
+                archivo = liq.doc_pago.documento_generado
+                if hasattr(archivo, "name") and archivo.name:
+                    return Util.obtener_archivos(archivo.name)
+            if hasattr(liq.doc_pago, "name") and liq.doc_pago.name:
+                return Util.obtener_archivos(liq.doc_pago.name)
+        return None
+
+    def get_nombre_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador.tipo_persona == 'N':
+            return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+        else:
+            return recaudador.razon_social or recaudador.nombre_comercial

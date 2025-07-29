@@ -1,6 +1,8 @@
 from django.urls import path
 
 from reportes.views import reportes_views as views
+from reportes.views import reporte7_view as views7
+from reportes.views import reporte10_view as views10
 
 urlpatterns = [
 
@@ -21,16 +23,7 @@ urlpatterns = [
     path('reporte-sicex-descarga/', views.ReporteDescargaSicexView.as_view(), name='reporte-sicex-descarga'),
     
     #Reporte 7: Precio nacional del cacao
-    path('reporte-precio-nacional-cacao/', views.PrecioNacionalCacaoView.as_view(), name='reporte-precio-nacional-cacao'),
-
-
-    #Reporte 9: REPORTE CONSOLIDADO DE ACUERDOS DE PAGO
-    path('reporte-consolidado-acuerdos-pago/', views.ReporteConsolidadoAcuerdosPagoView.as_view(), name='reporte-consolidado-acuerdos-pago'),
-    path('sumatorias-reporte-consolidado-acuerdos-pago/', views.SumatoriasReporteAcuerdosPagoView.as_view(), name='sumatorias-reporte-consolidado-acuerdos-pago'),
-
-
+    path('reporte-precio-nacional-cacao/', views7.PrecioNacionalCacaoView.as_view(), name='reporte-precio-nacional-cacao'),
     #Reporte 10: CONSOLIDADO PRODUCCION NACIONAL DE CACAO
-    path('reporte-consolidado-produccion-nacional-cacao/', views.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
-
-
+    path('reporte-consolidado-produccion-nacional-cacao/', views10.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
 ]

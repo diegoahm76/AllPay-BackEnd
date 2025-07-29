@@ -27,8 +27,8 @@ from reportes import serializers
 from reportes.serializers.reportes_serializers import FacturaUnicaRecaudadorSerializer, ReporteConsolidadoSerializer
 from seguridad.utils import Util
 from django.utils.dateparse import parse_date
-from seguridad.models.transversal_models import Personas
-from django.db.models import Sum
+from seguridad.models.transversal_models import Personas, Municipio, Departamento
+from django.db.models import Sum, Count, Q, F, DecimalField
 from rest_framework.pagination import PageNumberPagination
 from django.db.models import Sum, Q
 from django.db.models.functions import Concat

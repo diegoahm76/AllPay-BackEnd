@@ -44,6 +44,69 @@ class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
         detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=obj)
         return [float(detalle.valor_kilo) for detalle in detalles]
 
+class PrecioNacionalCacaoSerializer(serializers.Serializer):
+    """Serializer para el reporte de precio nacional del cacao"""
+    nit_cc_recaudador = serializers.CharField()
+    nombre_recaudador = serializers.CharField()
+    tipo_recaudador = serializers.CharField()
+    total_kilos = serializers.IntegerField()
+    precio_promedio = serializers.IntegerField()
+    total_valor_cuota_fomento = serializers.IntegerField()
+    total_valor_intereses = serializers.IntegerField()
+
+class ConsolidadoProduccionNacionalCacaoSerializer(serializers.Serializer):
+    """Serializer para el reporte consolidado de producción nacional de cacao"""
+    departamento = serializers.CharField()
+    municipio = serializers.CharField()
+    
+    # Enero
+    enero_total_kilos = serializers.IntegerField()
+    enero_total_cuota_fomento = serializers.IntegerField()
+    
+    # Febrero
+    febrero_total_kilos = serializers.IntegerField()
+    febrero_total_cuota_fomento = serializers.IntegerField()
+    
+    # Marzo
+    marzo_total_kilos = serializers.IntegerField()
+    marzo_total_cuota_fomento = serializers.IntegerField()
+    
+    # Abril
+    abril_total_kilos = serializers.IntegerField()
+    abril_total_cuota_fomento = serializers.IntegerField()
+    
+    # Mayo
+    mayo_total_kilos = serializers.IntegerField()
+    mayo_total_cuota_fomento = serializers.IntegerField()
+    
+    # Junio
+    junio_total_kilos = serializers.IntegerField()
+    junio_total_cuota_fomento = serializers.IntegerField()
+    
+    # Julio
+    julio_total_kilos = serializers.IntegerField()
+    julio_total_cuota_fomento = serializers.IntegerField()
+    
+    # Agosto
+    agosto_total_kilos = serializers.IntegerField()
+    agosto_total_cuota_fomento = serializers.IntegerField()
+    
+    # Septiembre
+    septiembre_total_kilos = serializers.IntegerField()
+    septiembre_total_cuota_fomento = serializers.IntegerField()
+    
+    # Octubre
+    octubre_total_kilos = serializers.IntegerField()
+    octubre_total_cuota_fomento = serializers.IntegerField()
+    
+    # Noviembre
+    noviembre_total_kilos = serializers.IntegerField()
+    noviembre_total_cuota_fomento = serializers.IntegerField()
+    
+    # Diciembre
+    diciembre_total_kilos = serializers.IntegerField()
+    diciembre_total_cuota_fomento = serializers.IntegerField()
+
 
 class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')

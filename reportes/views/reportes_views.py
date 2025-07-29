@@ -822,7 +822,7 @@ class ReporteDescargaSicexView(APIView):
         variables['totaltonelada'] = str(v_totaltonelada)
         variables['totalcif'] = str(v_totalcif)
         variables['totalfob'] = str(v_totalfob)
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, False)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

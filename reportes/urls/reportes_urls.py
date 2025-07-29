@@ -20,5 +20,9 @@ urlpatterns = [
 
 
 
+    #Reporte 9: REPORTE CONSOLIDADO DE ACUERDOS DE PAGO
+    path('reporte-consolidado-acuerdos-pago/', views.ReporteConsolidadoAcuerdosPagoView.as_view(), name='reporte-consolidado-acuerdos-pago'),
+    path('sumatorias-reporte-consolidado-acuerdos-pago/', views.SumatoriasReporteAcuerdosPagoView.as_view(), name='sumatorias-reporte-consolidado-acuerdos-pago'),
+
 
 ]

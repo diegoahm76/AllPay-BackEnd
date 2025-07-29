@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from permissions.permissions_reportes import PermisoConsultarReporteConsolidadoPago, PermisoConsultarReporteLibroCompra
-from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, SolicitudAcuerdosPago
+from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.recaudos_models import FacturaUnica, Pagos
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
@@ -33,7 +33,12 @@ from rest_framework.pagination import PageNumberPagination
 from django.db.models import Sum, Q
 from django.db.models.functions import Concat
 from django.db.models import Value, Avg
-
+from rest_framework import generics, status
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from django.db.models import Q, Sum, F
+from django.db.models.functions import Coalesce
+from datetime import datetime
 class CustomPagination(PageNumberPagination):
     page_size = 10
     page_size_query_param = 'page_size' 
@@ -847,3 +852,210 @@ class ReporteDescargaSicexView(APIView):
         }, status=status.HTTP_200_OK)
         
 
+class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        # Obtener filtros de fecha
+        fecha_inicio = self.request.query_params.get('fecha_inicio', None)
+        fecha_fin = self.request.query_params.get('fecha_fin', None)
+        
+        # Query base desde SolicitudAcuerdosPago
+        queryset = SolicitudAcuerdosPago.objects.select_related(
+            'id_persona_solicita',
+            'id_persona_solicita__tipo_documento'
+        ).prefetch_related(
+            'planespago_set',
+            'planespago_set__cuotasacuerdopago_set',
+            'detalleacuerdopago_set',
+            'detalleacuerdopago_set__id_factura_unica'
+        )
+        
+        # Aplicar filtros de fecha
+        if fecha_inicio:
+            try:
+                fecha_inicio_parsed = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+                queryset = queryset.filter(fecha_solicitud__date__gte=fecha_inicio_parsed)
+            except ValueError:
+                pass  # Ignorar si el formato de fecha es incorrecto
+                
+        if fecha_fin:
+            try:
+                fecha_fin_parsed = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+                queryset = queryset.filter(fecha_solicitud__date__lte=fecha_fin_parsed)
+            except ValueError:
+                pass  # Ignorar si el formato de fecha es incorrecto
+        
+        return queryset.order_by('-fecha_solicitud')
+
+    def serialize_data(self, solicitudes):
+        """Serializar los datos del reporte"""
+        data = []
+        
+        for solicitud in solicitudes:
+            # Obtener datos del recaudador (persona que solicita)
+            recaudador = solicitud.id_persona_solicita
+            
+            # Obtener planes de pago de esta solicitud
+            planes_pago = solicitud.planespago_set.all()
+            
+            for plan in planes_pago:
+                # Obtener facturas asociadas al plan a través de DetalleAcuerdoPago
+                detalles = solicitud.detalleacuerdopago_set.filter(
+                    id_cuota_acuerdo_pago__id_plan_pago=plan
+                ).select_related('id_factura_unica')
+                
+                # Si no hay detalles específicos del plan, obtener todos los detalles de la solicitud
+                if not detalles.exists():
+                    detalles = solicitud.detalleacuerdopago_set.all().select_related('id_factura_unica')
+                
+                facturas_numeros = [str(detalle.id_factura_unica.nro_factura_unica) for detalle in detalles]
+                facturas_concatenadas = "-".join(facturas_numeros) if facturas_numeros else ""
+                
+                # Calcular totales de cuotas
+                cuotas = plan.cuotasacuerdopago_set.all()
+                total_cuotas_fomento = sum([cuota.valor_cuota for cuota in cuotas])
+                
+                # Calcular total de intereses (asumiendo que está en las liquidaciones relacionadas)
+                total_intereses = 0
+                for cuota in cuotas:
+                    if cuota.id_liquidacion and cuota.id_liquidacion.valor_intereses:
+                        total_intereses += float(cuota.id_liquidacion.valor_intereses)
+                
+                # Construir nombre completo del recaudador
+                if recaudador.tipo_persona == 'N':  # Persona Natural
+                    nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                    nombre_recaudador = ' '.join(nombre_recaudador.split()) 
+                else:  # Persona Jurídica
+                    nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ""
+                
+                item = {
+                    'numero_solicitud': solicitud.nro_solicitud,
+                    'fecha_solicitud': solicitud.fecha_solicitud.strftime('%Y-%m-%d %H:%M:%S'),
+                    'estado': solicitud.estado,
+                    'id_recaudador': recaudador.id_persona,
+                    'tipo_documento_recaudador': recaudador.tipo_documento.nombre if recaudador.tipo_documento else '',
+                    'nombre_recaudador': nombre_recaudador,
+                    'numero_plan_pago': plan.nro_plan_pago,
+                    'numero_cuotas': plan.nro_cuotas,
+                    'facturas_asociadas': facturas_concatenadas,
+                    'total_pagar_cuotas_fomento': float(total_cuotas_fomento),
+                    'total_pagar_intereses': total_intereses
+                }
+                
+                data.append(item)
+        
+        return data
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        if not queryset.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron solicitudes de acuerdos de pago con los filtros especificados',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serialized_data = self.serialize_data(page)
+            return self.get_paginated_response(serialized_data)
+
+        # Si no hay paginación, devolver datos sin paginar
+        serialized_data = self.serialize_data(queryset)
+        return Response({
+            'success': True,
+            'detail': f'Reporte consolidado de acuerdos de pago encontrado. Total de registros: {len(serialized_data)}',
+            'data': serialized_data
+        }, status=status.HTTP_200_OK)
+
+
+class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        # Obtener filtros de fecha (mismos que el reporte principal)
+        fecha_inicio = self.request.query_params.get('fecha_inicio', None)
+        fecha_fin = self.request.query_params.get('fecha_fin', None)
+        
+        # Query base desde SolicitudAcuerdosPago
+        queryset = SolicitudAcuerdosPago.objects.select_related(
+            'id_persona_solicita',
+            'id_persona_solicita__tipo_documento'
+        ).prefetch_related(
+            'planespago_set',
+            'planespago_set__cuotasacuerdopago_set',
+            'detalleacuerdopago_set',
+            'detalleacuerdopago_set__id_factura_unica'
+        )
+        
+        # Aplicar filtros de fecha
+        if fecha_inicio:
+            try:
+                fecha_inicio_parsed = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+                queryset = queryset.filter(fecha_solicitud__date__gte=fecha_inicio_parsed)
+            except ValueError:
+                pass 
+                
+        if fecha_fin:
+            try:
+                fecha_fin_parsed = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+                queryset = queryset.filter(fecha_solicitud__date__lte=fecha_fin_parsed)
+            except ValueError:
+                pass 
+        
+        return queryset
+
+    def calcular_sumatorias(self, solicitudes):
+        
+        total_cuotas_fomento = 0
+        total_intereses = 0
+        total_registros = 0
+        
+        for solicitud in solicitudes:
+            # Obtener planes de pago de esta solicitud
+            planes_pago = solicitud.planespago_set.all()
+            
+            for plan in planes_pago:
+                total_registros += 1
+                
+                # Calcular totales de cuotas
+                cuotas = plan.cuotasacuerdopago_set.all()
+                total_cuotas_fomento += sum([float(cuota.valor_cuota) for cuota in cuotas])
+                
+                # Calcular total de intereses
+                for cuota in cuotas:
+                    if cuota.id_liquidacion and cuota.id_liquidacion.valor_intereses:
+                        total_intereses += float(cuota.id_liquidacion.valor_intereses)
+        
+        return {
+            'total_cuotas_fomento': total_cuotas_fomento,
+            'total_intereses': total_intereses,
+            'total_registros': total_registros
+        }
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        if not queryset.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron solicitudes de acuerdos de pago con los filtros especificados',
+                'sumatorias': {
+                    'total_cuotas_fomento': 0,
+                    'total_intereses': 0,
+                    'total_registros': 0
+                }
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Calcular sumatorias
+        sumatorias = self.calcular_sumatorias(queryset)
+        
+        return Response({
+            'success': True,
+            'detail': f'Sumatorias calculadas correctamente para {sumatorias["total_registros"]} registros',
+            'sumatorias': sumatorias
+        }, status=status.HTTP_200_OK)

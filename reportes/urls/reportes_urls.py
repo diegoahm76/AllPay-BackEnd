@@ -29,6 +29,7 @@ urlpatterns = [
     
     #Reporte 7: Precio nacional del cacao
     path('reporte-precio-nacional-cacao/', views7.PrecioNacionalCacaoView.as_view(), name='reporte-precio-nacional-cacao'),
+    path('documento-reporte-precio-nacional-cacao/', views7.GenerarDocumentoPrecioNacionalCacaoView.as_view(), name='documento-reporte-precio-nacional-cacao'),
     #Reporte 10: CONSOLIDADO PRODUCCION NACIONAL DE CACAO
     path('reporte-consolidado-produccion-nacional-cacao/', views10.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
 

@@ -459,3 +459,201 @@ class PrecioNacionalCacaoView(APIView):
             'total_valor_cuota_fomento': formatear_valor(total_cuota_fomento),
             'precio_promedio_total': formatear_valor(precio_promedio_total)
         }
+
+class GenerarDocumentoPrecioNacionalCacaoView(APIView):
+    """Vista para generar el documento PDF del Reporte 7: Precio Nacional del Cacao"""
+    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    
+    def post(self, request):
+        """Generar documento PDF del reporte de precio nacional del cacao"""
+        try:
+            # Obtener parámetros del request
+            fecha_inicio = request.data.get('fecha_inicio')
+            fecha_final = request.data.get('fecha_final')
+            municipio_id = request.data.get('municipio')
+            departamento_id = request.data.get('departamento')
+            
+            # Validar parámetros requeridos
+            if not fecha_inicio or not fecha_final:
+                return Response({
+                    "success": False,
+                    'detail': 'Los parámetros fecha_inicio y fecha_final son obligatorios'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar formato de fechas
+            try:
+                fecha_inicio = parse_date(fecha_inicio)
+                if not fecha_inicio:
+                    raise ValueError
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_inicio'. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            try:
+                fecha_final = parse_date(fecha_final)
+                if not fecha_final:
+                    raise ValueError
+            except Exception:
+                return Response({
+                    "success": False,
+                    "detail": "Formato inválido para 'fecha_final'. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar rango de fechas
+            if fecha_inicio > fecha_final:
+                return Response({
+                    "success": False,
+                    'detail': 'La fecha de inicio no puede ser mayor que la fecha final.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Construir filtros dinámicamente
+            filtros = {
+                'fecha_compra__date__gte': fecha_inicio,
+                'fecha_compra__date__lte': fecha_final
+            }
+            
+            # Agregar filtros opcionales por ID
+            if municipio_id:
+                try:
+                    municipio = Municipio.objects.get(cod_municipio=municipio_id)
+                    filtros['id_municipio_cacao'] = municipio
+                except Municipio.DoesNotExist:
+                    return Response({
+                        "success": False,
+                        'detail': 'El municipio especificado no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+            
+            if departamento_id:
+                try:
+                    departamento = Departamento.objects.get(cod_departamento=departamento_id)
+                    filtros['id_departamento_cacao'] = departamento
+                except Departamento.DoesNotExist:
+                    return Response({
+                        "success": False,
+                        'detail': 'El departamento especificado no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Obtener facturas con los filtros aplicados
+            print(f"🔍 [DEBUG] Iniciando consulta de facturas con filtros: {filtros}")
+            facturas = FacturaUnica.objects.filter(**filtros)
+            print(f"📊 [DEBUG] Se encontraron {facturas.count()} facturas")
+            
+            if not facturas.exists():
+                return Response({
+                    "success": False,
+                    'detail': 'No se encontraron facturas para los parámetros dados.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Obtener los datos del reporte reutilizando la lógica existente
+            precio_nacional_view = PrecioNacionalCacaoView()
+            datos_recaudadores = precio_nacional_view.calcular_datos_por_recaudador(facturas)
+            totales = precio_nacional_view.calcular_totales_generales_optimizado(facturas)
+            
+            # Calcular total de intereses sumando los intereses de todos los recaudadores
+            total_intereses = sum(recaudador['total_valor_intereses'] for recaudador in datos_recaudadores)
+            
+            # Verificar que existe la plantilla "REPORTE 7"
+            plantilla = PlantillasDoc.objects.filter(nombre="REPORTE 7").first()
+            if not plantilla:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontró la plantilla 'REPORTE 7'."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            print(f"📄 [DEBUG] Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+            
+            # Preparar los datos para la plantilla
+            items = []
+            for recaudador in datos_recaudadores:
+                items.append({
+                    'ndocumento': recaudador['nit_cc_recaudador'],
+                    'nombrerecaudador': recaudador['nombre_recaudador'],
+                    'tiporecaudador': recaudador['tipo_recaudador'],
+                    'tkilos': recaudador['total_kilos'],
+                    'ppromedio': recaudador['precio_promedio'],
+                    'tcuota': recaudador['total_valor_cuota_fomento'],
+                    'tinteres': recaudador['total_valor_intereses']
+                })
+            
+            # Preparar variables para la plantilla
+            fecha_actual = timezone.now()
+            variables = {
+                'items': items,
+                # Variables principales con prefijo 'i.' como espera la plantilla
+                'i': {
+                    'fechainicio': fecha_inicio.strftime('%d/%m/%Y'),
+                    'fechafinal': fecha_final.strftime('%d/%m/%Y'),
+                    'dpto': departamento.nombre if departamento_id else 'TODOS',
+                    'municipio': municipio.nombre if municipio_id else 'TODOS',
+                    'totalkilos': totales['total_kilos'],
+                    'tpromedio': totales['precio_promedio_total'],
+                    'totalcuotas': totales['total_valor_cuota_fomento'],
+                    'totalinteres': total_intereses  # Ahora incluye el total de intereses
+                },
+                # Variables adicionales que pueden ser útiles
+                'fecha_generacion': fecha_actual.strftime('%d/%m/%Y'),
+                'total_recaudadores': len(datos_recaudadores),
+                'usuario_genera': f"{request.user.primer_nombre} {request.user.primer_apellido}" if hasattr(request.user, 'primer_nombre') else str(request.user)
+            }
+            
+            print(f"📋 [DEBUG] Variables preparadas para la plantilla:")
+            print(f"  - Total items: {len(items)}")
+            print(f"  - Fecha inicio: {variables['i']['fechainicio']}")
+            print(f"  - Fecha final: {variables['i']['fechafinal']}")
+            print(f"  - Total recaudadores: {variables['total_recaudadores']}")
+            
+            # Generar el documento PDF
+            try:
+                print(f"🔄 [DEBUG] Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
+                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                print(f"📄 [DEBUG] Resultado de obtener_url_documento: {id_documento_generado}")
+                
+                if id_documento_generado and id_documento_generado != "No se generó el documento":
+                    # Obtener el documento generado
+                    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+                    if documento:
+                        # Obtener URL del documento
+                        url_documento = Util.obtener_archivos(documento.documento_generado.name)
+                        if url_documento:
+                            return Response({
+                                "success": True,
+                                "detail": "Documento generado exitosamente.",
+                                "data": {
+                                    "id_documento": id_documento_generado,
+                                    "url_documento": url_documento,
+                                    "fecha_generacion": documento.fecha_consecutivo,
+                                    "total_recaudadores": len(datos_recaudadores),
+                                    "periodo": f"{fecha_inicio.strftime('%d/%m/%Y')} - {fecha_final.strftime('%d/%m/%Y')}"
+                                }
+                            }, status=status.HTTP_201_CREATED)
+                        else:
+                            return Response({
+                                "success": False,
+                                "detail": "No se pudo obtener la URL del documento generado."
+                            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                    else:
+                        return Response({
+                            "success": False,
+                            "detail": "No se encontró el documento generado en la base de datos."
+                        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "No se pudo generar el documento PDF."
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                    
+            except Exception as e:
+                print(f"❌ [ERROR] Error generando documento PDF: {str(e)}")
+                return Response({
+                    "success": False,
+                    "detail": f"Error al generar el documento: {str(e)}"
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            print(f"❌ [ERROR] Error general en generación de documento: {str(e)}")
+            return Response({
+                "success": False,
+                "detail": f"Error interno del servidor: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

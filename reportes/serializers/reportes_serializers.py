@@ -1,11 +1,12 @@
 from rest_framework import serializers
 from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados, AsignacionDocs
-from recaudos.models.recaudos_models import ConfiguracionConsecutivo, FacturaUnica
+from recaudos.models.recaudos_models import ConfiguracionConsecutivo, FacturaUnica, Pagos
 from docxtpl import DocxTemplate
 from recaudos.utils import Utils
 import os
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
+from django.db.models import Sum
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -107,6 +108,52 @@ class ConsolidadoProduccionNacionalCacaoSerializer(serializers.Serializer):
     diciembre_total_kilos = serializers.IntegerField()
     diciembre_total_cuota_fomento = serializers.IntegerField()
 
+
+class ReportePagosEnLineaSerializer(serializers.ModelSerializer):
+    numero_documento_pago = serializers.CharField(source='id_liquidacion_pago.nro_doc_pago', read_only=True)
+    cod_estado_pago = serializers.CharField(source='get_cod_estado_pago_display', read_only=True)
+    cod_medio_pago = serializers.CharField(source='get_cod_medio_pago_display', read_only=True)
+    valor_cuota_fomento = serializers.SerializerMethodField()
+    valor_intereses = serializers.SerializerMethodField()
+    valor_pagado = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Pagos
+        fields = '__all__'
+    
+    
+    def get_valor_cuota_fomento(self, obj):
+        """
+        Obtiene la suma total de cuota_fomento de todas las facturas relacionadas con la liquidación del pago
+        """
+        if obj.id_liquidacion_pago:
+            from recaudos.models import FacturaUnica
+            cuota_fomento_total = FacturaUnica.objects.filter(
+                id_liq_factura_unica=obj.id_liquidacion_pago
+            ).aggregate(total=Sum('cuota_fomento'))['total']
+            return cuota_fomento_total or 0
+        return 0
+    
+    def get_valor_intereses(self, obj):
+        """
+        Obtiene el valor de intereses de la liquidación asociada al pago
+        """
+        if obj.id_liquidacion_pago and obj.id_liquidacion_pago.valor_intereses:
+            return obj.id_liquidacion_pago.valor_intereses
+        return 0
+    
+    def get_valor_pagado(self, obj):
+        """
+        Retorna el valor pagado, o si es null, calcula el valor basado en la liquidación
+        """
+        if obj.valor_pagado is not None:
+            return obj.valor_pagado
+        
+        # Si valor_pagado es null, intentar obtenerlo de la liquidación
+        if obj.id_liquidacion_pago and obj.id_liquidacion_pago.valor_pagar:
+            return obj.id_liquidacion_pago.valor_pagar
+        
+        return None
 
 class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')

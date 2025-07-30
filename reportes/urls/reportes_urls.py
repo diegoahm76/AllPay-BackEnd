@@ -25,7 +25,11 @@ urlpatterns = [
     
     #Reporte 5: Cargues SICEX
     path('reporte-sicex/', views.ReporteSicexView.as_view(), name='reporte-sicex'),
-    path('reporte-sicex-descarga/', views.ReporteDescargaSicexView.as_view(), name='reporte-sicex-descarga'),
+    path('reporte-sicex-descarga/', views.DescargarReporteSicexView.as_view(), name='reporte-sicex-descarga'),
+
+    #Reporte 6: Pagos en linea
+    path('reporte-pagos-en-linea/', views.ReportePagosEnLineaView.as_view(), name='reporte-pagos-en-linea'),
+    path('documento-reporte-pagos-en-linea/', views.DescargarReportePagosEnLineaView.as_view(), name='documento-reporte-pagos-en-linea'),
     
     #Reporte 7: Precio nacional del cacao
     path('reporte-precio-nacional-cacao/', views7.PrecioNacionalCacaoView.as_view(), name='reporte-precio-nacional-cacao'),

@@ -148,58 +148,22 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
         # Aplicar paginación a los datos consolidados
         print("📄 [DEBUG] Aplicando paginación al consolidado...")
         paginator = self.pagination_class()
-        
-        # Convertir la lista a un objeto que simule un queryset para la paginación
-        from django.core.paginator import Paginator as DjangoPaginator
-        django_paginator = DjangoPaginator(datos_consolidado, paginator.page_size)
-        
-        # Obtener número de página desde query params
-        page_number = request.query_params.get('page', 1)
-        try:
-            page_number = int(page_number)
-        except (ValueError, TypeError):
-            page_number = 1
-            
-        # Obtener la página específica
-        try:
-            page = django_paginator.page(page_number)
-        except:
-            page = django_paginator.page(1)
-        
-        # Serializar solo los datos de la página actual
-        serializer = ConsolidadoProduccionNacionalCacaoSerializer(page.object_list, many=True)
-        
-        # Calcular información de paginación
-        total_pages = django_paginator.num_pages
-        current_page = page.number
-        
-        # URLs de navegación
-        next_url = None
-        previous_url = None
-        
-        if page.has_next():
-            next_url = request.build_absolute_uri(f"?{request.GET.urlencode()}&page={page.next_page_number()}")
-            next_url = next_url.replace(f"&page={page_number}", "").replace(f"page={page_number}&", "").replace(f"page={page_number}", "")
-            if "?" in next_url and not next_url.endswith("?"):
-                next_url += f"&page={page.next_page_number()}"
-            else:
-                next_url += f"?page={page.next_page_number()}"
-                
-        if page.has_previous():
-            previous_url = request.build_absolute_uri(f"?{request.GET.urlencode()}&page={page.previous_page_number()}")
-            previous_url = previous_url.replace(f"&page={page_number}", "").replace(f"page={page_number}&", "").replace(f"page={page_number}", "")
-            if "?" in previous_url and not previous_url.endswith("?"):
-                previous_url += f"&page={page.previous_page_number()}"
-            else:
-                previous_url += f"?page={page.previous_page_number()}"
-
+        page = paginator.paginate_queryset(datos_consolidado, request)
+        if page is not None:
+            serializer = ConsolidadoProduccionNacionalCacaoSerializer(page, many=True)
+            return paginator.get_paginated_response({
+                "success": True,
+                "count": len(datos_consolidado),
+                "data": {
+                    "consolidado": serializer.data,
+                    "totales_por_mes": totales_por_mes
+                }
+            })
+        # Si no hay paginación, devolver todo
+        serializer = ConsolidadoProduccionNacionalCacaoSerializer(datos_consolidado, many=True)
         return Response({
             "success": True,
             "count": len(datos_consolidado),
-            "total_pages": total_pages,
-            "current_page": current_page,
-            "next": next_url,
-            "previous": previous_url,
             "data": {
                 "consolidado": serializer.data,
                 "totales_por_mes": totales_por_mes

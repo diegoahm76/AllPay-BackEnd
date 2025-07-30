@@ -149,58 +149,22 @@ class PrecioNacionalCacaoView(APIView):
         # Aplicar paginación a los datos de recaudadores
         print("📄 [DEBUG] Aplicando paginación...")
         paginator = self.pagination_class()
-        
-        # Convertir la lista a un objeto que simule un queryset para la paginación
-        from django.core.paginator import Paginator as DjangoPaginator
-        django_paginator = DjangoPaginator(datos_recaudadores, paginator.page_size)
-        
-        # Obtener número de página desde query params
-        page_number = request.query_params.get('page', 1)
-        try:
-            page_number = int(page_number)
-        except (ValueError, TypeError):
-            page_number = 1
-            
-        # Obtener la página específica
-        try:
-            page = django_paginator.page(page_number)
-        except:
-            page = django_paginator.page(1)
-        
-        # Serializar solo los datos de la página actual
-        serializer = PrecioNacionalCacaoSerializer(page.object_list, many=True)
-        
-        # Calcular información de paginación
-        total_pages = django_paginator.num_pages
-        current_page = page.number
-        
-        # URLs de navegación
-        next_url = None
-        previous_url = None
-        
-        if page.has_next():
-            next_url = request.build_absolute_uri(f"?{request.GET.urlencode()}&page={page.next_page_number()}")
-            next_url = next_url.replace(f"&page={page_number}", "").replace(f"page={page_number}&", "").replace(f"page={page_number}", "")
-            if "?" in next_url and not next_url.endswith("?"):
-                next_url += f"&page={page.next_page_number()}"
-            else:
-                next_url += f"?page={page.next_page_number()}"
-                
-        if page.has_previous():
-            previous_url = request.build_absolute_uri(f"?{request.GET.urlencode()}&page={page.previous_page_number()}")
-            previous_url = previous_url.replace(f"&page={page_number}", "").replace(f"page={page_number}&", "").replace(f"page={page_number}", "")
-            if "?" in previous_url and not previous_url.endswith("?"):
-                previous_url += f"&page={page.previous_page_number()}"
-            else:
-                previous_url += f"?page={page.previous_page_number()}"
-
+        page = paginator.paginate_queryset(datos_recaudadores, request)
+        if page is not None:
+            serializer = PrecioNacionalCacaoSerializer(page, many=True)
+            return paginator.get_paginated_response({
+                "success": True,
+                "count": len(datos_recaudadores),
+                "data": {
+                    "recaudadores": serializer.data,
+                    "totales": totales
+                }
+            })
+        # Si no hay paginación, devolver todo
+        serializer = PrecioNacionalCacaoSerializer(datos_recaudadores, many=True)
         return Response({
             "success": True,
             "count": len(datos_recaudadores),
-            "total_pages": total_pages,
-            "current_page": current_page,
-            "next": next_url,
-            "previous": previous_url,
             "data": {
                 "recaudadores": serializer.data,
                 "totales": totales
@@ -564,21 +528,30 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
             
             print(f"📄 [DEBUG] Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
             
+            # Definir funciones de formato antes de usarlas
+            def formato_miles(valor):
+                return f"{valor:,.0f}".replace(",", ".")
+            def formato_pesos(valor):
+                return f"$ {valor:,.0f}".replace(",", ".")
+
             # Preparar los datos para la plantilla
+            # Formatear los valores de cada recaudador en el listado (items)
             items = []
             for recaudador in datos_recaudadores:
                 items.append({
                     'ndocumento': recaudador['nit_cc_recaudador'],
                     'nombrerecaudador': recaudador['nombre_recaudador'],
                     'tiporecaudador': recaudador['tipo_recaudador'],
-                    'tkilos': recaudador['total_kilos'],
-                    'ppromedio': recaudador['precio_promedio'],
-                    'tcuota': recaudador['total_valor_cuota_fomento'],
-                    'tinteres': recaudador['total_valor_intereses']
+                    'tkilos': formato_miles(recaudador['total_kilos']),
+                    'ppromedio': formato_pesos(recaudador['precio_promedio']),
+                    'tcuota': formato_pesos(recaudador['total_valor_cuota_fomento']),
+                    'tinteres': formato_pesos(recaudador['total_valor_intereses'])
                 })
             
-            # Preparar variables para la plantilla
+            # Definir fecha_actual antes de usarla
             fecha_actual = timezone.now()
+            # Formatear totales con separación de miles y símbolo de $ para el documento
+            
             variables = {
                 'items': items,
                 # Variables principales con prefijo 'i.' como espera la plantilla
@@ -587,10 +560,10 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
                     'fechafinal': fecha_final.strftime('%d/%m/%Y'),
                     'dpto': departamento.nombre if departamento_id else 'TODOS',
                     'municipio': municipio.nombre if municipio_id else 'TODOS',
-                    'totalkilos': totales['total_kilos'],
-                    'tpromedio': totales['precio_promedio_total'],
-                    'totalcuotas': totales['total_valor_cuota_fomento'],
-                    'totalinteres': total_intereses  # Ahora incluye el total de intereses
+                    'totalkilos': formato_miles(totales['total_kilos']),
+                    'tpromedio': formato_pesos(totales['precio_promedio_total']),
+                    'totalcuotas': formato_pesos(totales['total_valor_cuota_fomento']),
+                    'totalinteres': formato_pesos(total_intereses)
                 },
                 # Variables adicionales que pueden ser útiles
                 'fecha_generacion': fecha_actual.strftime('%d/%m/%Y'),

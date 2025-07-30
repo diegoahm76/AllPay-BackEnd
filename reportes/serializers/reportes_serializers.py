@@ -177,3 +177,45 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
             return f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
+        
+
+class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
+    tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento')
+    numero_doc_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento')
+    nombre_recaudador = serializers.SerializerMethodField()
+    tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
+    numero_doc_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento')
+    municipio_cacao_nombre = serializers.CharField(source='id_municipio_cacao.nombre')
+    departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
+    kilos_comprados = serializers.FloatField(source='total_kilos')
+    precio_kilo = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'tipo_documento_recaudador',
+            'numero_doc_recaudador',
+            'nombre_recaudador',
+            'fecha_compra',
+            'nro_factura_unica',
+            'tipo_documento_proveedor',
+            'numero_doc_proveedor',
+            'municipio_cacao_nombre',
+            'departamento_cacao_nombre',
+            'kilos_comprados',
+            'precio_kilo',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+        ]
+
+    def get_nombre_recaudador(self, obj):
+        rec = obj.id_persona_recaudador
+        if rec.tipo_persona == 'N':
+            return f"{rec.primer_nombre or ''} {rec.segundo_nombre or ''} {rec.primer_apellido or ''} {rec.segundo_apellido or ''}".strip()
+        return rec.razon_social or rec.nombre_comercial or ''
+
+    def get_precio_kilo(self, obj):
+        if obj.total_kilos:
+            return float(obj.valor_bruto) / float(obj.total_kilos)
+        return 0

@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from permissions.permissions_reportes import PermisoConsultarReporteConsolidadoPago, PermisoConsultarReporteLibroCompra
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
-from recaudos.models.recaudos_models import FacturaUnica, Pagos
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, Pagos
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
@@ -24,7 +24,7 @@ from recaudos.utils import Utils
 from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from reportes import serializers
-from reportes.serializers.reportes_serializers import FacturaUnicaRecaudadorSerializer, ReporteConsolidadoSerializer
+from reportes.serializers.reportes_serializers import FacturaUnicaRecaudadorSerializer, LibroCompraConsolidadoSerializer, ReporteConsolidadoSerializer
 from seguridad.utils import Util
 from django.utils.dateparse import parse_date
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
@@ -61,7 +61,7 @@ class CustomPagination(PageNumberPagination):
         })
 
 
-# Vista para obtener facturas por recaudador (GET)
+#Reporte 1.1: Libro de compra
 class FacturasPorRecaudadorView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarReporteLibroCompra]
     pagination_class = CustomPagination
@@ -142,178 +142,340 @@ class FacturasPorRecaudadorView(APIView):
             'Valor_cuota_fomento_total': valor_cuota_fomento_total
         })
 
-# Servicio para generar PDF de libro de compra cacao recaudador
-class GenerarLibroCompraCacaoRecaudadorView(APIView):
-    permission_classes = [IsAuthenticated, PermisoConsultarReporteLibroCompra]
+class DescargarLibroCompraRecaudadorView(APIView):
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_final = request.query_params.get('fecha_final')
+        id_recaudador = request.query_params.get('id_recaudador')
 
-    def post(self, request):
-        id_recaudador = request.data.get('id_recaudador')
-        fecha_inicio = request.data.get('fecha_inicio')
-        fecha_final = request.data.get('fecha_final')
-
-        if not id_recaudador:
+        if not fecha_inicio or not fecha_final or not id_recaudador:
             return Response({
                 "success": False,
-                "detail": "Parámetro requerido: id_recaudador"
+                "detail": "Debe enviar los parámetros 'fecha_inicio', 'fecha_final' y 'id_recaudador'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            recaudador = Personas.objects.get(id_persona=id_recaudador)
-        except Personas.DoesNotExist:
+            fecha_inicio = parse_date(fecha_inicio)
+            fecha_final = parse_date(fecha_final)
+            if not fecha_inicio or not fecha_final:
+                raise ValueError
+            if fecha_inicio > fecha_final:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha final."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
             return Response({
                 "success": False,
-                "detail": "El recaudador no existe."
+                "detail": "Formato inválido para 'fecha_inicio' o 'fecha_final'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        recaudador = Personas.objects.filter(id_persona=id_recaudador).first()
+        if not recaudador:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Cacao Recaudador", activa=True).first()
+        facturas = FacturaUnica.objects.filter(
+            id_persona_recaudador=recaudador,
+            fecha_compra__date__gte=fecha_inicio,
+            fecha_compra__date__lte=fecha_final
+        ).select_related(
+            'id_persona_proveedor',
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).order_by('fecha_compra')
+
+        if not facturas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas para los parámetros dados."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        items = []
+        total_kilos = 0
+        total_bruto = 0
+        total_cuota = 0
+        total_neto = 0
+
+        for f in facturas:
+            kilos = f.total_kilos or 0
+            bruto = f.valor_bruto or 0
+            cuota = f.cuota_fomento or 0
+            neto = f.valor_neto or 0
+            detalle = DetallesFacturaUnica.objects.filter(id_factura_unica=f).first()
+            tipo_cacao = detalle.id_tipo_cacao.nombre if detalle and detalle.id_tipo_cacao else ""
+            precio_kilo = detalle.valor_kilo if detalle else 0
+
+            # Nombre completo o razón social del proveedor
+            proveedor = f.id_persona_proveedor
+            if proveedor:
+                if proveedor.tipo_persona == 'N':
+                    nombreproveedor = f"{proveedor.primer_nombre or ''} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido or ''} {proveedor.segundo_apellido or ''}".strip()
+                    nombreproveedor = ' '.join(nombreproveedor.split())
+                else:
+                    nombreproveedor = proveedor.razon_social or proveedor.nombre_comercial or ''
+            else:
+                nombreproveedor = ''
+
+            items.append({
+                "tcacao": tipo_cacao,
+                "fcompra": f.fecha_compra.strftime('%d/%m/%Y') if f.fecha_compra else '',
+                "nfactura": f.nro_factura_unica,
+                "nitproveedor": proveedor.numero_documento if proveedor else '',
+                "nombreproveedor": nombreproveedor,
+                "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
+                "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
+                "kilos": str(kilos),
+                "precio": str(precio_kilo),
+                "vbruto": str(bruto),
+                "cuota": str(cuota),
+                "vneto": str(neto),
+                "fpago": f.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if f.id_liq_factura_unica and f.id_liq_factura_unica.fecha_pago else '',
+                "docpago": f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else ''
+            })
+
+            total_kilos += kilos
+            total_bruto += bruto
+            total_cuota += cuota
+            total_neto += neto
+
+        # Nombre completo o razón social del recaudador
+        if recaudador.tipo_persona == 'N':
+            nombrerecaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+            nombrerecaudador = ' '.join(nombrerecaudador.split())
+        else:
+            nombrerecaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
+
+        variables = {
+            "i": {
+                "nombrerecaudador": nombrerecaudador,
+                "tipodoc": recaudador.tipo_documento.nombre if recaudador.tipo_documento else '',
+                "numerorecaudador": recaudador.numero_documento,
+                "dirrecaudador": recaudador.direccion_notificaciones or '',
+                "ciudadecaudador": recaudador.municipio_residencia.nombre if hasattr(recaudador, 'municipio_residencia') and recaudador.municipio_residencia else '',
+                "telerecaudador": recaudador.telefono_celular or '',
+                "emailrecaudador": recaudador.email or '',
+                "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
+                "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else '',
+                "totalkilos": str(total_kilos),
+                "tvbruto": str(total_bruto),
+                "tvcuotas": str(total_cuota),
+                "tvneto": str(total_neto),
+            },
+            "items": items
+        }
+
+        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Cacao Recaudador").first()
         if not plantilla:
             return Response({
                 "success": False,
-                "detail": "No se encontró la plantilla solicitada."
+                "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar fechas
-        if fecha_inicio:
-            try:
-                fecha_inicio = parse_date(fecha_inicio)
-                if not fecha_inicio:
-                    raise ValueError
-            except Exception:
-                return Response({
-                    "success": False,
-                    "detail": "Formato inválido para 'fecha_inicio'."
-                }, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            fecha_inicio = None
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
-        if fecha_final:
-            try:
-                fecha_final = parse_date(fecha_final)
-                if not fecha_final:
-                    raise ValueError
-            except Exception:
-                return Response({
-                    "success": False,
-                    "detail": "Formato inválido para 'fecha_final'."
-                }, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            fecha_final = None
-
-        if fecha_inicio and fecha_final and fecha_inicio > fecha_final:
+        if not documento_generado or not documento_generado.documento_generado:
             return Response({
                 "success": False,
-                'detail': 'La fecha de inicio no puede ser mayor que la fecha final.'
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({
+            "success": True,
+            "detail": "Documento generado correctamente.",
+            "data": {
+                "id_documento_generado": documento_generado.id_documento_generado,
+                "documento_generado": documento_generado.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+            }
+        }, status=status.HTTP_200_OK)
+
+
+#Reporte 1.2: Libro de compra consolidado
+class ReporteLibroCompraConsolidadoView(APIView):
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_final = request.query_params.get('fecha_final')
+
+        # Validar fechas obligatorias
+        if not fecha_inicio or not fecha_final:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Filtros
-        filtros = {'id_persona_recaudador': id_recaudador}
-        if fecha_inicio:
-            filtros['fecha_compra__date__gte'] = fecha_inicio
-        if fecha_final:
-            filtros['fecha_compra__date__lte'] = fecha_final
-
-        facturas = FacturaUnica.objects.filter(**filtros).order_by('-nro_factura_unica')
-
-        # Construcción de variables para la plantilla
-        variables = {
-            "i": {
-                "nombrerecaudador": recaudador.razon_social if recaudador.tipo_persona == 'J' else f"{recaudador.primer_nombre} {recaudador.primer_apellido}",
-                "tipodoc": recaudador.tipo_documento,
-                "numerorecaudador": recaudador.numero_documento,
-                "dirrecaudador": getattr(recaudador, 'direccion_notificaciones', None),
-                "ciudadecaudador": getattr(recaudador.cod_municipio_notificacion_nal, 'nombre', None) if recaudador.cod_municipio_notificacion_nal else None,
-                "telerecaudador": getattr(recaudador, 'telefono_celular', None),
-                "emailrecaudador": recaudador.email
-            },
-            "items": [
-                {
-                    "fcompra": factura.fecha_compra.strftime('%d/%m/%Y') if factura.fecha_compra else '',
-                    "nfactura": factura.nro_factura_unica,
-                    "nitproveedor": factura.id_persona_proveedor.numero_documento,
-                    "nombreproveedor": factura.id_persona_proveedor.razon_social,
-                    "municipio": factura.id_municipio_cacao.nombre,
-                    "departamento": factura.id_departamento_cacao.nombre,
-                    "kilos": float(factura.total_kilos),
-                    "precio": round(float(factura.valor_bruto / factura.total_kilos), 2) if factura.total_kilos else 0,
-                    "vbruto": float(factura.valor_bruto),
-                    "cuota": float(factura.cuota_fomento),
-                    "vneto": float(factura.valor_bruto - factura.cuota_fomento)
-                }
-                for factura in facturas
-            ]
-        }
-
-        data = {
-            "variable": "A",
-            "id_documento_generado": None,
-            "consecutivo": True,
-            "variables": variables,
-            "id_plantilla_doc": plantilla.id_plantilla_doc
-        }
-
-        generador_view = GeneradorDocumentosView()
-        archivo_generado = generador_view.generar_documento(data)
-
-        # Guardar el archivo generado en DocumentosGenerados
-        import tempfile, uuid, os
-        temp_dir = tempfile.mkdtemp()
-        temp_docx_path = os.path.join(temp_dir, f"libro_compras_cacao_{uuid.uuid4()}.docx")
-        with open(temp_docx_path, "wb") as f:
-            f.write(archivo_generado.read())
-
-        # Crear registro real en DocumentosGenerados
-        from django.core.files import File
-        from recaudos.models.documento_models import DocumentosGenerados
-        doc_file = open(temp_docx_path, "rb")
-        # Obtener el id de la persona que genera el documento (usuario autenticado)
-        id_persona_genera = getattr(request.user, 'id', None)
-        if id_persona_genera:
-            persona_genera = Personas.objects.get(id_persona=id_persona_genera)
-        else:
-            persona_genera = recaudador
-        documento_db = DocumentosGenerados.objects.create(
-            documento_generado=File(doc_file, name=os.path.basename(temp_docx_path)),
-            finalizado=True,
-            id_persona_genera=persona_genera
-        )
-        doc_file.close()
-
-        # Convertir el archivo Word a PDF usando docx2pdf
         try:
-            from docx2pdf import convert
-            temp_pdf_path = os.path.join(temp_dir, f"libro_compras_cacao_{uuid.uuid4()}.pdf")
-            convert(temp_docx_path, temp_pdf_path)
-            if os.path.exists(temp_pdf_path):
-                with open(temp_pdf_path, "rb") as pdf_file:
-                    pdf_content = pdf_file.read()
-                import shutil
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return HttpResponse(
-                    pdf_content,
-                    content_type='application/pdf',
-                    headers={'Content-Disposition': 'attachment; filename="libro_compras_cacao.pdf"'}
-                )
-            else:
-                # Si no se pudo convertir, retornar el docx
-                with open(temp_docx_path, "rb") as docx_file:
-                    docx_content = docx_file.read()
-                import shutil
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                return HttpResponse(
-                    docx_content,
-                    content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                    headers={'Content-Disposition': 'attachment; filename="libro_compras_cacao.docx"'}
-                )
-        except Exception as e:
-            import shutil
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            fecha_inicio = parse_date(fecha_inicio)
+            fecha_final = parse_date(fecha_final)
+            if not fecha_inicio or not fecha_final:
+                raise ValueError
+            if fecha_inicio > fecha_final:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha final."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
             return Response({
                 "success": False,
-                "detail": f"Error al convertir el documento a PDF: {str(e)}"
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                "detail": "Formato inválido para 'fecha_inicio' o 'fecha_final'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = FacturaUnica.objects.filter(
+            fecha_compra__date__gte=fecha_inicio,
+            fecha_compra__date__lte=fecha_final
+        ).select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor',
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).order_by('-fecha_compra')
+
+        if not facturas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas para los parámetros dados."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(facturas, request)
+        serializer = LibroCompraConsolidadoSerializer(page, many=True)
+
+        valor_cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
+
+        return paginator.get_paginated_response({
+            'facturas': serializer.data,
+            'valor_cuota_fomento_total': valor_cuota_fomento_total
+        })
+
+# Descargar libro de compra consolidado
+class DescargarReporteLibroCompraConsolidadoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_final = request.query_params.get('fecha_final')
+
+        if not fecha_inicio or not fecha_final:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            fecha_inicio = parse_date(fecha_inicio)
+            fecha_final = parse_date(fecha_final)
+            if not fecha_inicio or not fecha_final:
+                raise ValueError
+            if fecha_inicio > fecha_final:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha final."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            return Response({
+                "success": False,
+                "detail": "Formato inválido para 'fecha_inicio' o 'fecha_final'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = FacturaUnica.objects.filter(
+            fecha_compra__date__gte=fecha_inicio,
+            fecha_compra__date__lte=fecha_final
+        ).select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor',
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).order_by('fecha_compra')
+
+        if not facturas.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron facturas para los parámetros dados."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        items = []
+        total_kilos = 0
+        total_bruto = 0
+        total_cuota = 0
+        total_neto = 0
+
+        for f in facturas:
+            kilos = f.total_kilos or 0
+            bruto = f.valor_bruto or 0
+            cuota = f.cuota_fomento or 0
+            neto = f.valor_neto or 0
+            detalle = DetallesFacturaUnica.objects.filter(id_factura_unica=f).first()
+            precio_kilo = detalle.valor_kilo if detalle else 0
+
+            items.append({
+                "ndocumento": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
+                "nombrerecaudador": str(f.id_persona_recaudador.razon_social or f.id_persona_recaudador.primer_nombre),
+                "fcompra": f.fecha_compra.strftime('%d/%m/%Y') if f.fecha_compra else '',
+                "nfactura": f.nro_factura_unica,
+                "nitproveedor": f.id_persona_proveedor.numero_documento if f.id_persona_proveedor else '',
+                "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
+                "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
+                "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
+                "kilos": str(kilos),
+                "precio": str(precio_kilo),
+                "vbruto": str(bruto),
+                "cuota": str(cuota),
+                "vneto": str(neto)
+            })
+
+            total_kilos += kilos
+            total_bruto += bruto
+            total_cuota += cuota
+            total_neto += neto
+
+        variables = {
+            "i": {
+                "fechainicio": fecha_inicio.strftime('%d/%m/%Y'),
+                "fechafinal": fecha_final.strftime('%d/%m/%Y'),
+                "totalkilos": str(total_kilos),
+                "tvbruto": str(total_bruto),
+                "tvcuotas": str(total_cuota),
+                "tvneto": str(total_neto)
+            },
+            "items": items
+        }
+
+        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Fecha").first()
+        if not plantilla:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la plantilla para generar el documento."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+
+        if not documento_generado or not documento_generado.documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        data_response = {
+            "id_documento_generado": documento_generado.id_documento_generado,
+            "documento_generado": documento_generado.documento_generado.name,
+            "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+        }
+
+        return Response({
+            "success": True,
+            "detail": "Documento generado correctamente.",
+            "data": data_response
+        }, status=status.HTTP_200_OK)
 
 
-# Reporte consolidado pago cuota de fomento
+#Reporte 2: REPORTE CONSOLIDADO PAGO CUOTA DE FOMENTO
 class ReporteConsolidadoPagoCuotaFomentoView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
@@ -334,34 +496,29 @@ class ReporteConsolidadoPagoCuotaFomentoView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_final = request.query_params.get('fecha_final')
 
-        if fecha_inicio:
-            try:
-                fecha_inicio = parse_date(fecha_inicio)
-                if not fecha_inicio:
-                    raise ValueError
-                filtros['id_liq_factura_unica__fecha_pago__date__gte'] = fecha_inicio
-            except:
-                return Response({
-                    "success": False,
-                    "detail": "Formato inválido para 'fecha_inicio'."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-        if fecha_final:
-            try:
-                fecha_final = parse_date(fecha_final)
-                if not fecha_final:
-                    raise ValueError
-                filtros['id_liq_factura_unica__fecha_pago__date__lte'] = fecha_final
-            except:
-                return Response({
-                    "success": False,
-                    "detail": "Formato inválido para 'fecha_final'."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-        if fecha_inicio and fecha_final and fecha_inicio > fecha_final:
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_final:
             return Response({
                 "success": False,
-                'detail': 'La fecha de inicio no puede ser mayor que la fecha final.'
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            fecha_inicio = parse_date(fecha_inicio)
+            fecha_final = parse_date(fecha_final)
+            if not fecha_inicio or not fecha_final:
+                raise ValueError
+            if fecha_inicio > fecha_final:
+                return Response({
+                    "success": False,
+                    "detail": "La fecha de inicio no puede ser mayor que la fecha final."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            filtros['id_liq_factura_unica__fecha_pago__date__gte'] = fecha_inicio
+            filtros['id_liq_factura_unica__fecha_pago__date__lte'] = fecha_final
+        except:
+            return Response({
+                "success": False,
+                "detail": "Formato inválido para 'fecha_inicio' o 'fecha_final'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Parámetros de proveedor
@@ -489,7 +646,162 @@ class ReporteConsolidadoPagoCuotaFomentoView(APIView):
         })
     
 
+class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
+    permission_classes = [IsAuthenticated]
 
+    def get(self, request):
+        filtros = {}
+
+        # Filtros de ubicación
+        id_departamento_cacao = request.query_params.get('id_departamento_cacao')
+        id_municipio_cacao = request.query_params.get('id_municipio_cacao')
+        if id_departamento_cacao:
+            filtros['id_departamento_cacao'] = id_departamento_cacao
+        if id_municipio_cacao:
+            filtros['id_municipio_cacao'] = id_municipio_cacao
+
+        # Fechas
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_final = request.query_params.get('fecha_final')
+        if fecha_inicio:
+            try:
+                fecha_inicio = parse_date(fecha_inicio)
+                if not fecha_inicio:
+                    raise ValueError
+                filtros['id_liq_factura_unica__fecha_pago__date__gte'] = fecha_inicio
+            except:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_inicio'."},
+                                status=status.HTTP_400_BAD_REQUEST)
+        if fecha_final:
+            try:
+                fecha_final = parse_date(fecha_final)
+                if not fecha_final:
+                    raise ValueError
+                filtros['id_liq_factura_unica__fecha_pago__date__lte'] = fecha_final
+            except:
+                return Response({"success": False, "detail": "Formato inválido para 'fecha_final'."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_inicio and fecha_final and fecha_inicio > fecha_final:
+            return Response({"success": False, "detail": "La fecha de inicio no puede ser mayor que la fecha final."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # Proveedor
+        numero_documento_proveedor = request.query_params.get('numero_documento_proveedor')
+        nombres_proveedor = request.query_params.get('nombres_proveedor')
+        if numero_documento_proveedor:
+            filtros['id_persona_proveedor__numero_documento'] = numero_documento_proveedor
+
+        # Recaudador
+        recaudador = request.query_params.get('recaudador')
+        numero_documento_recaudador = request.query_params.get('numero_documento_recaudador')
+        if numero_documento_recaudador:
+            filtros['id_persona_recaudador__numero_documento'] = numero_documento_recaudador
+
+        facturas = FacturaUnica.objects.filter(**filtros)
+
+        # Filtro avanzado de recaudador
+        if recaudador:
+            facturas = facturas.annotate(
+                nombre_completo=Concat('id_persona_recaudador__primer_nombre', Value(' '),
+                                       'id_persona_recaudador__segundo_nombre', Value(' '),
+                                       'id_persona_recaudador__primer_apellido', Value(' '),
+                                       'id_persona_recaudador__segundo_apellido'),
+            ).filter(
+                Q(nombre_completo__icontains=recaudador) |
+                Q(id_persona_recaudador__razon_social__icontains=recaudador)
+            )
+
+        # Filtro avanzado de proveedor
+        if nombres_proveedor:
+            facturas = facturas.annotate(
+                proveedor_nombre_completo=Concat('id_persona_proveedor__primer_nombre', Value(' '),
+                                                 'id_persona_proveedor__segundo_nombre', Value(' '),
+                                                 'id_persona_proveedor__primer_apellido', Value(' '),
+                                                 'id_persona_proveedor__segundo_apellido'),
+            ).filter(
+                Q(proveedor_nombre_completo__icontains=nombres_proveedor) |
+                Q(id_persona_proveedor__razon_social__icontains=nombres_proveedor)
+            )
+
+        if not facturas.exists():
+            return Response({"success": False, "detail": "No se encontraron datos con los filtros aplicados."},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        # Preparar items para la plantilla
+        items = []
+        total_cuota = 0
+        for f in facturas:
+            if not f.id_liq_factura_unica or not f.id_liq_factura_unica.fecha_pago:
+                continue
+
+            kilos = f.total_kilos or 0
+            bruto = f.valor_bruto or 0
+            cuota = f.cuota_fomento or 0
+            neto = f.valor_neto or 0
+            detalle = DetallesFacturaUnica.objects.filter(id_factura_unica=f).first()
+            precio_kilo = detalle.valor_kilo if detalle else 0
+
+            total_cuota += cuota
+
+            if f.id_persona_recaudador:
+                if f.id_persona_recaudador.tipo_persona == 'N':
+                    nombrerecaudador = f"{f.id_persona_recaudador.primer_nombre or ''} {f.id_persona_recaudador.primer_apellido or ''}".strip()
+                else:
+                    nombrerecaudador = f.id_persona_recaudador.razon_social or ''
+            else:
+                nombrerecaudador = ''
+
+            items.append({
+                "ndocumento": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
+                "nrecaudador": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
+                "nombrerecaudador": nombrerecaudador,
+                "fcompra": f.fecha_compra.strftime('%d/%m/%Y') if f.fecha_compra else '',
+                "nfactura": f.nro_factura_unica or '',
+                "nitproveedor": f.id_persona_proveedor.numero_documento if f.id_persona_proveedor else '',
+                "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
+                "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
+                "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
+                "kilos": str(kilos),
+                "precio": str(precio_kilo),
+                "vbruto": str(bruto),
+                "cuota": str(cuota),
+                "vneto": str(neto)
+            })
+
+        variables = {
+            "items": items,
+            "i": {
+                "totalcuota": str(total_cuota),
+                "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
+                "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else ''
+            }
+        }
+        plantilla = PlantillasDoc.objects.filter(nombre="Consolidado pago de cuota de fomento").first()
+        if not plantilla:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la plantilla para generar el reporte."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+
+        if not documento_generado or not documento_generado.documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({
+            "success": True,
+            "detail": "Reporte generado correctamente.",
+            "data": {
+                "id_documento_generado": documento_generado.id_documento_generado,
+                "documento_generado": documento_generado.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+            }
+        }, status=status.HTTP_200_OK)
     
 
 # REPORTE 5 - SICEX
@@ -717,7 +1029,6 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
         return queryset.order_by('-fecha_solicitud')
 
     def get_base_data(self, solicitudes):
-        """Método compartido para obtener datos base - garantiza consistencia entre ambas vistas"""
         base_data = []
         
         for solicitud in solicitudes:
@@ -909,6 +1220,124 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
             'detail': f'Sumatorias calculadas correctamente',
             'sumatorias': sumatorias
         }, status=status.HTTP_200_OK)
+    
+class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')  
+
+        try:
+            fecha_inicio_date = parse_date(fecha_inicio) if fecha_inicio else None
+            fecha_fin_date = parse_date(fecha_fin) if fecha_fin else None
+        except:
+            return Response({
+                "success": False,
+                "detail": "Fechas inválidas"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        queryset = SolicitudAcuerdosPago.objects.select_related(
+            'id_persona_solicita',
+            'id_persona_solicita__tipo_documento'
+        ).prefetch_related(
+            'planespago_set',
+            'planespago_set__cuotasacuerdopago_set',
+            'detalleacuerdopago_set',
+            'detalleacuerdopago_set__id_factura_unica'
+        )
+
+        if fecha_inicio_date:
+            queryset = queryset.filter(fecha_solicitud__date__gte=fecha_inicio_date)
+        if fecha_fin_date:
+            queryset = queryset.filter(fecha_solicitud__date__lte=fecha_fin_date)
+
+        if not queryset.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros en el rango solicitado"
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        items = []
+        total_cuotas = 0
+        total_intereses = 0
+
+        for solicitud in queryset:
+            recaudador = solicitud.id_persona_solicita
+            planes = solicitud.planespago_set.all()
+
+            for plan in planes:
+                cuotas = plan.cuotasacuerdopago_set.all()
+                detalles = solicitud.detalleacuerdopago_set.filter(
+                    id_cuota_acuerdo_pago__id_plan_pago=plan
+                ).select_related('id_factura_unica')
+
+                if not detalles.exists():
+                    detalles = solicitud.detalleacuerdopago_set.all().select_related('id_factura_unica')
+
+                facturas_numeros = [str(detalle.id_factura_unica.nro_factura_unica) for detalle in detalles]
+                facturas_concatenadas = "-".join(facturas_numeros) if facturas_numeros else ""
+
+                suma_cuotas = sum([cuota.valor_cuota for cuota in cuotas])
+                suma_intereses = sum([float(c.id_liquidacion.valor_intereses or 0) for c in cuotas if c.id_liquidacion])
+
+                total_cuotas += suma_cuotas
+                total_intereses += suma_intereses
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                else:
+                    nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ""
+
+                items.append({
+                    "nrosolicitud": solicitud.nro_solicitud,
+                    "fechasolicitud": solicitud.fecha_solicitud.strftime('%d/%m/%Y') if solicitud.fecha_solicitud else '',
+                    "estado_display": solicitud.get_estado_display() if hasattr(solicitud, 'get_estado_display') else solicitud.estado,
+                    "ndocumento": recaudador.numero_documento or '',
+                    "nombrerecaudador": nombre_recaudador,
+                    "nroplan": plan.nro_plan_pago,
+                    "nrocuotas": plan.nro_cuotas,
+                    "facturas": facturas_concatenadas,
+                    "cuota": str(suma_cuotas),
+                    "precio": str(suma_intereses)
+                })
+
+        variables = {
+            "items": items,
+            "i": {
+                "fechainicio": fecha_inicio_date.strftime('%d/%m/%Y') if fecha_inicio_date else (fecha_inicio or ''),
+                "fechafinal": fecha_fin_date.strftime('%d/%m/%Y') if fecha_fin_date else (fecha_fin or ''),
+                "tvcuotas": str(total_cuotas),
+                "tvintereses": str(total_intereses)
+            }
+        }
+
+        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Acuerdo Pago por Fecha").first()
+        if not plantilla:
+            return Response({
+                "success": False,
+                "detail": "No se encontró la plantilla para generar el reporte."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+
+        if not documento_generado or not documento_generado.documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({
+            "success": True,
+            "detail": "Reporte generado correctamente.",
+            "data": {
+                "id_documento_generado": documento_generado.id_documento_generado,
+                "documento_generado": documento_generado.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+            }
+        }, status=status.HTTP_200_OK)
+
     
 
 class RecaudoCuotaFomentoRegularView(APIView):

@@ -577,6 +577,8 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
             print(f"  - Fecha final: {variables['i']['fechafinal']}")
             print(f"  - Total recaudadores: {variables['total_recaudadores']}")
             
+            # Generar el documento PDF
+
             # Generar el documento PDF Sincrono
             try:
                 print(f"🔄 [DEBUG] Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")

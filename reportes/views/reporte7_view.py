@@ -528,21 +528,30 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
             
             print(f"📄 [DEBUG] Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
             
+            # Definir funciones de formato antes de usarlas
+            def formato_miles(valor):
+                return f"{valor:,.0f}".replace(",", ".")
+            def formato_pesos(valor):
+                return f"$ {valor:,.0f}".replace(",", ".")
+
             # Preparar los datos para la plantilla
+            # Formatear los valores de cada recaudador en el listado (items)
             items = []
             for recaudador in datos_recaudadores:
                 items.append({
                     'ndocumento': recaudador['nit_cc_recaudador'],
                     'nombrerecaudador': recaudador['nombre_recaudador'],
                     'tiporecaudador': recaudador['tipo_recaudador'],
-                    'tkilos': recaudador['total_kilos'],
-                    'ppromedio': recaudador['precio_promedio'],
-                    'tcuota': recaudador['total_valor_cuota_fomento'],
-                    'tinteres': recaudador['total_valor_intereses']
+                    'tkilos': formato_miles(recaudador['total_kilos']),
+                    'ppromedio': formato_pesos(recaudador['precio_promedio']),
+                    'tcuota': formato_pesos(recaudador['total_valor_cuota_fomento']),
+                    'tinteres': formato_pesos(recaudador['total_valor_intereses'])
                 })
             
-            # Preparar variables para la plantilla
+            # Definir fecha_actual antes de usarla
             fecha_actual = timezone.now()
+            # Formatear totales con separación de miles y símbolo de $ para el documento
+            
             variables = {
                 'items': items,
                 # Variables principales con prefijo 'i.' como espera la plantilla
@@ -551,10 +560,10 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
                     'fechafinal': fecha_final.strftime('%d/%m/%Y'),
                     'dpto': departamento.nombre if departamento_id else 'TODOS',
                     'municipio': municipio.nombre if municipio_id else 'TODOS',
-                    'totalkilos': totales['total_kilos'],
-                    'tpromedio': totales['precio_promedio_total'],
-                    'totalcuotas': totales['total_valor_cuota_fomento'],
-                    'totalinteres': total_intereses  # Ahora incluye el total de intereses
+                    'totalkilos': formato_miles(totales['total_kilos']),
+                    'tpromedio': formato_pesos(totales['precio_promedio_total']),
+                    'totalcuotas': formato_pesos(totales['total_valor_cuota_fomento']),
+                    'totalinteres': formato_pesos(total_intereses)
                 },
                 # Variables adicionales que pueden ser útiles
                 'fecha_generacion': fecha_actual.strftime('%d/%m/%Y'),

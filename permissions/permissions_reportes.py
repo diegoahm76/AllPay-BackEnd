@@ -19,9 +19,9 @@ class PermisoConsultarReporteLibroCompra(BasePermission):
         return False
 
 
-#REPORTE CONSOLIDADO DE PAGO
-class PermisoConsultarReporteConsolidadoPago(BasePermission):
-    message = 'No tiene permiso para consultar en reporte consolidado de pago.'
+# "Reporte Consolidado Libro de Compras"
+class PermisoConsultarReporteConsolidadoLibroCompras(BasePermission):
+    message = 'No tiene permiso para consultar en Reporte Consolidado Libro de Compras.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -34,9 +34,9 @@ class PermisoConsultarReporteConsolidadoPago(BasePermission):
 
         return False
     
-#REPORTE SABANA DE EXPORTACION
-class PermisoConsultarReporteSabanaExportacion(BasePermission):
-    message = 'No tiene permiso para consultar en reporte sabana de exportacion.'
+#Reporte Consolidado Pago de Cuotas de Fomento
+class PermisoConsultarReporteConsolidadoPagoCuotasFomento(BasePermission):
+    message = 'No tiene permiso para consultar en Reporte Consolidado Pago de Cuotas de Fomento.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -50,9 +50,9 @@ class PermisoConsultarReporteSabanaExportacion(BasePermission):
         return False
     
 
-#REPORTE DE PAGO DE CUOTA DE FOMENTO
-class PermisoConsultarReportePagoCuotaFomento(BasePermission):
-    message = 'No tiene permiso para consultar en reporte de pago de cuota de fomento.'
+#Reporte Consolidado Demanda Nacional de Cacao
+class PermisoConsultarReporteConsolidadoDemandaNacionalCacao(BasePermission):
+    message = 'No tiene permiso para consultar en Reporte Consolidado Demanda Nacional de Cacao.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -66,9 +66,9 @@ class PermisoConsultarReportePagoCuotaFomento(BasePermission):
         return False
     
 
-#REPORTE DE PRECIO NACIONAL
-class PermisoConsultarReportePrecioNacional(BasePermission):
-    message = 'No tiene permiso para consultar en reporte de precio nacional.'
+#Reporte Sabana Importación/Exportación de Cacao
+class PermisoConsultarReporteSabanaExportacion(BasePermission):
+    message = 'No tiene permiso para consultar en reporte sabana de exportacion.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -81,9 +81,9 @@ class PermisoConsultarReportePrecioNacional(BasePermission):
 
         return False
     
-#REPORTE CONSOLIDADO DE PRODUCCION NACIONAL
-class PermisoConsultarReporteConsolidadoProduccionNacional(BasePermission):
-    message = 'No tiene permiso para consultar en reporte consolidado de produccion nacional.'
+#Reporte Consolidado de Pago en Línea
+class PermisoConsultarReporteConsolidadoPagoEnLinea(BasePermission):
+    message = 'No tiene permiso para consultar en reporte consolidado de pago en línea.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -97,9 +97,9 @@ class PermisoConsultarReporteConsolidadoProduccionNacional(BasePermission):
         return False
     
 
-#REPORTE CONSOLIDADO DE CUOTAS DE FOMENTO
-class PermisoConsultarReporteConsolidadoCuotasFomento(BasePermission):
-    message = 'No tiene permiso para consultar en reporte consolidado de cuotas de fomento.'
+#Reporte Precio Nacional de Cacao
+class PermisoConsultarReportePrecioNacional(BasePermission):
+    message = 'No tiene permiso para consultar en reporte de precio nacional.'
     def has_permission(self, request, view):
         id_user = request.user.id_usuario
         user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
@@ -107,6 +107,37 @@ class PermisoConsultarReporteConsolidadoCuotasFomento(BasePermission):
         for rol in user_roles:
             id_rol=  rol.id_rol
             permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=89))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+
+#Reporte Consolidado Acuerdo de Pago
+class PermisoConsultarReporteConsolidadoAcuerdoPago(BasePermission):
+    message = 'No tiene permiso para consultar en reporte consolidado de acuerdo de pago.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=91))
+            if permisos_modulo_rol:
+                return True
+
+        return False
+    
+#Reporte Consolidado Producción Nacional de Cacao
+class PermisoConsultarReporteConsolidadoProduccionNacionalCacao(BasePermission):
+    message = 'No tiene permiso para consultar en reporte consolidado de producción nacional de cacao.'
+    def has_permission(self, request, view):
+        id_user = request.user.id_usuario
+        user_roles = UsuariosRol.objects.filter(id_usuario=id_user)
+
+        for rol in user_roles:
+            id_rol=  rol.id_rol
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=140))
             if permisos_modulo_rol:
                 return True
 

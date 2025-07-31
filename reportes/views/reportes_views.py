@@ -7,7 +7,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
-from permissions.permissions_reportes import PermisoConsultarReporteConsolidadoPago, PermisoConsultarReporteLibroCompra
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, Pagos
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer

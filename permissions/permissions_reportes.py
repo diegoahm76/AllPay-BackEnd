@@ -3,7 +3,7 @@ from django.db.models import Q
 from seguridad.models.seguridad_models import PermisosModuloRol, UsuariosRol
 
 
-#REPORTE LIBRO DE COMPRA
+# Módulo "Reporte Libro de Compra"
 class PermisoConsultarReporteLibroCompra(BasePermission):
     message = 'No tiene permiso para consultar en reporte libro de compra.'
     def has_permission(self, request, view):

@@ -1120,8 +1120,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                     "nroplan": plan.nro_plan_pago,
                     "nrocuotas": plan.nro_cuotas,
                     "facturas": facturas_concatenadas,
-                    "cuota": str(suma_cuotas),
-                    "precio": str(suma_intereses)
+                    "cuota": formato_precio(suma_cuotas),
+                    "precio": formato_precio(suma_intereses)
                 })
 
         variables = {
@@ -1129,8 +1129,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
             "i": {
                 "fechainicio": fecha_inicio_date.strftime('%d/%m/%Y') if fecha_inicio_date else (fecha_inicio or ''),
                 "fechafinal": fecha_fin_date.strftime('%d/%m/%Y') if fecha_fin_date else (fecha_fin or ''),
-                "tvcuotas": str(total_cuotas),
-                "tvintereses": str(total_intereses)
+                "tvcuotas": formato_precio(total_cuotas),
+                "tvintereses": formato_precio(total_intereses)
             }
         }
 
@@ -1141,7 +1141,7 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:

@@ -793,7 +793,7 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:

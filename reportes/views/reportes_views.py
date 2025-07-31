@@ -771,17 +771,17 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": str(kilos),
-                "precio": str(precio_kilo),
-                "vbruto": str(bruto),
-                "cuota": str(cuota),
-                "vneto": str(neto)
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto)
             })
 
         variables = {
             "items": items,
             "i": {
-                "totalcuota": str(total_cuota),
+                "totalcuota": formato_precio(total_cuota),
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else ''
             }
@@ -793,7 +793,7 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:

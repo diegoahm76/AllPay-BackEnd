@@ -119,7 +119,7 @@ class ReportePagosEnLineaSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Pagos
-        fields = '__all__'
+        fields = ['fecha_registro','nit_recaudador','nombre_recaudador','fecha_compra','nro_factura','valor_cuota','valor_interes','fecha_pago','nro_comprobante']
     
     
     def get_valor_cuota_fomento(self, obj):

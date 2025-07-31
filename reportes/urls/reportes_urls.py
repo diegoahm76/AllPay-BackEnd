@@ -1,6 +1,8 @@
 from django.urls import path
 
 from reportes.views import reportes_views as views
+from reportes.views import reporte5_view as views5
+from reportes.views import reporte6_view as views6
 from reportes.views import reporte7_view as views7
 from reportes.views import reporte10_view as views10
 
@@ -24,19 +26,19 @@ urlpatterns = [
     path('recaudo-por-intereses-acuerdo-pago/', views.RecaudoPorInteresesAcuerdoPagoView.as_view(), name='recaudo-por-intereses-acuerdo-pago'),
     
     #Reporte 5: Cargues SICEX
-    path('reporte-sicex/', views.ReporteSicexView.as_view(), name='reporte-sicex'),
-    path('reporte-sicex-descarga/', views.DescargarReporteSicexView.as_view(), name='reporte-sicex-descarga'),
+    path('reporte-sicex/', views5.ReporteSicexView.as_view(), name='reporte-sicex'),
+    path('documento-reporte-sicex/', views5.DescargarReporteSicexView.as_view(), name='documento-reporte-sicex'),
 
     #Reporte 6: Pagos en linea
-    path('reporte-pagos-en-linea/', views.ReportePagosEnLineaView.as_view(), name='reporte-pagos-en-linea'),
-    path('documento-reporte-pagos-en-linea/', views.DescargarReportePagosEnLineaView.as_view(), name='documento-reporte-pagos-en-linea'),
+    path('reporte-pagos-en-linea/', views6.ReportePagosEnLineaView.as_view(), name='reporte-pagos-en-linea'),
+    path('documento-reporte-pagos-en-linea/', views6.DescargarReportePagosEnLineaView.as_view(), name='documento-reporte-pagos-en-linea'),
     
     #Reporte 7: Precio nacional del cacao
     path('reporte-precio-nacional-cacao/', views7.PrecioNacionalCacaoView.as_view(), name='reporte-precio-nacional-cacao'),
     path('documento-reporte-precio-nacional-cacao/', views7.GenerarDocumentoPrecioNacionalCacaoView.as_view(), name='documento-reporte-precio-nacional-cacao'),
+
     #Reporte 10: CONSOLIDADO PRODUCCION NACIONAL DE CACAO
     path('reporte-consolidado-produccion-nacional-cacao/', views10.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
-
 
 
     #Reporte 9: REPORTE CONSOLIDADO DE ACUERDOS DE PAGO

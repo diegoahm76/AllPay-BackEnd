@@ -48,6 +48,12 @@ class ReportePagosEnLineaView(APIView):
             'id_liq_factura_unica', 'id_persona_recaudador'
         )
 
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar al menos una fecha de inicio y una fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         if fecha_inicio > fecha_fin:
             return Response({
                 "success": False,
@@ -86,7 +92,6 @@ class ReportePagosEnLineaView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
 
-
 class DescargarReportePagosEnLineaView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
@@ -113,6 +118,12 @@ class DescargarReportePagosEnLineaView(APIView):
         facturas_pagas = FacturaUnica.objects.filter(estado_factura='PA').select_related(
             'id_liq_factura_unica', 'id_persona_recaudador'
         )
+
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar al menos una fecha de inicio y una fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_inicio > fecha_fin:
             return Response({

@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra, PermisoConsultarReportePrecioNacional
 from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, PorcentajesCobro, FechasCierre, DetallesFacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
@@ -395,7 +396,7 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
 
 class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
     """Vista para generar el documento Excel del Reporte 10: Consolidado Producción Nacional de Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    permission_classes = [IsAuthenticated]
     
     def corregir_bucle_jinja_en_excel(self, workbook):
         """Corrige el bucle Jinja2 dividido en múltiples celdas"""

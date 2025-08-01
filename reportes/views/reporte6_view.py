@@ -166,8 +166,8 @@ class DescargarReportePagosEnLineaView(APIView):
                 'nrecaudador': self.get_nombre_recaudador(factura),
                 'fcompra': factura.fecha_compra.strftime('%d-%m-%Y') if factura.fecha_compra else '',
                 'nfactura': factura.nro_factura_unica,
-                'vcuota': str(factura.cuota_fomento),
-                'valorinteres': str(factura.id_liq_factura_unica.valor_intereses),
+                'vcuota': str(Utils.formato_peso(factura.cuota_fomento)),
+                'valorinteres': str(Utils.formato_peso(factura.id_liq_factura_unica.valor_intereses)),
                 'fpago': factura.id_liq_factura_unica.fecha_pago.strftime('%d-%m-%Y') if factura.id_liq_factura_unica.fecha_pago else '',
                 'ncomprobante': factura.id_liq_factura_unica.nro_doc_pago if factura.id_liq_factura_unica else '',
             })
@@ -175,9 +175,9 @@ class DescargarReportePagosEnLineaView(APIView):
             v_totalinteres += factura.id_liq_factura_unica.valor_intereses or 0
 
         variables['items'] = items
-        variables['totalcuota'] = str(v_totalcuota)
-        variables['totalinteres'] = str(v_totalinteres)
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        variables['totalcuota'] = str(Utils.formato_peso(v_totalcuota))
+        variables['totalinteres'] = str(Utils.formato_peso(v_totalinteres))
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

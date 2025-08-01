@@ -114,6 +114,8 @@ class ReportePagosEnLineaSerializer(serializers.ModelSerializer):
     fecha_registro = serializers.SerializerMethodField()
     nit_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
     nombre_recaudador = serializers.SerializerMethodField()
+    fecha_compra = serializers.SerializerMethodField()
+    cuota_fomento = serializers.SerializerMethodField()
     valor_interes = serializers.SerializerMethodField()
     fecha_pago = serializers.SerializerMethodField()
     nro_comprobante = serializers.ReadOnlyField(source='id_liq_factura_unica.nro_doc_pago')
@@ -141,11 +143,45 @@ class ReportePagosEnLineaSerializer(serializers.ModelSerializer):
         if obj.id_liq_factura_unica and obj.id_liq_factura_unica.fecha_pago:
             return obj.id_liq_factura_unica.fecha_pago.strftime('%d-%m-%Y')
         return ''
+    
+    def get_fecha_compra(self, obj):
+        if obj.fecha_compra:
+            return obj.fecha_compra.strftime('%d-%m-%Y')
+    
+    def get_cuota_fomento(self, obj):
+        if obj.cuota_fomento:
+            return Utils.formato_peso(obj.cuota_fomento)
 
     def get_valor_interes(self, obj):
         if obj.id_liq_factura_unica and obj.id_liq_factura_unica.valor_intereses:
-            return obj.id_liq_factura_unica.valor_intereses
-        return 0
+            return Utils.formato_peso(obj.id_liq_factura_unica.valor_intereses)
+        return Utils.formato_peso(0)
+    
+    # def get_dias_mora(self, obj):
+    #     mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
+    #     anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
+    #     fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+    #     dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+    #     fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
+    #     dias_mora = (now().date() - fecha_limite_pago.date()).days
+    #     if dias_mora < 0:
+    #         dias_mora = 0
+    #     return dias_mora
+    
+    # def get_valor_intereses(self, obj):
+    #     tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+    #     tasa_dian = tasa_dian.valor if tasa_dian else 0
+    #     dias_mora = self.get_dias_mora(obj)
+    #     valor_intereses = 0.00
+    #     if dias_mora is None:
+    #         return valor_intereses
+    #     else:
+    #         cuota_fomento = obj.cuota_fomento
+    #         if cuota_fomento > 0:
+    #             valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
+    #             return round(valor_intereses, 2)
+    #         else:
+    #             return valor_intereses
 
     def get_nombre_recaudador(self, obj):
         persona = obj.id_persona_recaudador

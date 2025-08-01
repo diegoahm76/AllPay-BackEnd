@@ -43,6 +43,7 @@ urlpatterns = [
 
     #Reporte 10: CONSOLIDADO PRODUCCION NACIONAL DE CACAO
     path('reporte-consolidado-produccion-nacional-cacao/', views10.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
+    path('documento-reporte-consolidado-produccion-nacional-cacao/', views10.GenerarDocumentoConsolidadoProduccionNacionalCacaoView.as_view(), name='documento-reporte-consolidado-produccion-nacional-cacao'),
 
 
     #Reporte 9: REPORTE CONSOLIDADO DE ACUERDOS DE PAGO

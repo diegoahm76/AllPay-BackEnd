@@ -34,6 +34,21 @@ import qrcode
 from io import BytesIO
 
 
+def detectar_tipo_archivo(nombre_archivo):
+    """Detecta el tipo de archivo basado en su extensión"""
+    if not nombre_archivo:
+        return None
+    
+    nombre_lower = nombre_archivo.lower()
+    if nombre_lower.endswith(('.docx', '.doc')):
+        return 'word'
+    elif nombre_lower.endswith(('.xlsx', '.xls')):
+        return 'excel'
+    elif nombre_lower.endswith('.pdf'):
+        return 'pdf'
+    else:
+        return 'otro'
+
 
 class ConfiguracionConsecutivoView(APIView):
     queryset = ConfiguracionConsecutivo.objects.all()
@@ -138,7 +153,7 @@ class PlantillasDocView(APIView):
         data_in = request.data.copy()
         data_in['id_persona_crea_plantilla'] = usuario
         data_in['fecha_creacion'] = datetime.now()
-        extensiones = ['docx','doc']
+        extensiones = ['docx','doc','xlsx','xls']  # Agregar extensiones de Excel
        
 
         if 'doc_plantilla' not in data_in:
@@ -153,8 +168,8 @@ class PlantillasDocView(APIView):
             
         _, extension = os.path.splitext(nombre)
         extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-        if not extension_sin_punto and extension_sin_punto not in extensiones:
-            raise ValidationError("Solo se pueden agregar archivos word con extensión .docx o .doc")
+        if not extension_sin_punto or extension_sin_punto not in extensiones:
+            raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
             
         try:
             serializer = self.serializer_class(data=data_in)
@@ -196,9 +211,9 @@ class PlantillasDocView(APIView):
             
             _, extension = os.path.splitext(nombre)
             extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-            extensiones = ['docx','doc']
-            if not extension_sin_punto and extension_sin_punto not in extensiones:
-                raise ValidationError("No fue posible registrar el archivo")
+            extensiones = ['docx','doc','xlsx','xls']  # Agregar extensiones de Excel
+            if not extension_sin_punto or extension_sin_punto not in extensiones:
+                raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
             
         serializer = self.serializer_class(instance, data=data_in, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -304,9 +319,25 @@ class PlantillasDocGet(generics.ListAPIView):
             
         if not plantillas:
             raise NotFound("No existen registros.")
-        serializador = self.serializer_class(plantillas,many=True)
         
-        return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador.data},status=status.HTTP_200_OK)
+        # Procesar las plantillas para incluir información del tipo de archivo
+        plantillas_procesadas = []
+        for plantilla in plantillas:
+            plantilla_data = self.serializer_class(plantilla).data
+            if plantilla.doc_plantilla:
+                tipo_archivo = detectar_tipo_archivo(plantilla.doc_plantilla.name)
+                plantilla_data['tipo_archivo'] = tipo_archivo
+                plantilla_data['extension'] = os.path.splitext(plantilla.doc_plantilla.name)[1] if plantilla.doc_plantilla.name else None
+            else:
+                plantilla_data['tipo_archivo'] = None
+                plantilla_data['extension'] = None
+            plantillas_procesadas.append(plantilla_data)
+        
+        return Response({
+            'success': True,
+            'detail': 'Se encontraron los siguientes registros.',
+            'data': plantillas_procesadas
+        }, status=status.HTTP_200_OK)
     
 
 

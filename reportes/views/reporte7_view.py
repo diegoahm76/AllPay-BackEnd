@@ -332,14 +332,29 @@ class PrecioNacionalCacaoView(APIView):
             return recaudador.razon_social or recaudador.nombre_comercial or ""
     
     def obtener_tipo_recaudador(self, recaudador):
-        """Obtiene el tipo de recaudador"""
+        """Obtiene el tipo de recaudador formateado correctamente"""
         if recaudador.cod_tipo_comprador:
+            # Mapeo de códigos a nombres
             tipos = {
                 'P': 'PROCESADOR',
                 'C': 'COMERCIANTE', 
                 'E': 'EXPORTADOR'
             }
-            return tipos.get(recaudador.cod_tipo_comprador, recaudador.cod_tipo_comprador)
+            
+            # Si el código contiene múltiples tipos separados por "|"
+            if '|' in recaudador.cod_tipo_comprador:
+                codigos = recaudador.cod_tipo_comprador.split('|')
+                nombres_tipos = []
+                for codigo in codigos:
+                    codigo_limpio = codigo.strip()
+                    if codigo_limpio in tipos:
+                        nombres_tipos.append(tipos[codigo_limpio])
+                    else:
+                        nombres_tipos.append(codigo_limpio)
+                return ' Y '.join(nombres_tipos)
+            else:
+                # Un solo tipo
+                return tipos.get(recaudador.cod_tipo_comprador, recaudador.cod_tipo_comprador)
         return 'NO ESPECIFICADO'
     
     def calcular_totales_generales_optimizado(self, facturas):

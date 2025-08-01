@@ -24,6 +24,10 @@ urlpatterns = [
     path('recaudo-cuota-fomento-regular/', views.RecaudoCuotaFomentoRegularView.as_view(), name='recaudo-cuota-fomento-regular'),
     path('recaudo-por-acuerdos-pago/', views.RecaudoPorAcuerdosPagoView.as_view(), name='recaudo-por-acuerdos-pago'),
     path('recaudo-por-intereses-acuerdo-pago/', views.RecaudoPorInteresesAcuerdoPagoView.as_view(), name='recaudo-por-intereses-acuerdo-pago'),
+
+    path('documento-recaudo-cuota-fomento-regular/', views.DescargarRecaudoCuotaFomentoRegularView.as_view(), name='documento-recaudo-cuota-fomento-regular'),
+    path('documento-recaudo-por-acuerdos-pago/', views.DescargarRecaudoPorAcuerdosPagoView.as_view(), name='documento-recaudo-por-acuerdos-pago'),
+    path('documento-recaudo-por-intereses-acuerdo-pago/', views.DescargarRecaudoPorInteresesAcuerdoPagoView.as_view(), name='documento-recaudo-por-intereses-acuerdo-pago'),
     
     #Reporte 5: Cargues SICEX
     path('reporte-sicex/', views5.ReporteSicexView.as_view(), name='reporte-sicex'),

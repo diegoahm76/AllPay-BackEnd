@@ -7,7 +7,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
-from permissions.permissions_reportes import PermisoConsultarReporteConsolidadoPago, PermisoConsultarReporteLibroCompra
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, PlanesPago, SolicitudAcuerdosPago
 from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, Pagos
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
@@ -139,6 +138,18 @@ class FacturasPorRecaudadorView(APIView):
             'Valor_cuota_fomento_total': valor_cuota_fomento_total
         })
 
+
+def formato_miles(valor):
+    try:
+        return "{:,}".format(int(valor)).replace(",", ".")
+    except:
+        return valor
+
+def formato_precio(valor):
+    try:
+        return "$ {:,}".format(int(round(float(valor)))).replace(",", ".")
+    except:
+        return valor
 class DescargarLibroCompraRecaudadorView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
@@ -224,11 +235,11 @@ class DescargarLibroCompraRecaudadorView(APIView):
                 "nombreproveedor": nombreproveedor,
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": str(kilos),
-                "precio": str(precio_kilo),
-                "vbruto": str(bruto),
-                "cuota": str(cuota),
-                "vneto": str(neto),
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto),
                 "fpago": f.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if f.id_liq_factura_unica and f.id_liq_factura_unica.fecha_pago else '',
                 "docpago": f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else ''
             })
@@ -256,10 +267,10 @@ class DescargarLibroCompraRecaudadorView(APIView):
                 "emailrecaudador": recaudador.email or '',
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else '',
-                "totalkilos": str(total_kilos),
-                "tvbruto": str(total_bruto),
-                "tvcuotas": str(total_cuota),
-                "tvneto": str(total_neto),
+                "totalkilos": formato_miles(total_kilos),
+                "tvbruto": formato_precio(total_bruto),
+                "tvcuotas": formato_precio(total_cuota),
+                "tvneto": formato_precio(total_neto),
             },
             "items": items
         }
@@ -419,11 +430,11 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
                 "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": str(kilos),
-                "precio": str(precio_kilo),
-                "vbruto": str(bruto),
-                "cuota": str(cuota),
-                "vneto": str(neto)
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto)
             })
 
             total_kilos += kilos
@@ -435,10 +446,10 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
             "i": {
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y'),
                 "fechafinal": fecha_final.strftime('%d/%m/%Y'),
-                "totalkilos": str(total_kilos),
-                "tvbruto": str(total_bruto),
-                "tvcuotas": str(total_cuota),
-                "tvneto": str(total_neto)
+                "totalkilos": formato_miles(total_kilos),
+                "tvbruto": formato_precio(total_bruto),
+                "tvcuotas": formato_precio(total_cuota),
+                "tvneto": formato_precio(total_neto)
             },
             "items": items
         }
@@ -759,17 +770,17 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": str(kilos),
-                "precio": str(precio_kilo),
-                "vbruto": str(bruto),
-                "cuota": str(cuota),
-                "vneto": str(neto)
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto)
             })
 
         variables = {
             "items": items,
             "i": {
-                "totalcuota": str(total_cuota),
+                "totalcuota": formato_precio(total_cuota),
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else ''
             }
@@ -1108,8 +1119,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                     "nroplan": plan.nro_plan_pago,
                     "nrocuotas": plan.nro_cuotas,
                     "facturas": facturas_concatenadas,
-                    "cuota": str(suma_cuotas),
-                    "precio": str(suma_intereses)
+                    "cuota": formato_precio(suma_cuotas),
+                    "precio": formato_precio(suma_intereses)
                 })
 
         variables = {
@@ -1117,8 +1128,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
             "i": {
                 "fechainicio": fecha_inicio_date.strftime('%d/%m/%Y') if fecha_inicio_date else (fecha_inicio or ''),
                 "fechafinal": fecha_fin_date.strftime('%d/%m/%Y') if fecha_fin_date else (fecha_fin or ''),
-                "tvcuotas": str(total_cuotas),
-                "tvintereses": str(total_intereses)
+                "tvcuotas": formato_precio(total_cuotas),
+                "tvintereses": formato_precio(total_intereses)
             }
         }
 

@@ -7,7 +7,6 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra, PermisoConsultarReportePrecioNacional
 from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, PorcentajesCobro, FechasCierre, DetallesFacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
@@ -48,7 +47,7 @@ class CustomPagination(PageNumberPagination):
 
 class PrecioNacionalCacaoView(APIView):
     """Vista para el Reporte 7: Precio Nacional del Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
     def get(self, request):
@@ -426,7 +425,7 @@ class PrecioNacionalCacaoView(APIView):
 
 class GenerarDocumentoPrecioNacionalCacaoView(APIView):
     """Vista para generar el documento PDF del Reporte 7: Precio Nacional del Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    permission_classes = [IsAuthenticated]
     
     def post(self, request):
         """Generar documento PDF del reporte de precio nacional del cacao"""

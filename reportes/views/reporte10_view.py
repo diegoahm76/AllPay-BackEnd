@@ -7,7 +7,6 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra, PermisoConsultarReportePrecioNacional
 from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, PorcentajesCobro, FechasCierre, DetallesFacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
@@ -47,7 +46,7 @@ class CustomPagination(PageNumberPagination):
     
 class ConsolidadoProduccionNacionalCacaoView(APIView):
     """Vista para el Reporte 10: Consolidado Producción Nacional de Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]  # Usar el mismo permiso por ahora
+    permission_classes = [IsAuthenticated]  # Usar el mismo permiso por ahora
     pagination_class = CustomPagination
 
     def get(self, request):

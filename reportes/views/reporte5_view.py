@@ -1,0 +1,229 @@
+import math
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from django.core.exceptions import ValidationError
+from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
+from recaudos.models.recaudos_models import CargueSicex
+from recaudos.utils import Utils
+from recaudos.views.cartera_view import obtener_url_documento
+from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
+from rest_framework.pagination import PageNumberPagination
+from seguridad.utils import Util
+
+
+class CustomPagination(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = 'page_size' 
+    max_page_size = 100  
+
+    def get_paginated_response(self, data):
+        total_pages = math.ceil(self.page.paginator.count / self.page.paginator.per_page)
+        current_page = self.page.number
+
+        return Response({
+            "success": True,
+            "count": self.page.paginator.count,
+            "total_pages": total_pages,
+            "current_page": current_page,
+            "next": self.get_next_link(),
+            "previous": self.get_previous_link(),
+            "data": data
+        })
+
+
+class ReporteSicexView(APIView):
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+    pagination_class = CustomPagination
+
+    def get(self, request):        
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_cargue = request.query_params.get('tipo_cargue', None)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargues_sicex = CargueSicex.objects.all()
+
+        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
+            return Response({
+                "success": False,
+                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        if fecha_inicio:
+            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
+        if fecha_fin:
+            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
+        if tipo_cargue:
+            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
+
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(cargues_sicex, request)
+        serializer = self.serializer_class(page, many=True)
+
+        return paginator.get_paginated_response({
+            "success": True,
+            "detail": "Registros encontrados.",
+            "data": serializer.data
+        })
+
+
+class DescargarReporteSicexView(APIView):
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+    pagination_class = CustomPagination
+
+    def get(self, request):        
+
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_cargue = request.query_params.get('tipo_cargue', None)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargues_sicex = CargueSicex.objects.all()
+
+        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
+            return Response({
+                "success": False,
+                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        if fecha_inicio:
+            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
+        if fecha_fin:
+            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
+        if tipo_cargue:
+            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
+
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener el archivo asociado a la factura 
+        variables = {
+            "fechainicio": Utils.formatear_fecha(fecha_inicio),
+            "fechafinal": Utils.formatear_fecha(fecha_fin),
+            "tipocargue": tipo_cargue,
+        }
+
+        items = []
+        v_totalpeso = 0
+        v_totaltonelada = 0
+        v_totalcif = 0
+        v_totalfob = 0
+
+        if tipo_cargue == 'IMP':
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Importacion").first()  
+            for cargue in cargues_sicex:
+                # Asignar los valores de cada campo del cargue a las variables
+                items.append({
+                    'aduana': str(cargue.aduana),
+                    'ciudad': str(cargue.ciudad_ingreso),
+                    'continente': str(cargue.continente),
+                    'dpto': str(cargue.departamento_destino),
+                    'arancel': str(cargue.descripcion_arancel),
+                    'importador': str(cargue.empresa_declarante),
+                    'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
+                    'nit': str(cargue.nit),
+                    'declara': str(cargue.nro_declaracion),
+                    'pais': str(cargue.pais),
+                    'posicion': str(cargue.posicion),
+                    'proveedor': str(cargue.proveedor),
+                    'tpeso': str(cargue.total_peso_neto),
+                    'toneladas': str(cargue.total_toneladas),
+                    'vcif': str(cargue.total_valor_cif),
+                    'vfob': str(cargue.total_valor_fob),
+                    'via': str(cargue.via)
+                })
+                v_totalpeso += cargue.total_peso_neto or 0
+                v_totaltonelada += cargue.total_toneladas or 0
+                v_totalcif += cargue.total_valor_cif or 0
+                v_totalfob += cargue.total_valor_fob or 0
+               
+        elif tipo_cargue == 'EXP': 
+
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Exportacion").first()
+            for cargue in cargues_sicex:
+                # Asignar los valores de cada campo del cargue a las variables
+                items.append({
+                    'aduana': str(cargue.aduana),
+                    'ciudad': str(cargue.ciudad_ingreso),
+                    'continente': str(cargue.continente),
+                    'arancel': str(cargue.descripcion_arancel),
+                    'exportador': str(cargue.empresa_declarante),
+                    'importador': str(cargue.empresa_importador),
+                    'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
+                    'nit': str(cargue.nit),
+                    'declara': str(cargue.nro_declaracion),
+                    'pais': str(cargue.pais),
+                    'posicion': str(cargue.posicion),
+                    'tpeso': str(cargue.total_peso_neto),
+                    'toneladas': str(cargue.total_toneladas),
+                    'vcif': str(cargue.total_valor_cif),
+                    'vfob': str(cargue.total_valor_fob),
+                    'via': str(cargue.via)
+                })
+                v_totalpeso += cargue.total_peso_neto or 0
+                v_totaltonelada += cargue.total_toneladas or 0
+                v_totalcif += cargue.total_valor_cif or 0
+                v_totalfob += cargue.total_valor_fob or 0
+        else:
+            return Response({
+                "success": False,
+                "detail": "Tipo de cargue no válido. Debe ser 'IMP' o 'EXP'."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        variables['items'] = items
+        variables['totalpeso'] = str(v_totalpeso)
+        variables['totaltonelada'] = str(v_totaltonelada)
+        variables['totalcif'] = str(v_totalcif)
+        variables['totalfob'] = str(v_totalfob)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        if not documento_generado:
+            raise ValidationError("Documento no encontrado.")
+        
+        documento_generado.id_documento_generado
+        if not documento_generado.documento_generado:
+            return Response({
+                "success": False,
+                "detail": "No se encontró el documento generado."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        data_response = {
+            "id_documento_generado": documento_generado.id_documento_generado,
+            "documento_generado": documento_generado.documento_generado.name,
+            "archivo": Util.obtener_archivos(documento_generado.documento_generado.name)
+        }
+
+        return Response({
+            "success": True,
+            "detail": "Documento generado correctamente.",
+            "data": data_response
+        }, status=status.HTTP_200_OK)

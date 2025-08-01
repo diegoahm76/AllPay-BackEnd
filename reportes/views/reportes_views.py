@@ -1441,7 +1441,7 @@ class RecaudoCuotaFomentoRegularView(APIView):
         page = paginator.paginate_queryset(arreglo_regular, request)
         
         if page is not None:
-            return paginator.get_paginated_response({
+            return paginator.get_paginated_response({ 
                 "success": True,
                 "detail": f"Recaudo cuota fomento regular encontrado. Total registros: {len(arreglo_regular)}",
                 "data": page,

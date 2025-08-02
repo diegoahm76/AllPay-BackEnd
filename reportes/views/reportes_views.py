@@ -72,6 +72,12 @@ class FacturasPorRecaudadorView(APIView):
                 "success": False,
                 'detail': 'Parámetro requerido: id_recaudador'}, 
                 status=status.HTTP_400_BAD_REQUEST)
+        
+        if not fecha_inicio or not fecha_final:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             recaudador = Personas.objects.get(id_persona=id_recaudador)
@@ -421,13 +427,33 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
             detalle = DetallesFacturaUnica.objects.filter(id_factura_unica=f).first()
             precio_kilo = detalle.valor_kilo if detalle else 0
 
+            # Nombre recaudador
+            rec = f.id_persona_recaudador
+            if rec:
+                if rec.tipo_persona == 'N':
+                    nombrerecaudador = f"{rec.primer_nombre or ''} {rec.primer_apellido or ''}".strip()
+                else:
+                    nombrerecaudador = rec.razon_social or rec.nombre_comercial or ''
+            else:
+                nombrerecaudador = ''
+
+            # Nombre proveedor
+            prov = f.id_persona_proveedor
+            if prov:
+                if prov.tipo_persona == 'N':
+                    nombreproveedor = f"{prov.primer_nombre or ''} {prov.primer_apellido or ''}".strip()
+                else:
+                    nombreproveedor = prov.razon_social or prov.nombre_comercial or ''
+            else:
+                nombreproveedor = ''
+
             items.append({
-                "ndocumento": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
-                "nombrerecaudador": str(f.id_persona_recaudador.razon_social or f.id_persona_recaudador.primer_nombre),
+                "ndocumento": rec.numero_documento if rec else '',
+                "nombrerecaudador": nombrerecaudador,
                 "fcompra": f.fecha_compra.strftime('%d/%m/%Y') if f.fecha_compra else '',
                 "nfactura": f.nro_factura_unica,
-                "nitproveedor": f.id_persona_proveedor.numero_documento if f.id_persona_proveedor else '',
-                "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
+                "nitproveedor": prov.numero_documento if prov else '',
+                "nombreproveedor": nombreproveedor,
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
                 "kilos": formato_miles(kilos),

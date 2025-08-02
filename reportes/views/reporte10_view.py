@@ -207,6 +207,9 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
                 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
             ]
             
+            total_kilos_anual = 0
+            total_cuota_anual = 0
+            
             for i, mes in enumerate(meses, 1):
                 # Filtrar facturas del mes específico
                 facturas_mes = facturas_ubicacion.filter(fecha_compra__month=i)
@@ -217,10 +220,22 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
                     total_cuota_fomento=Sum('cuota_fomento')
                 )
                 
-                resultado[f'{mes}_total_kilos'] = int(agregaciones['total_kilos'] or 0)
-                resultado[f'{mes}_total_cuota_fomento'] = int(agregaciones['total_cuota_fomento'] or 0)
+                kilos_mes = int(agregaciones['total_kilos'] or 0)
+                cuota_mes = int(agregaciones['total_cuota_fomento'] or 0)
+                
+                resultado[f'{mes}_total_kilos'] = kilos_mes
+                resultado[f'{mes}_total_cuota_fomento'] = cuota_mes
+                
+                # Acumular totales anuales
+                total_kilos_anual += kilos_mes
+                total_cuota_anual += cuota_mes
+            
+            # Agregar totales anuales después de diciembre
+            resultado['total_kilos_anual'] = total_kilos_anual
+            resultado['total_cuota_fomento_anual'] = total_cuota_anual
             
             print(f"✅ [DEBUG] Ubicación {departamento_nombre}/{municipio_nombre} procesada exitosamente")
+            print(f"📊 [DEBUG] Totales anuales: {total_kilos_anual} kilos, ${total_cuota_anual:,} cuota")
             return resultado
             
         except Exception as e:

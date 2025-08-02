@@ -11,6 +11,7 @@ from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
 from rest_framework.pagination import PageNumberPagination
 from seguridad.utils import Util
+from django.db.models import Sum, Q
 
 
 class CustomPagination(PageNumberPagination):
@@ -83,6 +84,57 @@ class ReporteSicexView(APIView):
             "detail": "Registros encontrados.",
             "data": serializer.data
         })
+    
+
+class TotalesReporteSicexView(APIView):
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+
+    def get(self, request):
+        # Obtener los parámetros de fecha de inicio y fin del request
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_cargue = request.query_params.get('tipo_cargue', None)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        cargues_sicex = CargueSicex.objects.all()
+        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
+            return Response({
+                "success": False,
+                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if tipo_cargue:
+            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
+        if fecha_inicio:
+            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
+        if fecha_fin:
+            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
+        
+        if not cargues_sicex:
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros."
+            }, status=status.HTTP_404_NOT_FOUND)
+        total_peso = cargues_sicex.aggregate(total_peso_neto=Sum('total_peso_neto'))['total_peso_neto'] or 0
+        total_toneladas = cargues_sicex.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
+        total_valor_cif = cargues_sicex.aggregate(total_valor_cif=Sum('total_valor_cif'))['total_valor_cif'] or 0
+        total_valor_fob = cargues_sicex.aggregate(total_valor_fob=Sum('total_valor_fob'))['total_valor_fob'] or 0
+
+        return Response({
+            "success": True,
+            "detail": "Totales calculados correctamente.",
+            "data": {
+                "total_peso": total_peso,
+                "total_toneladas": total_toneladas,
+                "total_valor_cif": Utils.formato_peso(total_valor_cif),
+                "total_valor_fob": Utils.formato_peso(total_valor_fob)
+            }
+        })
 
 
 class DescargarReporteSicexView(APIView):
@@ -143,10 +195,10 @@ class DescargarReporteSicexView(APIView):
             for cargue in cargues_sicex:
                 # Asignar los valores de cada campo del cargue a las variables
                 items.append({
-                    'aduana': str(cargue.aduana),
+                    'aduana': str(cargue.aduana_embarque),
                     'ciudad': str(cargue.ciudad_ingreso),
                     'continente': str(cargue.continente),
-                    'dpto': str(cargue.departamento_destino),
+                    'dpto': str(cargue.departamento),
                     'arancel': str(cargue.descripcion_arancel),
                     'importador': str(cargue.empresa_declarante),
                     'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
@@ -156,13 +208,13 @@ class DescargarReporteSicexView(APIView):
                     'posicion': str(cargue.posicion),
                     'proveedor': str(cargue.proveedor),
                     'tpeso': str(cargue.total_peso_neto),
-                    'toneladas': str(cargue.total_toneladas),
-                    'vcif': str(cargue.total_valor_cif),
-                    'vfob': str(cargue.total_valor_fob),
+                    'toneladas': str(cargue.total_toneladas_neto),
+                    'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
+                    'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)
                 })
                 v_totalpeso += cargue.total_peso_neto or 0
-                v_totaltonelada += cargue.total_toneladas or 0
+                v_totaltonelada += cargue.total_toneladas_neto or 0
                 v_totalcif += cargue.total_valor_cif or 0
                 v_totalfob += cargue.total_valor_fob or 0
                
@@ -172,25 +224,25 @@ class DescargarReporteSicexView(APIView):
             for cargue in cargues_sicex:
                 # Asignar los valores de cada campo del cargue a las variables
                 items.append({
-                    'aduana': str(cargue.aduana),
+                    'aduana': str(cargue.aduana_embarque),
                     'ciudad': str(cargue.ciudad_ingreso),
                     'continente': str(cargue.continente),
                     'arancel': str(cargue.descripcion_arancel),
                     'exportador': str(cargue.empresa_declarante),
-                    'importador': str(cargue.empresa_importador),
+                    'importador': str(cargue.empresa_operadora),
                     'fecha': cargue.fecha.strftime('%d-%m-%Y') if cargue.fecha else '',
                     'nit': str(cargue.nit),
                     'declara': str(cargue.nro_declaracion),
                     'pais': str(cargue.pais),
                     'posicion': str(cargue.posicion),
                     'tpeso': str(cargue.total_peso_neto),
-                    'toneladas': str(cargue.total_toneladas),
-                    'vcif': str(cargue.total_valor_cif),
-                    'vfob': str(cargue.total_valor_fob),
+                    'toneladas': str(cargue.total_toneladas_neto),
+                    'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
+                    'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)
                 })
                 v_totalpeso += cargue.total_peso_neto or 0
-                v_totaltonelada += cargue.total_toneladas or 0
+                v_totaltonelada += cargue.total_toneladas_neto or 0
                 v_totalcif += cargue.total_valor_cif or 0
                 v_totalfob += cargue.total_valor_fob or 0
         else:
@@ -202,8 +254,8 @@ class DescargarReporteSicexView(APIView):
         variables['items'] = items
         variables['totalpeso'] = str(v_totalpeso)
         variables['totaltonelada'] = str(v_totaltonelada)
-        variables['totalcif'] = str(v_totalcif)
-        variables['totalfob'] = str(v_totalfob)
+        variables['totalcif'] = str(Utils.formato_peso(v_totalcif))
+        variables['totalfob'] = str(Utils.formato_peso(v_totalfob)) 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:

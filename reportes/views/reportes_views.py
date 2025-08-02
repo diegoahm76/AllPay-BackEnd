@@ -72,6 +72,12 @@ class FacturasPorRecaudadorView(APIView):
                 "success": False,
                 'detail': 'Parámetro requerido: id_recaudador'}, 
                 status=status.HTTP_400_BAD_REQUEST)
+        
+        if not fecha_inicio or not fecha_final:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             recaudador = Personas.objects.get(id_persona=id_recaudador)

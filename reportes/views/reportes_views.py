@@ -1243,6 +1243,13 @@ class RecaudoCuotaFomentoRegularView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         if fecha_inicio:
             fecha_inicio = parse_date(fecha_inicio)
         if fecha_fin:
@@ -1368,6 +1375,13 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         fecha_inicio_parsed = parse_date(fecha_inicio) if fecha_inicio else None
         fecha_fin_parsed = parse_date(fecha_fin) if fecha_fin else None
 
@@ -1426,12 +1440,25 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
                 "success": False,
                 "detail": "No se encontraron datos con los filtros dados."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        def mes_en_letras(numero_mes):
+            meses = [
+                '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+            ]
+            try:
+                return meses[int(numero_mes)]
+            except:
+                return ''
+        mes_letras = mes_en_letras(fecha_inicio_parsed.month) if fecha_inicio_parsed else ''
 
         variables = {
             "items": items,
             "i": {
-                "fechainicio": fecha_inicio_parsed.strftime('%d/%m/%Y') if fecha_inicio_parsed else '',
-                "fechafinal": fecha_fin_parsed.strftime('%d/%m/%Y') if fecha_fin_parsed else '',
+                "finicio": fecha_inicio_parsed.strftime('%d/%m/%Y') if fecha_inicio_parsed else '',
+                "ffinal": fecha_fin_parsed.strftime('%d/%m/%Y') if fecha_fin_parsed else '',
+                "mes": mes_letras,
+                "ano": fecha_inicio_parsed.year if fecha_inicio_parsed else '',
                 "totalkilos": formato_miles(total_kilos),
                 "totalcuota": formato_precio(total_cuota),
                 "tprecio": formato_precio(total_precio),
@@ -1491,6 +1518,13 @@ class RecaudoPorAcuerdosPagoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_inicio:
             fecha_inicio = parse_date(fecha_inicio)
@@ -1565,7 +1599,24 @@ class RecaudoPorAcuerdosPagoView(APIView):
                     nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
             else:
                 nombre_recaudador = ''
+
+            # Obtener comprobantes y fechas de pago
+            comprobantes = [
+                f.id_liq_factura_unica.nro_doc_pago
+                for f in facturas_acuerdo
+                if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago
+            ]
+            fechas_pago = [
+                cuota.fecha_pago.strftime('%d/%m/%Y')
+                for cuota in CuotasAcuerdoPago.objects.filter(
+                    id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
+                    fecha_pago__isnull=False
+                ).order_by('fecha_pago')
+                if cuota.fecha_pago
+            ]
             
+            nro_doc_pago = comprobantes[0] if comprobantes else ''
+            fecha_pago = fechas_pago[0] if fechas_pago else ''
             item = {
                 'fecha_creacion': acuerdo.fecha_solicitud,
                 'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
@@ -1577,12 +1628,8 @@ class RecaudoPorAcuerdosPagoView(APIView):
                 'valor_cuota_fomento': valor_cuota_fomento,
                 'precio_promedio': precio_promedio,
                 'valor_intereses': valor_intereses,
-                'nro_doc_pago': ','.join([
-                    f.id_liq_factura_unica.nro_doc_pago 
-                    for f in facturas_acuerdo 
-                    if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago
-                ]),
-                'fecha_pago': fechas_pago_cuotas,
+                'nro_doc_pago': nro_doc_pago,
+                'fecha_pago': fecha_pago,
             }
             
             arreglo_acuerdo.append(item)
@@ -1656,6 +1703,13 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar y parsear fechas
         if fecha_inicio:
@@ -1760,6 +1814,20 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
                     nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
             else:
                 nombre_recaudador = ''
+
+            # Obtener comprobantes y fechas de pago
+            comprobantes = [
+                f.id_liq_factura_unica.nro_doc_pago
+                for f in facturas_acuerdo
+                if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago
+            ]
+            fechas_pago = [
+                cuota.fecha_pago.strftime('%d/%m/%Y')
+                for cuota in cuotas_acuerdo if cuota.fecha_pago
+            ]
+
+            ncomprobante = comprobantes[0] if comprobantes else ''
+            fpago = fechas_pago[0] if fechas_pago else ''
             
             items.append({
                 "fregistro": acuerdo.fecha_solicitud.strftime('%d/%m/%Y') if acuerdo.fecha_solicitud else '',
@@ -1770,12 +1838,8 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
                 "cuota": formato_precio(valor_cuota_fomento),
                 "precio": formato_precio(precio_promedio),
                 "valorinteres": formato_precio(valor_intereses),
-                "ncomprobante": ', '.join([
-                    f.id_liq_factura_unica.nro_doc_pago 
-                    for f in facturas_acuerdo 
-                    if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago
-                ]),
-                "fpago": fechas_pago_cuotas,
+                "ncomprobante": ncomprobante,
+                "fpago": fpago,
             })
             
             sum_kilos_a += total_kilos
@@ -1783,12 +1847,24 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
             sum_precio_promedio_a += precio_promedio
             sum_intereses_a += valor_intereses
 
+        def mes_en_letras(numero_mes):
+            meses = [
+                '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+            ]
+            try:
+                return meses[int(numero_mes)]
+            except:
+                return ''
+
+        mes_letras = mes_en_letras(fecha_inicio.month) if fecha_inicio else ''
+
         variables = {
             "i": {
                 # Fechas para encabezado
                 "finicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "ffinal": fecha_fin.strftime('%d/%m/%Y') if fecha_fin else '',
-                "mes": fecha_inicio.strftime('%m') if fecha_inicio else '',
+                "mes": mes_letras,
                 "ano": fecha_inicio.strftime('%Y') if fecha_inicio else '',
                 
                 # Totales
@@ -1835,6 +1911,13 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         if fecha_inicio:
             fecha_inicio = parse_date(fecha_inicio)
@@ -1886,7 +1969,8 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             valor_intereses_acuerdo = sum(intereses_facturas)
             sum_intereses_total += valor_intereses_acuerdo
             nro_doc_pago_liquidaciones = ','.join(nro_doc_pago_facturas)
-            
+            nro_doc_pago_primero = nro_doc_pago_facturas[0] if nro_doc_pago_facturas else ''
+
             # Obtener fechas de pago de las cuotas asociadas al acuerdo 
             cuotas_acuerdo_queryset = CuotasAcuerdoPago.objects.filter(
                 id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
@@ -1901,6 +1985,10 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             
             cuotas_acuerdo = cuotas_acuerdo_queryset
             fechas_pago_cuotas = ','.join([str(cuota.fecha_pago) for cuota in cuotas_acuerdo if cuota.fecha_pago])
+
+            cuotas_acuerdo = cuotas_acuerdo_queryset
+            fechas_pago = [cuota.fecha_pago.strftime('%d/%m/%Y') for cuota in cuotas_acuerdo if cuota.fecha_pago]
+            fecha_pago_primera = fechas_pago[0] if fechas_pago else ''
 
             # Obtener recaudador
             recaudador = acuerdo.id_persona_solicita
@@ -1918,8 +2006,8 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                 'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
                 'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
                 'nombre_recaudador': nombre_recaudador,
-                'fecha_pago': fechas_pago_cuotas,
-                'nro_doc_pago': nro_doc_pago_liquidaciones,
+                'fecha_pago': fecha_pago_primera,
+                'nro_doc_pago': nro_doc_pago_primero,
                 'valor_intereses': valor_intereses_acuerdo,
             }
             
@@ -1960,13 +2048,28 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             "sumatorias": sum_intereses_dict
         })
 
-
+def mes_en_letras(numero_mes):
+    meses = [
+        '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ]
+    try:
+        return meses[int(numero_mes)]
+    except:
+        return ''
 class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar y parsear fechas
         if fecha_inicio:
@@ -2047,6 +2150,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
             
             valor_intereses_acuerdo = sum(intereses_facturas)
             nro_doc_pago_liquidaciones = ', '.join(nro_doc_pago_facturas)
+            nro_doc_pago_primero = nro_doc_pago_facturas[0] if nro_doc_pago_facturas else ''
             
             # Obtener fechas de pago de las cuotas asociadas al acuerdo 
             cuotas_acuerdo_queryset = CuotasAcuerdoPago.objects.filter(
@@ -2062,6 +2166,16 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
             
             cuotas_acuerdo = cuotas_acuerdo_queryset
             fechas_pago_cuotas = ', '.join([cuota.fecha_pago.strftime('%d/%m/%Y') for cuota in cuotas_acuerdo if cuota.fecha_pago])
+            fechas_pago = [cuota.fecha_pago.strftime('%d/%m/%Y') for cuota in cuotas_acuerdo if cuota.fecha_pago]
+            fecha_pago_primera = fechas_pago[0] if fechas_pago else ''
+            if fecha_pago_primera:
+                try:
+                    fecha_pago_dt = datetime.strptime(fecha_pago_primera, '%d/%m/%Y')
+                    mes_letras = mes_en_letras(fecha_pago_dt.month)
+                except Exception:
+                    mes_letras = ''
+            else:
+                mes_letras = ''
 
             # Obtener recaudador
             recaudador = acuerdo.id_persona_solicita
@@ -2073,6 +2187,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
                     nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
             else:
                 nombre_recaudador = ''
+
             
             # Solo agregar items que tengan intereses
             if valor_intereses_acuerdo > 0:
@@ -2080,10 +2195,10 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
                     "fregistro": acuerdo.fecha_solicitud.strftime('%d/%m/%Y') if acuerdo.fecha_solicitud else '',
                     "nitrecaudador": recaudador.numero_documento if recaudador else '',
                     "nrecaudador": nombre_recaudador,
-                    "fpago": fechas_pago_cuotas,
-                    "ncomprobante": nro_doc_pago_liquidaciones,
+                    "fpago": fecha_pago_primera,
+                    "ncomprobante": nro_doc_pago_primero,
                     "valorinteres": formato_precio(valor_intereses_acuerdo),
-                    "mes": fecha_inicio.strftime('%m') if fecha_inicio else '',
+                    "mes": mes_letras, 
                 })
                 # Sumar después de agregar el item
                 sum_intereses_total += valor_intereses_acuerdo

@@ -697,6 +697,14 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
         # Fechas
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_final = request.query_params.get('fecha_final')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_final:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_final' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
         if fecha_inicio:
             try:
                 fecha_inicio = parse_date(fecha_inicio)
@@ -764,7 +772,12 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
 
         # Preparar items para la plantilla
         items = []
+        total_kilos = 0
+        total_bruto = 0
         total_cuota = 0
+        total_neto = 0
+        total_cuota = 0
+
         for f in facturas:
             if not f.id_liq_factura_unica or not f.id_liq_factura_unica.fecha_pago:
                 continue
@@ -777,6 +790,10 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
             precio_kilo = detalle.valor_kilo if detalle else 0
 
             total_cuota += cuota
+            total_kilos += kilos
+            total_bruto += bruto
+            total_cuota += cuota
+            total_neto += neto
 
             if f.id_persona_recaudador:
                 if f.id_persona_recaudador.tipo_persona == 'N':
@@ -786,6 +803,15 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
             else:
                 nombrerecaudador = ''
 
+            proveedor = f.id_persona_proveedor
+            if proveedor:
+                if proveedor.tipo_persona == 'N':
+                    nombreproveedor = f"{proveedor.primer_nombre or ''} {proveedor.primer_apellido or ''}".strip()
+                else:
+                    nombreproveedor = proveedor.razon_social or proveedor.nombre_comercial or ''
+            else:
+                nombreproveedor = ''
+
             items.append({
                 "ndocumento": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
                 "nrecaudador": f.id_persona_recaudador.numero_documento if f.id_persona_recaudador else '',
@@ -793,20 +819,25 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "fcompra": f.fecha_compra.strftime('%d/%m/%Y') if f.fecha_compra else '',
                 "nfactura": f.nro_factura_unica or '',
                 "nitproveedor": f.id_persona_proveedor.numero_documento if f.id_persona_proveedor else '',
-                "nombreproveedor": str(f.id_persona_proveedor.razon_social or f.id_persona_proveedor.primer_nombre),
+                "nombreproveedor": nombreproveedor,
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
                 "kilos": formato_miles(kilos),
                 "precio": formato_precio(precio_kilo),
                 "vbruto": formato_precio(bruto),
                 "cuota": formato_precio(cuota),
-                "vneto": formato_precio(neto)
+                "vneto": formato_precio(neto),
+                "docpago": f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else '',
+                "fpago": f.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if f.id_liq_factura_unica and f.id_liq_factura_unica.fecha_pago else '',
             })
 
         variables = {
             "items": items,
             "i": {
-                "totalcuota": formato_precio(total_cuota),
+                "totalkilos": formato_miles(total_kilos),
+                "tvbruto": formato_precio(total_bruto),
+                "tvcuotas": formato_precio(total_cuota),
+                "tvneto": formato_precio(total_neto),
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else ''
             }

@@ -279,6 +279,7 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
     departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
     kilos_comprados = serializers.FloatField(source='total_kilos')
     precio_kilo = serializers.SerializerMethodField()
+    nombreproveedor = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -290,6 +291,7 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
             'nro_factura_unica',
             'tipo_documento_proveedor',
             'numero_doc_proveedor',
+            'nombreproveedor',
             'municipio_cacao_nombre',
             'departamento_cacao_nombre',
             'kilos_comprados',
@@ -304,6 +306,15 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
         if rec.tipo_persona == 'N':
             return f"{rec.primer_nombre or ''} {rec.segundo_nombre or ''} {rec.primer_apellido or ''} {rec.segundo_apellido or ''}".strip()
         return rec.razon_social or rec.nombre_comercial or ''
+    
+    def get_nombreproveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            if proveedor.tipo_persona == 'N':
+                return f"{proveedor.primer_nombre or ''} {proveedor.primer_apellido or ''}".strip()
+            else:
+                return proveedor.razon_social or proveedor.nombre_comercial or ''
+        return ''
 
     def get_precio_kilo(self, obj):
         if obj.total_kilos:

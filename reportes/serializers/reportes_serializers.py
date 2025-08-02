@@ -108,6 +108,10 @@ class ConsolidadoProduccionNacionalCacaoSerializer(serializers.Serializer):
     # Diciembre
     diciembre_total_kilos = serializers.IntegerField()
     diciembre_total_cuota_fomento = serializers.IntegerField()
+    
+    # Totales anuales
+    total_kilos_anual = serializers.IntegerField()
+    total_cuota_fomento_anual = serializers.IntegerField()
 
 
 class ReportePagosEnLineaSerializer(serializers.ModelSerializer):

@@ -74,68 +74,22 @@ class ReporteSicexView(APIView):
                 "detail": "No se encontraron registros."
             }, status=status.HTTP_404_NOT_FOUND)
         
-
+        total_peso = cargues_sicex.aggregate(total_peso_neto=Sum('total_peso_neto'))['total_peso_neto'] or 0
+        total_toneladas = cargues_sicex.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
+        total_valor_cif = cargues_sicex.aggregate(total_valor_cif=Sum('total_valor_cif'))['total_valor_cif'] or 0
+        total_valor_fob = cargues_sicex.aggregate(total_valor_fob=Sum('total_valor_fob'))['total_valor_fob'] or 0
+        
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(cargues_sicex, request)
         serializer = self.serializer_class(page, many=True)
 
         return paginator.get_paginated_response({
-            "success": True,
-            "detail": "Registros encontrados.",
-            "data": serializer.data
+            'cargue_sicex': serializer.data,
+            "total_peso": total_peso,
+            "total_toneladas": total_toneladas,
+            "total_valor_cif": Utils.formato_peso(total_valor_cif),
+            "total_valor_fob": Utils.formato_peso(total_valor_fob)
         })
-    
-
-class TotalesReporteSicexView(APIView):
-
-    permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
-
-    def get(self, request):
-        # Obtener los parámetros de fecha de inicio y fin del request
-        fecha_inicio = request.query_params.get('fecha_inicio', None)
-        fecha_fin = request.query_params.get('fecha_fin', None)
-        tipo_cargue = request.query_params.get('tipo_cargue', None)
-        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
-        cargues_sicex = CargueSicex.objects.all()
-        if fecha_inicio is None or fecha_fin is None or tipo_cargue is None:
-            return Response({
-                "success": False,
-                "detail": "Parámetros requeridos: fecha_inicio, fecha_fin y tipo_cargue."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        if fecha_inicio > fecha_fin:
-            return Response({
-                "success": False,
-                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        if tipo_cargue:
-            cargues_sicex = cargues_sicex.filter(cod_tipo_cargue=tipo_cargue)
-        if fecha_inicio:
-            cargues_sicex = cargues_sicex.filter(fecha__date__gte=fecha_inicio)
-        if fecha_fin:
-            cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
-        
-        if not cargues_sicex:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
-        total_peso = cargues_sicex.aggregate(total_peso_neto=Sum('total_peso_neto'))['total_peso_neto'] or 0
-        total_toneladas = cargues_sicex.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
-        total_valor_cif = cargues_sicex.aggregate(total_valor_cif=Sum('total_valor_cif'))['total_valor_cif'] or 0
-        total_valor_fob = cargues_sicex.aggregate(total_valor_fob=Sum('total_valor_fob'))['total_valor_fob'] or 0
-
-        return Response({
-            "success": True,
-            "detail": "Totales calculados correctamente.",
-            "data": {
-                "total_peso": total_peso,
-                "total_toneladas": total_toneladas,
-                "total_valor_cif": Utils.formato_peso(total_valor_cif),
-                "total_valor_fob": Utils.formato_peso(total_valor_fob)
-            }
-        })
-
 
 class DescargarReporteSicexView(APIView):
 

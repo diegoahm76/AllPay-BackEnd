@@ -209,13 +209,13 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
     nombre_proveedor = serializers.SerializerMethodField()
     valores_kilo = serializers.SerializerMethodField()
-    fecha_pago = serializers.DateTimeField(source='id_liq_factura_unica.fecha_pago', read_only=True)
     nro_documento_soporte = serializers.CharField(read_only=True)
     doc_pago_url = serializers.SerializerMethodField()
     nombre_recaudador = serializers.SerializerMethodField()
     tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento', read_only=True)
     nro_documento_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento', read_only=True)
-
+    fecha_pago = serializers.SerializerMethodField()
+    nro_doc_pago = serializers.SerializerMethodField()
     class Meta:
         model = FacturaUnica
         fields = [
@@ -238,9 +238,10 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
             'cuota_fomento',
             'valor_neto',
             'valores_kilo',
-            'fecha_pago',
             'nro_documento_soporte',
             'doc_pago_url',
+            'fecha_pago',
+            'nro_doc_pago',
         ]
 
     def get_nombre_proveedor(self, obj):
@@ -263,6 +264,17 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
                     return Util.obtener_archivos(archivo.name)
             if hasattr(liq.doc_pago, "name") and liq.doc_pago.name:
                 return Util.obtener_archivos(liq.doc_pago.name)
+        return None
+    
+    def get_fecha_pago(self, obj):
+        liq = getattr(obj, 'id_liq_factura_unica', None)
+        if liq and liq.fecha_pago:
+            return liq.fecha_pago.strftime('%d/%m/%Y')
+        return None
+    
+    def get_nro_doc_pago(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.nro_doc_pago
         return None
 
     def get_nombre_recaudador(self, obj):

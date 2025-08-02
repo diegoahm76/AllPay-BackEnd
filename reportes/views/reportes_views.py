@@ -895,7 +895,7 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
                 fecha_inicio_parsed = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
                 queryset = queryset.filter(fecha_solicitud__date__gte=fecha_inicio_parsed)
             except ValueError:
-                pass  # Ignorar si el formato de fecha es incorrecto
+                pass  
                 
         if fecha_fin:
             try:
@@ -992,6 +992,15 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
         return data
 
     def get(self, request, *args, **kwargs):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         queryset = self.get_queryset()
 
         if not queryset.exists():
@@ -1001,13 +1010,11 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Aplicar paginación
         page = self.paginate_queryset(queryset)
         if page is not None:
             serialized_data = self.serialize_data(page)
             return self.get_paginated_response(serialized_data)
 
-        # Si no hay paginación, devolver datos sin paginar
         serialized_data = self.serialize_data(queryset)
         return Response({
             'success': True,
@@ -1078,24 +1085,28 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
         }
 
     def get(self, request, *args, **kwargs):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         queryset = self.get_queryset()
 
         if not queryset.exists():
             return Response({
                 'success': False,
-                'detail': 'No se encontraron solicitudes de acuerdos de pago con los filtros especificados',
-                'sumatorias': {
-                    'total_cuotas_fomento': 0,
-                    'total_intereses': 0,
-                }
+                'detail': 'No se encontraron solicitudes de acuerdos de pago con los filtros especificados'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Calcular sumatorias
         sumatorias = self.calcular_sumatorias(queryset)
-        
+
         return Response({
             'success': True,
-            'detail': f'Sumatorias calculadas correctamente',
+            'detail': 'Sumatorias calculadas correctamente',
             'sumatorias': sumatorias
         }, status=status.HTTP_200_OK)
     
@@ -1104,7 +1115,14 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
-        fecha_fin = request.query_params.get('fecha_fin')  
+        fecha_fin = request.query_params.get('fecha_fin')
+
+        # Validar que ambos parámetros de fecha sean obligatorios
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             fecha_inicio_date = parse_date(fecha_inicio) if fecha_inicio else None
@@ -1153,7 +1171,13 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                 if not detalles.exists():
                     detalles = solicitud.detalleacuerdopago_set.all().select_related('id_factura_unica')
 
-                facturas_numeros = [str(detalle.id_factura_unica.nro_factura_unica) for detalle in detalles]
+                if not detalles.exists():
+                    detalles = solicitud.detalleacuerdopago_set.all().select_related('id_factura_unica')
+
+                facturas_numeros = [
+                    str(detalle.id_factura_unica.nro_factura_unica)
+                    for detalle in detalles if detalle.id_factura_unica
+                ]
                 facturas_concatenadas = "-".join(facturas_numeros) if facturas_numeros else ""
 
                 suma_cuotas = sum([cuota.valor_cuota for cuota in cuotas])

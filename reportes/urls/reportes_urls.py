@@ -35,6 +35,7 @@ urlpatterns = [
 
     #Reporte 6: Pagos en linea
     path('reporte-pagos-en-linea/', views6.ReportePagosEnLineaView.as_view(), name='reporte-pagos-en-linea'),
+    path('totales-reporte-pagos-en-linea/', views6.TotalesReportePagosEnLineaView.as_view(), name='totales-reporte-pagos-en-linea'),
     path('documento-reporte-pagos-en-linea/', views6.DescargarReportePagosEnLineaView.as_view(), name='documento-reporte-pagos-en-linea'),
     
     #Reporte 7: Precio nacional del cacao

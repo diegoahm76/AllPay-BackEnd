@@ -90,6 +90,64 @@ class ReportePagosEnLineaView(APIView):
         page = paginator.paginate_queryset(facturas_pagas, request)
         serializer = self.serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)
+    
+
+class TotalesReportePagosEnLineaView(APIView):
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        facturas_pagas = FacturaUnica.objects.filter(estado_factura='PA').select_related(
+            'id_liq_factura_unica', 'id_persona_recaudador'
+        )
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Debe proporcionar al menos una fecha de inicio y una fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if fecha_inicio:
+            try:
+                fecha_inicio_parsed = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+                facturas_pagas = facturas_pagas.filter(
+                    id_liq_factura_unica__fecha_liquidacion__date__gte=fecha_inicio_parsed
+                )
+            except ValueError:
+                pass
+        if fecha_fin:
+            try:
+                fecha_fin_parsed = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+                facturas_pagas = facturas_pagas.filter(
+                    id_liq_factura_unica__fecha_liquidacion__date__lte=fecha_fin_parsed
+                )
+            except ValueError:
+                pass    
+        facturas_pagas = facturas_pagas.order_by('-id_liq_factura_unica__fecha_liquidacion')
+
+        if not facturas_pagas.exists():
+            return Response({
+                "success": False,
+                'detail': 'No se encontraron facturas pagas para los parámetros dados.'
+            }, status=status.HTTP_404_NOT_FOUND)
+        v_totalcuota = 0
+        v_totalinteres = 0
+
+        for factura in facturas_pagas:
+            v_totalcuota += factura.cuota_fomento
+            v_totalinteres += factura.id_liq_factura_unica.valor_intereses or 0
+
+        return Response({
+            "success": True,
+            "data": {
+                "total_cuota": v_totalcuota,
+                "total_interes": v_totalinteres
+            }
+        })
 
 
 class DescargarReportePagosEnLineaView(APIView):

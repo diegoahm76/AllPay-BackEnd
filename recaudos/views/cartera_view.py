@@ -243,11 +243,11 @@ class CargueMasivoSicexValidate(APIView):
         
         if tipo_cargue == 'EXP':
 
-            campos_requeridos = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                                 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                                 'TOTAL VALOR FOB (US$)', 'VÍA']
+            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
+                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']                                 
             
             for campo in campos_requeridos:
                 if campo not in df.columns:
@@ -257,11 +257,11 @@ class CargueMasivoSicexValidate(APIView):
             
         elif tipo_cargue == 'IMP':
 
-            campos_requeridos = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                                 'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                                 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                                 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+                                 'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
+                                 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
+                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
             
             for campo in campos_requeridos:
                 if campo not in df.columns:
@@ -272,12 +272,12 @@ class CargueMasivoSicexValidate(APIView):
         cant_registros = 0
         
         # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
-        if 'FECHA' in df.columns:
-            df['FECHA'] = pd.to_datetime(df['FECHA'], errors='coerce')
+        if 'FECHA (YYYY-MM-DD)' in df.columns:
+            df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
             if fecha_inicio and fecha_fin:
                 fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
                 fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
-                df = df[(df['FECHA'] >= fecha_inicio) & (df['FECHA'] <= fecha_fin)]
+                df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
                 cant_registros = len(df)
 
         if cant_registros == 0:
@@ -397,33 +397,39 @@ class CargueMasivoSicexView(APIView):
             data = {
                 "cod_tipo_cargue": tipo_cargue,
                 "consecutivo_sicex": consecutivo_sicex,
-                "id_persona_cargo": usuario.persona.id_persona
+                "id_persona_cargue": usuario.persona.id_persona
             }
 
             if tipo_cargue == 'EXP':
                 # Procesar datos de exportación
                 for _, fila in df.iterrows():
                     # Aquí se procesan los datos de exportación
-                    data["aduana"] = fila["ADUANA EMBARQUE"]
+                    data["agno"] = fila["AÑO"]
+                    data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
                     data["auto_embarque"] = fila["AUTO EMBARQUE"]
+                    data["ciudad_ingreso"] = ""
                     data["continente"] = fila["CONTINENTE"]
+                    data["departamento"] = ""
                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
-                    data["empresa_importador"] = fila["EMPRESA IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
+                    data["empresa_operadora"] = fila["EMPRESA IMPORTADOR"]
+                    data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+                    data["mes"] = fila["MES"]
                     data["nit"] = fila["NIT"]
                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
                     data["pais"] = fila["PAÍS DESTINO"]
                     data["posicion"] = fila["POSICIÓN"]
+                    data["pos"] = fila["POS"]
+                    data["proveedor"] = ""
+                    data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
+                    data["total_toneladas_bruto"] = fila["TOTAL EN TONELADAS (BRUTO)"]
                     data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL EN TONELADAS"]
+                    data["total_toneladas_neto"] = fila["TOTAL EN TONELADAS (NETO)"]
+                    data["factor_conversion"] = fila["FACTOR DE CONVERSIÓN A GRANO"]
                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
                     data["via"] = fila["VÍA"]
-                    data["ciudad_ingreso"] = ""
-                    data["departamento_destino"] = ""
-                    data["proveedor"] = "" 
-
+                    
                     serializer = self.serializer_class(data=data)
                     if serializer.is_valid():
                         serializer.save()
@@ -434,25 +440,31 @@ class CargueMasivoSicexView(APIView):
                 # Procesar datos de importación
                 for _, fila in df.iterrows():
                     # Aquí se procesan los datos de importación
-                    data["aduana"] = fila["ADUANA"]
-                    data["ciudad_ingreso"] = fila["CIUDAD INGRESO"]
-                    data["continente"] = fila["CONTINENTE ORIGEN"]
-                    data["departamento_destino"] = fila["DEPTO. DESTINO"]
+                    data["agno"] = fila["AÑO"]
+                    data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
+                    data["auto_embarque"] = ""
+                    data["ciudad_ingreso"] = fila["CIUDAD DE INGRESO"]
+                    data["continente"] = fila["CONTINENTE"]
+                    data["departamento"] = fila["DEPARTAMENTO"]
                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
+                    data["empresa_operadora"] = fila["EMPRESA EXPORTADOR"]
+                    data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+                    data["mes"] = fila["MES"]
                     data["nit"] = fila["NIT"]
                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
                     data["pais"] = fila["PAÍS ORIGEN"]
                     data["posicion"] = fila["POSICIÓN"]
+                    data["pos"] = fila["POS"]
                     data["proveedor"] = fila["PROVEEDOR"]
-                    data["total_peso_neto"] = fila["TOTAL PESO BRUTO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL TONELADAS"]
+                    data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
+                    data["total_toneladas_bruto"] = fila["TOTAL EN TONELADAS (BRUTO)"]
+                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
+                    data["total_toneladas_neto"] = fila["TOTAL EN TONELADAS (NETO)"]
+                    data["factor_conversion"] = fila["FACTOR DE CONVERSIÓN A GRANO"]
                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
                     data["via"] = fila["VÍA"]
-                    data["auto_embarque"] = "N/A"
-                    data["empresa_importador"] = ""
 
                     serializer = self.serializer_class(data=data)
                     if serializer.is_valid():
@@ -631,53 +643,66 @@ class SicexCargueDownloadView(APIView):
          
         # Crear un DataFrame de pandas a partir de los datos
         if cargue_sices[0].cod_tipo_cargue == 'EXP':
-            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                      'TOTAL VALOR FOB (US$)', 'VÍA']
+            header = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                        'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
+                        'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+                        'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                        'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA'] 
             for cargue in cargue_sices:
                 data.append([
-                    cargue.aduana,
+                    cargue.agno,
+                    cargue.aduana_embarque,
                     cargue.auto_embarque,
                     cargue.continente,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
-                    cargue.empresa_importador,
+                    cargue.empresa_operadora,
                     cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.mes,
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
                     cargue.posicion,
+                    cargue.pos,
+                    cargue.total_peso_bruto,
+                    cargue.total_toneladas_bruto,
                     cargue.total_peso_neto,
-                    cargue.total_toneladas,
+                    cargue.total_toneladas_neto,
+                    cargue.factor_conversion,
                     cargue.total_valor_cif,
                     cargue.total_valor_fob,
                     cargue.via
                 ])
             
         elif cargue_sices[0].cod_tipo_cargue == 'IMP':
-            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            header = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+                        'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
+                        'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
+                        'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                        'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
             for cargue in cargue_sices:
                 data.append([
-                    cargue.aduana,
+                    cargue.agno,
+                    cargue.aduana_embarque,
                     cargue.ciudad_ingreso,
                     cargue.continente,
-                    cargue.departamento_destino,
+                    cargue.departamento,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
+                    cargue.empresa_operadora,
                     cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.mes,
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
                     cargue.posicion,
+                    cargue.pos,
                     cargue.proveedor,
+                    cargue.total_peso_bruto,
+                    cargue.total_toneladas_bruto,
                     cargue.total_peso_neto,
-                    cargue.total_toneladas,
+                    cargue.total_toneladas_neto,
+                    cargue.factor_conversion,
                     cargue.total_valor_cif,
                     cargue.total_valor_fob,
                     cargue.via

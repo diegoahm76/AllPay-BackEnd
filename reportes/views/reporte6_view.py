@@ -198,7 +198,7 @@ class DescargarReportePagosEnLineaView(APIView):
         variables['items'] = items
         variables['totalcuota'] = str(Utils.formato_peso(v_totalcuota))
         variables['totalinteres'] = str(Utils.formato_peso(v_totalinteres))
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, False)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

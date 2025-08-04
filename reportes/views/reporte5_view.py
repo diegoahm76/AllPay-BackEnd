@@ -179,7 +179,7 @@ class DescargarReporteSicexView(APIView):
                 # Asignar los valores de cada campo del cargue a las variables
                 items.append({
                     'aduana': str(cargue.aduana_embarque),
-                    'ciudad': str(cargue.ciudad_ingreso),
+                    'autoembarque': str(cargue.auto_embarque),
                     'continente': str(cargue.continente),
                     'arancel': str(cargue.descripcion_arancel),
                     'exportador': str(cargue.empresa_declarante),

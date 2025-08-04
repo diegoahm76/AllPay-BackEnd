@@ -356,7 +356,16 @@ class CargueMasivoSicexValidate(APIView):
 class CargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
+
+    def formatear_decimal(self, valor):
         
+        if isinstance(valor, str):
+            valor = valor.replace(".", "").replace(",", ".")
+        try:
+            return "{:,.2f}".format(float(valor))
+        except (ValueError, TypeError):
+            return valor
+
     def get_consecutivo_sicex(self):
         try:
             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
@@ -422,9 +431,9 @@ class CargueMasivoSicexView(APIView):
                     data["pos"] = fila["POS"]
                     data["proveedor"] = ""
                     data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
-                    data["total_toneladas_bruto"] = fila["TOTAL EN TONELADAS (BRUTO)"]
+                    data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
                     data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-                    data["total_toneladas_neto"] = fila["TOTAL EN TONELADAS (NETO)"]
+                    data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
                     data["factor_conversion"] = fila["FACTOR DE CONVERSIÓN A GRANO"]
                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
@@ -787,9 +796,7 @@ class SicexResumenView(APIView):
 
             # Agregar la URL de descarga en vez del archivo en sí
             for item in resumen:
-                # item['archivo'] = request.build_absolute_uri(
-                #     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
-                # )
+
                 archivo_url = request.build_absolute_uri(
                     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
                     )

@@ -1941,66 +1941,67 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
     pagination_class = CustomPagination
 
     def get(self, request):
+        from datetime import date
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
-        # Validar que ambos parámetros de fecha sean obligatorios
         if not fecha_inicio or not fecha_fin:
             return Response({
                 "success": False,
                 "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        if fecha_inicio:
-            fecha_inicio = parse_date(fecha_inicio)
-        if fecha_fin:
-            fecha_fin = parse_date(fecha_fin)
+        fecha_inicio = parse_date(fecha_inicio)
+        fecha_fin = parse_date(fecha_fin)
+        if not fecha_inicio or not fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "Fechas inválidas."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-        # RECAUDO POR INTERESES DE ACUERDO DE PAGO - Corregir filtros
-        cuotas_queryset = CuotasAcuerdoPago.objects.all()
-        
-        # Aplicar filtros de fecha solo si tienen valores válidos
+        # Obtener todas las cuotas pagadas en el rango
+        cuotas_queryset = CuotasAcuerdoPago.objects.filter(fecha_pago__isnull=False)
         if fecha_inicio:
             cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__gte=fecha_inicio)
         if fecha_fin:
             cuotas_queryset = cuotas_queryset.filter(fecha_pago__date__lte=fecha_fin)
-        
-        # Filtrar solo cuotas que tienen fecha de pago
-        cuotas = cuotas_queryset.filter(fecha_pago__isnull=False)
-        
-        acuerdos_ids = cuotas.values_list('id_plan_pago__id_solicitud_acuerdo_pago', flat=True).distinct()
+
+        # Agrupar por acuerdo y obtener la primera fecha de pago de cada acuerdo
+        acuerdos_fechas = {}
+        for cuota in cuotas_queryset.select_related('id_plan_pago__id_solicitud_acuerdo_pago'):
+            acuerdo_id = cuota.id_plan_pago.id_solicitud_acuerdo_pago_id
+            fecha_pago = cuota.fecha_pago.date() if cuota.fecha_pago else None
+            if acuerdo_id and fecha_pago:
+                if acuerdo_id not in acuerdos_fechas or fecha_pago < acuerdos_fechas[acuerdo_id]:
+                    acuerdos_fechas[acuerdo_id] = fecha_pago
+
+        # Solo incluir acuerdos cuya primera cuota pagada esté dentro del rango
+        acuerdos_ids = [aid for aid, f in acuerdos_fechas.items()
+                       if (not fecha_inicio or f >= fecha_inicio) and (not fecha_fin or f <= fecha_fin)]
         acuerdos = SolicitudAcuerdosPago.objects.filter(
             id_solicitud_acuerdo_pago__in=acuerdos_ids
         ).select_related(
             'id_persona_solicita',
             'id_persona_solicita__tipo_documento'
         )
-        
+
         arreglo_intereses = []
         sum_intereses_total = 0
-
         for acuerdo in acuerdos:
-            # Obtener todas las facturas asociadas a los detalles del acuerdo
             facturas_ids = DetalleAcuerdoPago.objects.filter(
                 id_Solicitud_acuerdo_pago=acuerdo
             ).values_list('id_factura_unica', flat=True)
-            
             facturas_acuerdo = FacturaUnica.objects.filter(
                 pk__in=facturas_ids
             ).select_related('id_liq_factura_unica')
-            
             intereses_facturas = []
             nro_doc_pago_facturas = []
-            
             for f in facturas_acuerdo:
                 if f.id_liq_factura_unica and f.id_liq_factura_unica.valor_intereses:
                     intereses_facturas.append(float(f.id_liq_factura_unica.valor_intereses))
                 if f.id_liq_factura_unica and f.id_liq_factura_unica.nro_doc_pago:
                     nro_doc_pago_facturas.append(str(f.id_liq_factura_unica.nro_doc_pago))
-            
             valor_intereses_acuerdo = sum(intereses_facturas)
-            sum_intereses_total += valor_intereses_acuerdo
-            nro_doc_pago_liquidaciones = ','.join(nro_doc_pago_facturas)
             nro_doc_pago_primero = nro_doc_pago_facturas[0] if nro_doc_pago_facturas else ''
 
             # Obtener fechas de pago de las cuotas asociadas al acuerdo 
@@ -2023,6 +2024,15 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             fecha_pago_primera = fechas_pago[0] if fechas_pago else None
 
             # Obtener recaudador
+            # Obtener la primera fecha de pago del acuerdo (ya filtrada)
+            fecha_pago_primera = acuerdos_fechas.get(acuerdo.id_solicitud_acuerdo_pago)
+            if fecha_pago_primera:
+                try:
+                    mes_letras = mes_en_letras(fecha_pago_primera.month)
+                except Exception:
+                    mes_letras = ''
+            else:
+                mes_letras = ''
             recaudador = acuerdo.id_persona_solicita
             if recaudador:
                 if recaudador.tipo_persona == 'N':
@@ -2057,12 +2067,30 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             }
             
             arreglo_intereses.append(item)
+            if valor_intereses_acuerdo > 0:
+                # Buscar la cuota con la primera fecha de pago para este acuerdo
+                cuota_primera = CuotasAcuerdoPago.objects.filter(
+                    id_plan_pago__id_solicitud_acuerdo_pago=acuerdo,
+                    fecha_pago__isnull=False
+                ).order_by('fecha_pago').first()
+                fecha_pago_db = cuota_primera.fecha_pago if cuota_primera else None
+                item = {
+                    'fecha_creacion': acuerdo.fecha_solicitud,
+                    'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
+                    'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
+                    'nombre_recaudador': nombre_recaudador,
+                    'fecha_pago': fecha_pago_db,
+                    'nro_doc_pago': nro_doc_pago_primero,
+                    'valor_intereses': valor_intereses_acuerdo,
+                    'mes': mes_letras,
+                }
+                arreglo_intereses.append(item)
+                sum_intereses_total += valor_intereses_acuerdo
 
         sum_intereses_dict = {
             'sumatoria_valor_intereses': sum_intereses_total
         }
 
-        # Verificar si hay datos
         if not arreglo_intereses:
             return Response({
                 'success': False,
@@ -2073,10 +2101,8 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                 }
             }, status=404)
 
-        # Aplicar paginación
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(arreglo_intereses, request)
-        
         if page is not None:
             return paginator.get_paginated_response({
                 "success": True,
@@ -2084,8 +2110,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                 "data": page,
                 "sumatorias": sum_intereses_dict
             })
-        
-        # Si no hay paginación, devolver todos los datos
         return Response({
             "success": True,
             "detail": f"Recaudo por intereses de acuerdo de pago encontrado. Total registros: {len(arreglo_intereses)}",

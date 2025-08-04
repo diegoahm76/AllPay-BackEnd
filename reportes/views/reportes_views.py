@@ -2003,7 +2003,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                     nro_doc_pago_facturas.append(str(f.id_liq_factura_unica.nro_doc_pago))
             valor_intereses_acuerdo = sum(intereses_facturas)
             nro_doc_pago_primero = nro_doc_pago_facturas[0] if nro_doc_pago_facturas else ''
-<<<<<<< Updated upstream
 
             # Obtener fechas de pago de las cuotas asociadas al acuerdo 
             cuotas_acuerdo_queryset = CuotasAcuerdoPago.objects.filter(
@@ -2025,7 +2024,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             fecha_pago_primera = fechas_pago[0] if fechas_pago else None
 
             # Obtener recaudador
-=======
             # Obtener la primera fecha de pago del acuerdo (ya filtrada)
             fecha_pago_primera = acuerdos_fechas.get(acuerdo.id_solicitud_acuerdo_pago)
             if fecha_pago_primera:
@@ -2035,7 +2033,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                     mes_letras = ''
             else:
                 mes_letras = ''
->>>>>>> Stashed changes
             recaudador = acuerdo.id_persona_solicita
             if recaudador:
                 if recaudador.tipo_persona == 'N':
@@ -2045,7 +2042,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                     nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
             else:
                 nombre_recaudador = ''
-<<<<<<< Updated upstream
 
             def mes_en_letras(numero_mes):
                 meses = [
@@ -2071,7 +2067,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
             }
             
             arreglo_intereses.append(item)
-=======
             if valor_intereses_acuerdo > 0:
                 # Buscar la cuota con la primera fecha de pago para este acuerdo
                 cuota_primera = CuotasAcuerdoPago.objects.filter(
@@ -2091,7 +2086,6 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                 }
                 arreglo_intereses.append(item)
                 sum_intereses_total += valor_intereses_acuerdo
->>>>>>> Stashed changes
 
         sum_intereses_dict = {
             'sumatoria_valor_intereses': sum_intereses_total

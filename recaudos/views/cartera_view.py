@@ -267,7 +267,10 @@ class CargueMasivoSicexValidate(APIView):
                 if campo not in df.columns:
                     raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
                 if df[campo].isnull().any():
-                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+                    filas_nulas = df[df[campo].isnull()].index.tolist()
+                    raise ValidationError(
+                        f"La columna '{campo}' no puede tener valores nulos. Filas afectadas: {filas_nulas}"
+                    )
                 
         cant_registros = 0
         
@@ -545,10 +548,19 @@ class CargueMasivoSicexView(APIView):
         if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
+        data = {
+            "tipo_cargue": tipo_cargue,
+            "consecutivo_sicex": consecutivo_sicex,
+            "cantidad_registros": cant_registros,
+            "fecha_inicio": fecha_inicio,
+            "fecha_fin": fecha_fin
+        }
+
 
         return Response({
             "success": True,
-            "detail": f"Se procesaron exitosamente {cant_registros} registros.",
+            "detail": f"Se procesaron exitosamente los registros.",
+            "data": data
         }, status=status.HTTP_201_CREATED)
     
 

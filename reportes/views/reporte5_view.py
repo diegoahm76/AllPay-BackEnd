@@ -95,7 +95,9 @@ class DescargarReporteSicexView(APIView):
 
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
-    pagination_class = CustomPagination
+
+    def formatear_numero(self, numero):
+        return f"{numero:,.0f}"
 
     def get(self, request):        
 
@@ -161,8 +163,8 @@ class DescargarReporteSicexView(APIView):
                     'pais': str(cargue.pais),
                     'posicion': str(cargue.posicion),
                     'proveedor': str(cargue.proveedor),
-                    'tpeso': str(cargue.total_peso_neto),
-                    'toneladas': str(cargue.total_toneladas_neto),
+                    'tpeso': str(self.formatear_numero(cargue.total_peso_neto)),
+                    'toneladas': str(self.formatear_numero(cargue.total_toneladas_neto)),
                     'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
                     'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)
@@ -189,8 +191,8 @@ class DescargarReporteSicexView(APIView):
                     'declara': str(cargue.nro_declaracion),
                     'pais': str(cargue.pais),
                     'posicion': str(cargue.posicion),
-                    'tpeso': str(cargue.total_peso_neto),
-                    'toneladas': str(cargue.total_toneladas_neto),
+                    'tpeso': str(self.formatear_numero(cargue.total_peso_neto)),
+                    'toneladas': str(self.formatear_numero(cargue.total_toneladas_neto)),
                     'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
                     'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)

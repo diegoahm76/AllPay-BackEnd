@@ -271,6 +271,7 @@ class CargueMasivoSicexValidate(APIView):
                     raise ValidationError(
                         f"La columna '{campo}' no puede tener valores nulos. Filas afectadas: {filas_nulas}"
                     )
+                    # raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
                 
         cant_registros = 0
         
@@ -451,6 +452,7 @@ class CargueMasivoSicexView(APIView):
             elif tipo_cargue == 'IMP':
                 # Procesar datos de importación
                 for _, fila in df.iterrows():
+                   
                     # Aquí se procesan los datos de importación
                     data["agno"] = fila["AÑO"]
                     data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
@@ -470,10 +472,10 @@ class CargueMasivoSicexView(APIView):
                     data["pos"] = fila["POS"]
                     data["proveedor"] = fila["PROVEEDOR"]
                     data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
-                    data["total_toneladas_bruto"] = fila["TOTAL EN TONELADAS (BRUTO)"]
+                    data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
                     data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-                    data["total_toneladas_neto"] = fila["TOTAL EN TONELADAS (NETO)"]
-                    data["factor_conversion"] = fila["FACTOR DE CONVERSIÓN A GRANO"]
+                    data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
+                    data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
                     data["via"] = fila["VÍA"]
@@ -482,8 +484,8 @@ class CargueMasivoSicexView(APIView):
                     if serializer.is_valid():
                         serializer.save()
                     else:
-                        raise ValidationError(serializer.errors)
-            
+                        raise ValidationError(f"Errores de validación en la fila {fila.name}: ", serializer.errors)
+
             return cant_registros
                     
         except Exception as e:

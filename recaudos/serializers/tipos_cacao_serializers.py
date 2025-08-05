@@ -625,7 +625,7 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_recaudador = serializers.SerializerMethodField()
     class Meta:
         model = Personas
-        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'razon_social', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
     def get_nombre_recaudador(self, obj):
         recaudador = Personas.objects.filter(id_persona=obj.id_persona).first()

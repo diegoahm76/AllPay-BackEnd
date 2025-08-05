@@ -1437,7 +1437,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
         elif tipo_paz_y_salvo == 'PV':
             id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
@@ -1881,8 +1881,9 @@ class PazySalvoCreateView(APIView):
         if serializer.is_valid():
             data_alerta = {
                 'cod_clase_alerta': 'Com_GenPS',
-                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre}",
-                'id_elemento_implicado': documento.id_documento_generado
+                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre} y nro Paz y Salvo: {data['nro_paz_y_salvo']}",
+                'id_elemento_implicado': documento.id_documento_generado,
+                'id_persona': persona.id_persona
             }
            
             config_alerta = ConfiguracionClaseAlerta.objects.filter(
@@ -2225,18 +2226,21 @@ class PazySalvoUpdateView(APIView):
         # Guardar el historial de cambios
         historial = HistoricoPazYSalvo.objects.create(**data_historial)
 
-        data_alerta = {}
-        data_alerta['cod_clase_alerta'] = 'Com_GenPS'
-        data_alerta['informacion_complemento_mensaje'] = f"Se ha actualizado el Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}"
-        data_alerta['id_elemento_implicado'] = paz_y_salvo.id_paz_y_salvo
-     
-
-        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta and configuracion_alerta.activa:
-            print('Se envia aqui')
-            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_ActPS',
+                'informacion_complemento_mensaje': f"Se ha solicitado la actualización del Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}.",
+                'id_elemento_implicado': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_persona': paz_y_salvo.id_persona_genera.id_persona
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
+
             serializer.save()
             return Response({
                 "success": True,
@@ -2432,6 +2436,19 @@ class PazySalvoAprobarView(APIView):
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_ActPS',
+                'informacion_complemento_mensaje': f"Ha sido {estado.lower()} la solicitud de actualización del Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}.",
+                'id_elemento_implicado': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_persona': paz_y_salvo.id_persona_genera.id_persona
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
             serializer.save()
             return Response({
                 "success": True,

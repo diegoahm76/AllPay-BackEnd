@@ -947,9 +947,9 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                    total_kilos_certificados += int(detalle.nro_kilos*porcentaje_cacao.valor)
                 else:
-                    total_kilos_certificados += detalle.nro_kilos
+                    total_kilos_certificados += int(detalle.nro_kilos)
         return total_kilos_certificados
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):

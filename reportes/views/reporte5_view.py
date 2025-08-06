@@ -208,8 +208,8 @@ class DescargarReporteSicexView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         variables['items'] = items
-        variables['totalpeso'] = str(v_totalpeso)
-        variables['totaltonelada'] = str(v_totaltonelada)
+        variables['totalpeso'] = str(self.formatear_numero(v_totalpeso))
+        variables['totaltonelada'] = str(self.formatear_numero(v_totaltonelada))
         variables['totalcif'] = str(Utils.formato_peso(v_totalcif))
         variables['totalfob'] = str(Utils.formato_peso(v_totalfob)) 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)

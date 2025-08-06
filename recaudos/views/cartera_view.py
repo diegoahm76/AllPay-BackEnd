@@ -368,6 +368,7 @@ class CargueMasivoSicexView(APIView):
         try:
             return "{:,.2f}".format(float(valor))
         except (ValueError, TypeError):
+            print(f"Error al formatear el valor: {valor}")
             return valor
 
     def get_consecutivo_sicex(self):
@@ -434,13 +435,13 @@ class CargueMasivoSicexView(APIView):
                     data["posicion"] = fila["POSICIÓN"]
                     data["pos"] = fila["POS"]
                     data["proveedor"] = ""
-                    data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
+                    data["total_peso_bruto"] = self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"])
                     data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
-                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
+                    data["total_peso_neto"] = self.formatear_decimal(fila["TOTAL PESO NETO (KG)"])
                     data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
-                    data["factor_conversion"] = fila["FACTOR DE CONVERSIÓN A GRANO"]
-                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
+                    data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
+                    data["total_valor_cif"] = self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"])
+                    data["total_valor_fob"] = self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"])
                     data["via"] = fila["VÍA"]
                     
                     serializer = self.serializer_class(data=data)

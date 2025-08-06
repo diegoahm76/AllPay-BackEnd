@@ -6,7 +6,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra, PermisoConsultarReportePrecioNacional
 from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, PorcentajesCobro, FechasCierre, DetallesFacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
@@ -19,7 +18,7 @@ from reportes.serializers.reportes_serializers import FacturaUnicaRecaudadorSeri
 from seguridad.utils import Util
 from django.utils.dateparse import parse_date
 from seguridad.models.transversal_models import Personas, Municipio, Departamento
-from django.db.models import Sum, Count, Q, F, DecimalField
+from django.db.models import Sum, Count, Q, F, DecimalField, Case, When, IntegerField
 from rest_framework.pagination import PageNumberPagination
 from decimal import Decimal
 from django.utils import timezone
@@ -32,6 +31,7 @@ import uuid
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from copy import copy
+from services.reportes import obtener_consolidado_facturas, MESES
 
 class CustomPagination(PageNumberPagination):
     page_size = 10
@@ -127,205 +127,43 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
 
         # Obtener facturas con los filtros aplicados
         print(f"🔍 [DEBUG] Iniciando consulta de facturas consolidado con filtros: {filtros}")
-        facturas = FacturaUnica.objects.filter(**filtros)
-        print(f"📊 [DEBUG] Se encontraron {facturas.count()} facturas para consolidado")
+        facturas_qs = FacturaUnica.objects.filter(**filtros)
+        print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas para consolidado")
 
-        if not facturas.exists():
+        if not facturas_qs.exists():
             return Response({
                 "success": False,
                 'detail': 'No se encontraron facturas para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Calcular consolidado y totales en paralelo
-        print("⚙️ [DEBUG] Iniciando cálculos consolidado en paralelo...")
-        
-        # Usar ThreadPoolExecutor para ejecutar ambos cálculos en paralelo
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            # Enviar ambas tareas al pool de hilos
-            future_consolidado = executor.submit(self.calcular_consolidado_por_ubicacion, facturas)
-            future_totales_mes = executor.submit(self.calcular_totales_por_mes, facturas)
-            
-            # Obtener resultados conforme se completan
-            print("🔄 [DEBUG] Esperando resultados de cálculos consolidado...")
-            datos_consolidado = future_consolidado.result()
-            totales_por_mes = future_totales_mes.result()
-            
-        print("✅ [DEBUG] Cálculos consolidado completados")
+        # 👉 una única llamada al service layer optimizado
+        print("⚙️ [DEBUG] Iniciando cálculo optimizado con service layer...")
+        datos_consolidado, totales_por_mes = obtener_consolidado_facturas(facturas_qs)
+        print(f"✅ [DEBUG] Cálculo completado. {len(datos_consolidado)} ubicaciones procesadas")
 
-        # Aplicar paginación a los datos consolidados
+        # DRF pagination
         print("📄 [DEBUG] Aplicando paginación al consolidado...")
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(datos_consolidado, request)
-        if page is not None:
-            serializer = ConsolidadoProduccionNacionalCacaoSerializer(page, many=True)
-            return paginator.get_paginated_response({
-                "success": True,
-                "count": len(datos_consolidado),
-                "data": {
-                    "consolidado": serializer.data,
-                    "totales_por_mes": totales_por_mes
-                }
-            })
-        # Si no hay paginación, devolver todo
-        serializer = ConsolidadoProduccionNacionalCacaoSerializer(datos_consolidado, many=True)
-        return Response({
+        
+        serializer = ConsolidadoProduccionNacionalCacaoSerializer(
+            page if page is not None else datos_consolidado,
+            many=True
+        )
+        
+        payload = {
             "success": True,
             "count": len(datos_consolidado),
             "data": {
                 "consolidado": serializer.data,
                 "totales_por_mes": totales_por_mes
             }
-        }, status=status.HTTP_200_OK)
-
-    def procesar_ubicacion(self, ubicacion_info, facturas):
-        """Procesa una ubicación (departamento/municipio) y calcula sus datos mensuales"""
-        try:
-            departamento_nombre = ubicacion_info['departamento']
-            municipio_nombre = ubicacion_info['municipio']
-            departamento_id = ubicacion_info['departamento_id']
-            municipio_id = ubicacion_info['municipio_id']
-            
-            print(f"🔄 [DEBUG] Procesando ubicación {departamento_nombre}/{municipio_nombre} en hilo separado")
-            
-            # Filtrar facturas para esta ubicación
-            facturas_ubicacion = facturas.filter(
-                id_departamento_cacao=departamento_id,
-                id_municipio_cacao=municipio_id
-            )
-            
-            print(f"📋 [DEBUG] Ubicación {departamento_nombre}/{municipio_nombre} tiene {facturas_ubicacion.count()} facturas")
-            
-            # Inicializar datos mensuales
-            resultado = {
-                'departamento': departamento_nombre,
-                'municipio': municipio_nombre,
-            }
-            
-            # Calcular datos por mes
-            meses = [
-                'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-                'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
-            ]
-            
-            total_kilos_anual = 0
-            total_cuota_anual = 0
-            
-            for i, mes in enumerate(meses, 1):
-                # Filtrar facturas del mes específico
-                facturas_mes = facturas_ubicacion.filter(fecha_compra__month=i)
-                
-                # Calcular agregaciones para el mes
-                agregaciones = facturas_mes.aggregate(
-                    total_kilos=Sum('total_kilos'),
-                    total_cuota_fomento=Sum('cuota_fomento')
-                )
-                
-                kilos_mes = int(agregaciones['total_kilos'] or 0)
-                cuota_mes = int(agregaciones['total_cuota_fomento'] or 0)
-                
-                resultado[f'{mes}_total_kilos'] = kilos_mes
-                resultado[f'{mes}_total_cuota_fomento'] = cuota_mes
-                
-                # Acumular totales anuales
-                total_kilos_anual += kilos_mes
-                total_cuota_anual += cuota_mes
-            
-            # Agregar totales anuales después de diciembre
-            resultado['total_kilos_anual'] = total_kilos_anual
-            resultado['total_cuota_fomento_anual'] = total_cuota_anual
-            
-            print(f"✅ [DEBUG] Ubicación {departamento_nombre}/{municipio_nombre} procesada exitosamente")
-            print(f"📊 [DEBUG] Totales anuales: {total_kilos_anual} kilos, ${total_cuota_anual:,} cuota")
-            return resultado
-            
-        except Exception as e:
-            print(f"❌ [ERROR] Error procesando ubicación {ubicacion_info}: {str(e)}")
-            return None
-
-    def calcular_consolidado_por_ubicacion(self, facturas):
-        """Calcula el consolidado agrupado por departamento/municipio usando ThreadPoolExecutor"""
-        print("🔄 [DEBUG] Iniciando calcular_consolidado_por_ubicacion con concurrencia...")
+        }
         
-        # Obtener ubicaciones únicas (departamento + municipio)
-        print("🌍 [DEBUG] Obteniendo ubicaciones únicas...")
-        ubicaciones_query = facturas.values(
-            'id_departamento_cacao', 'id_municipio_cacao',
-            'id_departamento_cacao__nombre', 'id_municipio_cacao__nombre'
-        ).distinct()
-        
-        ubicaciones = []
-        for ubicacion in ubicaciones_query:
-            ubicaciones.append({
-                'departamento': ubicacion['id_departamento_cacao__nombre'],
-                'municipio': ubicacion['id_municipio_cacao__nombre'],
-                'departamento_id': ubicacion['id_departamento_cacao'],
-                'municipio_id': ubicacion['id_municipio_cacao']
-            })
-        
-        print(f"🌍 [DEBUG] Se encontraron {len(ubicaciones)} ubicaciones únicas")
-        
-        # Lista thread-safe para almacenar resultados
-        datos_consolidado = []
-        
-        # Usar ThreadPoolExecutor para procesar ubicaciones en paralelo
-        print("🚀 [DEBUG] Iniciando procesamiento consolidado concurrente...")
-        
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            # Enviar todas las tareas al pool de hilos
-            future_to_ubicacion = {
-                executor.submit(self.procesar_ubicacion, ubicacion, facturas): ubicacion 
-                for ubicacion in ubicaciones
-            }
-            
-            # Recopilar resultados conforme se completan
-            completed_count = 0
-            for future in as_completed(future_to_ubicacion):
-                ubicacion = future_to_ubicacion[future]
-                completed_count += 1
-                
-                try:
-                    resultado = future.result()
-                    if resultado is not None:
-                        datos_consolidado.append(resultado)
-                        print(f"✅ [DEBUG] Completado {completed_count}/{len(ubicaciones)} ubicaciones")
-                    else:
-                        print(f"⚠️ [WARNING] Ubicación {ubicacion} devolvió resultado nulo")
-                        
-                except Exception as e:
-                    print(f"❌ [ERROR] Error obteniendo resultado para ubicación {ubicacion}: {str(e)}")
-        
-        print(f"🎉 [DEBUG] Procesamiento consolidado completado. {len(datos_consolidado)} ubicaciones procesadas")
-        return datos_consolidado
-
-    def calcular_totales_por_mes(self, facturas):
-        """Calcula los totales consolidados por mes"""
-        print("📊 [DEBUG] Iniciando cálculo de totales por mes...")
-        
-        totales_por_mes = {}
-        
-        # Calcular totales para cada mes
-        meses = [
-            ('enero', 1), ('febrero', 2), ('marzo', 3), ('abril', 4),
-            ('mayo', 5), ('junio', 6), ('julio', 7), ('agosto', 8),
-            ('septiembre', 9), ('octubre', 10), ('noviembre', 11), ('diciembre', 12)
-        ]
-        
-        for mes_nombre, mes_numero in meses:
-            print(f"🔢 [DEBUG] Calculando totales para {mes_nombre}...")
-            
-            facturas_mes = facturas.filter(fecha_compra__month=mes_numero)
-            agregaciones = facturas_mes.aggregate(
-                total_kilos=Sum('total_kilos'),
-                total_cuota_fomento=Sum('cuota_fomento')
-            )
-            
-            totales_por_mes[mes_nombre] = {
-                'total_kilos': int(agregaciones['total_kilos'] or 0),
-                'total_cuota_fomento': int(agregaciones['total_cuota_fomento'] or 0)
-            }
-        
-        print("✅ [DEBUG] Totales por mes completados")
-        return totales_por_mes
+        return (
+            paginator.get_paginated_response(payload)
+            if page is not None else Response(payload)
+        )
 
     def generar_tabla_estatica(self, datos_consolidado, totales_por_mes):
         """Genera una tabla estática con todos los datos sin usar bucles Jinja2"""
@@ -710,19 +548,19 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
             
             # Obtener facturas con los filtros aplicados
             print(f"🔍 [DEBUG] Iniciando consulta de facturas consolidado con filtros: {filtros}")
-            facturas = FacturaUnica.objects.filter(**filtros)
-            print(f"📊 [DEBUG] Se encontraron {facturas.count()} facturas para consolidado")
+            facturas_qs = FacturaUnica.objects.filter(**filtros)
+            print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas para consolidado")
             
-            if not facturas.exists():
+            if not facturas_qs.exists():
                 return Response({
                     "success": False,
                     'detail': 'No se encontraron facturas para los parámetros dados.'
                 }, status=status.HTTP_404_NOT_FOUND)
             
-            # Obtener los datos del consolidado reutilizando la lógica existente
-            consolidado_view = ConsolidadoProduccionNacionalCacaoView()
-            datos_consolidado = consolidado_view.calcular_consolidado_por_ubicacion(facturas)
-            totales_por_mes = consolidado_view.calcular_totales_por_mes(facturas)
+            # ✅ SIN duplicar trabajo - usar el service layer optimizado
+            print("⚙️ [DEBUG] Iniciando cálculo optimizado con service layer...")
+            datos_consolidado, totales_por_mes = obtener_consolidado_facturas(facturas_qs)
+            print(f"✅ [DEBUG] Cálculo completado. {len(datos_consolidado)} ubicaciones procesadas")
             
             # Verificar que existe la plantilla "REPORTE 10"
             plantilla = PlantillasDoc.objects.filter(nombre="REPORTE 10").first()

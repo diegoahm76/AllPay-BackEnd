@@ -14,6 +14,23 @@ from seguridad.utils import Util
 from django.db.models import Sum, Q
 
 
+def formato_peso(valor):
+    if valor is None:
+        valor = 0.0
+    try:
+        valor = float(valor)
+        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+        return valor_formateado
+    except (ValueError, TypeError):
+        raise ValidationError("El valor no es un número válido.")
+
+   
+def formato_numero(numero):
+    if numero is None:
+        return "0,00"
+    return f"{numero:,.2f}".replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+
+
 class CustomPagination(PageNumberPagination):
     page_size = 10
     page_size_query_param = 'page_size' 
@@ -32,7 +49,7 @@ class CustomPagination(PageNumberPagination):
             "previous": self.get_previous_link(),
             "data": data
         })
-
+    
 
 class ReporteSicexView(APIView):
 
@@ -85,19 +102,16 @@ class ReporteSicexView(APIView):
 
         return paginator.get_paginated_response({
             'cargue_sicex': serializer.data,
-            "total_peso": total_peso,
-            "total_toneladas": total_toneladas,
-            "total_valor_cif": Utils.formato_peso(total_valor_cif),
-            "total_valor_fob": Utils.formato_peso(total_valor_fob)
+            "total_peso": formato_numero(total_peso),
+            "total_toneladas": formato_numero(total_toneladas),
+            "total_valor_cif": formato_peso(total_valor_cif),
+            "total_valor_fob": formato_peso(total_valor_fob)
         })
 
 class DescargarReporteSicexView(APIView):
 
     permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
-
-    def formatear_numero(self, numero):
-        return f"{numero:,.0f}"
+    serializer_class = CargueSicexSerializer 
 
     def get(self, request):        
 
@@ -163,10 +177,10 @@ class DescargarReporteSicexView(APIView):
                     'pais': str(cargue.pais),
                     'posicion': str(cargue.posicion),
                     'proveedor': str(cargue.proveedor),
-                    'tpeso': str(self.formatear_numero(cargue.total_peso_neto)),
-                    'toneladas': str(self.formatear_numero(cargue.total_toneladas_neto)),
-                    'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
-                    'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
+                    'tpeso': str(formato_numero(cargue.total_peso_neto)),
+                    'toneladas': str(formato_numero(cargue.total_toneladas_neto)),
+                    'vcif': str(formato_peso(cargue.total_valor_cif)),
+                    'vfob': str(formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)
                 })
                 v_totalpeso += cargue.total_peso_neto or 0
@@ -191,10 +205,10 @@ class DescargarReporteSicexView(APIView):
                     'declara': str(cargue.nro_declaracion),
                     'pais': str(cargue.pais),
                     'posicion': str(cargue.posicion),
-                    'tpeso': str(self.formatear_numero(cargue.total_peso_neto)),
-                    'toneladas': str(self.formatear_numero(cargue.total_toneladas_neto)),
-                    'vcif': str(Utils.formato_peso(cargue.total_valor_cif)),
-                    'vfob': str(Utils.formato_peso(cargue.total_valor_fob)),
+                    'tpeso': str(formato_numero(cargue.total_peso_neto)),
+                    'toneladas': str(formato_numero(cargue.total_toneladas_neto)),
+                    'vcif': str(formato_peso(cargue.total_valor_cif)),
+                    'vfob': str(formato_peso(cargue.total_valor_fob)),
                     'via': str(cargue.via)
                 })
                 v_totalpeso += cargue.total_peso_neto or 0
@@ -208,10 +222,10 @@ class DescargarReporteSicexView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         variables['items'] = items
-        variables['totalpeso'] = str(self.formatear_numero(v_totalpeso))
-        variables['totaltonelada'] = str(self.formatear_numero(v_totaltonelada))
-        variables['totalcif'] = str(Utils.formato_peso(v_totalcif))
-        variables['totalfob'] = str(Utils.formato_peso(v_totalfob)) 
+        variables['totalpeso'] = str(formato_numero(v_totalpeso))
+        variables['totaltonelada'] = str(formato_numero(v_totaltonelada))
+        variables['totalcif'] = str(formato_peso(v_totalcif))
+        variables['totalfob'] = str(formato_peso(v_totalfob))
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:

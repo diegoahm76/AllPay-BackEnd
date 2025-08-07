@@ -16,6 +16,7 @@ max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
 ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
+# Definir extensiones permitidas
 
 class Utils:
 

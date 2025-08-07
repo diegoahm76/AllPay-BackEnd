@@ -7,7 +7,6 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra, PermisoConsultarReportePrecioNacional
 from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, PorcentajesCobro, FechasCierre, DetallesFacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
@@ -48,7 +47,7 @@ class CustomPagination(PageNumberPagination):
 
 class PrecioNacionalCacaoView(APIView):
     """Vista para el Reporte 7: Precio Nacional del Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
     def get(self, request):
@@ -333,14 +332,29 @@ class PrecioNacionalCacaoView(APIView):
             return recaudador.razon_social or recaudador.nombre_comercial or ""
     
     def obtener_tipo_recaudador(self, recaudador):
-        """Obtiene el tipo de recaudador"""
+        """Obtiene el tipo de recaudador formateado correctamente"""
         if recaudador.cod_tipo_comprador:
+            # Mapeo de códigos a nombres
             tipos = {
                 'P': 'PROCESADOR',
                 'C': 'COMERCIANTE', 
                 'E': 'EXPORTADOR'
             }
-            return tipos.get(recaudador.cod_tipo_comprador, recaudador.cod_tipo_comprador)
+            
+            # Si el código contiene múltiples tipos separados por "|"
+            if '|' in recaudador.cod_tipo_comprador:
+                codigos = recaudador.cod_tipo_comprador.split('|')
+                nombres_tipos = []
+                for codigo in codigos:
+                    codigo_limpio = codigo.strip()
+                    if codigo_limpio in tipos:
+                        nombres_tipos.append(tipos[codigo_limpio])
+                    else:
+                        nombres_tipos.append(codigo_limpio)
+                return ' Y '.join(nombres_tipos)
+            else:
+                # Un solo tipo
+                return tipos.get(recaudador.cod_tipo_comprador, recaudador.cod_tipo_comprador)
         return 'NO ESPECIFICADO'
     
     def calcular_totales_generales_optimizado(self, facturas):
@@ -426,7 +440,7 @@ class PrecioNacionalCacaoView(APIView):
 
 class GenerarDocumentoPrecioNacionalCacaoView(APIView):
     """Vista para generar el documento PDF del Reporte 7: Precio Nacional del Cacao"""
-    permission_classes = [IsAuthenticated, PermisoConsultarReportePrecioNacional]
+    permission_classes = [IsAuthenticated]
     
     def post(self, request):
         """Generar documento PDF del reporte de precio nacional del cacao"""

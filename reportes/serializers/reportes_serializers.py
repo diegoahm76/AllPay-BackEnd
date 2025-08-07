@@ -1,9 +1,10 @@
 from rest_framework import serializers
 from recaudos.models.documento_models import PlantillasDoc, DocumentosGenerados, AsignacionDocs
-from recaudos.models.recaudos_models import ConfiguracionConsecutivo, FacturaUnica, Pagos
+from recaudos.models.recaudos_models import ConfiguracionConsecutivo, FacturaUnica, LiquidacionesFacturaUnica, Pagos
 from docxtpl import DocxTemplate
 from recaudos.utils import Utils
 import os
+from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
@@ -107,53 +108,99 @@ class ConsolidadoProduccionNacionalCacaoSerializer(serializers.Serializer):
     # Diciembre
     diciembre_total_kilos = serializers.IntegerField()
     diciembre_total_cuota_fomento = serializers.IntegerField()
+    
+    # Totales anuales
+    total_kilos_anual = serializers.IntegerField()
+    total_cuota_fomento_anual = serializers.IntegerField()
 
 
 class ReportePagosEnLineaSerializer(serializers.ModelSerializer):
-    numero_documento_pago = serializers.CharField(source='id_liquidacion_pago.nro_doc_pago', read_only=True)
-    cod_estado_pago = serializers.CharField(source='get_cod_estado_pago_display', read_only=True)
-    cod_medio_pago = serializers.CharField(source='get_cod_medio_pago_display', read_only=True)
-    valor_cuota_fomento = serializers.SerializerMethodField()
-    valor_intereses = serializers.SerializerMethodField()
-    valor_pagado = serializers.SerializerMethodField()
-    
+    fecha_registro = serializers.SerializerMethodField()
+    nit_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
+    nombre_recaudador = serializers.SerializerMethodField()
+    fecha_compra = serializers.SerializerMethodField()
+    cuota_fomento = serializers.SerializerMethodField()
+    valor_interes = serializers.SerializerMethodField()
+    fecha_pago = serializers.SerializerMethodField()
+    nro_comprobante = serializers.ReadOnlyField(source='id_liq_factura_unica.nro_doc_pago')
+
     class Meta:
-        model = Pagos
-        fields = '__all__'
+        model = FacturaUnica
+        fields = [
+            'fecha_registro',
+            'nit_recaudador',
+            'nombre_recaudador',
+            'fecha_compra',
+            'nro_factura_unica',
+            'cuota_fomento',
+            'valor_interes',
+            'fecha_pago',
+            'nro_comprobante'
+        ]
+
+    def get_fecha_registro(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.fecha_liquidacion:
+            return obj.id_liq_factura_unica.fecha_liquidacion.strftime('%d-%m-%Y')
+        return ''
+
+    def get_fecha_pago(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.fecha_pago:
+            return obj.id_liq_factura_unica.fecha_pago.strftime('%d-%m-%Y')
+        return ''
     
+    def get_fecha_compra(self, obj):
+        if obj.fecha_compra:
+            return obj.fecha_compra.strftime('%d-%m-%Y')
     
-    def get_valor_cuota_fomento(self, obj):
-        """
-        Obtiene la suma total de cuota_fomento de todas las facturas relacionadas con la liquidación del pago
-        """
-        if obj.id_liquidacion_pago:
-            from recaudos.models import FacturaUnica
-            cuota_fomento_total = FacturaUnica.objects.filter(
-                id_liq_factura_unica=obj.id_liquidacion_pago
-            ).aggregate(total=Sum('cuota_fomento'))['total']
-            return cuota_fomento_total or 0
-        return 0
+    def get_cuota_fomento(self, obj):
+        if obj.cuota_fomento:
+            return Utils.formato_peso(obj.cuota_fomento)
+
+    def get_valor_interes(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.valor_intereses:
+            return Utils.formato_peso(obj.id_liq_factura_unica.valor_intereses)
+        return Utils.formato_peso(0)
     
-    def get_valor_intereses(self, obj):
-        """
-        Obtiene el valor de intereses de la liquidación asociada al pago
-        """
-        if obj.id_liquidacion_pago and obj.id_liquidacion_pago.valor_intereses:
-            return obj.id_liquidacion_pago.valor_intereses
-        return 0
+    # def get_dias_mora(self, obj):
+    #     mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
+    #     anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
+    #     fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+    #     dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+    #     fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
+    #     dias_mora = (now().date() - fecha_limite_pago.date()).days
+    #     if dias_mora < 0:
+    #         dias_mora = 0
+    #     return dias_mora
     
-    def get_valor_pagado(self, obj):
-        """
-        Retorna el valor pagado, o si es null, calcula el valor basado en la liquidación
-        """
-        if obj.valor_pagado is not None:
-            return obj.valor_pagado
-        
-        # Si valor_pagado es null, intentar obtenerlo de la liquidación
-        if obj.id_liquidacion_pago and obj.id_liquidacion_pago.valor_pagar:
-            return obj.id_liquidacion_pago.valor_pagar
-        
-        return None
+    # def get_valor_intereses(self, obj):
+    #     tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+    #     tasa_dian = tasa_dian.valor if tasa_dian else 0
+    #     dias_mora = self.get_dias_mora(obj)
+    #     valor_intereses = 0.00
+    #     if dias_mora is None:
+    #         return valor_intereses
+    #     else:
+    #         cuota_fomento = obj.cuota_fomento
+    #         if cuota_fomento > 0:
+    #             valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
+    #             return round(valor_intereses, 2)
+    #         else:
+    #             return valor_intereses
+
+    def get_nombre_recaudador(self, obj):
+        persona = obj.id_persona_recaudador
+        if persona:
+            if persona.tipo_persona == 'N':
+                return ' '.join(filter(None, [
+                    persona.primer_nombre,
+                    persona.segundo_nombre,
+                    persona.primer_apellido,
+                    persona.segundo_apellido
+                ])).strip()
+            else:
+                return persona.razon_social or persona.nombre_comercial
+        return ''
+
 
 class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -162,13 +209,13 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
     nombre_proveedor = serializers.SerializerMethodField()
     valores_kilo = serializers.SerializerMethodField()
-    fecha_pago = serializers.DateTimeField(source='id_liq_factura_unica.fecha_pago', read_only=True)
     nro_documento_soporte = serializers.CharField(read_only=True)
     doc_pago_url = serializers.SerializerMethodField()
     nombre_recaudador = serializers.SerializerMethodField()
     tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento', read_only=True)
     nro_documento_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento', read_only=True)
-
+    fecha_pago = serializers.SerializerMethodField()
+    nro_doc_pago = serializers.SerializerMethodField()
     class Meta:
         model = FacturaUnica
         fields = [
@@ -191,9 +238,10 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
             'cuota_fomento',
             'valor_neto',
             'valores_kilo',
-            'fecha_pago',
             'nro_documento_soporte',
             'doc_pago_url',
+            'fecha_pago',
+            'nro_doc_pago',
         ]
 
     def get_nombre_proveedor(self, obj):
@@ -217,6 +265,17 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
             if hasattr(liq.doc_pago, "name") and liq.doc_pago.name:
                 return Util.obtener_archivos(liq.doc_pago.name)
         return None
+    
+    def get_fecha_pago(self, obj):
+        liq = getattr(obj, 'id_liq_factura_unica', None)
+        if liq and liq.fecha_pago:
+            return liq.fecha_pago.strftime('%d/%m/%Y')
+        return None
+    
+    def get_nro_doc_pago(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.nro_doc_pago
+        return None
 
     def get_nombre_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
@@ -236,6 +295,7 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
     departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
     kilos_comprados = serializers.FloatField(source='total_kilos')
     precio_kilo = serializers.SerializerMethodField()
+    nombreproveedor = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -247,6 +307,7 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
             'nro_factura_unica',
             'tipo_documento_proveedor',
             'numero_doc_proveedor',
+            'nombreproveedor',
             'municipio_cacao_nombre',
             'departamento_cacao_nombre',
             'kilos_comprados',
@@ -261,6 +322,15 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
         if rec.tipo_persona == 'N':
             return f"{rec.primer_nombre or ''} {rec.segundo_nombre or ''} {rec.primer_apellido or ''} {rec.segundo_apellido or ''}".strip()
         return rec.razon_social or rec.nombre_comercial or ''
+    
+    def get_nombreproveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            if proveedor.tipo_persona == 'N':
+                return f"{proveedor.primer_nombre or ''} {proveedor.primer_apellido or ''}".strip()
+            else:
+                return proveedor.razon_social or proveedor.nombre_comercial or ''
+        return ''
 
     def get_precio_kilo(self, obj):
         if obj.total_kilos:

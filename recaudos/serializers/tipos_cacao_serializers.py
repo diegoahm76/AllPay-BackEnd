@@ -625,7 +625,7 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_recaudador = serializers.SerializerMethodField()
     class Meta:
         model = Personas
-        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'razon_social', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
     def get_nombre_recaudador(self, obj):
         recaudador = Personas.objects.filter(id_persona=obj.id_persona).first()
@@ -947,9 +947,9 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                    total_kilos_certificados += int(detalle.nro_kilos*porcentaje_cacao.valor)
                 else:
-                    total_kilos_certificados += detalle.nro_kilos
+                    total_kilos_certificados += int(detalle.nro_kilos)
         return total_kilos_certificados
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):

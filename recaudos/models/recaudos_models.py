@@ -18,7 +18,7 @@ class PorcentajesCobro(models.Model):
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
-   
+
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 
@@ -58,13 +58,10 @@ class LiquidacionesFacturaUnica(models.Model):
 
     def __str__(self):
         return f"Liquidación {self.id_liq_factura_unica} - Estado: {self.cod_estado}"
-    
-
     class Meta:
         db_table= 'LiquidacionesFacturaUnica'
         verbose_name = 'Liquidación de Factura Única'
         verbose_name_plural = 'Liquidaciones de Factura Única'
-
 
 class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
@@ -94,7 +91,6 @@ class FacturaUnica(models.Model):
         db_table= 'FacturaUnica'
         verbose_name = 'Factura Única'
         verbose_name_plural = 'Facturas Únicas'
-
 
 class TiposCacao(models.Model):
     id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
@@ -130,8 +126,6 @@ class DetallesFacturaUnica(models.Model):
         verbose_name = 'Detalle de Factura Única'
         verbose_name_plural = 'Detalles de Facturas Únicas'
 
-        
-    
 class ConfiguracionConsecutivo(models.Model):
     id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
@@ -153,7 +147,6 @@ class ConfiguracionConsecutivo(models.Model):
         verbose_name_plural = 'Configuraciones de Consecutivos'
         unique_together = ('anio_consecutivo', 'prefijo_consecutivo')
 
-    
 class FechasCierre(models.Model):
     id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
     cod_tipo_cobro_fecha = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobroFecha')
@@ -170,7 +163,6 @@ class FechasCierre(models.Model):
         db_table = 'FechasCierre'
         verbose_name = 'Fecha de Cierre'
         verbose_name_plural = 'Fechas de Cierre'
-
 
 class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
@@ -203,7 +195,6 @@ class CargueSicex (models.Model):
         verbose_name = 'Cargue Sicex'
         verbose_name_plural = 'Cargues Sicex'
 
-
 class PuertosExportacion(models.Model):
     id_puerto_exportacion = models.AutoField(primary_key=True, editable=False, db_column='IdPuertoExportacion')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
@@ -220,7 +211,6 @@ class PuertosExportacion(models.Model):
         db_table = 'PuertosExportacion'
         verbose_name = 'Puerto de Exportación'
         verbose_name_plural = 'Puertos de Exportación'
-
 
 class AccionesCobroPersuasivo(models.Model):
     TIPO_COBRO_CHOICES = [
@@ -245,7 +235,6 @@ class AccionesCobroPersuasivo(models.Model):
         verbose_name = 'Acción de Cobro Persuasivo'
         verbose_name_plural = 'Acciones de Cobro Persuasivo'
 
-
 class PazYSalvo (models.Model):
     id_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo')
     nro_paz_y_salvo = models.CharField(max_length=255, db_column='nroPazYSalvo')
@@ -266,7 +255,6 @@ class PazYSalvo (models.Model):
         db_table = 'PazYSalvo'
         verbose_name = 'Paz y Salvo'
         verbose_name_plural = 'Paz y Salvos'
-
 
 class PazYSalvoFacturas(models.Model):
     id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')

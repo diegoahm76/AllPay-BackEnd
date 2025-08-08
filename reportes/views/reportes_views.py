@@ -262,14 +262,40 @@ class DescargarLibroCompraRecaudadorView(APIView):
         else:
             nombrerecaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
 
+        # Obtener teléfono según tipo de persona
+        if recaudador.tipo_persona == 'N':
+            # Para personas naturales, usar teléfono celular personal
+            telefono_recaudador = recaudador.telefono_celular or ''
+        else:
+            # Para personas jurídicas, priorizar teléfonos de empresa
+            telefono_recaudador = (recaudador.telefono_empresa or 
+                                 recaudador.telefono_celular_empresa or 
+                                 recaudador.telefono_empresa_2 or 
+                                 recaudador.telefono_celular or '')
+
+        # Obtener ciudad/municipio según tipo de persona
+        if recaudador.tipo_persona == 'N':
+            # Para personas naturales, usar municipio de residencia
+            ciudad_recaudador = recaudador.municipio_residencia.nombre if hasattr(recaudador, 'municipio_residencia') and recaudador.municipio_residencia else ''
+        else:
+            # Para personas jurídicas, priorizar municipio de notificación o laboral
+            if hasattr(recaudador, 'cod_municipio_notificacion_nal') and recaudador.cod_municipio_notificacion_nal:
+                ciudad_recaudador = recaudador.cod_municipio_notificacion_nal.nombre
+            elif hasattr(recaudador, 'cod_municipio_laboral_nal') and recaudador.cod_municipio_laboral_nal:
+                ciudad_recaudador = recaudador.cod_municipio_laboral_nal.nombre
+            elif hasattr(recaudador, 'municipio_residencia') and recaudador.municipio_residencia:
+                ciudad_recaudador = recaudador.municipio_residencia.nombre
+            else:
+                ciudad_recaudador = ''
+
         variables = {
             "i": {
                 "nombrerecaudador": nombrerecaudador,
                 "tipodoc": recaudador.tipo_documento.nombre if recaudador.tipo_documento else '',
                 "numerorecaudador": recaudador.numero_documento,
                 "dirrecaudador": recaudador.direccion_notificaciones or '',
-                "ciudadecaudador": recaudador.municipio_residencia.nombre if hasattr(recaudador, 'municipio_residencia') and recaudador.municipio_residencia else '',
-                "telerecaudador": recaudador.telefono_celular or '',
+                "ciudadecaudador": ciudad_recaudador,
+                "telerecaudador": telefono_recaudador,
                 "emailrecaudador": recaudador.email or '',
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else '',
@@ -2055,18 +2081,7 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                 
             mes_letras = mes_en_letras(fecha_pago_primera.month) if fecha_pago_primera else ''
 
-            item = {
-                'fecha_creacion': acuerdo.fecha_solicitud,
-                'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
-                'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
-                'nombre_recaudador': nombre_recaudador,
-                'fecha_pago': fecha_pago_primera,
-                'nro_doc_pago': nro_doc_pago_primero,
-                'valor_intereses': valor_intereses_acuerdo,
-                'mes': mes_letras,
-            }
-            
-            arreglo_intereses.append(item)
+            # Solo agregar el registro si valor_intereses es mayor a 0
             if valor_intereses_acuerdo > 0:
                 # Buscar la cuota con la primera fecha de pago para este acuerdo
                 cuota_primera = CuotasAcuerdoPago.objects.filter(
@@ -2074,6 +2089,7 @@ class RecaudoPorInteresesAcuerdoPagoView(APIView):
                     fecha_pago__isnull=False
                 ).order_by('fecha_pago').first()
                 fecha_pago_db = cuota_primera.fecha_pago if cuota_primera else None
+                
                 item = {
                     'fecha_creacion': acuerdo.fecha_solicitud,
                     'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),

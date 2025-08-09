@@ -5,6 +5,7 @@ from reportes.views import reporte5_view as views5
 from reportes.views import reporte6_view as views6
 from reportes.views import reporte7_view as views7
 from reportes.views import reporte10_view as views10
+from reportes.views import tablero1_view as tviews1
 
 urlpatterns = [
 
@@ -50,6 +51,10 @@ urlpatterns = [
     path('reporte-consolidado-acuerdos-pago/', views.ReporteConsolidadoAcuerdosPagoView.as_view(), name='reporte-consolidado-acuerdos-pago'),
     path('sumatorias-reporte-consolidado-acuerdos-pago/', views.SumatoriasReporteAcuerdosPagoView.as_view(), name='sumatorias-reporte-consolidado-acuerdos-pago'),
     path('documento-reporte-consolidado-acuerdos-pago/', views.DescargarReporteConsolidadoAcuerdosPagoView.as_view(), name='documento-reporte-consolidado-acuerdos-pago'),
+
+
+    # Tablero de control SICEX
+    path('tablero-control-sicex/', tviews1.TableroControlSicex.as_view(), name='tablero-control-sicex'),
 
 
 ]

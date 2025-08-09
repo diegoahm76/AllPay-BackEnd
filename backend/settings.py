@@ -36,6 +36,9 @@ CORS_ALLOW_CREDENTIALS = True
 # Application definition
 
 INSTALLED_APPS = [
+    "seguridad.apps.SeguridadConfig",
+    "recaudos.apps.RecaudosConfig",
+    
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -47,11 +50,6 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
     'storages',
-
-
-
-    "seguridad.apps.SeguridadConfig",
-    "recaudos.apps.RecaudosConfig",
 ]
 
 REST_FRAMEWORK = {

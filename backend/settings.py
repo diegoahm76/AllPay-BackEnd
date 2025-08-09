@@ -42,16 +42,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    
+    "seguridad.apps.SeguridadConfig",
+    
+    "recaudos.apps.RecaudosConfig",
     'channels',
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
     'storages',
-
-
-
-    "seguridad.apps.SeguridadConfig",
-    "recaudos.apps.RecaudosConfig",
 ]
 
 REST_FRAMEWORK = {

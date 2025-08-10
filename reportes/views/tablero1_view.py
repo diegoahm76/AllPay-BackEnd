@@ -160,66 +160,61 @@ class TableroControlSicex(APIView):
             if via:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(via__icontains=via)
 
-            if not cargues_sicex_comparativa:
-                return Response({
-                    "success": False,
-                    "detail": "No se encontraron registros para el año comparativo."
-                }, status=status.HTTP_404_NOT_FOUND)
+            if cargues_sicex_comparativa:
+                total_toneladas_comparativa =  cargues_sicex_comparativa.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
 
-            total_toneladas_comparativa =  cargues_sicex_comparativa.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
+                # 1. Agrupar por país con suma
+                tabla_pais_comparativa = list(cargues_sicex_comparativa.values('pais').annotate(
+                    total_toneladas_neto=Sum('total_toneladas_neto')
+                ).order_by('-total_toneladas_neto'))
 
-            # 1. Agrupar por país con suma
-            tabla_pais_comparativa = list(cargues_sicex_comparativa.values('pais').annotate(
-                total_toneladas_neto=Sum('total_toneladas_neto')
-            ).order_by('-total_toneladas_neto'))
+                # Calcular porcentaje para cada país
+                for item in tabla_pais_comparativa:
+                    toneladas = float(item['total_toneladas_neto']) or 0
+                    item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas_comparativa)), 2) if total_toneladas_comparativa else 0
 
-            # Calcular porcentaje para cada país
-            for item in tabla_pais_comparativa:
-                toneladas = float(item['total_toneladas_neto']) or 0
-                item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas_comparativa)), 2) if total_toneladas_comparativa else 0
+                # Tomar los 10 primeros y sumar el resto
+                top_10_paises_com = tabla_pais_comparativa[:10]
+                otros_paises_com = tabla_pais_comparativa[10:]
 
-            # Tomar los 10 primeros y sumar el resto
-            top_10_paises_com = tabla_pais_comparativa[:10]
-            otros_paises_com = tabla_pais_comparativa[10:]
+                if otros_paises_com:
+                    total_otros_toneladas = sum(float(item['total_toneladas_neto']) or 0 for item in otros_paises_com)
+                    total_otros_porcentaje = sum(float(item['porcentaje']) or 0 for item in otros_paises_com)
+                    top_10_paises_com.append({
+                    'pais': 'OTROS PAISES',
+                    'total_toneladas_neto': total_otros_toneladas,
+                    'porcentaje': round(total_otros_porcentaje, 2)
+                    })
 
-            if otros_paises_com:
-                total_otros_toneladas = sum(float(item['total_toneladas_neto']) or 0 for item in otros_paises_com)
-                total_otros_porcentaje = sum(float(item['porcentaje']) or 0 for item in otros_paises_com)
-                top_10_paises_com.append({
-                'pais': 'OTROS PAISES',
-                'total_toneladas_neto': total_otros_toneladas,
-                'porcentaje': round(total_otros_porcentaje, 2)
-                })
+                tabla_pais_comparativa = top_10_paises_com
 
-            tabla_pais_comparativa = top_10_paises_com
+                # 2. Agrupar por empresa con suma
+                tabla_empresa_comparativa = list(cargues_sicex_comparativa.values('empresa_declarante').annotate(
+                    total_toneladas_neto=Sum('total_toneladas_neto')
+                ).order_by('-total_toneladas_neto'))
 
-            # 2. Agrupar por empresa con suma
-            tabla_empresa_comparativa = list(cargues_sicex_comparativa.values('empresa_declarante').annotate(
-                total_toneladas_neto=Sum('total_toneladas_neto')
-            ).order_by('-total_toneladas_neto'))
+                for item in tabla_empresa_comparativa:
+                    toneladas = float(item['total_toneladas_neto']) or 0
+                    item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas)), 2) if total_toneladas else 0
 
-            for item in tabla_empresa_comparativa:
-                toneladas = float(item['total_toneladas_neto']) or 0
-                item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas)), 2) if total_toneladas else 0
+                top_10_empresas_com = tabla_empresa_comparativa[:10]
+                otras_empresas_com = tabla_empresa_comparativa[10:]
 
-            top_10_empresas_com = tabla_empresa_comparativa[:10]
-            otras_empresas_com = tabla_empresa_comparativa[10:]
+                if otras_empresas_com:
+                    total_otras_toneladas = sum(float(item['total_toneladas_neto']) or 0 for item in otras_empresas_com)
+                    total_otras_porcentaje = sum(float(item['porcentaje']) or 0 for item in otras_empresas_com)
+                    top_10_empresas_com.append({
+                        'empresa_declarante': 'OTRAS EMPRESAS',
+                        'total_toneladas_neto': total_otras_toneladas,
+                        'porcentaje': round(total_otras_porcentaje, 2)
+                    })
 
-            if otras_empresas_com:
-                total_otras_toneladas = sum(float(item['total_toneladas_neto']) or 0 for item in otras_empresas_com)
-                total_otras_porcentaje = sum(float(item['porcentaje']) or 0 for item in otras_empresas_com)
-                top_10_empresas_com.append({
-                    'empresa_declarante': 'OTRAS EMPRESAS',
-                    'total_toneladas_neto': total_otras_toneladas,
-                    'porcentaje': round(total_otras_porcentaje, 2)
-                })
-
-            tabla_empresa_comparativa = top_10_empresas_com
-            data_agno_comparativo = {
-                "total_toneladas": formato_numero(total_toneladas_comparativa),
-                "tabla_pais": list(tabla_pais_comparativa),
-                "tabla_empresa": list(tabla_empresa_comparativa),
-            }
+                tabla_empresa_comparativa = top_10_empresas_com
+                data_agno_comparativo = {
+                    "total_toneladas": formato_numero(total_toneladas_comparativa),
+                    "tabla_pais": list(tabla_pais_comparativa),
+                    "tabla_empresa": list(tabla_empresa_comparativa),
+                }
 
         return Response({
             "success": True,

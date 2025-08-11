@@ -13,6 +13,10 @@ from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
 from rest_framework.pagination import PageNumberPagination
 from seguridad.utils import Util
 from django.db.models import Sum, F, FloatField, ExpressionWrapper
+from reportes.choices.continente_choices import continente_choices
+from reportes.choices.via_choices import via_choices
+
+
 
 
 def formato_peso(valor):
@@ -31,7 +35,47 @@ def formato_numero(numero):
         return "0,00"
     return f"{numero:,.2f}".replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
 
+
+class AduanaEmbarqueview(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        aduanas = CargueSicex.objects.values('aduana_embarque').distinct().order_by('aduana_embarque')
+        lista_aduanas = [aduana['aduana_embarque'] for aduana in aduanas]
+        return Response({
+                "success": True,
+                "detail": "Lista de puertos o aduanas",
+                "data": lista_aduanas
+            }, status=status.HTTP_200_OK)
     
+
+class Posicionview(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        posiciones = CargueSicex.objects.values('posicion').distinct()
+        lista_posiciones = [posicion['posicion'] for posicion in posiciones]
+        return Response({
+                "success": True,
+                "detail": "Lista de posiciones",
+                "data": lista_posiciones
+            }, status=status.HTTP_200_OK)
+        
+
+class ContinenteView(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self,request):
+        choices = continente_choices
+        return Response({'success':True, 'detail':'Se encontraron los siguientes continentes', 'data': choices}, status=status.HTTP_200_OK)
+
+
+class ViaView(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self,request):
+        choices = via_choices
+        return Response({'success':True, 'detail':'Se encontraron los siguientes tipos de vía', 'data': choices}, status=status.HTTP_200_OK)
+
+
 class TableroControlSicex(APIView):
 
     permission_classes = [IsAuthenticated]

@@ -53,8 +53,11 @@ urlpatterns = [
     path('sumatorias-reporte-consolidado-acuerdos-pago/', views.SumatoriasReporteAcuerdosPagoView.as_view(), name='sumatorias-reporte-consolidado-acuerdos-pago'),
     path('documento-reporte-consolidado-acuerdos-pago/', views.DescargarReporteConsolidadoAcuerdosPagoView.as_view(), name='documento-reporte-consolidado-acuerdos-pago'),
 
-
     # Tablero de control SICEX
+    path('select/aduanas-embarque/', tviews1.AduanaEmbarqueview.as_view(), name='aduanas-embarque'),
+    path('select/posiciones/', tviews1.Posicionview.as_view(), name='posiciones'),
+    path('select/continentes/', tviews1.ContinenteView.as_view(), name='continentes'),
+    path('select/vias/', tviews1.ViaView.as_view(), name='vias'),
     path('tablero-control-sicex/', tviews1.TableroControlSicex.as_view(), name='tablero-control-sicex'),
     path('tablero-control-sicex-mes/', tviews2.TableroControlSicexMes.as_view(), name='tablero-control-sicex-mes'),
 

@@ -45,6 +45,10 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    
+    "seguridad.apps.SeguridadConfig",
+    
+    "recaudos.apps.RecaudosConfig",
     'channels',
     "corsheaders",
     "rest_framework",

@@ -42,7 +42,7 @@ class TableroControlSicexPos(APIView):
         # Obtener los parámetros de fecha de inicio y fin del request
         fecha_inicio_str = request.query_params.get('fecha_inicio', None)
         fecha_fin_str = request.query_params.get('fecha_fin', None)
-        comparativo_agno = request.query_params.get('comparativo_agno', None)
+        comparativo_periodos = request.query_params.get('comparativo_periodos', None)
         tipo_cargue = request.query_params.get('tipo_cargue', None)
         tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
         fecha_inicio_1 = None
@@ -90,9 +90,9 @@ class TableroControlSicexPos(APIView):
             toneladas = float(item['total_toneladas_neto']) or 0
             item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas)), 2) if total_toneladas else 0
 
-        data_agno_comparativo = {}
+        data_periodos = {}
 
-        if comparativo_agno is not None and str(comparativo_agno).lower() == 'si':
+        if comparativo_periodos is not None and str(comparativo_periodos).lower() == 'si':
             for i in range(1, 5):
                 fecha_inicio_comp = fecha_inicio_1 - relativedelta(years=i)
                 fecha_fin_comp = fecha_fin_1 - relativedelta(years=i)
@@ -117,12 +117,13 @@ class TableroControlSicexPos(APIView):
                     toneladas = float(item['total_toneladas_neto']) or 0
                     item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas_comparativa)), 2) if total_toneladas_comparativa else 0
 
-                data_agno_comp = {
-                    "tabla_posicion": list(tabla_posicion_comparativa),
+                data = {
+                    "tabla_periodo": list(tabla_posicion_comparativa),
                 }
-                data_agno_comparativo[f"periodo_{i}"] = data_agno_comp
+                
+                data_periodos[f"periodo_{i}"] = data
                 # else:
-                #     data_agno_comparativo[f"agno_{i}"] = {
+                #     data_periodos[f"agno_{i}"] = {
                 #         "tabla_posicion": []
                 #     }
 
@@ -131,6 +132,6 @@ class TableroControlSicexPos(APIView):
             "detail": "Datos obtenidos correctamente.",
             "data": {
                 "tabla_principal": list(tabla_posicion),
-                "data_agno_comparativo": data_agno_comparativo,
+                "data_periodos": data_periodos,
             }
         })

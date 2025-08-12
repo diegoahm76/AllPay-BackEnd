@@ -5,18 +5,11 @@ from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
-from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import CargueSicex
-from recaudos.utils import Utils
-from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
-from rest_framework.pagination import PageNumberPagination
-from seguridad.utils import Util
-from django.db.models import Sum, F, FloatField, ExpressionWrapper
+from django.db.models import Sum
 from reportes.choices.continente_choices import continente_choices
 from reportes.choices.via_choices import via_choices
-
-
 
 
 def formato_peso(valor):
@@ -53,8 +46,8 @@ class Posicionview(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        posiciones = CargueSicex.objects.values('posicion').distinct()
-        lista_posiciones = [posicion['posicion'] for posicion in posiciones]
+        posiciones = CargueSicex.objects.values('pos').distinct().order_by('pos')
+        lista_posiciones = [posicion['pos'] for posicion in posiciones]
         return Response({
                 "success": True,
                 "detail": "Lista de posiciones",
@@ -119,7 +112,7 @@ class TableroControlSicex(APIView):
         if fecha_fin:
             cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
         if posicion:
-            cargues_sicex = cargues_sicex.filter(posicion__icontains=posicion)
+            cargues_sicex = cargues_sicex.filter(pos__icontains=posicion)
         if aduana_embarque:
             cargues_sicex = cargues_sicex.filter(aduana_embarque__icontains=aduana_embarque)
         if continente:
@@ -196,7 +189,7 @@ class TableroControlSicex(APIView):
             if fecha_fin_comparativa:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(fecha__date__lte=fecha_fin_comparativa)
             if posicion:
-                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(posicion__icontains=posicion)
+                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(pos__icontains=posicion)
             if aduana_embarque:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(aduana_embarque__icontains=aduana_embarque)
             if continente:

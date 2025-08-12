@@ -7,6 +7,7 @@ from reportes.views import reporte7_view as views7
 from reportes.views import reporte10_view as views10
 from reportes.views import tablero1_view as tviews1
 from reportes.views import tablero2_view as tviews2
+from reportes.views import tablero3_view as tviews3
 
 urlpatterns = [
 
@@ -60,6 +61,7 @@ urlpatterns = [
     path('select/vias/', tviews1.ViaView.as_view(), name='vias'),
     path('tablero-control-sicex/', tviews1.TableroControlSicex.as_view(), name='tablero-control-sicex'),
     path('tablero-control-sicex-mes/', tviews2.TableroControlSicexMes.as_view(), name='tablero-control-sicex-mes'),
+    path('tablero-control-sicex-pos/', tviews3.TableroControlSicexPos.as_view(), name='tablero-control-sicex-pos'),
 
 
 

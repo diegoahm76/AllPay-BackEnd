@@ -7,6 +7,9 @@ from reportes.views import reporte7_view as views7
 from reportes.views import reporte10_view as views10
 from reportes.views import tablero1_view as tviews1
 from reportes.views import tablero2_view as tviews2
+from reportes.views import tablero3_view as tviews3
+from reportes.views import tablero4_view as tviews4
+from reportes.views import tablero5_view as tviews5
 
 urlpatterns = [
 
@@ -53,11 +56,16 @@ urlpatterns = [
     path('sumatorias-reporte-consolidado-acuerdos-pago/', views.SumatoriasReporteAcuerdosPagoView.as_view(), name='sumatorias-reporte-consolidado-acuerdos-pago'),
     path('documento-reporte-consolidado-acuerdos-pago/', views.DescargarReporteConsolidadoAcuerdosPagoView.as_view(), name='documento-reporte-consolidado-acuerdos-pago'),
 
-
     # Tablero de control SICEX
+    path('select/aduanas-embarque/', tviews1.AduanaEmbarqueview.as_view(), name='aduanas-embarque'),
+    path('select/posiciones/', tviews1.Posicionview.as_view(), name='posiciones'),
+    path('select/continentes/', tviews1.ContinenteView.as_view(), name='continentes'),
+    path('select/vias/', tviews1.ViaView.as_view(), name='vias'),
     path('tablero-control-sicex/', tviews1.TableroControlSicex.as_view(), name='tablero-control-sicex'),
     path('tablero-control-sicex-mes/', tviews2.TableroControlSicexMes.as_view(), name='tablero-control-sicex-mes'),
-
+    path('tablero-control-sicex-pos/', tviews3.TableroControlSicexPos.as_view(), name='tablero-control-sicex-pos'),
+    path('tablero-control-estimados/', tviews4.TableroControlEstimados.as_view(), name='tablero-control-estimados'),
+    path('tablero-control-promedio/', tviews5.TableroControlPromedio.as_view(), name='tablero-control-promedio'),
 
 
 ]

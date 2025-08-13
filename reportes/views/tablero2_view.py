@@ -5,14 +5,9 @@ from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
-from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import CargueSicex
-from recaudos.utils import Utils
-from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
-from rest_framework.pagination import PageNumberPagination
-from seguridad.utils import Util
-from django.db.models import Sum, F, FloatField, ExpressionWrapper
+from django.db.models import Sum
 
 
 def formato_peso(valor):
@@ -100,7 +95,7 @@ class TableroControlSicexMes(APIView):
         if fecha_fin:
             cargues_sicex = cargues_sicex.filter(fecha__date__lte=fecha_fin)
         if posicion:
-            cargues_sicex = cargues_sicex.filter(posicion__icontains=posicion)
+            cargues_sicex = cargues_sicex.filter(pos__icontains=posicion)
         if aduana_embarque:
             cargues_sicex = cargues_sicex.filter(aduana_embarque__icontains=aduana_embarque)
         if continente:
@@ -129,9 +124,9 @@ class TableroControlSicexMes(APIView):
             item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas)), 2) if total_toneladas else 0
 
         # 2. Agrupar por posición con suma
-        tabla_posicion = list(cargues_sicex.values('posicion').annotate(
+        tabla_posicion = list(cargues_sicex.values('pos').annotate(
             total_toneladas_neto=Sum('total_toneladas_neto')
-        ).order_by('-total_toneladas_neto'))
+        ).order_by('pos'))
 
         # Calcular porcentaje para cada posición
         for item in tabla_posicion:
@@ -141,7 +136,7 @@ class TableroControlSicexMes(APIView):
         # 3. Agrupar por continente con suma
         tabla_continente = list(cargues_sicex.values('continente').annotate(
             total_toneladas_neto=Sum('total_toneladas_neto')
-        ).order_by('-total_toneladas_neto'))
+        ).order_by('continente'))
 
         for item in tabla_continente:
             toneladas = float(item['total_toneladas_neto']) or 0
@@ -150,7 +145,7 @@ class TableroControlSicexMes(APIView):
         # 4. Agrupar por via con suma
         tabla_via = list(cargues_sicex.values('via').annotate(
             total_toneladas_neto=Sum('total_toneladas_neto')
-        ).order_by('-total_toneladas_neto'))
+        ).order_by('via'))
 
         for item in tabla_via:
             toneladas = float(item['total_toneladas_neto']) or 0
@@ -169,7 +164,7 @@ class TableroControlSicexMes(APIView):
             if fecha_fin_comparativa:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(fecha__date__lte=fecha_fin_comparativa)
             if posicion:
-                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(posicion__icontains=posicion)
+                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(pos__icontains=posicion)
             if aduana_embarque:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(aduana_embarque__icontains=aduana_embarque)
             if continente:
@@ -193,9 +188,9 @@ class TableroControlSicexMes(APIView):
                     item['porcentaje'] = round((toneladas * 100.0 / float(total_toneladas)), 2) if total_toneladas else 0
                         
                 # 2. Agrupar por posicion con suma
-                tabla_posicion_comparativa = list(cargues_sicex_comparativa.values('posicion').annotate(
+                tabla_posicion_comparativa = list(cargues_sicex_comparativa.values('pos').annotate(
                     total_toneladas_neto=Sum('total_toneladas_neto')
-                ).order_by('-total_toneladas_neto'))
+                ).order_by('pos'))
 
                 # Calcular porcentaje para cada posicion
                 for item in tabla_posicion_comparativa:
@@ -205,7 +200,7 @@ class TableroControlSicexMes(APIView):
                 # 3. Agrupar por continente con suma
                 tabla_continente_comparativa = list(cargues_sicex_comparativa.values('continente').annotate(
                     total_toneladas_neto=Sum('total_toneladas_neto')
-                ).order_by('-total_toneladas_neto'))
+                ).order_by('continente'))
 
                 for item in tabla_continente_comparativa:
                     toneladas = float(item['total_toneladas_neto']) or 0
@@ -214,7 +209,7 @@ class TableroControlSicexMes(APIView):
                 # 4. Agrupar por via con suma
                 tabla_via_comparativa = list(cargues_sicex_comparativa.values('via').annotate(
                     total_toneladas_neto=Sum('total_toneladas_neto')
-                ).order_by('-total_toneladas_neto'))
+                ).order_by('via'))
 
                 for item in tabla_via_comparativa:
                     toneladas = float(item['total_toneladas_neto']) or 0

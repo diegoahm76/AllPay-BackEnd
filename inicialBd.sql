@@ -2359,6 +2359,35 @@ VALUES
 (5, 'Reportes', 1, 1, 'REPO', NULL),
 (6, 'Configuraciones', 1, 1, 'CONF', NULL);
 
+INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUES
+(1,  'Rol Super Usuario',              'Rol exclusivo para creación y administración de usuarios', TRUE),
+(2,  'Rol Usuarios Web',               'Usuarios externos con acceso limitado', TRUE),
+(3,  'Gestor interno',                 'Rol Prueba 1', FALSE),
+(4,  'Recaudo',                        'Recaudo', FALSE),
+(31, 'Seguridad',                      'Seguridad', FALSE),
+(43, 'Asistente de Recaudo',           'Podra navegar en los modulos asociados a asistente de recuado', FALSE),
+(44, 'Recaudador',                     'Permite el ingreso al modulo de recaudadores', FALSE),
+(46, 'Administrador',                  'Permite ingresar a todos los modulos del sistema', FALSE),
+(47, 'Jurídico',                       'jurídica prueba', FALSE),
+(48, 'Dirección',                      'dirección prueba', FALSE),
+(52, 'Director Ejectivo',              'Cargo significativo', FALSE),
+(53, 'Cartera Externo',                'Cartera Externo', FALSE),
+(58, 'Acceso Total',                   'Acceso Total', FALSE),
+(59, 'activaciones de usuarios externos','activaciones de usuarios externos', FALSE)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public."Usuarios" 
+("IdUsuario", "nombreUsuario", contrasegna, activo, "superUser", staff, bloqueado, "creadoPorPortal", "fechaCreacion", "fechaActivacionInicial", "tipoUsuario", "tiene2FA", "fechaUltimoLogin", "Id_UsuarioCreador", "Id_Persona", image_profile, firma_usuario)
+VALUES
+(1, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 0, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
+
+
+INSERT INTO public."Usuarios_Rol" ("Id_Rol","Id_Usuario")
+SELECT 1, 1
+WHERE NOT EXISTS (
+  SELECT 1 FROM public."Usuarios_Rol"
+  WHERE "Id_Rol" = 1 AND "Id_Usuario" = 1
+);
 
 
 INSERT INTO public."Modulos"
@@ -4528,9 +4557,7 @@ INSERT INTO public."TiposDocumentoID" ("CodTipoDocumentoID", nombre, "registroPr
 -- Data for Name: Usuarios; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
-INSERT INTO public."Usuarios" 
-("IdUsuario", "nombreUsuario", contrasegna, activo, "superUser", staff, bloqueado, "creadoPorPortal", "fechaCreacion", "fechaActivacionInicial", "tipoUsuario", "tiene2FA", "fechaUltimoLogin", "Id_UsuarioCreador", "Id_Persona", image_profile, firma_usuario)
-VALUES
-(1, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 0, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
+
+
 
 

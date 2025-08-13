@@ -1,5 +1,4 @@
-from datetime import datetime
-from dateutil.relativedelta import relativedelta
+from datetime import datetime, date
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
@@ -8,7 +7,6 @@ from django.core.exceptions import ValidationError
 from recaudos.models.recaudos_models import FacturaUnica
 from django.db.models import Sum
 
-from reportes.views.reporte5_view import formato_numero
 
 def mes_en_letras(mes):
 
@@ -34,6 +32,56 @@ def mes_en_letras(mes):
         12: "DICIEMBRE"
     }
     return meses.get(mes, None)
+
+def generar_meses_completos(fecha_inicio, fecha_fin, queryset):
+    # Crear dict con datos reales
+    datos_por_mes = {item['fecha_compra__month']: item for item in queryset}
+
+    # Lista de meses entre fecha_inicio y fecha_fin (incluyendo año si fuera distinto)
+    meses_rango = []
+    año, mes = fecha_inicio.year, fecha_inicio.month
+    while date(año, mes, 1) <= date(fecha_fin.year, fecha_fin.month, 1):
+        meses_rango.append((año, mes))
+        # Avanzar un mes
+        if mes == 12:
+            año += 1
+            mes = 1
+        else:
+            mes += 1
+
+    # Construir lista final
+    resultado = []
+    for año, mes in meses_rango:
+        if mes in datos_por_mes:
+            item = datos_por_mes[mes]
+            resultado.append({
+                "mes": mes_en_letras(mes),
+                "total_toneladas": (item.get('total_kilos', 0) or 0) / 1000,
+                "total_cuota_fomento": item.get('total_cuota', 0) or 0
+            })
+        else:
+            resultado.append({
+                "mes": mes_en_letras(mes),
+                "total_toneladas": 0,
+                "total_cuota_fomento": 0
+            })
+    return resultado
+
+
+def obtener_datos_periodo(fecha_inicio, fecha_fin):
+    facturas = FacturaUnica.objects.filter(
+        estado_factura='PA', 
+        fecha_compra__range=(fecha_inicio, fecha_fin)
+    )
+    total_toneladas = (facturas.aggregate(total_kilos=Sum('total_kilos'))['total_kilos'] or 0) / 1000
+    total_cuota = facturas.aggregate(cuota_fomento=Sum('cuota_fomento'))['cuota_fomento'] or 0
+    qs = facturas.values('fecha_compra__month').annotate(
+        total_kilos=Sum('total_kilos'),
+        total_cuota=Sum('cuota_fomento')
+    ).order_by('fecha_compra__month')
+    tabla_meses = generar_meses_completos(fecha_inicio, fecha_fin, qs)
+    return total_toneladas, total_cuota, tabla_meses
+
 
 
 class TableroControlEstimados(APIView):
@@ -96,79 +144,72 @@ class TableroControlEstimados(APIView):
                 "detail": "Los periodos no pueden solaparse."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # PERIODO 1 y PERIODO 2 usando la función
+        total_tonelada_periodo_1, total_cuota_periodo_1, tabla_meses_periodo_1 = obtener_datos_periodo(fecha_inicio_1, fecha_fin_1)
+        total_tonelada_periodo_2, total_cuota_periodo_2, tabla_meses_periodo_2 = obtener_datos_periodo(fecha_inicio_2, fecha_fin_2)
 
-        facturas_periodo_1 = FacturaUnica.objects.filter(estado_factura='PA', fecha_compra__range=(fecha_inicio_1, fecha_fin_1))
-        facturas_periodo_2 = FacturaUnica.objects.filter(estado_factura='PA', fecha_compra__range=(fecha_inicio_2, fecha_fin_2))
-
-        # Agrupacion de facturas por meses segun el periodo 1
-        total_kilos_periodo_1 = facturas_periodo_1.aggregate(total_kilos=Sum('total_kilos'))['total_kilos'] or 0
-        total_cuota_periodo_1 = facturas_periodo_1.aggregate(cuota_fomento=Sum('cuota_fomento'))['cuota_fomento'] or 0
-        tabla_meses_periodo_1 = list(facturas_periodo_1.values('fecha_compra__month').annotate(
-            total_kilos=Sum('total_kilos'),
-            total_cuota=Sum('cuota_fomento')
-        ).order_by('fecha_compra__month'))
-
-        # Calcular porcentaje para cada mes
-        for item in tabla_meses_periodo_1:
-            item['mes'] = mes_en_letras(item['fecha_compra__month'])
-            item.pop('fecha_compra__month', None)
-            item['total_toneladas'] = item.pop('total_kilos', 0) / 1000
-            item['total_cuota_fomento'] = item.pop('total_cuota', 0)
-
-        # Agrupacion de facturas por meses segun el periodo 2
-        total_kilos_periodo_2 = facturas_periodo_2.aggregate(total_kilos=Sum('total_kilos'))['total_kilos'] or 0
-        total_cuota_periodo_2 = facturas_periodo_2.aggregate(cuota_fomento=Sum('cuota_fomento'))['cuota_fomento'] or 0
-        tabla_meses_periodo_2 = list(facturas_periodo_2.values('fecha_compra__month').annotate(
-            total_kilos=Sum('total_kilos'),
-            total_cuota=Sum('cuota_fomento')
-        ).order_by('fecha_compra__month'))
-
-        # Calcular porcentaje para cada mes
-        for item in tabla_meses_periodo_2:
-            item['mes'] = mes_en_letras(item['fecha_compra__month'])
-            item.pop('fecha_compra__month', None)
-            item['total_toneladas'] = item.pop('total_kilos', 0) / 1000
-            item['total_cuota_fomento'] = item.pop('total_cuota', 0)
-
-        total_kilos_periodo_e = 0
+        # Inicializar variables
+        total_toneladas_periodo_e = 0
         total_cuota_periodo_e = 0
+        total_toneladas_var = 0
+        total_cuota_var = 0
+        total_porcentaje_ton_var = 0
+        tabla_meses_var = []
         tabla_meses_periodo_e = []
 
+        # Cálculo de variaciones
         if calcular_variacion:
-            total_kilos_periodo_e = +(total_kilos_periodo_1 - total_kilos_periodo_2) + total_kilos_periodo_1
-            total_cuota_periodo_e = +(total_cuota_periodo_1 - total_cuota_periodo_2) + total_cuota_periodo_1
-            tabla_meses_periodo_e = []
+            total_toneladas_var = total_tonelada_periodo_1 - total_tonelada_periodo_2
+            total_cuota_var = total_cuota_periodo_1 - total_cuota_periodo_2
+            total_porcentaje_ton_var = (total_tonelada_periodo_1 - total_tonelada_periodo_2) / total_tonelada_periodo_2 * 100 if total_tonelada_periodo_2 != 0 else 0
 
-            # Calcular porcentaje para cada mes
-            for item in tabla_meses_periodo_1:
-                if item['mes'] in [mes['mes'] for mes in tabla_meses_periodo_2]:
-                    item_mes = next(mes for mes in tabla_meses_periodo_2 if mes['mes'] == item['mes'])
-                    item_toneladas = item['total_toneladas'] - item_mes['total_toneladas']
-                    item_cuota = item['total_cuota_fomento'] - item_mes['total_cuota_fomento']
-                    tabla_meses_periodo_e.append({
-                        "mes": item['mes'],
-                        "variacion_toneladas": item_toneladas,
-                        "variacion_cuota_fomento": item_cuota
-                    })
-                else:
-                    tabla_meses_periodo_e.append({
-                        "mes": item['mes'],
-                        "variacion_toneladas": item['total_toneladas']*2,
-                        "variacion_cuota_fomento": item['total_cuota_fomento']*2
-                    })
+            # Comparar meses uno a uno
+            for mes1, mes2 in zip(tabla_meses_periodo_1, tabla_meses_periodo_2):
+                var_ton = mes1['total_toneladas'] - mes2['total_toneladas']
+                var_cuota = mes1['total_cuota_fomento'] - mes2['total_cuota_fomento']
+                porc_var_ton = (var_ton / mes2['total_toneladas'] * 100) if mes2['total_toneladas'] != 0 else 0
+                porc_var_cuota = (var_cuota / mes2['total_cuota_fomento'] * 100) if mes2['total_cuota_fomento'] != 0 else 0
+
+                tabla_meses_var.append({
+                    "mes": mes1['mes'],
+                    "variacion_toneladas": var_ton,
+                    "variacion_cuota_fomento": var_cuota,
+                    "porc_variacion_toneladas": porc_var_ton,
+                    "porc_variacion_cuota_fomento": porc_var_cuota
+                })
+
+                # Calcular periodo E
+                tabla_meses_periodo_e.append({
+                    "mes": mes1['mes'],
+                    "total_toneladas": float(mes1['total_toneladas']) * (1 + porc_var_ton / 100),
+                    "total_cuota_fomento": float(mes1['total_cuota_fomento']) * (1 + porc_var_cuota / 100)
+                })
+
+            # Totales periodo E
+            total_toneladas_periodo_e = sum(m['total_toneladas'] for m in tabla_meses_periodo_e)
+            total_cuota_periodo_e = sum(m['total_cuota_fomento'] for m in tabla_meses_periodo_e)
+
 
         return Response({
             "success": True,
             "detail": "Datos obtenidos correctamente.",
             "data": {
-                "total_toneladas_periodo_1": total_kilos_periodo_1/1000,
-                "total_toneladas_periodo_2": total_kilos_periodo_2/1000,
-                "total_toneladas_periodo_e": total_kilos_periodo_e/1000,
+                "total_toneladas_periodo_1": total_tonelada_periodo_1,
                 "total_cuota_periodo_1": total_cuota_periodo_1,
+
+                "total_toneladas_periodo_2": total_tonelada_periodo_2,
                 "total_cuota_periodo_2": total_cuota_periodo_2,
+
+                "total_toneladas_variacion": total_toneladas_var,
+                "total_cuota_variacion": total_cuota_var,
+                "total_porcentaje_ton_variacion": total_porcentaje_ton_var,
+
+                "total_toneladas_periodo_e": total_toneladas_periodo_e,
                 "total_cuota_periodo_e": total_cuota_periodo_e,
+
                 "tabla_meses_periodo_1": list(tabla_meses_periodo_1),
                 "tabla_meses_periodo_2": list(tabla_meses_periodo_2),
+                "tabla_meses_variacion": list(tabla_meses_var),
                 "tabla_meses_periodo_e": list(tabla_meses_periodo_e)
             }
         })

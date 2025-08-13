@@ -5,14 +5,9 @@ from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
-from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import CargueSicex
-from recaudos.utils import Utils
-from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
-from rest_framework.pagination import PageNumberPagination
-from seguridad.utils import Util
-from django.db.models import Sum, F, FloatField, ExpressionWrapper
+from django.db.models import Sum
 
 
 def formato_peso(valor):
@@ -35,7 +30,6 @@ def formato_numero(numero):
 class TableroControlSicexPos(APIView):
 
     permission_classes = [IsAuthenticated]
-    serializer_class = CargueSicexSerializer
 
     def get(self, request):        
 
@@ -122,10 +116,6 @@ class TableroControlSicexPos(APIView):
                 }
                 
                 data_periodos[f"periodo_{i}"] = data
-                # else:
-                #     data_periodos[f"agno_{i}"] = {
-                #         "tabla_posicion": []
-                #     }
 
         return Response({
             "success": True,

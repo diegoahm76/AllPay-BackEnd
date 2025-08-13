@@ -8,6 +8,8 @@ from reportes.views import reporte10_view as views10
 from reportes.views import tablero1_view as tviews1
 from reportes.views import tablero2_view as tviews2
 from reportes.views import tablero3_view as tviews3
+from reportes.views import tablero4_view as tviews4
+from reportes.views import tablero5_view as tviews5
 
 urlpatterns = [
 
@@ -62,7 +64,8 @@ urlpatterns = [
     path('tablero-control-sicex/', tviews1.TableroControlSicex.as_view(), name='tablero-control-sicex'),
     path('tablero-control-sicex-mes/', tviews2.TableroControlSicexMes.as_view(), name='tablero-control-sicex-mes'),
     path('tablero-control-sicex-pos/', tviews3.TableroControlSicexPos.as_view(), name='tablero-control-sicex-pos'),
-
+    path('tablero-control-estimados/', tviews4.TableroControlEstimados.as_view(), name='tablero-control-estimados'),
+    path('tablero-control-promedio/', tviews5.TableroControlPromedio.as_view(), name='tablero-control-promedio'),
 
 
 ]

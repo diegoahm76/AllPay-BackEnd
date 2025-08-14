@@ -130,11 +130,11 @@ class TableroControlEstimados(APIView):
                 "detail": "La fecha de inicio no puede ser mayor que la fecha de fin en ninguno de los periodos."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar que el periodo 1 comience después que el periodo 2
-        if fecha_inicio_1 <= fecha_inicio_2:
+        # Validar que el periodo 2 comience después que el periodo 1
+        if fecha_inicio_2 <= fecha_inicio_1:
             return Response({
                 "success": False,
-                "detail": "El periodo 1 debe iniciar después que el periodo 2."
+                "detail": "El periodo 2 debe iniciar después que el periodo 1."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que no haya solapamiento entre los periodos

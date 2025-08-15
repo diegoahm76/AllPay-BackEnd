@@ -61,56 +61,69 @@ class ConsolidadoProduccionNacionalCacaoSerializer(serializers.Serializer):
     departamento = serializers.CharField()
     municipio = serializers.CharField()
     
-    # Enero
+    # Enero - Orden: Kilos, Toneladas, Cuota Fomento
     enero_total_kilos = serializers.IntegerField()
+    enero_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     enero_total_cuota_fomento = serializers.IntegerField()
     
-    # Febrero
+    # Febrero - Orden: Kilos, Toneladas, Cuota Fomento
     febrero_total_kilos = serializers.IntegerField()
+    febrero_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     febrero_total_cuota_fomento = serializers.IntegerField()
     
-    # Marzo
+    # Marzo - Orden: Kilos, Toneladas, Cuota Fomento
     marzo_total_kilos = serializers.IntegerField()
+    marzo_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     marzo_total_cuota_fomento = serializers.IntegerField()
     
-    # Abril
+    # Abril - Orden: Kilos, Toneladas, Cuota Fomento
     abril_total_kilos = serializers.IntegerField()
+    abril_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     abril_total_cuota_fomento = serializers.IntegerField()
     
-    # Mayo
+    # Mayo - Orden: Kilos, Toneladas, Cuota Fomento
     mayo_total_kilos = serializers.IntegerField()
+    mayo_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     mayo_total_cuota_fomento = serializers.IntegerField()
     
-    # Junio
+    # Junio - Orden: Kilos, Toneladas, Cuota Fomento
     junio_total_kilos = serializers.IntegerField()
+    junio_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     junio_total_cuota_fomento = serializers.IntegerField()
     
-    # Julio
+    # Julio - Orden: Kilos, Toneladas, Cuota Fomento
     julio_total_kilos = serializers.IntegerField()
+    julio_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     julio_total_cuota_fomento = serializers.IntegerField()
     
-    # Agosto
+    # Agosto - Orden: Kilos, Toneladas, Cuota Fomento
     agosto_total_kilos = serializers.IntegerField()
+    agosto_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     agosto_total_cuota_fomento = serializers.IntegerField()
     
-    # Septiembre
+    # Septiembre - Orden: Kilos, Toneladas, Cuota Fomento
     septiembre_total_kilos = serializers.IntegerField()
+    septiembre_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     septiembre_total_cuota_fomento = serializers.IntegerField()
     
-    # Octubre
+    # Octubre - Orden: Kilos, Toneladas, Cuota Fomento
     octubre_total_kilos = serializers.IntegerField()
+    octubre_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     octubre_total_cuota_fomento = serializers.IntegerField()
     
-    # Noviembre
+    # Noviembre - Orden: Kilos, Toneladas, Cuota Fomento
     noviembre_total_kilos = serializers.IntegerField()
+    noviembre_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     noviembre_total_cuota_fomento = serializers.IntegerField()
     
-    # Diciembre
+    # Diciembre - Orden: Kilos, Toneladas, Cuota Fomento
     diciembre_total_kilos = serializers.IntegerField()
+    diciembre_total_toneladas = serializers.DecimalField(max_digits=10, decimal_places=3)
     diciembre_total_cuota_fomento = serializers.IntegerField()
     
-    # Totales anuales
+    # Totales anuales - Orden: Kilos, Toneladas, Cuota Fomento
     total_kilos_anual = serializers.IntegerField()
+    total_toneladas_anual = serializers.DecimalField(max_digits=10, decimal_places=3)
     total_cuota_fomento_anual = serializers.IntegerField()
 
 

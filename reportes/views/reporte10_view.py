@@ -31,7 +31,7 @@ import uuid
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from copy import copy
-from services.reportes import obtener_consolidado_facturas, MESES
+from services.reportes import obtener_consolidado_facturas, obtener_facturas_pagadas_por_fecha_pago, MESES
 
 class CustomPagination(PageNumberPagination):
     page_size = 10
@@ -53,11 +53,47 @@ class CustomPagination(PageNumberPagination):
         })
     
 class ConsolidadoProduccionNacionalCacaoView(APIView):
-    """Vista para el Reporte 10: Consolidado Producción Nacional de Cacao"""
+    """
+    Vista para el Reporte 10: Consolidado Producción Nacional de Cacao
+    
+    CAMBIO IMPORTANTE: Ahora funciona con facturas PAGADAS basándose en la fecha de pago
+    según el parámetro de cuota de fomento (del 11 al 10 del siguiente mes).
+    
+    NUEVAS CARACTERÍSTICAS:
+    - Campo de toneladas agregado para cada mes
+    - Validación por fecha de pago en lugar de fecha de compra
+    - Totales de toneladas por mes en la parte inferior
+    - Solo considera facturas que han sido efectivamente pagadas
+    - Incluye total_toneladas_anual por ubicación
+    
+    ORDEN DE CAMPOS POR MES:
+    - Kilos (ej: mayo_total_kilos)
+    - Toneladas (ej: mayo_total_toneladas) 
+    - Cuota Fomento (ej: mayo_total_cuota_fomento)
+    """
     permission_classes = [IsAuthenticated]  # Usar el mismo permiso por ahora
     pagination_class = CustomPagination
 
     def get(self, request):
+        """
+        Obtiene el consolidado de producción nacional de cacao
+        
+        CAMBIO IMPORTANTE: Ahora funciona con facturas PAGADAS basándose en la fecha de pago
+        según el parámetro de cuota de fomento (del 11 al 10 del siguiente mes).
+        
+        NUEVO: Incluye campo de toneladas para cada mes y total anual por ubicación.
+        
+        Parámetros:
+        - fecha_inicio: Fecha de inicio del período de pagos (YYYY-MM-DD)
+        - fecha_final: Fecha final del período de pagos (YYYY-MM-DD)
+        - municipio: ID del municipio (opcional)
+        - departamento: ID del departamento (opcional)
+        
+        Retorna:
+        - Consolidado por ubicación con kilos, cuotas y toneladas por mes
+        - Totales nacionales por mes incluyendo toneladas
+        - Total de toneladas anual por ubicación
+        """
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_final = request.query_params.get('fecha_final')
         municipio_id = request.query_params.get('municipio')
@@ -99,16 +135,16 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Construir filtros dinámicamente
-        filtros = {
-            'fecha_compra__date__gte': fecha_inicio,
-            'fecha_compra__date__lte': fecha_final
-        }
-
+        # CAMBIO IMPORTANTE: Ahora se valida por fecha de pago, no por fecha de compra
+        # Las fechas de pago van del 11 al 10 del siguiente mes según el parámetro de cuota de fomento
+        
         # Agregar filtros opcionales por ID
+        municipio = None
+        departamento = None
+        
         if municipio_id:
             try:
                 municipio = Municipio.objects.get(cod_municipio=municipio_id)
-                filtros['id_municipio_cacao'] = municipio
             except Municipio.DoesNotExist:
                 return Response({
                     "success": False,
@@ -118,22 +154,32 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
         if departamento_id:
             try:
                 departamento = Departamento.objects.get(cod_departamento=departamento_id)
-                filtros['id_departamento_cacao'] = departamento
             except Departamento.DoesNotExist:
                 return Response({
                     "success": False,
                     'detail': 'El departamento especificado no existe.'
                 }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener facturas con los filtros aplicados
-        print(f"🔍 [DEBUG] Iniciando consulta de facturas consolidado con filtros: {filtros}")
-        facturas_qs = FacturaUnica.objects.filter(**filtros)
-        print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas para consolidado")
+        # Obtener facturas PAGADAS con los filtros aplicados
+        print(f"🔍 [DEBUG] Iniciando consulta de facturas PAGADAS por fecha de pago:")
+        print(f"📅 [DEBUG] Rango de fechas de pago: {fecha_inicio} a {fecha_final}")
+        print(f"📍 [DEBUG] Municipio: {municipio.nombre if municipio else 'TODOS'}")
+        print(f"📍 [DEBUG] Departamento: {departamento.nombre if departamento else 'TODOS'}")
+        
+        # Usar la nueva función que obtiene facturas pagadas por fecha de pago
+        facturas_qs = obtener_facturas_pagadas_por_fecha_pago(
+            fecha_inicio, 
+            fecha_final, 
+            municipio.id_municipio if municipio else None,
+            departamento.id_departamento if departamento else None
+        )
+        
+        print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas PAGADAS para consolidado")
 
         if not facturas_qs.exists():
             return Response({
                 "success": False,
-                'detail': 'No se encontraron facturas para los parámetros dados.'
+                'detail': 'No se encontraron facturas PAGADAS para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
 
         # 👉 una única llamada al service layer optimizado
@@ -248,7 +294,27 @@ class ConsolidadoProduccionNacionalCacaoView(APIView):
 
 
 class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
-    """Vista para generar el documento Excel del Reporte 10: Consolidado Producción Nacional de Cacao"""
+    """
+    Vista para generar el documento Excel del Reporte 10: Consolidado Producción Nacional de Cacao
+    
+    CAMBIO IMPORTANTE: El documento ahora incluye:
+    - Facturas PAGADAS basándose en fecha de pago (del 11 al 10 del siguiente mes)
+    - Campo de toneladas para cada mes
+    - Totales de toneladas por mes en la parte inferior
+    - Validación por fecha de pago según parámetro de cuota de fomento
+    - Incluye total_toneladas_anual por ubicación
+    
+    ORDEN DE CAMPOS POR MES:
+    - Kilos (ej: mayo_total_kilos)
+    - Toneladas (ej: mayo_total_toneladas) 
+    - Cuota Fomento (ej: mayo_total_cuota_fomento)
+    
+    Variables disponibles en la plantilla:
+    - enettoneladas, febttoneladas, marttoneladas, etc. (toneladas por mes)
+    - totaltoneladas (total general de toneladas)
+    - total_toneladas_enero, total_toneladas_febrero, etc. (totales por mes)
+    - total_toneladas_anual por ubicación
+    """
     permission_classes = [IsAuthenticated]
     
     def corregir_bucle_jinja_en_excel(self, workbook):
@@ -401,32 +467,45 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
             3: 'No',           # Columna C
             4: 'departamento',  # Columna D
             5: 'municipio',     # Columna E
-            6: 'enetkilo',      # Columna F
-            7: 'enetcuota',     # Columna G
-            8: 'febtkilo',      # Columna H
-            9: 'febtcuota',     # Columna I
-            10: 'martkilo',     # Columna J
-            11: 'martcuota',    # Columna K
-            12: 'abrtkilo',     # Columna L
-            13: 'abrtcuota',    # Columna M
-            14: 'maytkilo',     # Columna N
-            15: 'maytcuota',    # Columna O
-            16: 'juntkilo',     # Columna P
-            17: 'juntcuota',    # Columna Q
-            18: 'jultkilo',     # Columna R
-            19: 'jultcuota',    # Columna S
-            20: 'agotkilo',     # Columna T
-            21: 'agotcuota',    # Columna U
-            22: 'septkilo',     # Columna V
-            23: 'septcuota',    # Columna W
-            24: 'octtkilo',     # Columna X
-            25: 'octtcuota',    # Columna Y
-            26: 'novtkilo',     # Columna Z
-            27: 'novtcuota',    # Columna AA
-            28: 'dictkilo',     # Columna AB
-            29: 'dictcuota',    # Columna AC
-            30: 'totalkilos',   # Columna AD
-            31: 'totalcuotas'   # Columna AE
+            6: 'enetkilo',      # Columna F - Enero kilos
+            7: 'enetcuota',     # Columna G - Enero cuota
+            8: 'enettoneladas', # Columna H - Enero toneladas
+            9: 'febtkilo',      # Columna I - Febrero kilos
+            10: 'febtcuota',    # Columna J - Febrero cuota
+            11: 'febttoneladas', # Columna K - Febrero toneladas
+            12: 'martkilo',     # Columna L - Marzo kilos
+            13: 'martcuota',    # Columna M - Marzo cuota
+            14: 'marttoneladas', # Columna N - Marzo toneladas
+            15: 'abrtkilo',     # Columna O - Abril kilos
+            16: 'abrtcuota',    # Columna P - Abril cuota
+            17: 'abrttoneladas', # Columna Q - Abril toneladas
+            18: 'maytkilo',     # Columna R - Mayo kilos
+            19: 'maytcuota',    # Columna S - Mayo cuota
+            20: 'mayttoneladas', # Columna T - Mayo toneladas
+            21: 'juntkilo',     # Columna U - Junio kilos
+            22: 'juntcuota',    # Columna V - Junio cuota
+            23: 'junttoneladas', # Columna W - Junio toneladas
+            24: 'jultkilo',     # Columna X - Julio kilos
+            25: 'jultcuota',    # Columna Y - Julio cuota
+            26: 'julttoneladas', # Columna Z - Julio toneladas
+            27: 'agotkilo',     # Columna AA - Agosto kilos
+            28: 'agotcuota',    # Columna AB - Agosto cuota
+            29: 'agottoneladas', # Columna AC - Agosto toneladas
+            30: 'septkilo',     # Columna AD - Septiembre kilos
+            31: 'septcuota',    # Columna AE - Septiembre cuota
+            32: 'septtoneladas', # Columna AF - Septiembre toneladas
+            33: 'octtkilo',     # Columna AG - Octubre kilos
+            34: 'octtcuota',    # Columna AH - Octubre cuota
+            35: 'octttoneladas', # Columna AI - Octubre toneladas
+            36: 'novtkilo',     # Columna AJ - Noviembre kilos
+            37: 'novtcuota',    # Columna AK - Noviembre cuota
+            38: 'novttoneladas', # Columna AL - Noviembre toneladas
+            39: 'dictkilo',     # Columna AM - Diciembre kilos
+            40: 'dictcuota',    # Columna AN - Diciembre cuota
+            41: 'dicttoneladas', # Columna AO - Diciembre toneladas
+            42: 'totalkilos',   # Columna AP - Total kilos
+            43: 'totalcuotas',  # Columna AQ - Total cuotas
+            44: 'totaltoneladas' # Columna AR - Total toneladas
         }
         
         # Primero: duplicar la fila para cada item (datos individuales)
@@ -520,16 +599,16 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Construir filtros dinámicamente
-            filtros = {
-                'fecha_compra__date__gte': fecha_inicio,
-                'fecha_compra__date__lte': fecha_final
-            }
+            # CAMBIO IMPORTANTE: Ahora se valida por fecha de pago, no por fecha de compra
+            # Las fechas de pago van del 11 al 10 del siguiente mes según el parámetro de cuota de fomento
             
             # Agregar filtros opcionales por ID
+            municipio = None
+            departamento = None
+            
             if municipio_id:
                 try:
                     municipio = Municipio.objects.get(cod_municipio=municipio_id)
-                    filtros['id_municipio_cacao'] = municipio
                 except Municipio.DoesNotExist:
                     return Response({
                         "success": False,
@@ -539,22 +618,32 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
             if departamento_id:
                 try:
                     departamento = Departamento.objects.get(cod_departamento=departamento_id)
-                    filtros['id_departamento_cacao'] = departamento
                 except Departamento.DoesNotExist:
                     return Response({
                         "success": False,
                         'detail': 'El departamento especificado no existe.'
                     }, status=status.HTTP_404_NOT_FOUND)
             
-            # Obtener facturas con los filtros aplicados
-            print(f"🔍 [DEBUG] Iniciando consulta de facturas consolidado con filtros: {filtros}")
-            facturas_qs = FacturaUnica.objects.filter(**filtros)
-            print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas para consolidado")
+            # Obtener facturas PAGADAS con los filtros aplicados
+            print(f"🔍 [DEBUG] Iniciando consulta de facturas PAGADAS por fecha de pago:")
+            print(f"📅 [DEBUG] Rango de fechas de pago: {fecha_inicio} a {fecha_final}")
+            print(f"📍 [DEBUG] Municipio: {municipio.nombre if municipio else 'TODOS'}")
+            print(f"📍 [DEBUG] Departamento: {departamento.nombre if departamento else 'TODOS'}")
+            
+            # Usar la nueva función que obtiene facturas pagadas por fecha de pago
+            facturas_qs = obtener_facturas_pagadas_por_fecha_pago(
+                fecha_inicio, 
+                fecha_final, 
+                municipio.id_municipio if municipio else None,
+                departamento.id_departamento if departamento else None
+            )
+            
+            print(f"📊 [DEBUG] Se encontraron {facturas_qs.count()} facturas PAGADAS para consolidado")
             
             if not facturas_qs.exists():
                 return Response({
                     "success": False,
-                    'detail': 'No se encontraron facturas para los parámetros dados.'
+                    'detail': 'No se encontraron facturas PAGADAS para los parámetros dados.'
                 }, status=status.HTTP_404_NOT_FOUND)
             
             # ✅ SIN duplicar trabajo - usar el service layer optimizado
@@ -619,7 +708,7 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
                     'No': len(items) + 1,  # Número secuencial
                     'departamento': ubicacion['departamento'],
                     'municipio': ubicacion['municipio'],
-                    # Variables específicas que espera la plantilla
+                    # Variables específicas que espera la plantilla - Kilos
                     'enetkilo': formato_miles(ubicacion['enero_total_kilos']),
                     'enetcuota': formato_pesos(ubicacion['enero_total_cuota_fomento']),
                     'febtkilo': formato_miles(ubicacion['febrero_total_kilos']),
@@ -644,8 +733,23 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
                     'novtcuota': formato_pesos(ubicacion['noviembre_total_cuota_fomento']),
                     'dictkilo': formato_miles(ubicacion['diciembre_total_kilos']),
                     'dictcuota': formato_pesos(ubicacion['diciembre_total_cuota_fomento']),
+                    # NUEVO: Campo de toneladas para cada mes
+                    'enettoneladas': formato_miles(ubicacion['enero_total_toneladas']),
+                    'febttoneladas': formato_miles(ubicacion['febrero_total_toneladas']),
+                    'marttoneladas': formato_miles(ubicacion['marzo_total_toneladas']),
+                    'abrttoneladas': formato_miles(ubicacion['abril_total_toneladas']),
+                    'mayttoneladas': formato_miles(ubicacion['mayo_total_toneladas']),
+                    'junttoneladas': formato_miles(ubicacion['junio_total_toneladas']),
+                    'julttoneladas': formato_miles(ubicacion['julio_total_toneladas']),
+                    'agottoneladas': formato_miles(ubicacion['agosto_total_toneladas']),
+                    'septtoneladas': formato_miles(ubicacion['septiembre_total_toneladas']),
+                    'octttoneladas': formato_miles(ubicacion['octubre_total_toneladas']),
+                    'novttoneladas': formato_miles(ubicacion['noviembre_total_toneladas']),
+                    'dicttoneladas': formato_miles(ubicacion['diciembre_total_toneladas']),
+                    # Totales
                     'totalkilos': formato_miles(total_kilos_ubicacion),
-                    'totalcuotas': formato_pesos(total_cuota_ubicacion)
+                    'totalcuotas': formato_pesos(total_cuota_ubicacion),
+                    'totaltoneladas': formato_miles(round(total_kilos_ubicacion / 1000, 3))
                 })
             
             # Definir fecha_actual antes de usarla
@@ -696,6 +800,20 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
                     'total_kilo_noviembre': formato_miles(totales_por_mes['noviembre']['total_kilos']),
                     'total_kilo_diciembre': formato_miles(totales_por_mes['diciembre']['total_kilos']),
                     
+                    # NUEVO: Totales por mes - Toneladas
+                    'total_toneladas_enero': formato_miles(totales_por_mes['enero']['total_toneladas']),
+                    'total_toneladas_febrero': formato_miles(totales_por_mes['febrero']['total_toneladas']),
+                    'total_toneladas_marzo': formato_miles(totales_por_mes['marzo']['total_toneladas']),
+                    'total_toneladas_abril': formato_miles(totales_por_mes['abril']['total_toneladas']),
+                    'total_toneladas_mayo': formato_miles(totales_por_mes['mayo']['total_toneladas']),
+                    'total_toneladas_junio': formato_miles(totales_por_mes['junio']['total_toneladas']),
+                    'total_toneladas_julio': formato_miles(totales_por_mes['julio']['total_toneladas']),
+                    'total_toneladas_agosto': formato_miles(totales_por_mes['agosto']['total_toneladas']),
+                    'total_toneladas_septiembre': formato_miles(totales_por_mes['septiembre']['total_toneladas']),
+                    'total_toneladas_octubre': formato_miles(totales_por_mes['octubre']['total_toneladas']),
+                    'total_toneladas_noviembre': formato_miles(totales_por_mes['noviembre']['total_toneladas']),
+                    'total_toneladas_diciembre': formato_miles(totales_por_mes['diciembre']['total_toneladas']),
+                    
                     # Totales por mes - Cuotas de fomento
                     'vcuota_enero': formato_pesos(totales_por_mes['enero']['total_cuota_fomento']),
                     'vcuota_febrero': formato_pesos(totales_por_mes['febrero']['total_cuota_fomento']),
@@ -715,6 +833,9 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
                     'valortotalkilos': formato_pesos(total_kilos_general),
                     'totalcuotas': formato_pesos(total_cuotas_general),
                     'valortotalcuotas': formato_pesos(total_cuotas_general),
+                    # NUEVO: Total general de toneladas
+                    'totaltoneladas': formato_miles(round(total_kilos_general / 1000, 3)),
+                    'valortotaltoneladas': formato_miles(round(total_kilos_general / 1000, 3)),
                     
                     # Variables por mes con nombres específicos
                     'enetkilo': formato_miles(totales_por_mes['enero']['total_kilos']),

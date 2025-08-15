@@ -250,7 +250,7 @@ class DescargarReporteSicexView(APIView):
                     'posicion': str(cargue.posicion),
                     'pos': str(cargue.pos),
                     'tpesobruto': str(formato_numero(cargue.total_peso_bruto)),
-                    'ttoneladasbruto': str(formato_numero(cargue.total_toneladas_bruto)),
+                    'ttonbruto': str(formato_numero(cargue.total_toneladas_bruto)),
                     'tpesoneto': str(formato_numero(cargue.total_peso_neto)),
                     'ttonneto': str(formato_numero(cargue.total_toneladas_neto)),
                     'factor': str(formato_numero(cargue.factor_conversion)),

@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from decimal import Decimal
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
@@ -159,19 +160,19 @@ class TableroControlEstimados(APIView):
 
         # Cálculo de variaciones
         if calcular_variacion:
-            total_toneladas_var = total_tonelada_periodo_1 - total_tonelada_periodo_2
-            total_cuota_var = total_cuota_periodo_1 - total_cuota_periodo_2
-            total_porcentaje_ton_var = (total_tonelada_periodo_1 - total_tonelada_periodo_2) / total_tonelada_periodo_2 * 100 if total_tonelada_periodo_2 != 0 else 0
+            total_toneladas_var = total_tonelada_periodo_2 - total_tonelada_periodo_1
+            total_cuota_var = total_cuota_periodo_2 - total_cuota_periodo_1
+            total_porcentaje_ton_var = (total_tonelada_periodo_2 - total_tonelada_periodo_1) / total_tonelada_periodo_1 * 100 if total_tonelada_periodo_1 != 0 else 0
 
             # Comparar meses uno a uno
             for mes1, mes2 in zip(tabla_meses_periodo_1, tabla_meses_periodo_2):
-                var_ton = mes1['total_toneladas'] - mes2['total_toneladas']
-                var_cuota = mes1['total_cuota_fomento'] - mes2['total_cuota_fomento']
-                porc_var_ton = (var_ton / mes2['total_toneladas'] * 100) if mes2['total_toneladas'] != 0 else 0
-                porc_var_cuota = (var_cuota / mes2['total_cuota_fomento'] * 100) if mes2['total_cuota_fomento'] != 0 else 0
+                var_ton = mes2['total_toneladas'] - mes1['total_toneladas']
+                var_cuota = mes2['total_cuota_fomento'] - mes1['total_cuota_fomento']
+                porc_var_ton = (var_ton / mes1['total_toneladas'] * 100) if mes1['total_toneladas'] != 0 else 0
+                porc_var_cuota = (var_cuota / mes1['total_cuota_fomento'] * 100) if mes1['total_cuota_fomento'] != 0 else 0
 
                 tabla_meses_var.append({
-                    "mes": mes1['mes'],
+                    "mes": mes2['mes'],
                     "variacion_toneladas": var_ton,
                     "variacion_cuota_fomento": var_cuota,
                     "porc_variacion_toneladas": porc_var_ton,
@@ -180,9 +181,9 @@ class TableroControlEstimados(APIView):
 
                 # Calcular periodo E
                 tabla_meses_periodo_e.append({
-                    "mes": mes1['mes'],
-                    "total_toneladas": float(mes1['total_toneladas']) * (1 + porc_var_ton / 100),
-                    "total_cuota_fomento": float(mes1['total_cuota_fomento']) * (1 + porc_var_cuota / 100)
+                    "mes": mes2['mes'],
+                    "total_toneladas": Decimal(mes2['total_toneladas']) * Decimal(1 + porc_var_ton / 100),
+                    "total_cuota_fomento": Decimal(mes2['total_cuota_fomento']) * Decimal(1 + porc_var_cuota / 100)
                 })
 
             # Totales periodo E

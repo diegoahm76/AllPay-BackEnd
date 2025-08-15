@@ -5,16 +5,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from datetime import datetime
 from recaudos.models.acuerdos_pago_models import CuotasAcuerdoPago, DetalleAcuerdoPago, SolicitudAcuerdosPago
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica
+from recaudos.models.recaudos_models import FacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import FacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.views.cartera_view import obtener_url_documento
-from reportes.serializers.reportes_serializers import ReporteConsolidadoSerializer
 from seguridad.utils import Util
 from django.utils.dateparse import parse_date
-from django.db.models import Sum, Q, Value
-from django.db.models.functions import Concat
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -477,7 +474,6 @@ class RecaudoCuotaFomentoRegularView(APIView):
                 nombre_recaudador = ''
 
             item = {
-                'fecha_creacion': f.fecha_creacion,
                 'tipo_documento_recaudador': str(f.id_persona_recaudador.tipo_documento),
                 'numero_documento_recaudador': f.id_persona_recaudador.numero_documento,
                 'cod_tipo_comprador_recaudador': f.id_persona_recaudador.cod_tipo_comprador if hasattr(f.id_persona_recaudador, 'cod_tipo_comprador') else '',
@@ -489,6 +485,7 @@ class RecaudoCuotaFomentoRegularView(APIView):
                 'valor_intereses': intereses,
                 'nro_doc_pago': f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else None,
                 'fecha_pago': f.id_liq_factura_unica.fecha_pago if f.id_liq_factura_unica else None,
+                'agno_pago': f.id_liq_factura_unica.fecha_pago.year if f.id_liq_factura_unica else None,
             }
             
             arreglo_regular.append(item)
@@ -604,7 +601,7 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
             intereses = f.id_liq_factura_unica.valor_intereses if f.id_liq_factura_unica else 0
 
             items.append({
-                "fregistro": f.fecha_creacion.strftime('%d/%m/%Y') if f.fecha_creacion else '',
+                "agno": f.id_liq_factura_unica.fecha_pago.year if f.id_liq_factura_unica else None,
                 "nitrecaudador": rec.numero_documento,
                 "nrecaudador": nombre,
                 "tiporecaudador": self.get_nombres_tipo_comprador(rec),
@@ -804,7 +801,6 @@ class RecaudoPorAcuerdosPagoView(APIView):
             nro_doc_pago = comprobantes[0] if comprobantes else ''
 
             item = {
-                'fecha_creacion': acuerdo.fecha_solicitud,
                 'tipo_documento_recaudador': str(acuerdo.id_persona_solicita.tipo_documento),
                 'numero_documento_recaudador': acuerdo.id_persona_solicita.numero_documento,
                 'cod_tipo_comprador_recaudador': acuerdo.id_persona_solicita.cod_tipo_comprador if hasattr(acuerdo.id_persona_solicita, 'cod_tipo_comprador') else '',
@@ -816,6 +812,7 @@ class RecaudoPorAcuerdosPagoView(APIView):
                 'valor_intereses': valor_intereses,
                 'nro_doc_pago': nro_doc_pago,
                 'fecha_pago': fpago,
+                'agno_pago': fpago.year if fpago else None,
             }
             
             arreglo_acuerdo.append(item)
@@ -1016,7 +1013,7 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
             fpago = fechas_pago[0] if fechas_pago else ''
             
             items.append({
-                "fregistro": acuerdo.fecha_solicitud.strftime('%d/%m/%Y') if acuerdo.fecha_solicitud else '',
+                "agno": fpago.split('/')[-1] if fpago else '',
                 "nitrecaudador": recaudador.numero_documento if recaudador else '',
                 "nrecaudador": nombre_recaudador,
                 "tiporecaudador": self.get_nombres_tipo_comprador(recaudador) if recaudador else '',

@@ -46,7 +46,21 @@ class CustomPagination(PageNumberPagination):
 
 
 class PrecioNacionalCacaoView(APIView):
-    """Vista para el Reporte 7: Precio Nacional del Cacao"""
+    """
+    Vista para el Reporte 7: Precio Nacional del Cacao
+    
+    CAMBIO IMPORTANTE: El precio del cacao ahora se calcula a partir de las cuotas pagadas
+    en lugar de las cuotas de fomento, para reflejar el valor real del cacao basado en
+    los pagos efectivamente realizados.
+    
+    Fórmula del precio promedio:
+    PRECIO PROMEDIO = TOTAL CUOTAS PAGADAS / 0.03 / TOTAL KILOS
+    
+    Donde:
+    - TOTAL CUOTAS PAGADAS = Suma de pagos directos + liquidaciones
+    - 0.03 = Factor de conversión (3% de cuota de fomento)
+    - TOTAL KILOS = Kilos totales de cacao comprados
+    """
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -194,6 +208,10 @@ class PrecioNacionalCacaoView(APIView):
             total_valor_bruto = agregaciones['total_valor_bruto'] or Decimal('0')
             total_cuota_fomento = agregaciones['total_cuota_fomento'] or Decimal('0')
             
+            # Calcular cuotas pagadas para este recaudador
+            print(f"💳 [DEBUG] Calculando cuotas pagadas para recaudador {recaudador_id}...")
+            total_cuotas_pagadas = self.calcular_cuotas_pagadas_recaudador(facturas_recaudador)
+            
             # Calcular TOTAL PRECIO KILO optimizado con una sola consulta
             print(f"🧮 [DEBUG] Calculando precio kilo para recaudador {recaudador_id}...")
             
@@ -206,11 +224,21 @@ class PrecioNacionalCacaoView(APIView):
             
             total_precio_kilo = detalles_sum['total_precio_kilo'] or Decimal('0')
             
-            # Aplicar la fórmula del precio promedio corregida
-            # PRECIO PROMEDIO = TOTAL CUOTA FOMENTO / 0.03 / TOTAL KILOS
+            # Aplicar la nueva fórmula del precio promedio basada en cuotas pagadas
+            # PRECIO PROMEDIO = TOTAL CUOTAS PAGADAS / 0.03 / TOTAL KILOS
+            # 
+            # LÓGICA DE FALLBACK: Si no hay cuotas pagadas registradas, el sistema
+            # automáticamente usa las cuotas de fomento como valor de respaldo
             precio_promedio = Decimal('0')
-            if total_kilos > 0:
-                precio_promedio = total_cuota_fomento / Decimal('0.03') / total_kilos
+            if total_kilos > 0 and total_cuotas_pagadas > 0:
+                precio_promedio = total_cuotas_pagadas / Decimal('0.03') / total_kilos
+                print(f"📈 [DEBUG] Precio promedio calculado con cuotas pagadas: {precio_promedio}")
+            else:
+                print(f"⚠️ [WARNING] No se pudo calcular precio promedio - kilos: {total_kilos}, cuotas pagadas: {total_cuotas_pagadas}")
+                if total_cuotas_pagadas == 0:
+                    print(f"🔄 [INFO] Usando lógica de fallback: precio promedio = cuota fomento / 0.03 / kilos")
+                    precio_promedio = total_cuota_fomento / Decimal('0.03') / total_kilos if total_kilos > 0 else Decimal('0')
+                    print(f"📈 [DEBUG] Precio promedio calculado con fallback: {precio_promedio}")
             
             # Calcular intereses
             print(f"🏦 [DEBUG] Calculando intereses para recaudador {recaudador_id}...")
@@ -227,6 +255,7 @@ class PrecioNacionalCacaoView(APIView):
                 'total_kilos': int(total_kilos),
                 'precio_promedio': int(round(precio_promedio)),
                 'total_valor_cuota_fomento': int(total_cuota_fomento),
+                'total_valor_cuotas_pagadas': int(total_cuotas_pagadas),
                 'total_valor_intereses': int(round(total_intereses))
             }
             
@@ -318,6 +347,217 @@ class PrecioNacionalCacaoView(APIView):
         
         return round(total_intereses, 2)
     
+    def calcular_cuotas_pagadas_recaudador(self, facturas_recaudador):
+        """
+        Calcula el total de cuotas pagadas para un recaudador basado en los pagos realizados
+        
+        Este método es fundamental para el nuevo cálculo del precio del cacao, ya que
+        ahora el precio se basa en las cuotas efectivamente pagadas en lugar de las
+        cuotas de fomento generadas.
+        
+        ESTRUCTURA DE LAS TABLAS:
+        - FacturaUnica: Contiene las facturas con cuotas de fomento
+        - LiquidacionesFacturaUnica: Relacionada con FacturaUnica a través de id_liq_factura_unica
+        - Pagos: Relacionado con LiquidacionesFacturaUnica a través de id_liquidacion_pago
+        
+        La lógica incluye:
+        1. Pagos registrados en la tabla Pagos (a través de LiquidacionesFacturaUnica)
+        2. Liquidaciones registradas en LiquidacionesFacturaUnica
+        
+        Retorna la suma total de ambos tipos de pagos para calcular el precio real.
+        """
+        try:
+            print(f"💳 [DEBUG] Calculando cuotas pagadas para {facturas_recaudador.count()} facturas del recaudador")
+            
+            # Obtener IDs de las facturas del recaudador
+            factura_ids = list(facturas_recaudador.values_list('id_factura_unica', flat=True))
+            
+            if not factura_ids:
+                print(f"⚠️ [WARNING] No hay facturas para calcular cuotas pagadas")
+                return Decimal('0')
+            
+            print(f"🔍 [DEBUG] IDs de facturas a buscar: {factura_ids[:5]}...")  # Mostrar solo los primeros 5
+            
+            # Buscar pagos relacionados con estas facturas
+            # La relación es: FacturaUnica -> LiquidacionesFacturaUnica -> Pagos
+            total_pagos_directos = Decimal('0')
+            
+            # Buscar en liquidaciones de factura única (relación directa)
+            liquidaciones = LiquidacionesFacturaUnica.objects.filter(
+                id_liq_factura_unica__in=facturas_recaudador.values_list('id_liq_factura_unica', flat=True)
+            ).exclude(id_liq_factura_unica__isnull=True)
+            
+            print(f"💳 [DEBUG] Encontradas {liquidaciones.count()} liquidaciones para las facturas")
+            if liquidaciones.exists():
+                print(f"💳 [DEBUG] Ejemplos de liquidaciones:")
+                for liquidacion in liquidaciones[:3]:  # Mostrar solo los primeros 3
+                    print(f"  - Liquidación {liquidacion.id_liq_factura_unica}, Valor: {liquidacion.valor_pagar}, Fecha: {liquidacion.fecha_liquidacion}")
+                
+                # Sumar valores de liquidaciones
+                total_liquidaciones = liquidaciones.aggregate(
+                    total_liquidado=Sum('valor_pagar')
+                )['total_liquidado'] or Decimal('0')
+                
+                # Buscar pagos relacionados con estas liquidaciones
+                liquidacion_ids = list(liquidaciones.values_list('id_liq_factura_unica', flat=True))
+                pagos = Pagos.objects.filter(
+                    id_liquidacion_pago__in=liquidacion_ids
+                )
+                
+                print(f"💰 [DEBUG] Encontrados {pagos.count()} pagos relacionados con las liquidaciones")
+                if pagos.exists():
+                    print(f"💰 [DEBUG] Ejemplos de pagos:")
+                    for pago in pagos[:3]:  # Mostrar solo los primeros 3
+                        print(f"  - Pago {pago.id_pago}, Valor: {pago.valor_pagado}, Fecha: {pago.fecha_pago}")
+                
+                total_pagos_directos = pagos.aggregate(
+                    total_pagado=Sum('valor_pagado')
+                )['total_pagado'] or Decimal('0')
+                
+                print(f"💰 [DEBUG] Total pagos directos: {total_pagos_directos}")
+                print(f"💳 [DEBUG] Total liquidaciones: {total_liquidaciones}")
+                
+                # Calcular total de cuotas pagadas
+                total_cuotas_pagadas = total_pagos_directos + total_liquidaciones
+                print(f"🎯 [DEBUG] Total cuotas pagadas: {total_cuotas_pagadas}")
+                
+                # Si no hay pagos registrados, usar las cuotas de fomento como fallback
+                if total_cuotas_pagadas == 0:
+                    print(f"⚠️ [WARNING] No se encontraron pagos registrados, usando cuotas de fomento como fallback")
+                    total_cuotas_fomento = facturas_recaudador.aggregate(
+                        total_cuota_fomento=Sum('cuota_fomento')
+                    )['total_cuota_fomento'] or Decimal('0')
+                    
+                    print(f"🔄 [DEBUG] Usando cuotas de fomento como fallback: {total_cuotas_fomento}")
+                    return total_cuotas_fomento
+                
+                return total_cuotas_pagadas
+            else:
+                print(f"⚠️ [WARNING] No se encontraron liquidaciones para las facturas")
+                # Si no hay liquidaciones, usar las cuotas de fomento como fallback
+                total_cuotas_fomento = facturas_recaudador.aggregate(
+                    total_cuota_fomento=Sum('cuota_fomento')
+                )['total_cuota_fomento'] or Decimal('0')
+                
+                print(f"🔄 [DEBUG] Usando cuotas de fomento como fallback (sin liquidaciones): {total_cuotas_fomento}")
+                return total_cuotas_fomento
+            
+        except Exception as e:
+            print(f"❌ [ERROR] Error calculando cuotas pagadas: {str(e)}")
+            # En caso de error, usar las cuotas de fomento como fallback
+            try:
+                total_cuotas_fomento = facturas_recaudador.aggregate(
+                    total_cuota_fomento=Sum('cuota_fomento')
+                )['total_cuota_fomento'] or Decimal('0')
+                print(f"🔄 [DEBUG] Fallback a cuotas de fomento por error: {total_cuotas_fomento}")
+                return total_cuotas_fomento
+            except:
+                return Decimal('0')
+    
+    def calcular_cuotas_pagadas_totales(self, facturas):
+        """
+        Calcula el total de cuotas pagadas para todas las facturas en un rango de fechas.
+        
+        ESTRUCTURA DE LAS TABLAS:
+        - FacturaUnica: Contiene las facturas con cuotas de fomento
+        - LiquidacionesFacturaUnica: Relacionada con FacturaUnica a través de id_liq_factura_unica
+        - Pagos: Relacionado con LiquidacionesFacturaUnica a través de id_liquidacion_pago
+        
+        La lógica incluye:
+        1. Pagos registrados en la tabla Pagos (a través de LiquidacionesFacturaUnica)
+        2. Liquidaciones registradas en LiquidacionesFacturaUnica
+        
+        Retorna la suma total de ambos tipos de pagos para calcular el precio real.
+        """
+        try:
+            print("💳 [DEBUG] Calculando total de cuotas pagadas para todas las facturas...")
+            
+            # Obtener IDs de todas las facturas en el rango
+            factura_ids = list(facturas.values_list('id_factura_unica', flat=True))
+            
+            if not factura_ids:
+                print(f"⚠️ [WARNING] No hay facturas para calcular cuotas pagadas totales.")
+                return Decimal('0')
+            
+            print(f"🔍 [DEBUG] Total de IDs de facturas a buscar: {len(factura_ids)}")
+            print(f"🔍 [DEBUG] Ejemplos de IDs: {factura_ids[:5]}...")
+            
+            # Buscar pagos relacionados con estas facturas
+            # La relación es: FacturaUnica -> LiquidacionesFacturaUnica -> Pagos
+            total_pagos_directos = Decimal('0')
+            
+            # Buscar en liquidaciones de factura única (relación directa)
+            liquidaciones = LiquidacionesFacturaUnica.objects.filter(
+                id_liq_factura_unica__in=facturas.values_list('id_liq_factura_unica', flat=True)
+            ).exclude(id_liq_factura_unica__isnull=True)
+            
+            print(f"💳 [DEBUG] Encontradas {liquidaciones.count()} liquidaciones para todas las facturas")
+            if liquidaciones.exists():
+                print(f"💳 [DEBUG] Ejemplos de liquidaciones totales:")
+                for liquidacion in liquidaciones[:3]:  # Mostrar solo los primeros 3
+                    print(f"  - Liquidación {liquidacion.id_liq_factura_unica}, Valor: {liquidacion.valor_pagar}, Fecha: {liquidacion.fecha_liquidacion}")
+                
+                # Sumar valores de liquidaciones
+                total_liquidaciones = liquidaciones.aggregate(
+                    total_liquidado=Sum('valor_pagar')
+                )['total_liquidado'] or Decimal('0')
+                
+                # Buscar pagos relacionados con estas liquidaciones
+                liquidacion_ids = list(liquidaciones.values_list('id_liq_factura_unica', flat=True))
+                pagos = Pagos.objects.filter(
+                    id_liquidacion_pago__in=liquidacion_ids
+                )
+                
+                print(f"💰 [DEBUG] Encontrados {pagos.count()} pagos relacionados con las liquidaciones totales")
+                if pagos.exists():
+                    print(f"💰 [DEBUG] Ejemplos de pagos totales:")
+                    for pago in pagos[:3]:  # Mostrar solo los primeros 3
+                        print(f"  - Pago {pago.id_pago}, Valor: {pago.valor_pagado}, Fecha: {pago.fecha_pago}")
+                
+                total_pagos_directos = pagos.aggregate(
+                    total_pagado=Sum('valor_pagado')
+                )['total_pagado'] or Decimal('0')
+                
+                print(f"💰 [DEBUG] Total pagos directos: {total_pagos_directos}")
+                print(f"💳 [DEBUG] Total liquidaciones: {total_liquidaciones}")
+                
+                # Calcular total de cuotas pagadas
+                total_cuotas_pagadas = total_pagos_directos + total_liquidaciones
+                print(f"🎯 [DEBUG] Total cuotas pagadas: {total_cuotas_pagadas}")
+                
+                # Si no hay pagos registrados, usar las cuotas de fomento como fallback
+                if total_cuotas_pagadas == 0:
+                    print(f"⚠️ [WARNING] No se encontraron pagos registrados totales, usando cuotas de fomento como fallback")
+                    total_cuotas_fomento = facturas.aggregate(
+                        total_cuota_fomento=Sum('cuota_fomento')
+                    )['total_cuota_fomento'] or Decimal('0')
+                    
+                    print(f"🔄 [DEBUG] Usando cuotas de fomento totales como fallback: {total_cuotas_fomento}")
+                    return total_cuotas_fomento
+                
+                return total_cuotas_pagadas
+            else:
+                print(f"⚠️ [WARNING] No se encontraron liquidaciones para las facturas totales")
+                # Si no hay liquidaciones, usar las cuotas de fomento como fallback
+                total_cuotas_fomento = facturas.aggregate(
+                    total_cuota_fomento=Sum('cuota_fomento')
+                )['total_cuota_fomento'] or Decimal('0')
+                
+                print(f"🔄 [DEBUG] Usando cuotas de fomento totales como fallback (sin liquidaciones): {total_cuotas_fomento}")
+                return total_cuotas_fomento
+            
+        except Exception as e:
+            print(f"❌ [ERROR] Error calculando cuotas pagadas totales: {str(e)}")
+            # En caso de error, usar las cuotas de fomento como fallback
+            try:
+                total_cuotas_fomento = facturas.aggregate(
+                    total_cuota_fomento=Sum('cuota_fomento')
+                )['total_cuota_fomento'] or Decimal('0')
+                print(f"🔄 [DEBUG] Fallback a cuotas de fomento totales por error: {total_cuotas_fomento}")
+                return total_cuotas_fomento
+            except:
+                return Decimal('0')
+    
     def obtener_nombre_recaudador(self, recaudador):
         """Obtiene el nombre completo del recaudador"""
         if recaudador.tipo_persona == 'N':
@@ -372,17 +612,31 @@ class PrecioNacionalCacaoView(APIView):
         total_kilos = agregaciones_facturas['total_kilos'] or Decimal('0')
         total_cuota_fomento = agregaciones_facturas['total_cuota_fomento'] or Decimal('0')
         
-        # Calcular el precio promedio total usando la fórmula corregida
-        print("🧮 [DEBUG] Calculando precio promedio total con fórmula corregida...")
+        # Calcular total de cuotas pagadas para todas las facturas
+        print("💳 [DEBUG] Calculando total de cuotas pagadas para todas las facturas...")
+        total_cuotas_pagadas = self.calcular_cuotas_pagadas_totales(facturas)
+        
+        # Calcular el precio promedio total usando la nueva fórmula basada en cuotas pagadas
+        print("🧮 [DEBUG] Calculando precio promedio total con fórmula basada en cuotas pagadas...")
         print(f"📋 [DEBUG] Total kilos: {total_kilos}")
         print(f"🎯 [DEBUG] Total cuota fomento: {total_cuota_fomento}")
+        print(f"💳 [DEBUG] Total cuotas pagadas: {total_cuotas_pagadas}")
         
-        # Aplicar fórmula del precio promedio corregida
-        # PRECIO PROMEDIO = TOTAL CUOTA FOMENTO / 0.03 / TOTAL KILOS
+        # Aplicar nueva fórmula del precio promedio basada en cuotas pagadas
+        # PRECIO PROMEDIO = TOTAL CUOTAS PAGADAS / 0.03 / TOTAL KILOS
+        # 
+        # LÓGICA DE FALLBACK: Si no hay cuotas pagadas registradas, el sistema
+        # automáticamente usa las cuotas de fomento como valor de respaldo
         precio_promedio_total = Decimal('0')
-        if total_kilos > 0:
-            precio_promedio_total = total_cuota_fomento / Decimal('0.03') / total_kilos
-            print(f"📈 [DEBUG] Precio promedio total: {precio_promedio_total}")
+        if total_kilos > 0 and total_cuotas_pagadas > 0:
+            precio_promedio_total = total_cuotas_pagadas / Decimal('0.03') / total_kilos
+            print(f"📈 [DEBUG] Precio promedio total calculado con cuotas pagadas: {precio_promedio_total}")
+        else:
+            print(f"⚠️ [WARNING] No se pudo calcular precio promedio total - kilos: {total_kilos}, cuotas pagadas: {total_cuotas_pagadas}")
+            if total_cuotas_pagadas == 0:
+                print(f"🔄 [INFO] Usando lógica de fallback para totales: precio promedio = cuota fomento / 0.03 / kilos")
+                precio_promedio_total = total_cuota_fomento / Decimal('0.03') / total_kilos if total_kilos > 0 else Decimal('0')
+                print(f"📈 [DEBUG] Precio promedio total calculado con fallback: {precio_promedio_total}")
         
         # Formatear valores como enteros
         def formatear_valor(valor):
@@ -391,6 +645,7 @@ class PrecioNacionalCacaoView(APIView):
         resultado = {
             'total_kilos': formatear_valor(total_kilos),
             'total_valor_cuota_fomento': formatear_valor(total_cuota_fomento),
+            'total_valor_cuotas_pagadas': formatear_valor(total_cuotas_pagadas),
             'precio_promedio_total': formatear_valor(precio_promedio_total)
         }
         
@@ -439,7 +694,23 @@ class PrecioNacionalCacaoView(APIView):
         }
 
 class GenerarDocumentoPrecioNacionalCacaoView(APIView):
-    """Vista para generar el documento PDF del Reporte 7: Precio Nacional del Cacao"""
+    """
+    Vista para generar el documento PDF del Reporte 7: Precio Nacional del Cacao
+    
+    CAMBIO IMPORTANTE: El documento ahora incluye tanto las cuotas de fomento como las cuotas pagadas,
+    y el precio promedio se calcula basado en las cuotas efectivamente pagadas para reflejar
+    el valor real del cacao en el mercado.
+    
+    Variables disponibles en la plantilla:
+    - tcuotaspagadas: Cuotas pagadas por recaudador
+    - totalcuotaspagadas: Total de cuotas pagadas en el período
+    - ppromedio: Precio promedio calculado con cuotas pagadas
+    - tpromedio: Precio promedio total del período
+    
+    LÓGICA DE FALLBACK: Si no se encuentran pagos registrados, se usan las cuotas de fomento
+    como valor de respaldo para asegurar que el documento siempre se pueda generar con
+    un precio promedio válido.
+    """
     permission_classes = [IsAuthenticated]
     
     def post(self, request):
@@ -559,6 +830,7 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
                     'tkilos': formato_miles(recaudador['total_kilos']),
                     'ppromedio': formato_pesos(recaudador['precio_promedio']),
                     'tcuota': formato_pesos(recaudador['total_valor_cuota_fomento']),
+                    'tcuotaspagadas': formato_pesos(recaudador['total_valor_cuotas_pagadas']),
                     'tinteres': formato_pesos(recaudador['total_valor_intereses'])
                 })
             
@@ -577,6 +849,7 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
                     'totalkilos': formato_miles(totales['total_kilos']),
                     'tpromedio': formato_pesos(totales['precio_promedio_total']),
                     'totalcuotas': formato_pesos(totales['total_valor_cuota_fomento']),
+                    'totalcuotaspagadas': formato_pesos(totales['total_valor_cuotas_pagadas']),
                     'totalinteres': formato_pesos(total_intereses)
                 },
                 # Variables adicionales que pueden ser útiles

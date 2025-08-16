@@ -28,6 +28,8 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
         # Obtener filtros de fecha
         fecha_inicio = self.request.query_params.get('fecha_inicio', None)
         fecha_fin = self.request.query_params.get('fecha_fin', None)
+        estado = self.request.query_params.get('estado', None)
+        nombre_recaudador = self.request.query_params.get('nombre_recaudador', None)
         
         # Query base desde SolicitudAcuerdosPago
         queryset = SolicitudAcuerdosPago.objects.select_related(
@@ -55,6 +57,26 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
             except ValueError:
                 pass  
         
+        if estado:
+            try:
+                queryset = queryset.filter(estado=estado)
+            except SolicitudAcuerdosPago.DoesNotExist:
+                pass
+
+            if nombre_recaudador:
+                try:
+                    # nombre completo
+                    nombre_por_espacios = nombre_recaudador.split()
+                    for nombre in nombre_por_espacios:
+                        queryset = queryset.filter(id_persona_solicita__primer_nombre__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__segundo_nombre__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__primer_apellido__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__segundo_apellido__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__razon_social__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__nombre_comercial__icontains=nombre)
+                except SolicitudAcuerdosPago.DoesNotExist:
+                    pass
+
         return queryset.order_by('-fecha_solicitud')
 
     def get_base_data(self, solicitudes):
@@ -153,6 +175,9 @@ class ReporteConsolidadoAcuerdosPagoView(generics.ListAPIView):
     def get(self, request, *args, **kwargs):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        estado = request.query_params.get('estado', None)
+        nombre_recaudador = request.query_params.get('nombre_recaudador', None)
+
 
         if not fecha_inicio or not fecha_fin:
             return Response({
@@ -189,7 +214,9 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
         # Obtener filtros de fecha (mismos que el reporte principal)
         fecha_inicio = self.request.query_params.get('fecha_inicio', None)
         fecha_fin = self.request.query_params.get('fecha_fin', None)
-        
+        estado = self.request.query_params.get('estado', None)
+        nombre_recaudador = self.request.query_params.get('nombre_recaudador', None)
+
         # Query base desde SolicitudAcuerdosPago
         queryset = SolicitudAcuerdosPago.objects.select_related(
             'id_persona_solicita',
@@ -215,6 +242,25 @@ class SumatoriasReporteAcuerdosPagoView(generics.GenericAPIView):
                 queryset = queryset.filter(fecha_solicitud__date__lte=fecha_fin_parsed)
             except ValueError:
                 pass 
+        if estado:
+            try:
+                queryset = queryset.filter(estado=estado)
+            except SolicitudAcuerdosPago.DoesNotExist:
+                pass
+
+            if nombre_recaudador:
+                try:
+                    # nombre completo
+                    nombre_por_espacios = nombre_recaudador.split()
+                    for nombre in nombre_por_espacios:
+                        queryset = queryset.filter(id_persona_solicita__primer_nombre__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__segundo_nombre__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__primer_apellido__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__segundo_apellido__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__razon_social__icontains=nombre) | \
+                                   queryset.filter(id_persona_solicita__nombre_comercial__icontains=nombre)
+                except SolicitudAcuerdosPago.DoesNotExist:
+                    pass
         
         return queryset
 
@@ -275,6 +321,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        estado = request.query_params.get('estado', None)
+        nombre_recaudador = request.query_params.get('nombre_recaudador', None)
 
         # Validar que ambos parámetros de fecha sean obligatorios
         if not fecha_inicio or not fecha_fin:
@@ -306,6 +354,17 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
             queryset = queryset.filter(fecha_solicitud__date__gte=fecha_inicio_date)
         if fecha_fin_date:
             queryset = queryset.filter(fecha_solicitud__date__lte=fecha_fin_date)
+        if estado:
+            queryset = queryset.filter(estado=estado)
+        if nombre_recaudador:
+            nombre_por_espacios = nombre_recaudador.split()
+            for nombre in nombre_por_espacios:
+                queryset = queryset.filter(id_persona_solicita__primer_nombre__icontains=nombre) | \
+                            queryset.filter(id_persona_solicita__segundo_nombre__icontains=nombre) | \
+                            queryset.filter(id_persona_solicita__primer_apellido__icontains=nombre) | \
+                            queryset.filter(id_persona_solicita__segundo_apellido__icontains=nombre) | \
+                            queryset.filter(id_persona_solicita__razon_social__icontains=nombre) | \
+                            queryset.filter(id_persona_solicita__nombre_comercial__icontains=nombre)
 
         if not queryset.exists():
             return Response({

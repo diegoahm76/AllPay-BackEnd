@@ -249,6 +249,16 @@ OPENPAY_MERCHANT_ID = os.environ.get('OPENPAY_MERCHANT_ID')
 OPENPAY_PRIVATE_API_KEY = os.environ.get('OPENPAY_PRIVATE_API_KEY')
 OPENPAY_BASE_URL = os.environ.get('OPENPAY_BASE_URL')
 
+# ZONAPAGOS
+ZPAGOS = {
+    "BASE": os.getenv("ZPAGOS_API_BASE", "https://www.zonapagos.com/Apis_CicloPago/api"),
+    "ID_COMERCIO": int(os.getenv("ZPAGOS_ID_COMERCIO", "0")),
+    "USUARIO": os.getenv("ZPAGOS_USUARIO", ""),
+    "CLAVE": os.getenv("ZPAGOS_CLAVE", ""),
+    "CALLBACK_BASE": os.getenv("ZPAGOS_CALLBACK_BASE", ""),
+    "IPS_PERMITIDAS": [ip.strip() for ip in os.getenv("ZPAGOS_IPS_PERMITIDAS","").split(",") if ip.strip()],
+}
+
 
 AUTH_USER_MODEL = 'seguridad.User'
 

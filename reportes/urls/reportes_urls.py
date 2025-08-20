@@ -12,6 +12,7 @@ from reportes.views import tablero2_view as tviews2
 from reportes.views import tablero3_view as tviews3
 from reportes.views import tablero4_view as tviews4
 from reportes.views import tablero5_view as tviews5
+from reportes.views import tablero7_view as tviews7
 
 
 urlpatterns = [
@@ -57,7 +58,7 @@ urlpatterns = [
     path('reporte-consolidado-produccion-nacional-cacao/', views10.ConsolidadoProduccionNacionalCacaoView.as_view(), name='reporte-consolidado-produccion-nacional-cacao'),
     path('documento-reporte-consolidado-produccion-nacional-cacao/', views10.GenerarDocumentoConsolidadoProduccionNacionalCacaoView.as_view(), name='documento-reporte-consolidado-produccion-nacional-cacao'),
 
-    # Tablero de control SICEX
+    # Tablero de control 
     path('select/aduanas-embarque/', tviews1.AduanaEmbarqueview.as_view(), name='aduanas-embarque'),
     path('select/posiciones/', tviews1.Posicionview.as_view(), name='posiciones'),
     path('select/continentes/', tviews1.ContinenteView.as_view(), name='continentes'),
@@ -67,6 +68,8 @@ urlpatterns = [
     path('tablero-control-sicex-pos/', tviews3.TableroControlSicexPos.as_view(), name='tablero-control-sicex-pos'),
     path('tablero-control-estimados/', tviews4.TableroControlEstimados.as_view(), name='tablero-control-estimados'),
     path('tablero-control-promedio/', tviews5.TableroControlPromedio.as_view(), name='tablero-control-promedio'),
+    path('tablero-control-compras-cacao-tabla/', tviews7.TableroControlComprasCacaoTabla.as_view(), name='tablero-control-compras-cacao-tabla'),
+    path('tablero-control-compras-cacao/', tviews7.TableroControlComprasCacao.as_view(), name='tablero-control-compras-cacao'),
 
 
 ]

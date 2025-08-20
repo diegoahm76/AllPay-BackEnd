@@ -450,3 +450,30 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
         if obj.total_kilos:
             return float(obj.valor_bruto) / float(obj.total_kilos)
         return 0
+    
+
+class TableroComprasSerializer(serializers.ModelSerializer):
+    nit_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento', read_only=True)
+    nombre_proveedor = serializers.SerializerMethodField()
+    nombre_municipio = serializers.CharField(source='id_municipio_cacao.nombre', read_only=True)
+    nombre_departamento = serializers.CharField(source='id_departamento_cacao.nombre', read_only=True)
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'id_factura_unica',
+            'fecha_compra',
+            'nro_factura_unica',
+            'id_persona_proveedor',
+            'nit_proveedor',
+            'nombre_proveedor',
+            'id_municipio_cacao',
+            'nombre_municipio',
+            'id_departamento_cacao',
+            'nombre_departamento',
+            'total_kilos',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            'estado_factura'
+        ]

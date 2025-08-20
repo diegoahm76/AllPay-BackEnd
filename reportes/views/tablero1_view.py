@@ -10,23 +10,7 @@ from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
 from django.db.models import Sum
 from reportes.choices.continente_choices import continente_choices
 from reportes.choices.via_choices import via_choices
-
-
-def formato_peso(valor):
-    if valor is None:
-        valor = 0.0
-    try:
-        valor = float(valor)
-        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
-        return valor_formateado
-    except (ValueError, TypeError):
-        raise ValidationError("El valor no es un número válido.")
-
-   
-def formato_numero(numero):
-    if numero is None:
-        return "0,00"
-    return f"{numero:,.2f}".replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+from reportes.utils import formato_numero
 
 
 class AduanaEmbarqueview(APIView):

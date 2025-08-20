@@ -10,7 +10,7 @@ from seguridad.utils import Util
 from django.utils.dateparse import parse_date
 from django.db.models import Sum, Q, Value
 from django.db.models.functions import Concat
-from reportes.utils import CustomPagination, UtilsReportes
+from reportes.utils import CustomPagination, formato_miles, formato_precio
 
 
 #Reporte 2: REPORTE CONSOLIDADO PAGO CUOTA DE FOMENTO
@@ -344,11 +344,11 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
                 "nombreproveedor": nombreproveedor,
                 "municipio": df.id_factura_unica.id_municipio_cacao.nombre if df.id_factura_unica.id_municipio_cacao else '',
                 "departamento": df.id_factura_unica.id_departamento_cacao.nombre if df.id_factura_unica.id_departamento_cacao else '',
-                "kilos": UtilsReportes.formato_miles(total_kilos_apr),
-                "precio": UtilsReportes.formato_precio(precio_kilo),
-                "vbruto": UtilsReportes.formato_precio(bruto),
-                "cuota": UtilsReportes.formato_precio(cuota),
-                "vneto": UtilsReportes.formato_precio(neto),
+                "kilos": formato_miles(total_kilos_apr),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto),
                 "docpago": df.id_factura_unica.id_liq_factura_unica.nro_doc_pago if df.id_factura_unica.id_liq_factura_unica else '',
                 "fpago": df.id_factura_unica.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if df.id_factura_unica.id_liq_factura_unica and df.id_factura_unica.id_liq_factura_unica.fecha_pago else '',
             })
@@ -357,10 +357,10 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
             "items": items,
             "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
             "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else '',
-            "totalkilos": UtilsReportes.formato_miles(total_kilos),
-            "tvbruto": UtilsReportes.formato_precio(total_bruto),
-            "tvcuotas": UtilsReportes.formato_precio(total_cuota),
-            "tvneto": UtilsReportes.formato_precio(total_neto)
+            "totalkilos": formato_miles(total_kilos),
+            "tvbruto": formato_precio(total_bruto),
+            "tvcuotas": formato_precio(total_cuota),
+            "tvneto": formato_precio(total_neto)
            
             
         }

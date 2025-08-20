@@ -1,26 +1,13 @@
 from datetime import datetime
-import locale
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
-from django.core.exceptions import ValidationError
 from recaudos.models.recaudos_models import FacturaUnica
 from django.db.models import Sum
 from django.db.models.functions import TruncMonth
 from decimal import Decimal
-import calendar
-
-
-def mes_en_letras(mes: int) -> str:
-    """Convierte un número de mes en nombre en mayúsculas (es-ES)."""
-    if not 1 <= mes <= 12:
-        raise ValidationError("El mes debe estar entre 1 y 12.")
-    
-    # Configurar locale a español
-    locale.setlocale(locale.LC_TIME, 'es_ES.UTF-8')
-    
-    return calendar.month_name[mes].upper()
+from reportes.utils import mes_en_letras
 
 
 class TableroControlPromedio(APIView):
@@ -133,7 +120,6 @@ class TableroControlPromedio(APIView):
         """Calcula la variación porcentual entre dos periodos."""
         # 1. Extraer todos los meses únicos de ambos periodos
         meses = {item["mes"] for item in periodo_1} | {item["mes"] for item in periodo_2}
-        print(f"Meses únicos: {meses}")
 
         # 2. Crear diccionarios de acceso rápido (mes -> precio_promedio)
         valores_1 = {item["mes"]: item["precio_promedio"] for item in periodo_1}

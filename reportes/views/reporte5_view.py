@@ -11,7 +11,7 @@ from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.serializers.tipos_cacao_serializers import CargueSicexSerializer
 from rest_framework.pagination import PageNumberPagination
 from seguridad.utils import Util
-from django.db.models import Sum, Q
+from django.db.models import Sum
 
 
 def formato_peso(valor):

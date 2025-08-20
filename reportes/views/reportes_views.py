@@ -16,7 +16,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from datetime import datetime
-from reportes.utils import CustomPagination, UtilsReportes
+from reportes.utils import CustomPagination, formato_miles, formato_precio
 
 
 
@@ -418,8 +418,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                     "nroplan": plan.nro_plan_pago,
                     "nrocuotas": plan.nro_cuotas,
                     "facturas": facturas_concatenadas,
-                    "cuota": UtilsReportes.formato_precio(suma_cuotas),
-                    "precio": UtilsReportes.formato_precio(suma_intereses)
+                    "cuota": formato_precio(suma_cuotas),
+                    "precio": formato_precio(suma_intereses)
                 })
 
         variables = {
@@ -427,8 +427,8 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
             "i": {
                 "fechainicio": fecha_inicio_date.strftime('%d/%m/%Y') if fecha_inicio_date else (fecha_inicio or ''),
                 "fechafinal": fecha_fin_date.strftime('%d/%m/%Y') if fecha_fin_date else (fecha_fin or ''),
-                "tvcuotas": UtilsReportes.formato_precio(total_cuotas),
-                "tvintereses": UtilsReportes.formato_precio(total_intereses)
+                "tvcuotas": formato_precio(total_cuotas),
+                "tvintereses": formato_precio(total_intereses)
             }
         }
 
@@ -664,10 +664,10 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
                 "nitrecaudador": rec.numero_documento,
                 "nrecaudador": nombre,
                 "tiporecaudador": self.get_nombres_tipo_comprador(rec),
-                "kilos": UtilsReportes.formato_miles(kilos),
-                "cuota": UtilsReportes.formato_precio(cuota),
-                "precio": UtilsReportes.formato_precio(precio_promedio),
-                "valorinteres": UtilsReportes.formato_precio(intereses),
+                "kilos": formato_miles(kilos),
+                "cuota": formato_precio(cuota),
+                "precio": formato_precio(precio_promedio),
+                "valorinteres": formato_precio(intereses),
                 "ncomprobante": f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else '',
                 "fpago": f.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if f.id_liq_factura_unica and f.id_liq_factura_unica.fecha_pago else '',
             })
@@ -701,10 +701,10 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
                 "ffinal": fecha_fin_parsed.strftime('%d/%m/%Y') if fecha_fin_parsed else '',
                 "mes": mes_letras,
                 "ano": fecha_inicio_parsed.year if fecha_inicio_parsed else '',
-                "totalkilos": UtilsReportes.formato_miles(total_kilos),
-                "totalcuota": UtilsReportes.formato_precio(total_cuota),
-                "tprecio": UtilsReportes.formato_precio(total_precio),
-                "totalinteres": UtilsReportes.formato_precio(total_intereses)
+                "totalkilos": formato_miles(total_kilos),
+                "totalcuota": formato_precio(total_cuota),
+                "tprecio": formato_precio(total_precio),
+                "totalinteres": formato_precio(total_intereses)
             }
         }
 
@@ -1076,10 +1076,10 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
                 "nitrecaudador": recaudador.numero_documento if recaudador else '',
                 "nrecaudador": nombre_recaudador,
                 "tiporecaudador": self.get_nombres_tipo_comprador(recaudador) if recaudador else '',
-                "kilos": UtilsReportes.formato_miles(total_kilos),
-                "cuota": UtilsReportes.formato_precio(valor_cuota_fomento),
-                "precio": UtilsReportes.formato_precio(precio_promedio),
-                "valorinteres": UtilsReportes.formato_precio(valor_intereses),
+                "kilos": formato_miles(total_kilos),
+                "cuota": formato_precio(valor_cuota_fomento),
+                "precio": formato_precio(precio_promedio),
+                "valorinteres": formato_precio(valor_intereses),
                 "ncomprobante": ncomprobante,
                 "fpago": fpago,
             })
@@ -1110,10 +1110,10 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
                 "ano": fecha_inicio.strftime('%Y') if fecha_inicio else '',
                 
                 # Totales
-                "totalkilos": UtilsReportes.formato_miles(sum_kilos_a),
-                "totalcuota": UtilsReportes.formato_precio(sum_cuota_a),
-                "tprecio": UtilsReportes.formato_precio(sum_precio_promedio_a),
-                "totalinteres": UtilsReportes.formato_precio(sum_intereses_a),
+                "totalkilos": formato_miles(sum_kilos_a),
+                "totalcuota": formato_precio(sum_cuota_a),
+                "tprecio": formato_precio(sum_precio_promedio_a),
+                "totalinteres": formato_precio(sum_intereses_a),
             },
             "items": items
         }
@@ -1395,7 +1395,7 @@ def obtener_datos_intereses_acuerdo_pago(fecha_inicio, fecha_fin):
                 "nrecaudador": nombre_recaudador,
                 "fpago": fecha_pago_primera.strftime('%d/%m/%Y') if fecha_pago_primera else '',
                 "ncomprobante": nro_doc_pago_primero,
-                "valorinteres": UtilsReportes.formato_precio(valor_intereses_acuerdo),
+                "valorinteres": formato_precio(valor_intereses_acuerdo),
                 "mes": mes_letras,
             })
             sum_intereses_total += valor_intereses_acuerdo
@@ -1541,7 +1541,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
                     "nrecaudador": nombre_recaudador,
                     "fpago": fecha_pago_primera,
                     "ncomprobante": nro_doc_pago_primero,
-                    "valorinteres": UtilsReportes.formato_precio(valor_intereses_acuerdo),
+                    "valorinteres": formato_precio(valor_intereses_acuerdo),
                     "mes": mes_letras, 
                 })
                 # Sumar después de agregar el item
@@ -1562,7 +1562,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
                 "mes": fecha_inicio.strftime('%m') if fecha_inicio else '',
                 
                 # Total
-                "totalinteres": UtilsReportes.formato_precio(sum_intereses_total),
+                "totalinteres": formato_precio(sum_intereses_total),
             },
             "items": items
         }
@@ -1640,7 +1640,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
                 "fechafinal": fecha_fin.strftime('%d/%m/%Y') if fecha_fin else '',
                 "mes": fecha_inicio.strftime('%m') if fecha_inicio else '',
                 # Total
-                "totalinteres": UtilsReportes.formato_precio(sum_intereses_total),
+                "totalinteres": formato_precio(sum_intereses_total),
             },
             "items": items
         }

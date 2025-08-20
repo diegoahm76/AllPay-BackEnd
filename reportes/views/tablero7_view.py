@@ -9,6 +9,8 @@ from recaudos.models.recaudos_models import FacturaUnica
 from django.db.models import Sum
 from reportes.serializers.reportes_serializers import TableroComprasSerializer
 from reportes.utils import CustomPagination
+from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
+from seguridad.models.transversal_models import Departamento 
 
 class TableroControlComprasCacaoTabla(APIView):
     permission_classes = [IsAuthenticated]
@@ -19,30 +21,38 @@ class TableroControlComprasCacaoTabla(APIView):
         fecha_inicio_str = request.query_params.get('fecha_inicio', None)
         fecha_fin_str = request.query_params.get('fecha_fin', None)
         estado = request.query_params.get('estado', None)
-        departamento = request.query_params.get('departamento', None)
-        municipio = request.query_params.get('municipio', None)
+        id_departamento = request.query_params.get('id_departamento', None)
+        id_municipio = request.query_params.get('id_municipio', None)
 
         if not fecha_inicio_str or not fecha_fin_str:
-            return Response({"error": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             fecha_inicio = datetime.strptime(fecha_inicio_str, '%Y-%m-%d')
             fecha_fin = datetime.strptime(fecha_fin_str, '%Y-%m-%d')
         except (ValueError, TypeError):
-            return Response({"error": "Invalid date format. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
-        
+            return Response({"success": False, "detail": "El formato de fecha es inválido. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+
         if fecha_inicio > fecha_fin:
-            return Response({"error": "La fecha de inicio no puede ser mayor que la fecha de fin."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"success": False, "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."}, status=status.HTTP_400_BAD_REQUEST)
 
         # Filtrar las facturas por fecha
-        facturas = FacturaUnica.objects.filter(fecha__range=(fecha_inicio, fecha_fin))
+        facturas = FacturaUnica.objects.filter(fecha_compra__range=(fecha_inicio, fecha_fin))
 
         if estado:
-            facturas = facturas.filter(estado=estado)
-        if departamento:
-            facturas = facturas.filter(departamento=departamento)
-        if municipio:
-            facturas = facturas.filter(municipio=municipio)
+            facturas = facturas.filter(estado_factura=estado)
+        if id_departamento:
+            try:
+                id_departamento = int(id_departamento)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de departamento es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_departamento_cacao=id_departamento)
+        if id_municipio:
+            try:
+                id_municipio = int(id_municipio)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de municipio es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_municipio_cacao=id_municipio)
 
         if not facturas.exists():
             return Response({
@@ -62,38 +72,90 @@ class TableroControlComprasCacaoTabla(APIView):
 class TableroControlComprasCacao(APIView):
     permission_classes = [IsAuthenticated]
 
-
     def get(self, request, *args, **kwargs):
         fecha_inicio_str = request.query_params.get('fecha_inicio', None)
         fecha_fin_str = request.query_params.get('fecha_fin', None)
         estado = request.query_params.get('estado', None)
-        departamento = request.query_params.get('departamento', None)
-        municipio = request.query_params.get('municipio', None)
+        id_departamento = request.query_params.get('id_departamento', None)
+        id_municipio = request.query_params.get('id_municipio', None)
 
         if not fecha_inicio_str or not fecha_fin_str:
-            return Response({"error": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             fecha_inicio = datetime.strptime(fecha_inicio_str, '%Y-%m-%d')
             fecha_fin = datetime.strptime(fecha_fin_str, '%Y-%m-%d')
         except (ValueError, TypeError):
-            return Response({"error": "Invalid date format. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
-        
+            return Response({"success": False, "detail": "El formato de fecha es inválido. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+
         if fecha_inicio > fecha_fin:
-            return Response({"error": "La fecha de inicio no puede ser mayor que la fecha de fin."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"success": False, "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."}, status=status.HTTP_400_BAD_REQUEST)
 
         # Filtrar las facturas por fecha
-        facturas = FacturaUnica.objects.filter(fecha__range=(fecha_inicio, fecha_fin))
+        facturas = FacturaUnica.objects.filter(fecha_compra__range=(fecha_inicio, fecha_fin))
 
         if estado:
-            facturas = facturas.filter(estado=estado)
-        if departamento:
-            facturas = facturas.filter(departamento=departamento)
-        if municipio:
-            facturas = facturas.filter(municipio=municipio)
+            facturas = facturas.filter(estado_factura=estado)
+        if id_departamento:
+            try:
+                id_departamento = int(id_departamento)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de departamento es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_departamento_cacao=id_departamento)
+        if id_municipio:
+            try:
+                id_municipio = int(id_municipio)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de municipio es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_municipio_cacao=id_municipio)
 
         if not facturas.exists():
             return Response({
                 "success": False,
                 'detail': 'No se encontraron facturas para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Agregar nombre del estado de factura
+        tabla_estado = facturas.values('estado_factura').annotate(
+            valor_bruto=Sum('valor_bruto'),
+            cuota_fomento=Sum('cuota_fomento')
+            ).order_by('estado_factura')
+        
+        for item in tabla_estado:
+            estado_codigo = item['estado_factura']
+            estado_nombre = dict(cod_estado_factura_CHOICES).get(estado_codigo, "Desconocido")
+            item['estado_factura'] = str(estado_nombre).upper()
+
+        tabla_cuota_departamento = facturas.values('id_departamento_cacao').annotate(
+            valor_bruto=Sum('valor_bruto'),
+            cuota_fomento=Sum('cuota_fomento')
+        ).order_by('id_departamento_cacao__nombre')
+
+        for item in tabla_cuota_departamento:
+            departamento_codigo = item['id_departamento_cacao']
+            try:
+                departamento_nombre = Departamento.objects.get(cod_departamento=departamento_codigo).nombre
+            except (ValueError, TypeError, Departamento.DoesNotExist):
+                departamento_nombre = "Desconocido"
+
+            item['id_departamento_cacao'] = str(departamento_nombre).upper()
+
+        tabla_kilo_departamento = facturas.values('id_departamento_cacao').annotate(
+            total_kilos=Sum('total_kilos')
+        ).order_by('id_departamento_cacao__nombre')
+
+        for item in tabla_kilo_departamento:
+            departamento_codigo = item['id_departamento_cacao']
+            try:
+                departamento_nombre = Departamento.objects.get(cod_departamento=departamento_codigo).nombre
+            except (ValueError, TypeError, Departamento.DoesNotExist):
+                departamento_nombre = "Desconocido"
+
+            item['id_departamento_cacao'] = str(departamento_nombre).upper()
+
+        return Response({
+            "success": True,
+            "tabla_estado": tabla_estado,
+            "tabla_cuota_departamento": tabla_cuota_departamento,
+            "tabla_kilo_departamento": tabla_kilo_departamento
+        }, status=status.HTTP_200_OK)

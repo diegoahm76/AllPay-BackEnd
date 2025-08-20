@@ -7,7 +7,7 @@ from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from permissions.permissions_reportes import PermisoConsultarReporteLibroCompra
 from recaudos.views.cartera_view import obtener_url_documento
 from reportes.serializers.reportes_serializers import FacturaUnicaRecaudadorSerializer, LibroCompraConsolidadoSerializer
-from reportes.utils import CustomPagination, UtilsReportes
+from reportes.utils import CustomPagination, formato_miles, formato_precio
 from seguridad.utils import Util
 from django.utils.dateparse import parse_date
 from seguridad.models.transversal_models import Personas
@@ -187,11 +187,11 @@ class DescargarLibroCompraRecaudadorView(APIView):
                 "nombreproveedor": nombreproveedor,
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": UtilsReportes.formato_miles(kilos),
-                "precio": UtilsReportes.formato_precio(precio_kilo),
-                "vbruto": UtilsReportes.formato_precio(bruto),
-                "cuota": UtilsReportes.formato_precio(cuota),
-                "vneto": UtilsReportes.formato_precio(neto),
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto),
                 "fpago": f.id_liq_factura_unica.fecha_pago.strftime('%d/%m/%Y') if f.id_liq_factura_unica and f.id_liq_factura_unica.fecha_pago else '',
                 "docpago": f.id_liq_factura_unica.nro_doc_pago if f.id_liq_factura_unica else ''
             })
@@ -245,10 +245,10 @@ class DescargarLibroCompraRecaudadorView(APIView):
                 "emailrecaudador": recaudador.email or '',
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y') if fecha_inicio else '',
                 "fechafinal": fecha_final.strftime('%d/%m/%Y') if fecha_final else '',
-                "totalkilos": UtilsReportes.formato_miles(total_kilos),
-                "tvbruto": UtilsReportes.formato_precio(total_bruto),
-                "tvcuotas": UtilsReportes.formato_precio(total_cuota),
-                "tvneto": UtilsReportes.formato_precio(total_neto),
+                "totalkilos": formato_miles(total_kilos),
+                "tvbruto": formato_precio(total_bruto),
+                "tvcuotas": formato_precio(total_cuota),
+                "tvneto": formato_precio(total_neto),
             },
             "items": items
         }
@@ -427,11 +427,11 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
                 "nombreproveedor": nombreproveedor,
                 "municipio": f.id_municipio_cacao.nombre if f.id_municipio_cacao else '',
                 "departamento": f.id_departamento_cacao.nombre if f.id_departamento_cacao else '',
-                "kilos": UtilsReportes.formato_miles(kilos),
-                "precio": UtilsReportes.formato_precio(precio_kilo),
-                "vbruto": UtilsReportes.formato_precio(bruto),
-                "cuota": UtilsReportes.formato_precio(cuota),
-                "vneto": UtilsReportes.formato_precio(neto)
+                "kilos": formato_miles(kilos),
+                "precio": formato_precio(precio_kilo),
+                "vbruto": formato_precio(bruto),
+                "cuota": formato_precio(cuota),
+                "vneto": formato_precio(neto)
             })
 
             total_kilos += kilos
@@ -443,10 +443,10 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
             "i": {
                 "fechainicio": fecha_inicio.strftime('%d/%m/%Y'),
                 "fechafinal": fecha_final.strftime('%d/%m/%Y'),
-                "totalkilos": UtilsReportes.formato_miles(total_kilos),
-                "tvbruto": UtilsReportes.formato_precio(total_bruto),
-                "tvcuotas": UtilsReportes.formato_precio(total_cuota),
-                "tvneto": UtilsReportes.formato_precio(total_neto)
+                "totalkilos": formato_miles(total_kilos),
+                "tvbruto": formato_precio(total_bruto),
+                "tvcuotas": formato_precio(total_cuota),
+                "tvneto": formato_precio(total_neto)
             },
             "items": items
         }

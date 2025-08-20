@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from recaudos.models.recaudos_models import FacturaUnica
 from django.db.models import Sum
 from reportes.serializers.reportes_serializers import TableroComprasSerializer
-from reportes.utils import CustomPagination, UtilsReportes
+from reportes.utils import CustomPagination
 
 class TableroControlComprasCacaoTabla(APIView):
     permission_classes = [IsAuthenticated]

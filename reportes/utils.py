@@ -36,3 +36,57 @@ class UtilsReportes:
         except:
             return valor
         
+from django.core.exceptions import ValidationError
+
+
+def formato_peso(valor):
+    """
+    Formatea un valor numérico como moneda colombiana
+    Ejemplo: 1234.56 -> "$1.234,56"
+    """
+    if valor is None:
+        valor = 0.0
+    try:
+        valor = float(valor)
+        valor_formateado = "${:,.2f}".format(valor).replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+        return valor_formateado
+    except (ValueError, TypeError):
+        raise ValidationError("El valor no es un número válido.")
+
+   
+def formato_numero(numero):
+    """
+    Formatea un número con separadores colombianos
+    Ejemplo: 1234.56 -> "1.234,56"
+    """
+    if numero is None:
+        return "0,00"
+    return f"{numero:,.2f}".replace(",", "TEMP").replace(".", ",").replace("TEMP", ".")
+
+
+def mes_en_letras(mes):
+    """
+    Convierte el número de mes a su nombre en español
+    """
+    if mes is None:
+        return None
+    
+    if mes < 1 or mes > 12:
+        raise ValidationError("El mes debe estar entre 1 y 12.")
+    
+    # Diccionario para mapear números de mes a nombres
+    meses = {
+        1: "ENERO",
+        2: "FEBRERO",
+        3: "MARZO",
+        4: "ABRIL",
+        5: "MAYO",
+        6: "JUNIO",
+        7: "JULIO",
+        8: "AGOSTO",
+        9: "SEPTIEMBRE",
+        10: "OCTUBRE",
+        11: "NOVIEMBRE",
+        12: "DICIEMBRE"
+    }
+    return meses.get(mes, None)

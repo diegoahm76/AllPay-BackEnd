@@ -39,6 +39,10 @@ class TableroControlSicexPos(APIView):
         comparativo_periodos = request.query_params.get('comparativo_periodos', None)
         tipo_cargue = request.query_params.get('tipo_cargue', None)
         tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        posicion = request.query_params.get('posicion', None)
+        aduana_embarque = request.query_params.get('aduana_embarque', None)
+        continente = request.query_params.get('continente', None)
+        via = request.query_params.get('via', None)
         fecha_inicio_1 = None
         fecha_fin_1 = None
 
@@ -64,6 +68,15 @@ class TableroControlSicexPos(APIView):
             cargues_sicex_1 = cargues_sicex_1.filter(fecha__date__gte=fecha_inicio_1)
         if fecha_fin_1:
             cargues_sicex_1 = cargues_sicex_1.filter(fecha__date__lte=fecha_fin_1)
+
+        if posicion:
+            cargues_sicex_1 = cargues_sicex_1.filter(pos=posicion)
+        if aduana_embarque:
+            cargues_sicex_1 = cargues_sicex_1.filter(aduana_embarque=aduana_embarque)
+        if continente:
+            cargues_sicex_1 = cargues_sicex_1.filter(continente=continente)
+        if via:
+            cargues_sicex_1 = cargues_sicex_1.filter(via=via)
 
         if not cargues_sicex_1:
             return Response({
@@ -97,6 +110,15 @@ class TableroControlSicexPos(APIView):
                     cargues_sicex_comp = cargues_sicex_comp.filter(fecha__date__gte=fecha_inicio_comp)
                 if fecha_fin_comp:
                     cargues_sicex_comp = cargues_sicex_comp.filter(fecha__date__lte=fecha_fin_comp)
+
+                if posicion:
+                    cargues_sicex_comp = cargues_sicex_comp.filter(pos=posicion)
+                if aduana_embarque:
+                    cargues_sicex_comp = cargues_sicex_comp.filter(aduana_embarque=aduana_embarque)
+                if continente:
+                    cargues_sicex_comp = cargues_sicex_comp.filter(continente=continente)
+                if via:
+                    cargues_sicex_comp = cargues_sicex_comp.filter(via=via)
 
                 total_toneladas_comparativa =  cargues_sicex_comp.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0
 

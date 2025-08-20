@@ -138,7 +138,7 @@ class TableroControlComprasCacao(APIView):
             except (ValueError, TypeError, Departamento.DoesNotExist):
                 departamento_nombre = "Desconocido"
 
-            item['id_departamento_cacao'] = str(departamento_nombre).upper()
+            item['departamento_cacao'] = str(departamento_nombre).upper()
 
         tabla_kilo_departamento = facturas.values('id_departamento_cacao').annotate(
             total_kilos=Sum('total_kilos')
@@ -151,7 +151,7 @@ class TableroControlComprasCacao(APIView):
             except (ValueError, TypeError, Departamento.DoesNotExist):
                 departamento_nombre = "Desconocido"
 
-            item['id_departamento_cacao'] = str(departamento_nombre).upper()
+            item['departamento_cacao'] = str(departamento_nombre).upper()
 
         return Response({
             "success": True,

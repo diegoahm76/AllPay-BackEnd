@@ -11,7 +11,7 @@ from decimal import Decimal
 from recaudos.models.recaudos_models import FacturaUnica, PorcentajesCobro, FechasCierre
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago
 from seguridad.models.transversal_models import Personas, TipoDocumento
-from reportes.utils import formato_peso, formato_numero
+from reportes.utils import formato_peso, formato_numero, CustomPagination
 
 
 def calcular_dias_mora_e_intereses(factura):
@@ -55,6 +55,7 @@ class TableroAcuerdosPago(APIView):
     con filtros y totales calculados
     """
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get(self, request):
         # Obtener parámetros de filtrado
@@ -199,6 +200,21 @@ class TableroAcuerdosPago(APIView):
             "total_intereses": formato_peso(total_intereses)
         }
         
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(datos_tabla, request)
+        
+        if page is not None:
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": f"Datos del tablero de acuerdos de pago obtenidos correctamente. Total registros: {len(datos_tabla)}",
+                "data": {
+                    "registros": page,
+                    "totales": totales
+                }
+            })
+        
+        # Si no hay paginación, devolver todos los datos
         return Response({
             "success": True,
             "detail": "Datos del tablero de acuerdos de pago obtenidos correctamente.",

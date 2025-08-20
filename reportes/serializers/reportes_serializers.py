@@ -477,3 +477,35 @@ class TableroComprasSerializer(serializers.ModelSerializer):
             'valor_neto',
             'estado_factura'
         ]
+
+    def get_nombre_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            if proveedor.tipo_persona == 'N':
+            
+                nombre_completo = " ".join(filter(None, [
+                    proveedor.primer_nombre,
+                    proveedor.segundo_nombre,
+                    proveedor.primer_apellido,
+                    proveedor.segundo_apellido
+                ]))
+                return nombre_completo.strip()
+            else:
+                return proveedor.razon_social or proveedor.nombre_comercial or ""
+        return ''
+
+    def get_nombre_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            if recaudador.tipo_persona == 'N':
+                nombre_completo = " ".join(filter(None, [
+                    recaudador.primer_nombre,
+                    recaudador.segundo_nombre,
+                    recaudador.primer_apellido,
+                    recaudador.segundo_apellido
+                ]))
+                return nombre_completo.strip()
+            else:
+                return recaudador.razon_social or recaudador.nombre_comercial or ""
+        return ''
+    

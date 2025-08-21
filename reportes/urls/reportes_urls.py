@@ -74,7 +74,10 @@ urlpatterns = [
     # Tablero 10: Acuerdos de Pago
     path('select/tipos-documento/', tviews10.TiposDocumentoView.as_view(), name='tipos-documento'),
     path('tablero-acuerdos-pago/', tviews10.TableroAcuerdosPago.as_view(), name='tablero-acuerdos-pago'),
-
+    path('tablero-acuerdos-pago-resumen/', tviews10.TableroAcuerdosPagoResumen.as_view(), name='tablero-acuerdos-pago-resumen'),
+    path('tablero-deudores-por-recaudador/', tviews10.TableroDeudoresPorRecaudador.as_view(), name='tablero-deudores-por-recaudador'),
+    path('tablero-deudores-por-ubicacion/', tviews10.TableroDeudoresPorUbicacion.as_view(), name='tablero-deudores-por-ubicacion'),
+    path('tablero-cartera-por-edad/', tviews10.TableroCarteraPorEdad.as_view(), name='tablero-cartera-por-edad'),
 
 
 ]

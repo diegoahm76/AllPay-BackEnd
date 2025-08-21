@@ -10,7 +10,7 @@ from django.db.models import Sum
 from reportes.serializers.reportes_serializers import TableroComprasSerializer
 from reportes.utils import CustomPagination
 from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
-from seguridad.models.transversal_models import Departamento 
+from seguridad.models.transversal_models import Departamento, Municipio 
 
 class TableroControlComprasCacaoTabla(APIView):
     permission_classes = [IsAuthenticated]
@@ -117,6 +117,7 @@ class TableroControlComprasCacao(APIView):
 
         # Agregar nombre del estado de factura
         tabla_estado = facturas.values('estado_factura').annotate(
+            kilos = Sum('total_kilos'),
             valor_bruto=Sum('valor_bruto'),
             cuota_fomento=Sum('cuota_fomento')
             ).order_by('estado_factura')
@@ -137,21 +138,23 @@ class TableroControlComprasCacao(APIView):
                 departamento_nombre = Departamento.objects.get(cod_departamento=departamento_codigo).nombre
             except (ValueError, TypeError, Departamento.DoesNotExist):
                 departamento_nombre = "Desconocido"
-
             item['departamento_cacao'] = str(departamento_nombre).upper()
 
-        tabla_kilo_departamento = facturas.values('id_departamento_cacao').annotate(
-            total_kilos=Sum('total_kilos')
-        ).order_by('id_departamento_cacao__nombre')
+        tabla_kilo_departamento = None
+        if id_departamento:
+            tabla_kilo_departamento = facturas.values('id_municipio_cacao').annotate(
+                total_kilos=Sum('total_kilos'),
+                cuota_fomento=Sum('cuota_fomento')
+            ).order_by('id_municipio_cacao__nombre')
 
-        for item in tabla_kilo_departamento:
-            departamento_codigo = item['id_departamento_cacao']
-            try:
-                departamento_nombre = Departamento.objects.get(cod_departamento=departamento_codigo).nombre
-            except (ValueError, TypeError, Departamento.DoesNotExist):
-                departamento_nombre = "Desconocido"
+            for item in tabla_kilo_departamento:
+                municipio_codigo = item['id_municipio_cacao']
+                try:
+                    municipio_nombre = Municipio.objects.get(cod_municipio=municipio_codigo).nombre
+                except (ValueError, TypeError, Municipio.DoesNotExist):
+                    municipio_nombre = "Desconocido"
 
-            item['departamento_cacao'] = str(departamento_nombre).upper()
+                item['municipio_cacao'] = str(municipio_nombre).upper()
 
         return Response({
             "success": True,

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
-from django.db.models import Sum, Q, F, Case, When, Value, IntegerField, Subquery, OuterRef
+from django.db.models import Sum, Q, F, Case, When, Value, IntegerField
 from django.utils import timezone
 from decimal import Decimal
 
@@ -14,24 +14,21 @@ from seguridad.models.transversal_models import Personas, TipoDocumento
 from reportes.utils import formato_peso, formato_numero, CustomPagination
 
 
-def calcular_dias_mora_e_intereses(factura, dias_pago_interes=None, dias_pago=None, tasa_interes_dian=None):
+def calcular_dias_mora_e_intereses(factura):
     """
-    Calcula los días de mora e intereses para una factura específica.
-    Optimizado para recibir parámetros precargados y evitar consultas por iteración.
+    Calcula los días de mora e intereses para una factura específica
+    basándose en la lógica encontrada en otras vistas del sistema
     """
     try:
-        dias_pago_interes_local = dias_pago_interes
-        dias_pago_local = dias_pago
-        if dias_pago_interes_local is None or dias_pago_local is None:
-            dias_pago_interes_local = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
-            dias_pago_local = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
         
-        if dias_pago_interes_local is None or dias_pago_local is None:
+        if dias_pago_interes is None or dias_pago is None:
             return 0, Decimal("0")
         
         mes_siguiente = factura.fecha_compra + relativedelta(months=1)
         try:
-            fecha_limite_pago = mes_siguiente.replace(day=dias_pago_local)
+            fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
         except ValueError:
             primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
             fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
@@ -41,12 +38,11 @@ def calcular_dias_mora_e_intereses(factura, dias_pago_interes=None, dias_pago=No
         dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
         
         intereses = Decimal("0")
-        if fecha_actual > fecha_limite_pago_date:
-            tasa = tasa_interes_dian
-            if tasa is None:
-                tasa = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list('valor', flat=True).first()
-            if tasa:
-                intereses = (factura.cuota_fomento * tasa * dias_mora) / 365
+        if fecha_actual > fecha_limite_pago.date():
+            porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+            if porcentaje_cobro:
+                tasa_interes_dian = porcentaje_cobro.valor
+                intereses = (factura.cuota_fomento * tasa_interes_dian * dias_mora) / 365
         
         return dias_mora, intereses
     except Exception:
@@ -101,11 +97,181 @@ class TableroAcuerdosPago(APIView):
             detalleacuerdopago__isnull=False
         ).distinct()
         
-        # Anotar estado de solicitud para evitar N+1
-        estado_subquery = DetalleAcuerdoPago.objects.filter(
-            id_factura_unica=OuterRef('pk')
-        ).values('id_Solicitud_acuerdo_pago__estado')[:1]
-        queryset = queryset.annotate(estado_acuerdo=Subquery(estado_subquery))
+        # Aplicar filtros
+        if tipo_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__id_tipo_documento__codigo=tipo_documento) |
+                Q(id_persona_proveedor__id_tipo_documento__codigo=tipo_documento)
+            )
+        
+        if numero_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__numero_documento__icontains=numero_documento) |
+                Q(id_persona_proveedor__numero_documento__icontains=numero_documento)
+            )
+        
+        if correo_electronico:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__email__icontains=correo_electronico) |
+                Q(id_persona_proveedor__email__icontains=correo_electronico)
+            )
+        
+        if nombres:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__primer_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__primer_apellido__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__primer_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombres)
+            )
+        
+        if fecha_inicio:
+            queryset = queryset.filter(fecha_compra__date__gte=fecha_inicio)
+        
+        if fecha_fin:
+            queryset = queryset.filter(fecha_compra__date__lte=fecha_fin)
+        
+        if not queryset.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros que coincidan con los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Construir los datos de respuesta
+        datos_tabla = []
+        total_kilos = 0
+        total_cuota_fomento = Decimal("0")
+        total_intereses = Decimal("0")
+        
+        for factura in queryset:
+            # Obtener información del recaudador
+            recaudador = factura.id_persona_recaudador
+            recaudador_nombre = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+            
+            # Obtener información del proveedor
+            proveedor = factura.id_persona_proveedor
+            proveedor_nombre = f"{proveedor.primer_nombre or ''} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido or ''} {proveedor.segundo_apellido or ''}".strip()
+            
+            # Calcular días de mora e intereses
+            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(factura)
+            
+            # Obtener estado del acuerdo de pago
+            detalle_acuerdo = DetalleAcuerdoPago.objects.filter(id_factura_unica=factura).first()
+            estado_acuerdo = "Sin Acuerdo"
+            if detalle_acuerdo and detalle_acuerdo.id_Solicitud_acuerdo_pago:
+                solicitud = detalle_acuerdo.id_Solicitud_acuerdo_pago
+                estado_acuerdo = dict(SolicitudAcuerdosPago._meta.get_field('estado').choices).get(solicitud.estado, solicitud.estado)
+            
+            # Calcular precio por kilo
+            precio_kilo = factura.valor_bruto / factura.total_kilos if factura.total_kilos > 0 else 0
+            
+            registro = {
+                "no_documento_recaudador": recaudador.numero_documento,
+                "razon_social": recaudador_nombre,
+                "no_factura_unica": factura.nro_factura_unica,
+                "nit_proveedor": proveedor.numero_documento,
+                "nombre_proveedor": proveedor_nombre,
+                "municipio_procedencia_cacao": factura.id_municipio_cacao.nombre if factura.id_municipio_cacao else "",
+                "departamento_procedencia_cacao": factura.id_departamento_cacao.nombre if factura.id_departamento_cacao else "",
+                "kilos": factura.total_kilos,
+                "precio_kilo": formato_numero(precio_kilo),
+                "valor_bruto": formato_peso(factura.valor_bruto),
+                "valor_cuota_fomento": formato_peso(factura.cuota_fomento),
+                "valor_neto": formato_peso(factura.valor_neto),
+                "dias_mora": dias_mora,
+                "valor_intereses": formato_peso(valor_intereses),
+                "estado_acuerdo_pago": estado_acuerdo
+            }
+            
+            datos_tabla.append(registro)
+            
+            # Acumular totales
+            total_kilos += factura.total_kilos
+            total_cuota_fomento += factura.cuota_fomento
+            total_intereses += valor_intereses
+        
+        # Preparar totales
+        totales = {
+            "total_kilos": formato_numero(total_kilos),
+            "total_cuota_fomento": formato_peso(total_cuota_fomento),
+            "total_intereses": formato_peso(total_intereses)
+        }
+        
+        # Aplicar paginación
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(datos_tabla, request)
+        
+        if page is not None:
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": f"Datos del tablero de acuerdos de pago obtenidos correctamente. Total registros: {len(datos_tabla)}",
+                "data": {
+                    "registros": page,
+                    "totales": totales
+                }
+            })
+        
+        # Si no hay paginación, devolver todos los datos
+        return Response({
+            "success": True,
+            "detail": "Datos del tablero de acuerdos de pago obtenidos correctamente.",
+            "data": {
+                "registros": datos_tabla,
+                "totales": totales,
+                "total_registros": len(datos_tabla)
+            }
+        }, status=status.HTTP_200_OK)
+
+
+class TableroAcuerdosPagoResumen(APIView):
+    """
+    Tablero 10 Resumen: Vista para mostrar resumen de acuerdos de pago agrupados por estado
+    con totales calculados y sin paginación
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Obtener parámetros de filtrado
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+        correo_electronico = request.query_params.get('correo_electronico', None)
+        nombres = request.query_params.get('nombres', None)
+        fecha_inicio_str = request.query_params.get('fecha_inicio', None)
+        fecha_fin_str = request.query_params.get('fecha_fin', None)
+        
+        # Validar y convertir fechas
+        fecha_inicio = None
+        fecha_fin = None
+        
+        if fecha_inicio_str and fecha_fin_str:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+            except ValueError as e:
+                return Response({
+                    "success": False,
+                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Construir el queryset base
+        queryset = FacturaUnica.objects.select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).filter(
+            # Solo facturas que tienen acuerdos de pago
+            detalleacuerdopago__isnull=False
+        ).distinct()
         
         # Aplicar filtros
         if tipo_documento:
@@ -150,260 +316,537 @@ class TableroAcuerdosPago(APIView):
                 "detail": "No se encontraron registros que coincidan con los filtros aplicados."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        # Precargar constantes para evitar consultas dentro del bucle
-        dias_pago_interes_cfg = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
-        dias_pago_cfg = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
-        tasa_interes_dian_cfg = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").values_list('valor', flat=True).first()
-        
-        # Construir los datos de respuesta
-        datos_tabla = []
+        # Diccionario para agrupar por estado
+        estados_agrupados = {}
         total_kilos = 0
         total_cuota_fomento = Decimal("0")
         total_intereses = Decimal("0")
         
-        # Acumuladores por estado para construir "detalles"
-        acumulados_por_estado = {}
+        for factura in queryset:
+            # Calcular días de mora e intereses
+            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(factura)
+            
+            # Obtener estado del acuerdo de pago
+            detalle_acuerdo = DetalleAcuerdoPago.objects.filter(id_factura_unica=factura).first()
+            estado_acuerdo = "Sin Acuerdo"
+            if detalle_acuerdo and detalle_acuerdo.id_Solicitud_acuerdo_pago:
+                solicitud = detalle_acuerdo.id_Solicitud_acuerdo_pago
+                estado_acuerdo = dict(SolicitudAcuerdosPago._meta.get_field('estado').choices).get(solicitud.estado, solicitud.estado)
+            
+            # Agrupar por estado
+            if estado_acuerdo not in estados_agrupados:
+                estados_agrupados[estado_acuerdo] = {
+                    "estado": estado_acuerdo,
+                    "valorIntereses": Decimal("0"),
+                    "valorCuotaFomento": Decimal("0"),
+                    "diasMora": 0,
+                    "cantidad_facturas": 0
+                }
+            
+            # Acumular valores por estado
+            estados_agrupados[estado_acuerdo]["valorIntereses"] += valor_intereses
+            estados_agrupados[estado_acuerdo]["valorCuotaFomento"] += factura.cuota_fomento
+            estados_agrupados[estado_acuerdo]["diasMora"] += dias_mora
+            estados_agrupados[estado_acuerdo]["cantidad_facturas"] += 1
+            
+            # Acumular totales generales
+            total_kilos += factura.total_kilos
+            total_cuota_fomento += factura.cuota_fomento
+            total_intereses += valor_intereses
         
-        # Acumuladores por recaudador para construir "deudoresPorRecaudador"
-        acumulados_por_recaudador = {}
+        # Calcular promedio de días de mora por estado
+        detalles = []
+        for estado_data in estados_agrupados.values():
+            if estado_data["cantidad_facturas"] > 0:
+                promedio_dias_mora = estado_data["diasMora"] / estado_data["cantidad_facturas"]
+                detalles.append({
+                    "estado": estado_data["estado"],
+                    "valorIntereses": int(estado_data["valorIntereses"]),
+                    "valorCuotaFomento": int(estado_data["valorCuotaFomento"]),
+                    "diasMora": int(promedio_dias_mora)
+                })
         
-        # Acumuladores por departamento y municipio
-        acumulados_por_departamento = {}
-        acumulados_por_municipio = {}
+        # Preparar totales
+        totales = {
+            "totalKilos": round(total_kilos, 1),
+            "totalCuotaFomento": int(total_cuota_fomento),
+            "totalInteres": int(total_intereses)
+        }
+        
+        return Response({
+            "success": True,
+            "detail": "Resumen del tablero de acuerdos de pago obtenido correctamente.",
+            "data": {
+                "totales": totales,
+                "detalles": detalles
+            }
+        }, status=status.HTTP_200_OK)
 
-        # Acumuladores por edad de cartera
-        rangos_edad_labels = [
-            "0-15 días",
-            "15-30 días",
-            "31-45 días",
-            "46-60 días",
-            "61-75 días",
-            "76-90 días",
-            "+91 días",
-        ]
-        acumulados_por_edad = {label: {"intereses_sum": Decimal("0"), "cuota_sum": Decimal("0")} for label in rangos_edad_labels}
+
+class TableroDeudoresPorRecaudador(APIView):
+    """
+    Tablero Deudores por Recaudador: Vista para mostrar deudores agrupados por recaudador
+    con totales de intereses y cuota de fomento
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Obtener parámetros de filtrado
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+        correo_electronico = request.query_params.get('correo_electronico', None)
+        nombres = request.query_params.get('nombres', None)
+        fecha_inicio_str = request.query_params.get('fecha_inicio', None)
+        fecha_fin_str = request.query_params.get('fecha_fin', None)
         
-        def asignar_rango_por_edad(dias_mora_val):
-            # 0-15 inclusive, luego intervalos abiertos por la izquierda y cerrados por la derecha
-            if dias_mora_val <= 15:
-                return "0-15 días"
-            if 15 < dias_mora_val <= 30:
-                return "15-30 días"
-            if 30 < dias_mora_val <= 45:
-                return "31-45 días"
-            if 45 < dias_mora_val <= 60:
-                return "46-60 días"
-            if 60 < dias_mora_val <= 75:
-                return "61-75 días"
-            if 75 < dias_mora_val <= 90:
-                return "76-90 días"
-            return "+91 días"
+        # Validar y convertir fechas
+        fecha_inicio = None
+        fecha_fin = None
         
-        # Mapa de códigos a descripciones de estado
-        estado_choices_dict = dict(SolicitudAcuerdosPago._meta.get_field('estado').choices)
+        if fecha_inicio_str and fecha_fin_str:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+            except ValueError as e:
+                return Response({
+                    "success": False,
+                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Construir el queryset base
+        queryset = FacturaUnica.objects.select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).filter(
+            # Solo facturas que tienen acuerdos de pago
+            detalleacuerdopago__isnull=False
+        ).distinct()
+        
+        # Aplicar filtros
+        if tipo_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__id_tipo_documento__codigo=tipo_documento) |
+                Q(id_persona_proveedor__id_tipo_documento__codigo=tipo_documento)
+            )
+        
+        if numero_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__numero_documento__icontains=numero_documento) |
+                Q(id_persona_proveedor__numero_documento__icontains=numero_documento)
+            )
+        
+        if correo_electronico:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__email__icontains=correo_electronico) |
+                Q(id_persona_proveedor__email__icontains=correo_electronico)
+            )
+        
+        if nombres:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__primer_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__primer_apellido__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__primer_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombres)
+            )
+        
+        if fecha_inicio:
+            queryset = queryset.filter(fecha_compra__date__gte=fecha_inicio)
+        
+        if fecha_fin:
+            queryset = queryset.filter(fecha_compra__date__lte=fecha_fin)
+        
+        if not queryset.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros que coincidan con los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Diccionario para agrupar por recaudador
+        recaudadores_agrupados = {}
         
         for factura in queryset:
             # Obtener información del recaudador
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.razon_social or ''}".strip() or f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+            recaudador_nombre = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
             
-            # Obtener información del proveedor
-            proveedor = factura.id_persona_proveedor
-            proveedor_nombre = f"{proveedor.primer_nombre or ''} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido or ''} {proveedor.segundo_apellido or ''}".strip()
+            # Si no hay nombre, usar el número de documento
+            if not recaudador_nombre.strip():
+                recaudador_nombre = recaudador.numero_documento
             
-            # Calcular días de mora e intereses usando parámetros precargados
-            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(
-                factura,
-                dias_pago_interes=dias_pago_interes_cfg,
-                dias_pago=dias_pago_cfg,
-                tasa_interes_dian=tasa_interes_dian_cfg,
-            )
+            # Calcular días de mora e intereses
+            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(factura)
             
-            # Estado del acuerdo (anotado)
-            estado_code = getattr(factura, 'estado_acuerdo', None)
-            estado_acuerdo = estado_choices_dict.get(estado_code, "Sin Acuerdo") if estado_code else "Sin Acuerdo"
-            
-            # Registro fila
-            registro = {
-                "no_documento_recaudador": recaudador.numero_documento,
-                "razon_social": recaudador_nombre,
-                "no_factura_unica": factura.nro_factura_unica,
-                "nit_proveedor": proveedor.numero_documento,
-                "nombre_proveedor": proveedor_nombre,
-                "municipio_procedencia_cacao": factura.id_municipio_cacao.nombre if factura.id_municipio_cacao else "",
-                "departamento_procedencia_cacao": factura.id_departamento_cacao.nombre if factura.id_departamento_cacao else "",
-                "kilos": factura.total_kilos,
-                "precio_kilo": formato_numero(factura.valor_bruto / factura.total_kilos if factura.total_kilos > 0 else 0),
-                "valor_bruto": formato_peso(factura.valor_bruto),
-                "valor_cuota_fomento": formato_peso(factura.cuota_fomento),
-                "valor_neto": formato_peso(factura.valor_neto),
-                "dias_mora": dias_mora,
-                "valor_intereses": formato_peso(valor_intereses),
-                "estado_acuerdo_pago": estado_acuerdo
-            }
-            
-            datos_tabla.append(registro)
-            
-            # Acumular totales globales
-            total_kilos += factura.total_kilos
-            total_cuota_fomento += factura.cuota_fomento
-            total_intereses += valor_intereses
-            
-            # Acumular por estado para "detalles"
-            if estado_acuerdo not in acumulados_por_estado:
-                acumulados_por_estado[estado_acuerdo] = {
-                    "valor_intereses_sum": Decimal("0"),
-                    "valor_cuota_fomento_sum": Decimal("0"),
-                    "dias_mora_sum": 0,
-                    "conteo": 0,
+            # Agrupar por recaudador
+            if recaudador_nombre not in recaudadores_agrupados:
+                recaudadores_agrupados[recaudador_nombre] = {
+                    "recaudador": recaudador_nombre,
+                    "intereses": Decimal("0"),
+                    "cuotaFomento": Decimal("0")
                 }
-            acumulados_por_estado[estado_acuerdo]["valor_intereses_sum"] += valor_intereses
-            acumulados_por_estado[estado_acuerdo]["valor_cuota_fomento_sum"] += factura.cuota_fomento
-            acumulados_por_estado[estado_acuerdo]["dias_mora_sum"] += int(dias_mora)
-            acumulados_por_estado[estado_acuerdo]["conteo"] += 1
-
-            # Acumular por recaudador para "deudoresPorRecaudador"
-            recaudador_key = recaudador.id_persona
-            if recaudador_key not in acumulados_por_recaudador:
-                acumulados_por_recaudador[recaudador_key] = {
-                    "nombre": recaudador_nombre,
-                    "intereses_sum": Decimal("0"),
-                    "cuota_sum": Decimal("0"),
-                }
-            acumulados_por_recaudador[recaudador_key]["intereses_sum"] += valor_intereses
-            acumulados_por_recaudador[recaudador_key]["cuota_sum"] += factura.cuota_fomento
-
-            # Acumular por departamento
-            depto = factura.id_departamento_cacao
-            if depto:
-                depto_key = depto.pk
-                if depto_key not in acumulados_por_departamento:
-                    acumulados_por_departamento[depto_key] = {
-                        "nombre": depto.nombre,
-                        "intereses_sum": Decimal("0"),
-                        "cuota_sum": Decimal("0"),
-                        "deudores_set": set(),
-                    }
-                acumulados_por_departamento[depto_key]["intereses_sum"] += valor_intereses
-                acumulados_por_departamento[depto_key]["cuota_sum"] += factura.cuota_fomento
-                acumulados_por_departamento[depto_key]["deudores_set"].add(proveedor.id_persona)
-
-            # Acumular por municipio
-            muni = factura.id_municipio_cacao
-            if muni:
-                muni_key = muni.pk
-                if muni_key not in acumulados_por_municipio:
-                    acumulados_por_municipio[muni_key] = {
-                        "nombre": muni.nombre,
-                        "intereses_sum": Decimal("0"),
-                        "cuota_sum": Decimal("0"),
-                        "deudores_set": set(),
-                    }
-                acumulados_por_municipio[muni_key]["intereses_sum"] += valor_intereses
-                acumulados_por_municipio[muni_key]["cuota_sum"] += factura.cuota_fomento
-                acumulados_por_municipio[muni_key]["deudores_set"].add(proveedor.id_persona)
-
-            # Acumular por edad de cartera
-            rango = asignar_rango_por_edad(int(dias_mora))
-            acumulados_por_edad[rango]["intereses_sum"] += valor_intereses
-            acumulados_por_edad[rango]["cuota_sum"] += factura.cuota_fomento
+            
+            # Acumular valores por recaudador
+            recaudadores_agrupados[recaudador_nombre]["intereses"] += valor_intereses
+            recaudadores_agrupados[recaudador_nombre]["cuotaFomento"] += factura.cuota_fomento
         
-        # Preparar totales
-        totales = {
-            "total_kilos": formato_numero(total_kilos),
-            "total_cuota_fomento": formato_peso(total_cuota_fomento),
-            "total_intereses": formato_peso(total_intereses)
-        }
+        # Convertir a lista y ordenar por cuota de fomento (descendente)
+        deudores_por_recaudador = list(recaudadores_agrupados.values())
+        deudores_por_recaudador.sort(key=lambda x: x["cuotaFomento"], reverse=True)
         
-        # Construir arreglo "detalles" con valores numéricos (no formateados)
-        detalles = []
-        for estado, acc in acumulados_por_estado.items():
-            conteo = acc["conteo"] or 1
-            promedio_dias_mora = int(round(acc["dias_mora_sum"] / conteo))
-            detalles.append({
-                "estado": estado,
-                "valorIntereses": int(round(float(acc["valor_intereses_sum"]))),
-                "valorCuotaFomento": int(round(float(acc["valor_cuota_fomento_sum"]))),
-                "diasMora": promedio_dias_mora
-            })
+        # Convertir Decimal a int para la respuesta
+        for item in deudores_por_recaudador:
+            item["intereses"] = int(item["intereses"])
+            item["cuotaFomento"] = int(item["cuotaFomento"])
         
-        # Construir arreglo "deudoresPorRecaudador" con valores numéricos (no formateados)
-        deudores_por_recaudador = []
-        for _id, acc in acumulados_por_recaudador.items():
-            deudores_por_recaudador.append({
-                "recaudador": acc["nombre"],
-                "intereses": int(round(float(acc["intereses_sum"]))),
-                "cuotaFomento": int(round(float(acc["cuota_sum"]))),
-            })
-
-        # Construir arreglo "porDepartamento"
-        por_departamento = []
-        for _id, acc in acumulados_por_departamento.items():
-            intereses_val = int(round(float(acc["intereses_sum"])))
-            cuota_val = int(round(float(acc["cuota_sum"])))
-            por_departamento.append({
-                "nombre": acc["nombre"],
-                "intereses": intereses_val,
-                "cuotaFomento": cuota_val,
-                "totalMoroso": intereses_val + cuota_val,
-                "deudores": len(acc["deudores_set"]) 
-            })
-
-        # Construir arreglo "porMunicipio"
-        por_municipio = []
-        for _id, acc in acumulados_por_municipio.items():
-            intereses_val = int(round(float(acc["intereses_sum"])))
-            cuota_val = int(round(float(acc["cuota_sum"])))
-            por_municipio.append({
-                "nombre": acc["nombre"],
-                "intereses": intereses_val,
-                "cuotaFomento": cuota_val,
-                "totalMoroso": intereses_val + cuota_val,
-                "deudores": len(acc["deudores_set"]) 
-            })
-
-        # Construir arreglo "carteraPorEdad"
-        cartera_por_edad = []
-        for label in rangos_edad_labels:
-            acc = acumulados_por_edad[label]
-            cartera_por_edad.append({
-                "rango": label,
-                "cuotaFomento": int(round(float(acc["cuota_sum"]))),
-                "intereses": int(round(float(acc["intereses_sum"]))),
-            })
-        
-        # Aplicar paginación
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(datos_tabla, request)
-        
-        if page is not None:
-            return paginator.get_paginated_response({
-                "success": True,
-                "detail": f"Datos del tablero de acuerdos de pago obtenidos correctamente. Total registros: {len(datos_tabla)}",
-                "data": {
-                    "registros": page,
-                    "totales": totales,
-                    "detalles": detalles,
-                    "deudoresPorRecaudador": deudores_por_recaudador,
-                    "porDepartamento": por_departamento,
-                    "porMunicipio": por_municipio,
-                    "carteraPorEdad": cartera_por_edad,
-                }
-            })
-        
-        # Si no hay paginación, devolver todos los datos
         return Response({
             "success": True,
-            "detail": "Datos del tablero de acuerdos de pago obtenidos correctamente.",
+            "detail": "Deudores por recaudador obtenidos correctamente.",
             "data": {
-                "registros": datos_tabla,
-                "totales": totales,
-                "detalles": detalles,
-                "deudoresPorRecaudador": deudores_por_recaudador,
+                "deudoresPorRecaudador": deudores_por_recaudador
+            }
+        }, status=status.HTTP_200_OK)
+
+
+class TableroDeudoresPorUbicacion(APIView):
+    """
+    Tablero Deudores por Ubicación: Vista para mostrar deudores agrupados por departamento y municipio
+    con totales de intereses, cuota de fomento, total moroso y cantidad de deudores
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Obtener parámetros de filtrado
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+        correo_electronico = request.query_params.get('correo_electronico', None)
+        nombres = request.query_params.get('nombres', None)
+        fecha_inicio_str = request.query_params.get('fecha_inicio', None)
+        fecha_fin_str = request.query_params.get('fecha_fin', None)
+        
+        # Validar y convertir fechas
+        fecha_inicio = None
+        fecha_fin = None
+        
+        if fecha_inicio_str and fecha_fin_str:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+            except ValueError as e:
+                return Response({
+                    "success": False,
+                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Construir el queryset base
+        queryset = FacturaUnica.objects.select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).filter(
+            # Solo facturas que tienen acuerdos de pago
+            detalleacuerdopago__isnull=False
+        ).distinct()
+        
+        # Aplicar filtros
+        if tipo_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__id_tipo_documento__codigo=tipo_documento) |
+                Q(id_persona_proveedor__id_tipo_documento__codigo=tipo_documento)
+            )
+        
+        if numero_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__numero_documento__icontains=numero_documento) |
+                Q(id_persona_proveedor__numero_documento__icontains=numero_documento)
+            )
+        
+        if correo_electronico:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__email__icontains=correo_electronico) |
+                Q(id_persona_proveedor__email__icontains=correo_electronico)
+            )
+        
+        if nombres:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__primer_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__primer_apellido__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__primer_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombres)
+            )
+        
+        if fecha_inicio:
+            queryset = queryset.filter(fecha_compra__date__gte=fecha_inicio)
+        
+        if fecha_fin:
+            queryset = queryset.filter(fecha_compra__date__lte=fecha_fin)
+        
+        if not queryset.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros que coincidan con los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Diccionarios para agrupar por departamento y municipio
+        departamentos_agrupados = {}
+        municipios_agrupados = {}
+        
+        # Set para contar deudores únicos por departamento y municipio
+        deudores_por_departamento = {}
+        deudores_por_municipio = {}
+        
+        for factura in queryset:
+            # Calcular días de mora e intereses
+            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(factura)
+            
+            # Obtener información de ubicación
+            departamento = factura.id_departamento_cacao
+            municipio = factura.id_municipio_cacao
+            
+            # Agrupar por departamento
+            if departamento:
+                dept_nombre = departamento.nombre
+                if dept_nombre not in departamentos_agrupados:
+                    departamentos_agrupados[dept_nombre] = {
+                        "nombre": dept_nombre,
+                        "intereses": Decimal("0"),
+                        "cuotaFomento": Decimal("0"),
+                        "totalMoroso": Decimal("0"),
+                        "deudores": set()
+                    }
+                
+                departamentos_agrupados[dept_nombre]["intereses"] += valor_intereses
+                departamentos_agrupados[dept_nombre]["cuotaFomento"] += factura.cuota_fomento
+                departamentos_agrupados[dept_nombre]["totalMoroso"] += valor_intereses + factura.cuota_fomento
+                departamentos_agrupados[dept_nombre]["deudores"].add(factura.id_persona_recaudador.id_persona)
+            
+            # Agrupar por municipio
+            if municipio:
+                mun_nombre = municipio.nombre
+                if mun_nombre not in municipios_agrupados:
+                    municipios_agrupados[mun_nombre] = {
+                        "nombre": mun_nombre,
+                        "intereses": Decimal("0"),
+                        "cuotaFomento": Decimal("0"),
+                        "totalMoroso": Decimal("0"),
+                        "deudores": set()
+                    }
+                
+                municipios_agrupados[mun_nombre]["intereses"] += valor_intereses
+                municipios_agrupados[mun_nombre]["cuotaFomento"] += factura.cuota_fomento
+                municipios_agrupados[mun_nombre]["totalMoroso"] += valor_intereses + factura.cuota_fomento
+                municipios_agrupados[mun_nombre]["deudores"].add(factura.id_persona_recaudador.id_persona)
+        
+        # Procesar departamentos
+        por_departamento = []
+        for dept_data in departamentos_agrupados.values():
+            por_departamento.append({
+                "nombre": dept_data["nombre"],
+                "intereses": int(dept_data["intereses"]),
+                "cuotaFomento": int(dept_data["cuotaFomento"]),
+                "totalMoroso": int(dept_data["totalMoroso"]),
+                "deudores": len(dept_data["deudores"])
+            })
+        
+        # Ordenar departamentos por total moroso (descendente)
+        por_departamento.sort(key=lambda x: x["totalMoroso"], reverse=True)
+        
+        # Procesar municipios
+        por_municipio = []
+        for mun_data in municipios_agrupados.values():
+            por_municipio.append({
+                "nombre": mun_data["nombre"],
+                "intereses": int(mun_data["intereses"]),
+                "cuotaFomento": int(mun_data["cuotaFomento"]),
+                "totalMoroso": int(mun_data["totalMoroso"]),
+                "deudores": len(mun_data["deudores"])
+            })
+        
+        # Ordenar municipios por total moroso (descendente)
+        por_municipio.sort(key=lambda x: x["totalMoroso"], reverse=True)
+        
+        return Response({
+            "success": True,
+            "detail": "Deudores por ubicación obtenidos correctamente.",
+            "data": {
                 "porDepartamento": por_departamento,
-                "porMunicipio": por_municipio,
-                "carteraPorEdad": cartera_por_edad,
-                "total_registros": len(datos_tabla)
+                "porMunicipio": por_municipio
+            }
+        }, status=status.HTTP_200_OK)
+
+
+class TableroCarteraPorEdad(APIView):
+    """
+    Tablero Cartera por Edad: Vista para mostrar la cartera agrupada por rangos de edad (días de mora)
+    con totales de cuota de fomento e intereses por rango
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Obtener parámetros de filtrado
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+        correo_electronico = request.query_params.get('correo_electronico', None)
+        nombres = request.query_params.get('nombres', None)
+        fecha_inicio_str = request.query_params.get('fecha_inicio', None)
+        fecha_fin_str = request.query_params.get('fecha_fin', None)
+        
+        # Validar y convertir fechas
+        fecha_inicio = None
+        fecha_fin = None
+        
+        if fecha_inicio_str and fecha_fin_str:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+            except ValueError as e:
+                return Response({
+                    "success": False,
+                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Construir el queryset base
+        queryset = FacturaUnica.objects.select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).filter(
+            # Solo facturas que tienen acuerdos de pago
+            detalleacuerdopago__isnull=False
+        ).distinct()
+        
+        # Aplicar filtros
+        if tipo_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__id_tipo_documento__codigo=tipo_documento) |
+                Q(id_persona_proveedor__id_tipo_documento__codigo=tipo_documento)
+            )
+        
+        if numero_documento:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__numero_documento__icontains=numero_documento) |
+                Q(id_persona_proveedor__numero_documento__icontains=numero_documento)
+            )
+        
+        if correo_electronico:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__email__icontains=correo_electronico) |
+                Q(id_persona_proveedor__email__icontains=correo_electronico)
+            )
+        
+        if nombres:
+            queryset = queryset.filter(
+                Q(id_persona_recaudador__primer_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_nombre__icontains=nombres) |
+                Q(id_persona_recaudador__primer_apellido__icontains=nombres) |
+                Q(id_persona_recaudador__segundo_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__primer_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_nombre__icontains=nombres) |
+                Q(id_persona_proveedor__primer_apellido__icontains=nombres) |
+                Q(id_persona_proveedor__segundo_apellido__icontains=nombres)
+            )
+        
+        if fecha_inicio:
+            queryset = queryset.filter(fecha_compra__date__gte=fecha_inicio)
+        
+        if fecha_fin:
+            queryset = queryset.filter(fecha_compra__date__lte=fecha_fin)
+        
+        if not queryset.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros que coincidan con los filtros aplicados."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Definir rangos de edad de la cartera
+        rangos_edad = [
+            {"rango": "0-15 días", "min_dias": 0, "max_dias": 15},
+            {"rango": "15-30 días", "min_dias": 15, "max_dias": 30},
+            {"rango": "31-45 días", "min_dias": 31, "max_dias": 45},
+            {"rango": "46-60 días", "min_dias": 46, "max_dias": 60},
+            {"rango": "61-75 días", "min_dias": 61, "max_dias": 75},
+            {"rango": "76-90 días", "min_dias": 76, "max_dias": 90},
+            {"rango": "+91 días", "min_dias": 91, "max_dias": None}
+        ]
+        
+        # Diccionario para agrupar por rango de edad
+        cartera_por_edad = {}
+        
+        # Inicializar todos los rangos con valores en 0
+        for rango in rangos_edad:
+            cartera_por_edad[rango["rango"]] = {
+                "rango": rango["rango"],
+                "cuotaFomento": Decimal("0"),
+                "intereses": Decimal("0")
+            }
+        
+        for factura in queryset:
+            # Calcular días de mora e intereses
+            dias_mora, valor_intereses = calcular_dias_mora_e_intereses(factura)
+            
+            # Determinar a qué rango pertenece
+            rango_asignado = None
+            for rango in rangos_edad:
+                if rango["max_dias"] is None:
+                    # Para el rango "+91 días"
+                    if dias_mora >= rango["min_dias"]:
+                        rango_asignado = rango["rango"]
+                        break
+                else:
+                    # Para rangos con límite superior
+                    if rango["min_dias"] <= dias_mora <= rango["max_dias"]:
+                        rango_asignado = rango["rango"]
+                        break
+            
+            # Si se encontró un rango, acumular valores
+            if rango_asignado:
+                cartera_por_edad[rango_asignado]["cuotaFomento"] += factura.cuota_fomento
+                cartera_por_edad[rango_asignado]["intereses"] += valor_intereses
+        
+        # Convertir a lista y ordenar por el orden definido en rangos_edad
+        cartera_ordenada = []
+        for rango in rangos_edad:
+            rango_nombre = rango["rango"]
+            if rango_nombre in cartera_por_edad:
+                cartera_ordenada.append({
+                    "rango": rango_nombre,
+                    "cuotaFomento": int(cartera_por_edad[rango_nombre]["cuotaFomento"]),
+                    "intereses": int(cartera_por_edad[rango_nombre]["intereses"])
+                })
+        
+        return Response({
+            "success": True,
+            "detail": "Cartera por edad obtenida correctamente.",
+            "data": {
+                "carteraPorEdad": cartera_ordenada
             }
         }, status=status.HTTP_200_OK)
 

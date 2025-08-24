@@ -8,6 +8,7 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
+from ..models import TRM, BolsaNY
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -509,3 +510,68 @@ class TableroComprasSerializer(serializers.ModelSerializer):
                 return recaudador.razon_social or recaudador.nombre_comercial or ""
         return ''
     
+
+class TRMSerializer(serializers.ModelSerializer):
+    """Serializer para el modelo TRM"""
+    usuario_que_registra_nombre = serializers.CharField(source='usuario_que_registra.get_full_name', read_only=True)
+    usuario_que_registra_username = serializers.CharField(source='usuario_que_registra.username', read_only=True)
+
+    class Meta:
+        model = TRM
+        fields = [
+            'idregistro',
+            'fecha_registro',
+            'precio_trm',
+            'anio',
+            'mes',
+            'usuario_que_registra',
+            'usuario_que_registra_nombre',
+            'usuario_que_registra_username'
+        ]
+        read_only_fields = ['anio', 'mes']
+
+    def validate_fecha_registro(self, value):
+        """Validar que la fecha no sea futura"""
+        from django.utils import timezone
+        if value > timezone.now().date():
+            raise serializers.ValidationError("La fecha de registro no puede ser futura")
+        return value
+
+    def validate_precio_trm(self, value):
+        """Validar que el precio TRM sea positivo"""
+        if value <= 0:
+            raise serializers.ValidationError("El precio TRM debe ser mayor a 0")
+        return value
+
+
+class BolsaNYSerializer(serializers.ModelSerializer):
+    """Serializer para el modelo BolsaNY"""
+    idusuario_nombre = serializers.CharField(source='idusuario.get_full_name', read_only=True)
+    idusuario_username = serializers.CharField(source='idusuario.username', read_only=True)
+
+    class Meta:
+        model = BolsaNY
+        fields = [
+            'idregistro',
+            'idusuario',
+            'fecha_registro',
+            'anio',
+            'mes',
+            'precio_cierre',
+            'idusuario_nombre',
+            'idusuario_username'
+        ]
+        read_only_fields = ['anio', 'mes']
+
+    def validate_fecha_registro(self, value):
+        """Validar que la fecha no sea futura"""
+        from django.utils import timezone
+        if value > timezone.now().date():
+            raise serializers.ValidationError("La fecha de registro no puede ser futura")
+        return value
+
+    def validate_precio_cierre(self, value):
+        """Validar que el precio de cierre sea positivo"""
+        if value <= 0:
+            raise serializers.ValidationError("El precio de cierre debe ser mayor a 0")
+        return value 

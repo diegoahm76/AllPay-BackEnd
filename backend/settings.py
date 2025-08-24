@@ -38,6 +38,7 @@ CORS_ALLOW_CREDENTIALS = True
 INSTALLED_APPS = [
     "seguridad.apps.SeguridadConfig",
     "recaudos.apps.RecaudosConfig",
+    "reportes.apps.ReportesConfig",
     
     "django.contrib.admin",
     "django.contrib.auth",

@@ -7,6 +7,7 @@ from django.db.models import Q
 from datetime import datetime, date
 from ..models import BolsaNY
 from ..serializers.reportes_serializers import BolsaNYSerializer
+from ..utils import CustomPagination
 
 
 class BolsaNYViewSet(viewsets.ModelViewSet):
@@ -21,6 +22,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
     search_fields = ['idusuario__username', 'idusuario__first_name']
     ordering_fields = ['fecha_registro', 'precio_cierre', 'anio', 'mes']
     ordering = ['-fecha_registro']
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         """

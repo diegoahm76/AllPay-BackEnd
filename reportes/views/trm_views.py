@@ -7,6 +7,7 @@ from django.db.models import Q
 from datetime import datetime, date
 from ..models import TRM
 from ..serializers.reportes_serializers import TRMSerializer
+from ..utils import CustomPagination
 
 
 class TRMViewSet(viewsets.ModelViewSet):
@@ -21,6 +22,7 @@ class TRMViewSet(viewsets.ModelViewSet):
     search_fields = ['usuario_que_registra__username', 'usuario_que_registra__first_name']
     ordering_fields = ['fecha_registro', 'precio_trm', 'anio', 'mes']
     ordering = ['-fecha_registro']
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         """

@@ -168,7 +168,7 @@ class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
     cod_tipo_cargue = models.CharField(max_length=3, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
     agno = models.CharField(max_length=4, db_column='agno')
-    aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque')
+    aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque', default='')
     auto_embarque = models.CharField(max_length=20, null=True, blank=True, db_column='autoEmbarque')
     ciudad_ingreso = models.CharField(max_length=50, null=True, blank=True, db_column='ciudadIngreso')
     continente = models.CharField(max_length=20, db_column='continente')

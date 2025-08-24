@@ -12,9 +12,12 @@ from reportes.views import tablero2_view as tviews2
 from reportes.views import tablero3_view as tviews3
 from reportes.views import tablero4_view as tviews4
 from reportes.views import tablero5_view as tviews5
+from reportes.views import tablero6 as tviews6
 from reportes.views import tablero7_view as tviews7
 
 from reportes.views import tablero10 as tviews10
+from reportes.views import trm_views as trm_views
+from reportes.views import bolsa_ny_views as bolsa_ny_views
 
 urlpatterns = [
 
@@ -79,5 +82,25 @@ urlpatterns = [
     path('tablero-deudores-por-ubicacion/', tviews10.TableroDeudoresPorUbicacion.as_view(), name='tablero-deudores-por-ubicacion'),
     path('tablero-cartera-por-edad/', tviews10.TableroCarteraPorEdad.as_view(), name='tablero-cartera-por-edad'),
 
+    # Tablero 6: Comparativo Precios Nacionales vs Nueva York
+    path('tablero-comparativo-precios-nal-ny/', tviews6.TableroComparativoPreciosNalNy.as_view(), name='tablero-comparativo-precios-nal-ny'),
+    path('tablero-precio-promedio/', tviews6.TableroComparativoPreciosNalNy.as_view(), name='tablero-precio-promedio'),
+
+    # TRM (Tasa Representativa del Mercado)
+    path('api/trm/', trm_views.TRMViewSet.as_view({'get': 'list', 'post': 'create'}), name='trm-list-create'),
+    path('api/trm/<int:pk>/', trm_views.TRMViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='trm-detail'),
+    path('api/trm/ultimo-precio/', trm_views.TRMViewSet.as_view({'get': 'ultimo_precio'}), name='trm-ultimo-precio'),
+    path('api/trm/precio-por-fecha/', trm_views.TRMViewSet.as_view({'get': 'precio_por_fecha'}), name='trm-precio-por-fecha'),
+    path('api/trm/resumen-mensual/', trm_views.TRMViewSet.as_view({'get': 'resumen_mensual'}), name='trm-resumen-mensual'),
+    path('api/trm/rango-fechas/', trm_views.TRMViewSet.as_view({'get': 'rango_fechas'}), name='trm-rango-fechas'),
+
+    # Bolsa NY (Precios de Cierre de la Bolsa de Nueva York)
+    path('api/bolsa-ny/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'list', 'post': 'create'}), name='bolsa-ny-list-create'),
+    path('api/bolsa-ny/<int:pk>/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='bolsa-ny-detail'),
+    path('api/bolsa-ny/ultimo-precio/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'ultimo_precio'}), name='bolsa-ny-ultimo-precio'),
+    path('api/bolsa-ny/precio-por-fecha/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'precio_por_fecha'}), name='bolsa-ny-precio-por-fecha'),
+    path('api/bolsa-ny/resumen-mensual/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'resumen_mensual'}), name='bolsa-ny-resumen-mensual'),
+    path('api/bolsa-ny/rango-fechas/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'rango_fechas'}), name='bolsa-ny-rango-fechas'),
+    path('api/bolsa-ny/comparativo-trm/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'comparativo_trm'}), name='bolsa-ny-comparativo-trm'),
 
 ]

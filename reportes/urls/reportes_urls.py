@@ -89,6 +89,8 @@ urlpatterns = [
     # TRM (Tasa Representativa del Mercado)
     path('api/trm/', trm_views.TRMViewSet.as_view({'get': 'list', 'post': 'create'}), name='trm-list-create'),
     path('api/trm/<int:pk>/', trm_views.TRMViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='trm-detail'),
+    path('api/trm/<int:pk>/update/', trm_views.TRMViewSet.as_view({'put': 'update'}), name='trm-update'),
+    path('api/trm/<int:pk>/patch/', trm_views.TRMViewSet.as_view({'patch': 'partial_update'}), name='trm-patch'),
     path('api/trm/ultimo-precio/', trm_views.TRMViewSet.as_view({'get': 'ultimo_precio'}), name='trm-ultimo-precio'),
     path('api/trm/precio-por-fecha/', trm_views.TRMViewSet.as_view({'get': 'precio_por_fecha'}), name='trm-precio-por-fecha'),
     path('api/trm/resumen-mensual/', trm_views.TRMViewSet.as_view({'get': 'resumen_mensual'}), name='trm-resumen-mensual'),

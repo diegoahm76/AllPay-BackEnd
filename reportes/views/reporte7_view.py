@@ -24,6 +24,7 @@ from decimal import Decimal
 from django.utils import timezone
 from dateutil.relativedelta import relativedelta
 from datetime import timedelta
+from django.db import DatabaseError, connection
 
 class CustomPagination(PageNumberPagination):
     page_size = 10
@@ -146,19 +147,69 @@ class PrecioNacionalCacaoView(APIView):
         # Agrupar por recaudador y calcular totales en paralelo
         print("⚙️ [DEBUG] Iniciando cálculos en paralelo...")
         
-        # Usar ThreadPoolExecutor para ejecutar ambos cálculos en paralelo
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            # Enviar ambas tareas al pool de hilos
-            future_recaudadores = executor.submit(self.calcular_datos_por_recaudador, facturas)
-            future_totales = executor.submit(self.calcular_totales_generales_optimizado, facturas)
+        try:
+            # Usar ThreadPoolExecutor para ejecutar ambos cálculos en paralelo
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                # Enviar ambas tareas al pool de hilos
+                future_recaudadores = executor.submit(self.calcular_datos_por_recaudador, facturas)
+                future_totales = executor.submit(self.calcular_totales_generales_optimizado, facturas)
+                
+                # Obtener resultados conforme se completan
+                print("🔄 [DEBUG] Esperando resultados de cálculos paralelos...")
+                datos_recaudadores = future_recaudadores.result()
+                totales = future_totales.result()
+                
+            print("✅ [DEBUG] Cálculos paralelos completados")
             
-            # Obtener resultados conforme se completan
-            print("🔄 [DEBUG] Esperando resultados de cálculos paralelos...")
-            datos_recaudadores = future_recaudadores.result()
-            totales = future_totales.result()
-            
-        print("✅ [DEBUG] Cálculos paralelos completados")
+            # Asegurar que la conexión esté activa antes de continuar
+            try:
+                connection.ensure_connection()
+            except Exception as e:
+                print(f"⚠️ [WARNING] Error asegurando conexión: {str(e)}")
+                
+        except DatabaseError as e:
+            print(f"❌ [ERROR] Error de base de datos en cálculos paralelos: {str(e)}")
+            return Response({
+                "success": False,
+                "detail": "Error de base de datos. Verifique la consistencia del esquema de la tabla Pagos."
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception as e:
+            print(f"❌ [ERROR] Error general en cálculos paralelos: {str(e)}")
+            return Response({
+                "success": False,
+                "detail": f"Error interno del servidor: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+        # Verificar que se obtuvieron datos válidos
+        if not datos_recaudadores:
+            print("⚠️ [WARNING] No se obtuvieron datos de recaudadores, usando fallback")
+            # Si no hay datos de recaudadores, calcular solo totales generales
+            try:
+                # Asegurar que la conexión esté activa antes de calcular totales
+                connection.ensure_connection()
+                totales = self.calcular_totales_generales_optimizado(facturas)
+                return Response({
+                    "success": True,
+                    "count": 0,
+                    "data": {
+                        "recaudadores": [],
+                        "totales": totales,
+                        "warning": "No se pudieron procesar los datos de recaudadores individuales. Se muestran solo los totales generales."
+                    }
+                }, status=status.HTTP_200_OK)
+            except Exception as e:
+                print(f"❌ [ERROR] Error calculando totales de fallback: {str(e)}")
+                return Response({
+                    "success": False,
+                    "detail": "No se pudieron procesar los datos del reporte."
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        # Asegurar que la conexión esté activa antes de aplicar paginación
+        try:
+            connection.ensure_connection()
+        except Exception as e:
+            print(f"⚠️ [WARNING] Error asegurando conexión antes de paginación: {str(e)}")
+            
         # Aplicar paginación a los datos de recaudadores
         print("📄 [DEBUG] Aplicando paginación...")
         paginator = self.pagination_class()
@@ -281,34 +332,39 @@ class PrecioNacionalCacaoView(APIView):
         # Usar ThreadPoolExecutor para procesar recaudadores en paralelo
         print("🚀 [DEBUG] Iniciando procesamiento concurrente con ThreadPoolExecutor...")
         
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            # Enviar todas las tareas al pool de hilos
-            future_to_recaudador = {
-                executor.submit(self.procesar_recaudador, recaudador_id, facturas): recaudador_id 
-                for recaudador_id in recaudadores
-            }
-            
-            # Recopilar resultados conforme se completan
-            completed_count = 0
-            for future in as_completed(future_to_recaudador):
-                recaudador_id = future_to_recaudador[future]
-                completed_count += 1
+        try:
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                # Enviar todas las tareas al pool de hilos
+                future_to_recaudador = {
+                    executor.submit(self.procesar_recaudador, recaudador_id, facturas): recaudador_id 
+                    for recaudador_id in recaudadores
+                }
                 
-                try:
-                    resultado = future.result()
-                    if resultado is not None:
-                        datos_recaudadores.append(resultado)
-                        print(f"✅ [DEBUG] Completado {completed_count}/{len(recaudadores)} recaudadores")
-                    else:
-                        print(f"⚠️ [WARNING] Recaudador {recaudador_id} devolvió resultado nulo")
-                        
-                except Exception as e:
-                    print(f"❌ [ERROR] Error obteniendo resultado para recaudador {recaudador_id}: {str(e)}")
-        
-        print(f"🎉 [DEBUG] Procesamiento concurrente completado. {len(datos_recaudadores)} recaudadores procesados exitosamente")
-        print("✅ [DEBUG] calcular_datos_por_recaudador completado")
-        
-        return datos_recaudadores
+                # Recopilar resultados conforme se completan
+                completed_count = 0
+                for future in as_completed(future_to_recaudador):
+                    recaudador_id = future_to_recaudador[future]
+                    completed_count += 1
+                    
+                    try:
+                        resultado = future.result()
+                        if resultado is not None:
+                            datos_recaudadores.append(resultado)
+                            print(f"✅ [DEBUG] Completado {completed_count}/{len(recaudadores)} recaudadores")
+                        else:
+                            print(f"⚠️ [WARNING] Recaudador {recaudador_id} devolvió resultado nulo")
+                            
+                    except Exception as e:
+                        print(f"❌ [ERROR] Error obteniendo resultado para recaudador {recaudador_id}: {str(e)}")
+            
+            print(f"🎉 [DEBUG] Procesamiento concurrente completado. {len(datos_recaudadores)} recaudadores procesados exitosamente")
+            print("✅ [DEBUG] calcular_datos_por_recaudador completado")
+            
+            return datos_recaudadores
+        except Exception as e:
+            print(f"❌ [ERROR] Error en procesamiento concurrente: {str(e)}")
+            # En caso de error, devolver lista vacía para que se use el fallback
+            return []
     
     def calcular_intereses_recaudador(self, facturas_recaudador):
         """Calcula los intereses totales para un recaudador usando la configuración correcta"""
@@ -400,9 +456,15 @@ class PrecioNacionalCacaoView(APIView):
                 
                 # Buscar pagos relacionados con estas liquidaciones
                 liquidacion_ids = list(liquidaciones.values_list('id_liq_factura_unica', flat=True))
-                pagos = Pagos.objects.filter(
-                    id_liquidacion_pago__in=liquidacion_ids
-                )
+                try:
+                    # Usar .only() para evitar acceder a campos que no existen en la BD
+                    pagos = Pagos.objects.filter(
+                        id_liquidacion_pago__in=liquidacion_ids
+                    ).only('id_pago', 'valor_pagado', 'fecha_pago', 'id_liquidacion_pago')
+                except Exception as e:
+                    print(f"⚠️ [WARNING] Error consultando pagos, usando solo liquidaciones: {str(e)}")
+                    # Si hay error con Pagos, usar solo liquidaciones
+                    pagos = Pagos.objects.none()
                 
                 print(f"💰 [DEBUG] Encontrados {pagos.count()} pagos relacionados con las liquidaciones")
                 if pagos.exists():
@@ -504,9 +566,15 @@ class PrecioNacionalCacaoView(APIView):
                 
                 # Buscar pagos relacionados con estas liquidaciones
                 liquidacion_ids = list(liquidaciones.values_list('id_liq_factura_unica', flat=True))
-                pagos = Pagos.objects.filter(
-                    id_liquidacion_pago__in=liquidacion_ids
-                )
+                try:
+                    # Usar .only() para evitar acceder a campos que no existen en la BD
+                    pagos = Pagos.objects.filter(
+                        id_liquidacion_pago__in=liquidacion_ids
+                    ).only('id_pago', 'valor_pagado', 'fecha_pago', 'id_liquidacion_pago')
+                except Exception as e:
+                    print(f"⚠️ [WARNING] Error consultando pagos totales, usando solo liquidaciones: {str(e)}")
+                    # Si hay error con Pagos, usar solo liquidaciones
+                    pagos = Pagos.objects.none()
                 
                 print(f"💰 [DEBUG] Encontrados {pagos.count()} pagos relacionados con las liquidaciones totales")
                 if pagos.exists():

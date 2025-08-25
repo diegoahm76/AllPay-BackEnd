@@ -520,8 +520,8 @@ class TableroDeudoresPorRecaudador(APIView):
 
 class TableroDeudoresPorUbicacion(APIView):
     """
-    Tablero Deudores por Ubicación: Vista para mostrar deudores agrupados por departamento y municipio
-    con totales de intereses, cuota de fomento, total moroso y cantidad de deudores
+    Tablero Deudores por Ubicación: Vista para mostrar deudores agrupados por departamento
+    con totales de kilos, intereses, cuota de fomento, total moroso y cantidad de deudores
     """
     permission_classes = [IsAuthenticated]
 
@@ -608,13 +608,8 @@ class TableroDeudoresPorUbicacion(APIView):
                 "detail": "No se encontraron registros que coincidan con los filtros aplicados."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        # Diccionarios para agrupar por departamento y municipio
+        # Diccionario para agrupar por departamento
         departamentos_agrupados = {}
-        municipios_agrupados = {}
-        
-        # Set para contar deudores únicos por departamento y municipio
-        deudores_por_departamento = {}
-        deudores_por_municipio = {}
         
         for factura in queryset:
             # Calcular días de mora e intereses
@@ -622,7 +617,6 @@ class TableroDeudoresPorUbicacion(APIView):
             
             # Obtener información de ubicación
             departamento = factura.id_departamento_cacao
-            municipio = factura.id_municipio_cacao
             
             # Agrupar por departamento
             if departamento:
@@ -630,39 +624,27 @@ class TableroDeudoresPorUbicacion(APIView):
                 if dept_nombre not in departamentos_agrupados:
                     departamentos_agrupados[dept_nombre] = {
                         "nombre": dept_nombre,
+                        "kilos": Decimal("0"),
                         "intereses": Decimal("0"),
                         "cuotaFomento": Decimal("0"),
                         "totalMoroso": Decimal("0"),
                         "deudores": set()
                     }
                 
+                departamentos_agrupados[dept_nombre]["kilos"] += factura.total_kilos
                 departamentos_agrupados[dept_nombre]["intereses"] += valor_intereses
                 departamentos_agrupados[dept_nombre]["cuotaFomento"] += factura.cuota_fomento
                 departamentos_agrupados[dept_nombre]["totalMoroso"] += valor_intereses + factura.cuota_fomento
                 departamentos_agrupados[dept_nombre]["deudores"].add(factura.id_persona_recaudador.id_persona)
             
-            # Agrupar por municipio
-            if municipio:
-                mun_nombre = municipio.nombre
-                if mun_nombre not in municipios_agrupados:
-                    municipios_agrupados[mun_nombre] = {
-                        "nombre": mun_nombre,
-                        "intereses": Decimal("0"),
-                        "cuotaFomento": Decimal("0"),
-                        "totalMoroso": Decimal("0"),
-                        "deudores": set()
-                    }
-                
-                municipios_agrupados[mun_nombre]["intereses"] += valor_intereses
-                municipios_agrupados[mun_nombre]["cuotaFomento"] += factura.cuota_fomento
-                municipios_agrupados[mun_nombre]["totalMoroso"] += valor_intereses + factura.cuota_fomento
-                municipios_agrupados[mun_nombre]["deudores"].add(factura.id_persona_recaudador.id_persona)
+
         
         # Procesar departamentos
         por_departamento = []
         for dept_data in departamentos_agrupados.values():
             por_departamento.append({
                 "nombre": dept_data["nombre"],
+                "kilos": int(dept_data["kilos"]),
                 "intereses": int(dept_data["intereses"]),
                 "cuotaFomento": int(dept_data["cuotaFomento"]),
                 "totalMoroso": int(dept_data["totalMoroso"]),
@@ -672,27 +654,12 @@ class TableroDeudoresPorUbicacion(APIView):
         # Ordenar departamentos por total moroso (descendente)
         por_departamento.sort(key=lambda x: x["totalMoroso"], reverse=True)
         
-        # Procesar municipios
-        por_municipio = []
-        for mun_data in municipios_agrupados.values():
-            por_municipio.append({
-                "nombre": mun_data["nombre"],
-                "intereses": int(mun_data["intereses"]),
-                "cuotaFomento": int(mun_data["cuotaFomento"]),
-                "totalMoroso": int(mun_data["totalMoroso"]),
-                "deudores": len(mun_data["deudores"])
-            })
-        
-        # Ordenar municipios por total moroso (descendente)
-        por_municipio.sort(key=lambda x: x["totalMoroso"], reverse=True)
+
         
         return Response({
             "success": True,
-            "detail": "Deudores por ubicación obtenidos correctamente.",
-            "data": {
-                "porDepartamento": por_departamento,
-                "porMunicipio": por_municipio
-            }
+            "detail": "Deudores por departamento obtenidos correctamente.",
+            "data": por_departamento
         }, status=status.HTTP_200_OK)
 
 

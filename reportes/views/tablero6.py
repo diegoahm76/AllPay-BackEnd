@@ -45,14 +45,6 @@ class TableroComparativoPreciosNalNy(APIView):
             response_data = {
                 "success": True,
                 "detail": f"Datos del tablero de precios NAL vs N.Y. obtenidos correctamente. Total meses: {len(filas)}",
-                "texto_encima_grafica": [
-                    "FILTRO POR AÑOS",
-                    "Se calcula con las facturas únicas nacionales pagadas.",
-                    "Se debe promediar para cada mes según el año seleccionado.",
-                    "TRM: manejar tabla (fecha, valor TRM). Registro diario y cargue masivo.",
-                    "Bolsa N.Y.: manejar tabla (fecha, precio de cierre). Registro diario y cargue masivo.",
-                    "USD/TON N.Y.: proviene de la tabla histórica de valores de la Bolsa de N.Y."
-                ],
                 "data": {
                     "filtros": {
                         "anio_izq": anio_izq,

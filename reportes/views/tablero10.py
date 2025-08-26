@@ -70,15 +70,19 @@ class TableroAcuerdosPago(APIView):
         fecha_inicio = None
         fecha_fin = None
         
-        if fecha_inicio_str and fecha_fin_str:
-            try:
-                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
-                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
-            except ValueError as e:
-                return Response({
-                    "success": False,
-                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
-                }, status=status.HTTP_400_BAD_REQUEST)
+        if not fecha_inicio_str or not fecha_fin_str:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios y deben usar el formato YYYY-MM-DD."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({
@@ -246,15 +250,19 @@ class TableroAcuerdosPagoResumen(APIView):
         fecha_inicio = None
         fecha_fin = None
         
-        if fecha_inicio_str and fecha_fin_str:
-            try:
-                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
-                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
-            except ValueError as e:
-                return Response({
-                    "success": False,
-                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
-                }, status=status.HTTP_400_BAD_REQUEST)
+        if not fecha_inicio_str or not fecha_fin_str:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios y deben usar el formato YYYY-MM-DD."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({
@@ -403,15 +411,19 @@ class TableroDeudoresPorRecaudador(APIView):
         fecha_inicio = None
         fecha_fin = None
         
-        if fecha_inicio_str and fecha_fin_str:
-            try:
-                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
-                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
-            except ValueError as e:
-                return Response({
-                    "success": False,
-                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
-                }, status=status.HTTP_400_BAD_REQUEST)
+        if not fecha_inicio_str or not fecha_fin_str:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios y deben usar el formato YYYY-MM-DD."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({
@@ -538,15 +550,19 @@ class TableroDeudoresPorUbicacion(APIView):
         fecha_inicio = None
         fecha_fin = None
         
-        if fecha_inicio_str and fecha_fin_str:
-            try:
-                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
-                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
-            except ValueError as e:
-                return Response({
-                    "success": False,
-                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
-                }, status=status.HTTP_400_BAD_REQUEST)
+        if not fecha_inicio_str or not fecha_fin_str:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios y deben usar el formato YYYY-MM-DD."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({
@@ -683,15 +699,19 @@ class TableroCarteraPorEdad(APIView):
         fecha_inicio = None
         fecha_fin = None
         
-        if fecha_inicio_str and fecha_fin_str:
-            try:
-                fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
-                fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
-            except ValueError as e:
-                return Response({
-                    "success": False,
-                    "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
-                }, status=status.HTTP_400_BAD_REQUEST)
+        if not fecha_inicio_str or not fecha_fin_str:
+            return Response({
+                "success": False,
+                "detail": "Los parámetros 'fecha_inicio' y 'fecha_fin' son obligatorios y deben usar el formato YYYY-MM-DD."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": f"Formato de fecha inválido. Use YYYY-MM-DD. Error específico: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({

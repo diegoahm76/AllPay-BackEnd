@@ -561,7 +561,7 @@ class BolsaNYSerializer(serializers.ModelSerializer):
             'idusuario_nombre',
             'idusuario_username'
         ]
-        read_only_fields = ['anio', 'mes', 'idusuario']
+        read_only_fields = ['idregistro', 'anio', 'mes', 'idusuario_nombre', 'idusuario_username']
 
     def validate_fecha_registro(self, value):
         """Validar que la fecha no sea futura"""

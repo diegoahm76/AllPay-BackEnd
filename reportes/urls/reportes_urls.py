@@ -91,6 +91,7 @@ urlpatterns = [
     path('api/trm/<int:pk>/', trm_views.TRMViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='trm-detail'),
     path('api/trm/<int:pk>/update/', trm_views.TRMViewSet.as_view({'put': 'update'}), name='trm-update'),
     path('api/trm/<int:pk>/patch/', trm_views.TRMViewSet.as_view({'patch': 'partial_update'}), name='trm-patch'),
+    path('api/trm/validar-datos/', trm_views.TRMViewSet.as_view({'post': 'validar_datos'}), name='trm-validar-datos'),
     path('api/trm/ultimo-precio/', trm_views.TRMViewSet.as_view({'get': 'ultimo_precio'}), name='trm-ultimo-precio'),
     path('api/trm/precio-por-fecha/', trm_views.TRMViewSet.as_view({'get': 'precio_por_fecha'}), name='trm-precio-por-fecha'),
     path('api/trm/resumen-mensual/', trm_views.TRMViewSet.as_view({'get': 'resumen_mensual'}), name='trm-resumen-mensual'),
@@ -99,6 +100,7 @@ urlpatterns = [
     # Bolsa NY (Precios de Cierre de la Bolsa de Nueva York)
     path('api/bolsa-ny/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'list', 'post': 'create'}), name='bolsa-ny-list-create'),
     path('api/bolsa-ny/<int:pk>/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='bolsa-ny-detail'),
+    path('api/bolsa-ny/validar-datos/', bolsa_ny_views.BolsaNYViewSet.as_view({'post': 'validar_datos'}), name='bolsa-ny-validar-datos'),
     path('api/bolsa-ny/ultimo-precio/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'ultimo_precio'}), name='bolsa-ny-ultimo-precio'),
     path('api/bolsa-ny/precio-por-fecha/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'precio_por_fecha'}), name='bolsa-ny-precio-por-fecha'),
     path('api/bolsa-ny/resumen-mensual/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'resumen_mensual'}), name='bolsa-ny-resumen-mensual'),

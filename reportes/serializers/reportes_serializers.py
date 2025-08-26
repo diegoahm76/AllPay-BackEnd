@@ -528,7 +528,7 @@ class TRMSerializer(serializers.ModelSerializer):
             'usuario_que_registra_nombre',
             'usuario_que_registra_username'
         ]
-        read_only_fields = ['anio', 'mes']
+        read_only_fields = ['anio', 'mes', 'usuario_que_registra']
 
     def validate_fecha_registro(self, value):
         """Validar que la fecha no sea futura"""
@@ -561,7 +561,7 @@ class BolsaNYSerializer(serializers.ModelSerializer):
             'idusuario_nombre',
             'idusuario_username'
         ]
-        read_only_fields = ['anio', 'mes']
+        read_only_fields = ['anio', 'mes', 'idusuario']
 
     def validate_fecha_registro(self, value):
         """Validar que la fecha no sea futura"""

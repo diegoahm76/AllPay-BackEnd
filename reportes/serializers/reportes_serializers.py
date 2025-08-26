@@ -513,8 +513,8 @@ class TableroComprasSerializer(serializers.ModelSerializer):
 
 class TRMSerializer(serializers.ModelSerializer):
     """Serializer para el modelo TRM"""
-    usuario_que_registra_nombre = serializers.CharField(source='usuario_que_registra.get_full_name', read_only=True)
-    usuario_que_registra_username = serializers.CharField(source='usuario_que_registra.username', read_only=True)
+    usuario_que_registra_nombre = serializers.CharField(source='usuario_que_registra.nombre_de_usuario', read_only=True)
+    usuario_que_registra_username = serializers.CharField(source='usuario_que_registra.nombre_de_usuario', read_only=True)
 
     class Meta:
         model = TRM
@@ -546,8 +546,8 @@ class TRMSerializer(serializers.ModelSerializer):
 
 class BolsaNYSerializer(serializers.ModelSerializer):
     """Serializer para el modelo BolsaNY"""
-    idusuario_nombre = serializers.CharField(source='idusuario.get_full_name', read_only=True)
-    idusuario_username = serializers.CharField(source='idusuario.username', read_only=True)
+    idusuario_nombre = serializers.CharField(source='idusuario.nombre_de_usuario', read_only=True)
+    idusuario_username = serializers.CharField(source='idusuario.nombre_de_usuario', read_only=True)
 
     class Meta:
         model = BolsaNY
@@ -561,7 +561,7 @@ class BolsaNYSerializer(serializers.ModelSerializer):
             'idusuario_nombre',
             'idusuario_username'
         ]
-        read_only_fields = ['idregistro', 'anio', 'mes', 'idusuario_nombre', 'idusuario_username']
+        read_only_fields = ['idregistro', 'anio', 'mes', 'idusuario', 'idusuario_nombre', 'idusuario_username']
 
     def validate_fecha_registro(self, value):
         """Validar que la fecha no sea futura"""

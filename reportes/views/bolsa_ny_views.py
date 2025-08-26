@@ -5,10 +5,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.db.models import Q
 from datetime import datetime, date
+import logging
 from ..models import BolsaNY
 from ..serializers.reportes_serializers import BolsaNYSerializer
 from ..utils import CustomPagination
 
+# Configurar logger
+logger = logging.getLogger(__name__)
 
 class BolsaNYViewSet(viewsets.ModelViewSet):
     """
@@ -23,6 +26,69 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
     ordering_fields = ['fecha_registro', 'precio_cierre', 'anio', 'mes']
     ordering = ['-fecha_registro']
     pagination_class = CustomPagination
+
+    def create(self, request, *args, **kwargs):
+        """Sobrescribir create para logging detallado"""
+        try:
+            # Capturar el body raw antes del parsing
+            raw_body = request.body.decode('utf-8') if request.body else 'No body'
+            logger.info(f"Body raw recibido: '{raw_body}'")
+            logger.info(f"Content-Type: {request.content_type}")
+            logger.info(f"Headers: {dict(request.headers)}")
+            
+            # Intentar acceder a request.data (esto puede fallar si hay error de parsing)
+            try:
+                logger.info(f"Intentando crear registro de BolsaNY con datos: {request.data}")
+                logger.info(f"Usuario autenticado: {request.user.nombre_de_usuario}")
+            except Exception as parse_error:
+                logger.error(f"Error al parsear request.data: {str(parse_error)}")
+                return Response({
+                    'success': False,
+                    'message': f'Error al parsear JSON: {str(parse_error)}',
+                    'raw_body': raw_body,
+                    'content_type': request.content_type
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar datos antes de procesar
+            serializer = self.get_serializer(data=request.data)
+            if not serializer.is_valid():
+                logger.error(f"Serializer inválido: {serializer.errors}")
+                return Response({
+                    'success': False,
+                    'message': 'Datos inválidos',
+                    'errors': serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar que no exista un registro para la misma fecha
+            fecha_registro = serializer.validated_data.get('fecha_registro')
+            if fecha_registro:
+                registro_existente = BolsaNY.objects.filter(fecha_registro=fecha_registro).first()
+                if registro_existente:
+                    logger.warning(f"Intento de crear registro duplicado para la fecha: {fecha_registro}")
+                    return Response({
+                        'success': False,
+                        'message': f'Ya existe un registro de Bolsa NY para la fecha {fecha_registro}',
+                        'error_code': 'FECHA_DUPLICADA',
+                        'fecha_existente': fecha_registro.strftime('%Y-%m-%d'),
+                        'registro_existente_id': registro_existente.idregistro
+                    }, status=status.HTTP_409_CONFLICT)
+            
+            # Crear la instancia
+            instance = serializer.save(idusuario=request.user)
+            logger.info(f"Registro creado exitosamente con ID: {instance.idregistro}")
+            
+            return Response({
+                'success': True,
+                'message': 'Registro de Bolsa NY creado exitosamente',
+                'data': serializer.data
+            }, status=status.HTTP_201_CREATED)
+            
+        except Exception as e:
+            logger.error(f"Error al crear registro de BolsaNY: {str(e)}", exc_info=True)
+            return Response({
+                'success': False,
+                'message': f'Error interno del servidor: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def get_queryset(self):
         """
@@ -65,6 +131,50 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         """Asignar automáticamente el usuario que registra en actualizaciones"""
         serializer.save(idusuario=self.request.user)
+
+    @action(detail=False, methods=['post'])
+    def validar_datos(self, request):
+        """Endpoint para validar datos sin crear registro"""
+        try:
+            logger.info(f"Validando datos: {request.data}")
+            
+            serializer = self.get_serializer(data=request.data)
+            if serializer.is_valid():
+                # Validar que no exista un registro para la misma fecha
+                fecha_registro = serializer.validated_data.get('fecha_registro')
+                if fecha_registro:
+                    registro_existente = BolsaNY.objects.filter(fecha_registro=fecha_registro).first()
+                    if registro_existente:
+                        logger.warning(f"Validación: Ya existe registro para la fecha: {fecha_registro}")
+                        return Response({
+                            'success': False,
+                            'message': f'Ya existe un registro de Bolsa NY para la fecha {fecha_registro}',
+                            'error_code': 'FECHA_DUPLICADA',
+                            'fecha_existente': fecha_registro.strftime('%Y-%m-%d'),
+                            'registro_existente_id': registro_existente.idregistro,
+                            'validacion': 'FECHA_DUPLICADA'
+                        }, status=status.HTTP_409_CONFLICT)
+                
+                logger.info("Datos válidos")
+                return Response({
+                    'success': True,
+                    'message': 'Datos válidos',
+                    'validated_data': serializer.validated_data
+                })
+            else:
+                logger.error(f"Datos inválidos: {serializer.errors}")
+                return Response({
+                    'success': False,
+                    'message': 'Datos inválidos',
+                    'errors': serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as e:
+            logger.error(f"Error en validación: {str(e)}", exc_info=True)
+            return Response({
+                'success': False,
+                'message': f'Error en validación: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=False, methods=['get'])
     def ultimo_precio(self, request):

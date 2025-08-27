@@ -244,7 +244,7 @@ class TRMViewSet(viewsets.ModelViewSet):
                 serializer = self.get_serializer(trms_mes, many=True)
                 
                 # Calcular estadísticas
-                precios = [trm.precio_trm for trm in trms_mes]
+                precios = [int(trm.precio_trm) for trm in trms_mes]
                 precio_promedio = sum(precios) / len(precios)
                 precio_min = min(precios)
                 precio_max = max(precios)
@@ -255,7 +255,7 @@ class TRMViewSet(viewsets.ModelViewSet):
                         'registros': serializer.data,
                         'estadisticas': {
                             'total_registros': len(precios),
-                            'precio_promedio': round(precio_promedio, 2),
+                            'precio_promedio': int(round(precio_promedio)),
                             'precio_minimo': precio_min,
                             'precio_maximo': precio_max,
                             'rango': precio_max - precio_min
@@ -309,7 +309,7 @@ class TRMViewSet(viewsets.ModelViewSet):
                 serializer = self.get_serializer(trms_rango, many=True)
                 
                 # Calcular estadísticas del rango
-                precios = [trm.precio_trm for trm in trms_rango]
+                precios = [int(trm.precio_trm) for trm in trms_rango]
                 precio_promedio = sum(precios) / len(precios)
                 precio_min = min(precios)
                 precio_max = max(precios)
@@ -320,7 +320,7 @@ class TRMViewSet(viewsets.ModelViewSet):
                         'registros': serializer.data,
                         'estadisticas': {
                             'total_registros': len(precios),
-                            'precio_promedio': round(precio_promedio, 2),
+                            'precio_promedio': int(round(precio_promedio)),
                             'precio_minimo': precio_min,
                             'precio_maximo': precio_max,
                             'rango': precio_max - precio_min,

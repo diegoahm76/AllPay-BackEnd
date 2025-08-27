@@ -5,7 +5,7 @@ from django.conf import settings
 class TRM(models.Model):
     idregistro = models.AutoField(primary_key=True)
     fecha_registro = models.DateField()
-    precio_trm = models.DecimalField(max_digits=10, decimal_places=2)
+    precio_trm = models.IntegerField()
     anio = models.IntegerField()
     mes = models.IntegerField()
     usuario_que_registra = models.ForeignKey(
@@ -43,7 +43,7 @@ class BolsaNY(models.Model):
     fecha_registro = models.DateField()
     anio = models.PositiveIntegerField()
     mes = models.PositiveSmallIntegerField()
-    precio_cierre = models.DecimalField(max_digits=10, decimal_places=2)
+    precio_cierre = models.IntegerField()
 
     class Meta:
         db_table = 'bolsa_ny'

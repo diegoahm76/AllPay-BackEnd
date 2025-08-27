@@ -502,39 +502,6 @@ class CargueSicexSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
-    dias_mora = serializers.SerializerMethodField()
-    valor_intereses = serializers.SerializerMethodField()
-
-    class Meta:
-        model = FacturaUnica
-        fields = ['id_factura_unica','fecha_compra', 'total_kilos',
-                  'cuota_fomento','dias_mora', 'valor_intereses']
-
-    
-    def get_dias_mora(self, obj):
-        mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
-        anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
-        dias_mora = (now().date() - fecha_limite_pago.date()).days
-        if dias_mora < 0:
-            dias_mora = 0
-        return dias_mora
-
-    def get_valor_intereses(self, obj):
-        tasa_dian = '22.89'
-        dias_mora = self.get_dias_mora(obj)
-        valor_intereses = 0.00
-        if dias_mora is None:
-            return valor_intereses
-        else:
-            cuota_fomento = obj.cuota_fomento
-            if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('36500')
-                return round(valor_intereses, 2)
-            else:
-                return valor_intereses
-
 class FacturasCarteraSerializer(serializers.ModelSerializer):
     nro_documento_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
     razon_social_recaudador = serializers.SerializerMethodField()
@@ -575,7 +542,9 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
     def get_dias_mora(self, obj):
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0
@@ -635,15 +604,18 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
 
 class LiquidacionFacturaPagadasSerializer(serializers.ModelSerializer):
     archivo = serializers.SerializerMethodField()
+
     class Meta:
         model = LiquidacionesFacturaUnica
-        fields = '__all__'
+        fields = '__all__'  # Considera especificar los campos si no necesitas todos
 
     def get_archivo(self, obj):
-        if obj.doc_pago:
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=obj.doc_pago.id_documento_generado).first()
-            if documento and documento.documento_generado:
-                return Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+        documento = obj.doc_pago  # Ya tienes acceso directo al modelo DocumentosGenerados
+
+        if documento and documento.documento_generado:
+            return Util.obtener_archivos(documento.documento_generado.name)
+        return None
+
 
 
 class DatosRecaudadorSerializer (serializers.ModelSerializer):
@@ -653,7 +625,7 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_recaudador = serializers.SerializerMethodField()
     class Meta:
         model = Personas
-        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'razon_social', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
     def get_nombre_recaudador(self, obj):
         recaudador = Personas.objects.filter(id_persona=obj.id_persona).first()
@@ -975,9 +947,9 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                    total_kilos_certificados += int(detalle.nro_kilos*porcentaje_cacao.valor)
                 else:
-                    total_kilos_certificados += detalle.nro_kilos
+                    total_kilos_certificados += int(detalle.nro_kilos)
         return total_kilos_certificados
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):

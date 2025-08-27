@@ -21,6 +21,7 @@ urlpatterns = [
     # Cartera
     path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
+    path('cartera-consulta-totales/', views.CarteraTotalesView.as_view(), name='cartera-consulta-totales'),
     path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
 
     # Puertos de exportación
@@ -36,6 +37,7 @@ urlpatterns = [
     path('acciones-cobro-persuasivo/detalle/<int:pk>/', views.AccionesCobroPersuasivoDetailView.as_view(), name='acciones-cobro-persuasivo-detail'),
     path('acciones-cobro-persuasivo/update/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-update'),
     path('acciones-cobro-persuasivo/delete/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-delete'),
+    path('acciones-cobro-persuasivo/simple/', views.AccionesCobroPersuasivoSimpleView.as_view(), name='acciones-cobro-persuasivo-simple'),
 
     # Paz y Salvo
     path('consecutivo-paz-salvo/', views.ConsecutivoPazySalvoView.as_view(), name='consecutivo-paz-salvo'),

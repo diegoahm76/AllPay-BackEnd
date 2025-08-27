@@ -191,3 +191,4 @@ migrations/
 # Visual Code
 
 .vscode/
+.env.dev

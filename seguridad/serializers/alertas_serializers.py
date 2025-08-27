@@ -20,6 +20,7 @@ class AlertasGeneradasSerializer(serializers.ModelSerializer):
 class AlertasBandejaAlertaPersonaSerializer(serializers.ModelSerializer):
     id_alerta_generada = AlertasGeneradasSerializer(many=False, read_only=True)
     modulo_destino = serializers.ReadOnlyField(source='id_alerta_generada.id_modulo_destino.ruta_formulario', default=None)
+    fecha_alerta = serializers.ReadOnlyField(source='id_alerta_generada.fecha_generada', default=None)
     class Meta:
         model=AlertasBandejaAlertaPersona
         fields= '__all__'
@@ -66,12 +67,23 @@ class PersonasAAlertarPostSerializer(serializers.ModelSerializer):
 class PersonasAAlertarGetSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
     numero_documento=serializers.ReadOnlyField(source='id_persona.numero_documento', default=None)
+    cargo=serializers.ReadOnlyField(source='id_persona.id_cargo.nombre', default=None)
     class Meta:
         model=PersonasAAlertar
         fields=('__all__')
 
     def get_nombre_completo(self, obj):
-        return f'{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}' if obj.id_persona else None
+        nombre_persona = ""
+        if obj.id_persona.razon_social:
+            nombre_persona = str(obj.id_persona.razon_social).upper()
+        elif obj.id_persona.primer_nombre:
+            nombre_persona = ''.join(filter(None, [
+                f"{str(obj.id_persona.primer_nombre).upper()}",
+                f" {str(obj.id_persona.segundo_nombre).upper()}" if obj.id_persona.segundo_nombre else '',
+                f" {str(obj.id_persona.primer_apellido).upper()}" if obj.id_persona.primer_apellido else '',
+                f" {str(obj.id_persona.segundo_apellido).upper()}" if obj.id_persona.segundo_apellido else ''
+            ]))
+        return nombre_persona
 
 
 class FechaClaseAlertaPostSerializer(serializers.ModelSerializer):

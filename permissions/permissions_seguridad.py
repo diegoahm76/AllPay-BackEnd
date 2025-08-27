@@ -242,7 +242,7 @@ class PermisoCrearCargarPlantillas(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=90))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=141))
             if permisos_modulo_rol:
                 return True
 
@@ -256,7 +256,7 @@ class PermisoConsultarCargarPlantillas(BasePermission):
 
         for rol in user_roles:
             id_rol=  rol.id_rol
-            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=91))
+            permisos_modulo_rol = PermisosModuloRol.objects.filter(Q(id_rol=id_rol) & Q(id_permiso_modulo=142))
             
             if permisos_modulo_rol:
                 return True

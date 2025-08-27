@@ -848,8 +848,20 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
 
 class HistoricoDireccionSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
+
     def get_nombre_completo(self, obj):
-        return f"{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}"
+        nombre_persona = ""
+        if obj.id_persona.razon_social:
+            nombre_persona = str(obj.id_persona.razon_social).upper()
+        elif obj.id_persona.primer_nombre:
+            nombre_persona = ''.join(filter(None, [
+                f"{str(obj.id_persona.primer_nombre).upper()}",
+                f" {str(obj.id_persona.segundo_nombre).upper()}" if obj.id_persona.segundo_nombre else '',
+                f" {str(obj.id_persona.primer_apellido).upper()}" if obj.id_persona.primer_apellido else '',
+                f" {str(obj.id_persona.segundo_apellido).upper()}" if obj.id_persona.segundo_apellido else ''
+            ]))
+        return nombre_persona
+
 
     class Meta:
         model = HistoricoDireccion
@@ -887,6 +899,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     municipio = serializers.SerializerMethodField()
     departamento = serializers.SerializerMethodField()
     pais = serializers.SerializerMethodField()
+    cargo = serializers.ReadOnlyField(source='id_cargo.nombre', default=None)
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -1004,14 +1017,15 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'municipio',
             'departamento',
             'pais',
-            'cod_tipo_comprador'
+            'cod_tipo_comprador',
+            'cargo'
         ]
 
 
 class UsuarioAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id_usuario', 'nombre_de_usuario']
+        fields = ['id_usuario', 'nombre_de_usuario','tipo_usuario']
 
 class PersonasFilterAdminUserSerializer(PersonasFilterSerializer):
     usuarios = serializers.SerializerMethodField()

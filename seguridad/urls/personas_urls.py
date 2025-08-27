@@ -60,6 +60,7 @@ urlpatterns = [
 
     # Historico Direcciones
     path('historico-direccion/<int:pk>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
+    path('historico-direccion-create/<int:pk>/', views.HistoricoDireccionByIdPersonaCreate.as_view(), name="historico-direcciones-create"),
 
     # Historico Representante Legal
     path('historico-representante-legal/<int:id_persona_empresa>/', views.HistoricoRepresentLegalView.as_view(), name="historico-representante"),

@@ -179,7 +179,7 @@ class GetMunicipio(generics.GenericAPIView):
 
     def get(self, request, pk):
         if pk:
-            municipios = Municipio.objects.filter(cod_departamento=pk)
+            municipios = Municipio.objects.filter(cod_departamento=pk).order_by('nombre')
             if municipios:
                 serializer = self.serializer_class(municipios, many=True)
                 return Response({'success':True, 'detail':'Se encontraron los siguientes municipios', 'data': serializer.data}, status=status.HTTP_200_OK)
@@ -201,7 +201,7 @@ class GetMunicipiosCacaoteros(generics.GenericAPIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Filtrar municipios cacaoteros del departamento
-        municipios = Municipio.objects.filter(cod_departamento=pk, es_cacaotero=True)
+        municipios = Municipio.objects.filter(cod_departamento=pk, es_cacaotero=True).order_by('nombre')
         if municipios.exists():
             serializer = self.serializer_class(municipios, many=True)
             return Response({
@@ -533,6 +533,10 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
             data['fecha_ultim_actualiz_diferente_crea'] = None
             data['id_persona_ultim_actualiz_diferente_crea'] = None
 
+        
+        historico_direcciones_validacion(request.data, persona, False)
+
+
         # Serialización y validación de datos
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
         persona_serializada.is_valid(raise_exception=True)
@@ -570,6 +574,8 @@ class UpdatePersonaNaturalByself(generics.RetrieveUpdateAPIView):
                 
         except User.DoesNotExist:
             return Response({'success': False, 'detail': 'El usuario asociado no existe'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        
 
         # Auditoría de actualización de persona
         usuario_id = request.user.id_usuario
@@ -1750,7 +1756,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             extension = archivo.name.split('.')[-1]
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
-            
+
+        historico_direcciones_validacion(request.data, persona, False)         
 
         # Serialización y validación de datos**
         persona_serializada = self.serializer_class(persona, data=data, partial=True)
@@ -1811,6 +1818,28 @@ class HistoricoDireccionByIdPersona(generics.ListAPIView):
                 return Response({'success':True, 'detail':'Se encontraron los siguientes datos', 'data': serializer.data}, status=status.HTTP_200_OK)
             else:
                 return Response({'success':False, 'detail':'No se encontraron datos relacionados a la busqueda', 'data': []}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            raise NotFound('Debe ingresar id de la persona')
+        
+
+class HistoricoDireccionByIdPersonaCreate(generics.CreateAPIView):
+    serializer_class = HistoricoDireccionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if pk:
+            persona = Personas.objects.filter(id_persona=pk).first()
+            if not persona:
+                raise NotFound('No existe la persona con el id proporcionado')
+
+            data = request.data
+            data['id_persona'] = persona.id_persona
+
+            serializer = self.serializer_class(data=data)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+            return Response({'success':True, 'detail':'Se ha creado el historico de dirección exitosamente'}, status=status.HTTP_201_CREATED)
         else:
             raise NotFound('Debe ingresar id de la persona')
 
@@ -1914,7 +1943,16 @@ class GetPersonasByFilters(generics.ListAPIView):
 
         # Filtrar personas y asegurarse de que tengan un usuario existente
         personas = self.queryset.filter(**filter_conditions, user__isnull=False).distinct()
-
+        interno = request.query_params.get('interno', None)
+        externo = request.query_params.get('externo', None)
+        if interno is not None and interno.lower() == 'true':
+            usuarios = User.objects.filter(tipo_usuario='I')
+            personas = personas.filter(user__in=usuarios)
+        
+        if externo is not None and externo.lower() == 'true':
+            usuarios = User.objects.filter(tipo_usuario='E')
+            personas = personas.filter(user__in=usuarios)
+            
         # Aplicar paginación correctamente
         if request.query_params.get('page'):
             page = self.paginate_queryset(personas)
@@ -2206,7 +2244,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
         #Crear alerta de evento inmediato
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-        data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}"
+        data_alerta['informacion_complemento_mensaje'] = f"Un registro de persona juridica con el siguiente tipo de documento: {serializador.tipo_documento} y el número de documento: {serializador.numero_documento}, activar usuario: {nombre_de_usuario}."
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta.activa:
@@ -2461,7 +2499,7 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_RegRec'
-            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento}"
+            data_alerta['informacion_complemento_mensaje'] = f"Se registro de persona natural con el siguiente tipo de documento: {persona.tipo_documento} y el número de documento: {persona.numero_documento} activar usuario: {nombre_de_usuario}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta.activa:
@@ -2693,31 +2731,31 @@ class RepresentanteLegalCreateView(generics.CreateAPIView):
         #     "descripcion": descripcion,
         # })    
 
-        # Enviar el correo de notificación**
+        # # Enviar el correo de notificación**
         
-        subject = "Representante Legal Registrado"
-        template = "email-representante-legal.html"
+        # subject = "Representante Legal Registrado"
+        # template = "email-representante-legal.html"
         
-        # Se pasan el primer nombre y el primer apellido de la persona al template
-        Util.notificacion(representante, subject, template, 
-                        primer_nombre=representante.primer_nombre, 
-                        primer_apellido=representante.primer_apellido)
+        # # Se pasan el primer nombre y el primer apellido de la persona al template
+        # Util.notificacion(representante, subject, template, 
+        #                 primer_nombre=representante.primer_nombre, 
+        #                 primer_apellido=representante.primer_apellido)
        
 
-        # Enviar notificación por SMS**
-        sms = (
-            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-            f"representante legal registrado con documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
-        )
-        # Verificar si tiene teléfono celular 
-        if representante.telefono_celular:
-            telefono_a_usar = representante.telefono_celular 
+        # # Enviar notificación por SMS**
+        # sms = (
+        #     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+        #     f"representante legal registrado con documento {representante.numero_documento} y el nombre {representante.primer_nombre} {representante.primer_apellido}."
+        # )
+        # # Verificar si tiene teléfono celular 
+        # if representante.telefono_celular:
+        #     telefono_a_usar = representante.telefono_celular 
 
-        # Enviar SMS si se encontró un teléfono válido
-        if telefono_a_usar:
-            Util.send_sms(telefono_a_usar, sms)
-        else:
-            print("No se encontró teléfono válido para enviar el SMS.")
+        # # Enviar SMS si se encontró un teléfono válido
+        # if telefono_a_usar:
+        #     Util.send_sms(telefono_a_usar, sms)
+        # else:
+        #     print("No se encontró teléfono válido para enviar el SMS.")
         
 
         # Devuelve el representante legal creado con la serialización
@@ -2946,32 +2984,32 @@ class ProovedorCreateView(generics.CreateAPIView):
   
         )
 
-        # Notificaciones
-        subject = "Proveedor Registrado"
-        template = "email-proovedor.html"
-        nombre_de_usuario = request.user.nombre_de_usuario
+        # # Notificaciones
+        # subject = "Proveedor Registrado"
+        # template = "email-proovedor.html"
+        # nombre_de_usuario = request.user.nombre_de_usuario
 
-        Util.notificacion(
-            proveedor,
-            subject,
-            template,
-            primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
-            primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
-            nombre_de_usuario=nombre_de_usuario
-        )
+        # Util.notificacion(
+        #     proveedor,
+        #     subject,
+        #     template,
+        #     primer_nombre=proveedor.primer_nombre or proveedor.nombre_comercial,
+        #     primer_apellido=proveedor.primer_apellido or proveedor.razon_social,
+        #     nombre_de_usuario=nombre_de_usuario
+        # )
 
-        # SMS
-        telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
-        if telefono_a_usar:
-            nombre_identificacion = (
-                proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
-                else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
-            )
-            mensaje_sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: nuevo proveedor "
-                f"identificado con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
-            )
-            Util.send_sms(telefono_a_usar, mensaje_sms)
+        # # SMS
+        # telefono_a_usar = proveedor.telefono_celular if proveedor.tipo_persona == "N" else proveedor.telefono_celular_empresa
+        # if telefono_a_usar:
+        #     nombre_identificacion = (
+        #         proveedor.nombre_comercial if proveedor.tipo_persona == 'J'
+        #         else f"{proveedor.primer_nombre} {proveedor.primer_apellido}"
+        #     )
+        #     mensaje_sms = (
+        #         f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: nuevo proveedor "
+        #         f"identificado con documento {proveedor.numero_documento} a nombre de {nombre_identificacion}."
+        #     )
+        #     Util.send_sms(telefono_a_usar, mensaje_sms)
 
         return Response({
             "success": True,

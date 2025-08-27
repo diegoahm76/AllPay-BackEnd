@@ -1,6 +1,7 @@
 from django.urls import path
 
 from recaudos.views import documentos_views as views
+from reportes.views import excel_plantilla_view as excel_views
 
 urlpatterns = [
     #Configuracion Consecutivo
@@ -26,4 +27,8 @@ urlpatterns = [
 
     path('aceptar_rechazar_asignacion/', views.AceptarRechazarAsignacionView.as_view(),name='aceptar-rechazar-asignacion'),
     
+    # Plantillas Excel
+    path('excel_plantilla/', excel_views.ExcelPlantillaView.as_view(), name='generar-documento-excel'),
+    path('plantillas_excel/', excel_views.PlantillasExcelView.as_view(), name='listar-plantillas-excel'),
+    path('analizar_plantilla_excel/', excel_views.AnalizarPlantillaExcelView.as_view(), name='analizar-plantilla-excel'),
 ]

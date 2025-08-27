@@ -1,12 +1,19 @@
 from io import BytesIO
+from datetime import datetime, timedelta
+import calendar
+import boto3
+import base64
+from django.conf import settings
 from django.http import HttpResponse, HttpResponsePermanentRedirect
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from recaudos.models.documento_models import DocumentosGenerados
 from recaudos.models.recaudos_models import (
+    DetallesFacturaUnica,
     FacturaUnica,
     CargueSicex,
+    FechasCierre,
     FechasVigencia,
     LiquidacionesFacturaUnica,
     Pagos,
@@ -24,8 +31,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
     DetallePazYSalvoSerializer, 
     FacturasCarteraSerializer, 
-    DatosRecaudadorSerializer, 
-    FacturasCarteraTotalSerializer, 
+    DatosRecaudadorSerializer,
     FacturasPagadasSerializer,
     LiquidacionFacturaSerializer,
     PazySalvoGetSerializer, 
@@ -46,8 +52,8 @@ from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
 from django.db import transaction
-import pandas as pd
-from django.db.models import Max, Min, Count, Sum
+from decimal import Decimal
+from django.db.models import Max, Min, Count, Sum, Prefetch, Q
 from rest_framework.views import APIView
 from django.forms import ValidationError
 from recaudos.utils import Utils
@@ -57,7 +63,6 @@ from requests import Request
 from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from recaudos.models.documento_models import PlantillasDoc
-from datetime import datetime, date, timedelta
 from rest_framework.pagination import PageNumberPagination
 from rest_framework import generics
 from django.db import transaction
@@ -73,13 +78,18 @@ from permissions.permissions_gestor_de_deudores import (
     PermisoActualizarAdministracionPazYSalvo,
 )
 from django.template.loader import render_to_string
+from seguridad.models.seguridad_models import Roles, UsuariosRol
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+import pandas as pd
+from django.utils.timezone import make_aware
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 factory = APIRequestFactory()
 
 def obtener_url_documento(request, id_plantilla, variables, pdf):
-# Simular el "request" como objeto que lleva los datos directamente
+
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
             self.user = user
@@ -99,14 +109,15 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
         id_documento_generado = data_documento.data.get("id_documento_generado")
         if not id_documento_generado:
             raise ValidationError("No se pudo generar el documento.")
-        post_request = FakeRequest(request.user, variables, id_documento_generado)  
-        if pdf:     
+        post_request = FakeRequest(request.user, variables, id_documento_generado)
+        if pdf:
             respuesta = convertidor_documento.post(post_request)
             if respuesta.status_code != status.HTTP_201_CREATED:
-                raise ValidationError("No se pudo obtener la URL del documento PDF generado.")    
+                # Devuelve el mensaje de error exacto de la conversión
+                raise ValidationError(f"Error al generar PDF: {getattr(respuesta, 'data', respuesta)}")
         return id_documento_generado
 
-    return "No se generó el documento"
+    raise ValidationError("No se generó el documento")
 
 def eliminar_documento(id_documento):
     documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento).first()
@@ -235,11 +246,11 @@ class CargueMasivoSicexValidate(APIView):
         
         if tipo_cargue == 'EXP':
 
-            campos_requeridos = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                                 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                                 'TOTAL VALOR FOB (US$)', 'VÍA']
+            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
+                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']                                 
             
             for campo in campos_requeridos:
                 if campo not in df.columns:
@@ -249,27 +260,31 @@ class CargueMasivoSicexValidate(APIView):
             
         elif tipo_cargue == 'IMP':
 
-            campos_requeridos = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                                 'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                                 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                                 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+                                 'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
+                                 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
+                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
             
             for campo in campos_requeridos:
                 if campo not in df.columns:
                     raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
                 if df[campo].isnull().any():
-                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+                    filas_nulas = df[df[campo].isnull()].index.tolist()
+                    raise ValidationError(
+                        f"La columna '{campo}' no puede tener valores nulos. Filas afectadas: {filas_nulas}"
+                    )
+                    # raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
                 
         cant_registros = 0
         
         # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
-        if 'FECHA' in df.columns:
-            df['FECHA'] = pd.to_datetime(df['FECHA'], errors='coerce')
+        if 'FECHA (YYYY-MM-DD)' in df.columns:
+            df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
             if fecha_inicio and fecha_fin:
                 fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
                 fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
-                df = df[(df['FECHA'] >= fecha_inicio) & (df['FECHA'] <= fecha_fin)]
+                df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
                 cant_registros = len(df)
 
         if cant_registros == 0:
@@ -345,183 +360,347 @@ class CargueMasivoSicexValidate(APIView):
         }, status=status.HTTP_200_OK)
     
 
+# class CargueMasivoSicexView(APIView):
+#     permission_classes = [IsAuthenticated]
+#     serializer_class = CargueSicexSerializer
+
+#     def formatear_decimal(self, valor):
+        
+#         if isinstance(valor, str):
+#             valor = valor.replace(".", "").replace(",", ".")
+#         try:
+#             return "{:,.2f}".format(round(float(valor),2)).replace(",", "")
+#         except (ValueError, TypeError):
+#             return valor
+
+#     def get_consecutivo_sicex(self):
+#         try:
+#             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
+#         except CargueSicex.DoesNotExist:
+#             return 1
+        
+#     def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
+#         try:
+#             Utils.validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+#         except ValidationError as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+        
+#         try:
+#             df = pd.read_excel(archivo, header=0)
+#             validate_info = CargueMasivoSicexValidate()
+#             df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+#             print(cant_registros)
+#         except ValueError as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+#         except Exception as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": f"Error al leer el Excel: {str(e)}"
+#             }, status=status.HTTP_400_BAD_REQUEST)
+#         except ValidationError as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+        
+#         try:
+#             data = {
+#                 "cod_tipo_cargue": tipo_cargue,
+#                 "consecutivo_sicex": consecutivo_sicex,
+#                 "id_persona_cargue": usuario.persona.id_persona
+#             }
+
+#             if tipo_cargue == 'EXP':
+#                 # Procesar datos de exportación
+#                 for _, fila in df.iterrows():
+#                     # Aquí se procesan los datos de exportación
+#                     data["agno"] = fila["AÑO"]
+#                     data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
+#                     data["auto_embarque"] = fila["AUTO EMBARQUE"]
+#                     data["ciudad_ingreso"] = ""
+#                     data["continente"] = fila["CONTINENTE"]
+#                     data["departamento"] = ""
+#                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+#                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
+#                     data["empresa_operadora"] = fila["EMPRESA IMPORTADOR"]
+#                     data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+#                     data["mes"] = fila["MES"]
+#                     data["nit"] = fila["NIT"]
+#                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+#                     data["pais"] = fila["PAÍS DESTINO"]
+#                     data["posicion"] = fila["POSICIÓN"]
+#                     data["pos"] = fila["POS"]
+#                     data["proveedor"] = ""
+#                     data["total_peso_bruto"] = self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"])
+#                     data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
+#                     data["total_peso_neto"] = self.formatear_decimal(fila["TOTAL PESO NETO (KG)"])
+#                     data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
+#                     data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
+#                     data["total_valor_cif"] = self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"])
+#                     data["total_valor_fob"] = self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"])
+#                     data["via"] = fila["VÍA"]
+                    
+#                     serializer = self.serializer_class(data=data)
+#                     if serializer.is_valid():
+#                         serializer.save()
+#                     else:
+#                         raise ValidationError(serializer.errors)
+
+#             elif tipo_cargue == 'IMP':
+#                 # Procesar datos de importación
+#                 for _, fila in df.iterrows():
+                   
+#                     # Aquí se procesan los datos de importación
+#                     data["agno"] = fila["AÑO"]
+#                     data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
+#                     data["auto_embarque"] = ""
+#                     data["ciudad_ingreso"] = fila["CIUDAD DE INGRESO"]
+#                     data["continente"] = fila["CONTINENTE"]
+#                     data["departamento"] = fila["DEPARTAMENTO"]
+#                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+#                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
+#                     data["empresa_operadora"] = fila["EMPRESA EXPORTADOR"]
+#                     data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+#                     data["mes"] = fila["MES"]
+#                     data["nit"] = fila["NIT"]
+#                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+#                     data["pais"] = fila["PAÍS ORIGEN"]
+#                     data["posicion"] = fila["POSICIÓN"]
+#                     data["pos"] = fila["POS"]
+#                     data["proveedor"] = fila["PROVEEDOR"]
+#                     data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
+#                     data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
+#                     data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
+#                     data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
+#                     data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
+#                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
+#                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
+#                     data["via"] = fila["VÍA"]
+
+#                     serializer = self.serializer_class(data=data)
+#                     if serializer.is_valid():
+#                         serializer.save()
+#                     else:
+#                         raise ValidationError(f"Errores de validación en la fila {fila.name}: ", serializer.errors)
+
+#             return cant_registros
+                    
+#         except Exception as e:
+#             raise ValidationError(f"Error al crear el registro: {str(e)}")
+
+#     @transaction.atomic
+#     def post(self, request):
+
+#         usuario = request.user
+#         tipo_cargue = request.data.get("tipo_cargue")
+#         archivo = request.FILES.get("archivo")
+#         fecha_inicio = request.data.get("fecha_inicio")
+#         fecha_fin = request.data.get("fecha_fin")
+#         tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+
+#         try:
+#             Utils.validador_dato_tipo("texto", tipo_cargue)
+#             if tipo_cargue not in ['EXP', 'IMP']:
+#                 raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
+#             Utils.validador_dato_tipo("fecha", fecha_inicio)
+#             Utils.validador_dato_tipo("fecha", fecha_fin)
+#         except ValueError as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+
+#         if not tipo_cargue:
+#             return Response({
+#                 "success": False,
+#                 "detail": "El tipo de cargue es obligatorio."
+#             }, status=status.HTTP_400_BAD_REQUEST)
+
+#         if not archivo:
+#             return Response({
+#                 "success": False,
+#                 "detail": "Debe adjuntar el archivo Excel."
+#             }, status=status.HTTP_400_BAD_REQUEST)
+        
+#         try:
+#             consecutivo_sicex = self.get_consecutivo_sicex()
+#             cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)  
+#         except Exception as e:
+#             # Manejo de errores
+#             print(f"Error al procesar el archivo: {str(e)}")
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+        
+#         except ValidationError as e:
+#             return Response({
+#                 "success": False,
+#                 "detail": str(e)
+#             }, status=status.HTTP_400_BAD_REQUEST)
+        
+#         data_alerta = {}
+#         data_alerta['cod_clase_alerta'] = 'Com_CarSic'
+#         data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX creado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
+
+#         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+#         if configuracion_alerta and configuracion_alerta.activa:
+#             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+#         data = {
+#             "tipo_cargue": tipo_cargue,
+#             "consecutivo_sicex": consecutivo_sicex,
+#             "cantidad_registros": cant_registros,
+#             "fecha_inicio": fecha_inicio,
+#             "fecha_fin": fecha_fin
+#         }
+
+
+#         return Response({
+#             "success": True,
+#             "detail": f"Se procesaron exitosamente los registros.",
+#             "data": data
+#         }, status=status.HTTP_201_CREATED)
+
+
 class CargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
-        
+
+    def formatear_decimal(self, valor):
+        if isinstance(valor, str):
+            valor = valor.replace(".", "").replace(",", ".")
+        try:
+            return round(float(valor), 2)
+        except (ValueError, TypeError):
+            return 0.0
+
     def get_consecutivo_sicex(self):
         try:
             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
         except CargueSicex.DoesNotExist:
             return 1
-        
-    def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
-        try:
-            Utils.validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            df = pd.read_excel(archivo, header=0)
-            validate_info = CargueMasivoSicexValidate()
-            df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
-            print(cant_registros)
-        except ValueError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            return Response({
-                "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
-            }, status=status.HTTP_400_BAD_REQUEST)
-        except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            data = {
-                "cod_tipo_cargue": tipo_cargue,
-                "consecutivo_sicex": consecutivo_sicex,
-                "id_persona_cargo": usuario.persona.id_persona
-            }
 
-            if tipo_cargue == 'EXP':
-                # Procesar datos de exportación
-                for _, fila in df.iterrows():
-                    # Aquí se procesan los datos de exportación
-                    data["aduana"] = fila["ADUANA EMBARQUE"]
-                    data["auto_embarque"] = fila["AUTO EMBARQUE"]
-                    data["continente"] = fila["CONTINENTE"]
-                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
-                    data["empresa_importador"] = fila["EMPRESA IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
-                    data["nit"] = fila["NIT"]
-                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-                    data["pais"] = fila["PAÍS DESTINO"]
-                    data["posicion"] = fila["POSICIÓN"]
-                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL EN TONELADAS"]
-                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
-                    data["via"] = fila["VÍA"]
-                    data["ciudad_ingreso"] = ""
-                    data["departamento_destino"] = ""
-                    data["proveedor"] = "" 
+    def map_row_to_instance(self, fila, tipo_cargue, consecutivo_sicex, id_persona_cargue):
+        is_exp = tipo_cargue == 'EXP'
+        return CargueSicex(
+            cod_tipo_cargue=tipo_cargue,
+            consecutivo_sicex=consecutivo_sicex,
+            id_persona_cargue_id=id_persona_cargue,
+            agno=fila["AÑO"],
+            aduana_embarque=fila["ADUANA EMBARQUE"],
+            auto_embarque=fila["AUTO EMBARQUE"] if is_exp else "",
+            ciudad_ingreso=fila["CIUDAD DE INGRESO"] if not is_exp else "",
+            continente=fila["CONTINENTE"],
+            departamento=fila["DEPARTAMENTO"] if not is_exp else "",
+            descripcion_arancel=fila["DESCRIPCIÓN ARANCEL"],
+            empresa_declarante=fila["EMPRESA DECLARANTE/EXPORTADOR"] if is_exp else fila["EMPRESA DECLARANTE/IMPORTADOR"],
+            empresa_operadora=fila["EMPRESA IMPORTADOR"] if is_exp else fila["EMPRESA EXPORTADOR"],
+            fecha=fila["FECHA (YYYY-MM-DD)"],
+            mes=fila["MES"],
+            nit=fila["NIT"],
+            nro_declaracion=fila["NO. DECLARACIÓN"],
+            pais=fila["PAÍS DESTINO"] if is_exp else fila["PAÍS ORIGEN"],
+            posicion=fila["POSICIÓN"],
+            pos=fila["POS"],
+            proveedor="" if is_exp else fila["PROVEEDOR"],
+            total_peso_bruto=self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"]),
+            total_toneladas_bruto=self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"]),
+            total_peso_neto=self.formatear_decimal(fila["TOTAL PESO NETO (KG)"]),
+            total_toneladas_neto=self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"]),
+            factor_conversion=self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"]),
+            total_valor_cif=self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"]),
+            total_valor_fob=self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"]),
+            via=fila["VÍA"]
+        )
 
-                    serializer = self.serializer_class(data=data)
-                    if serializer.is_valid():
-                        serializer.save()
-                    else:
-                        raise ValidationError(serializer.errors)
+    def create_cargue_sicex(self, df, tipo_cargue, consecutivo_sicex, id_persona_cargue):
+        def procesar_lote(sub_df):
+            instances = []
+            for _, fila in sub_df.iterrows():
+                try:
+                    instance = self.map_row_to_instance(fila, tipo_cargue, consecutivo_sicex, id_persona_cargue)
+                    instances.append(instance)
+                except Exception as e:
+                    raise ValidationError(f"Error al procesar la fila {fila.name}: {str(e)}")
+            if instances:
+                CargueSicex.objects.bulk_create(instances, batch_size=500)
+            else:
+                raise ValidationError("No se generaron instancias para guardar.")
 
-            elif tipo_cargue == 'IMP':
-                # Procesar datos de importación
-                for _, fila in df.iterrows():
-                    # Aquí se procesan los datos de importación
-                    data["aduana"] = fila["ADUANA"]
-                    data["ciudad_ingreso"] = fila["CIUDAD INGRESO"]
-                    data["continente"] = fila["CONTINENTE ORIGEN"]
-                    data["departamento_destino"] = fila["DEPTO. DESTINO"]
-                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
-                    data["fecha"] = fila["FECHA"]
-                    data["nit"] = fila["NIT"]
-                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-                    data["pais"] = fila["PAÍS ORIGEN"]
-                    data["posicion"] = fila["POSICIÓN"]
-                    data["proveedor"] = fila["PROVEEDOR"]
-                    data["total_peso_neto"] = fila["TOTAL PESO BRUTO (KG)"]
-                    data["total_toneladas"] = fila["TOTAL TONELADAS"]
-                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
-                    data["via"] = fila["VÍA"]
-                    data["auto_embarque"] = "N/A"
-                    data["empresa_importador"] = ""
 
-                    serializer = self.serializer_class(data=data)
-                    if serializer.is_valid():
-                        serializer.save()
-                    else:
-                        raise ValidationError(serializer.errors)
-            
-            return cant_registros
-                    
-        except Exception as e:
-            raise ValidationError(f"Error al crear el registro: {str(e)}")
+        num_hilos = 5
+        dfs = np.array_split(df, num_hilos)
+
+        with ThreadPoolExecutor(max_workers=num_hilos) as executor:
+            try:
+                executor.map(procesar_lote, dfs)
+            except Exception as e:
+                raise ValidationError(f"Error al procesar los lotes: {str(e)}")
+            except ValidationError as e:
+                raise ValidationError(f"Error de validación: {str(e)}")
+
+        return len(df)
 
     @transaction.atomic
     def post(self, request):
-
         usuario = request.user
-        tipo_cargue = request.data.get("tipo_cargue")
+        tipo_cargue = request.data.get("tipo_cargue", "").upper()
         archivo = request.FILES.get("archivo")
         fecha_inicio = request.data.get("fecha_inicio")
         fecha_fin = request.data.get("fecha_fin")
-        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+
+        if not tipo_cargue or tipo_cargue not in ['EXP', 'IMP']:
+            return Response({"success": False, "detail": "El tipo de cargue debe ser 'EXP' o 'IMP'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not archivo:
+            return Response({"success": False, "detail": "Debe adjuntar el archivo Excel."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            Utils.validador_dato_tipo("texto", tipo_cargue)
-            if tipo_cargue not in ['EXP', 'IMP']:
-                raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
             Utils.validador_dato_tipo("fecha", fecha_inicio)
             Utils.validador_dato_tipo("fecha", fecha_fin)
-        except ValueError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
+            Utils.validate_file(archivo, ["xls", "xlsx"])
 
-        if not tipo_cargue:
-            return Response({
-                "success": False,
-                "detail": "El tipo de cargue es obligatorio."
-            }, status=status.HTTP_400_BAD_REQUEST)
+            df = pd.read_excel(archivo, header=0)
+            validator = CargueMasivoSicexValidate()
+            df, _ = validator.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
 
-        if not archivo:
+            consecutivo = self.get_consecutivo_sicex()
+            cantidad_registros = self.create_cargue_sicex(df, tipo_cargue, consecutivo, persona.id_persona)
+
+            # Crear alerta (opcional)
+            data_alerta = {
+                'cod_clase_alerta': 'Com_CarSic',
+                'informacion_complemento_mensaje': f"Cargue SICEX creado. Tipo: {tipo_cargue}, Consecutivo: {consecutivo}, Registros: {cantidad_registros}"
+            }
+            alerta_config = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta='Com_CarSic').first()
+            if alerta_config and alerta_config.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, alerta_config)
+
             return Response({
-                "success": False,
-                "detail": "Debe adjuntar el archivo Excel."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            consecutivo_sicex = self.get_consecutivo_sicex()
-            cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)  
-        except Exception as e:
-            # Manejo de errores
-            print(f"Error al procesar el archivo: {str(e)}")
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+                "success": True,
+                "detail": "Registros cargados exitosamente.",
+                "data": {
+                    "tipo_cargue": tipo_cargue,
+                    "consecutivo_sicex": consecutivo,
+                    "cantidad_registros": cantidad_registros,
+                    "fecha_inicio": fecha_inicio,
+                    "fecha_fin": fecha_fin
+                }
+            }, status=status.HTTP_201_CREATED)
+
         except ValidationError as e:
-            return Response({
-                "success": False,
-                "detail": str(e)
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        data_alerta = {}
-        data_alerta['cod_clase_alerta'] = 'Com_CarSic'
-        data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX creado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            print(f"Error en POST: {str(e)}")
+            return Response({"success": False, "detail": f"Error inesperado: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
-        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta and configuracion_alerta.activa:
-            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
-
-        return Response({
-            "success": True,
-            "detail": f"Se procesaron exitosamente {cant_registros} registros.",
-        }, status=status.HTTP_201_CREATED)
-    
 
 class SicexListView(APIView):
     permission_classes = [IsAuthenticated]
@@ -623,53 +802,66 @@ class SicexCargueDownloadView(APIView):
          
         # Crear un DataFrame de pandas a partir de los datos
         if cargue_sices[0].cod_tipo_cargue == 'EXP':
-            header = ['ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                      'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN',
-                      'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS', 'TOTAL VALOR CIF (US$)',
-                      'TOTAL VALOR FOB (US$)', 'VÍA']
+            header = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+                        'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
+                        'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+                        'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                        'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA'] 
             for cargue in cargue_sices:
                 data.append([
-                    cargue.aduana,
+                    cargue.agno,
+                    cargue.aduana_embarque,
                     cargue.auto_embarque,
                     cargue.continente,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
-                    cargue.empresa_importador,
+                    cargue.empresa_operadora,
                     cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.mes,
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
                     cargue.posicion,
+                    cargue.pos,
+                    cargue.total_peso_bruto,
+                    cargue.total_toneladas_bruto,
                     cargue.total_peso_neto,
-                    cargue.total_toneladas,
+                    cargue.total_toneladas_neto,
+                    cargue.factor_conversion,
                     cargue.total_valor_cif,
                     cargue.total_valor_fob,
                     cargue.via
                 ])
             
         elif cargue_sices[0].cod_tipo_cargue == 'IMP':
-            header = ['ADUANA', 'CIUDAD INGRESO', 'CONTINENTE ORIGEN', 'DEPTO. DESTINO',
-                      'DESCRIPCIÓN ARANCEL', 'EMPRESA DECLARANTE/IMPORTADOR', 'FECHA',
-                      'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN',
-                      'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 'TOTAL TONELADAS',
-                      'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            header = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+                        'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
+                        'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
+                        'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+                        'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
             for cargue in cargue_sices:
                 data.append([
-                    cargue.aduana,
+                    cargue.agno,
+                    cargue.aduana_embarque,
                     cargue.ciudad_ingreso,
                     cargue.continente,
-                    cargue.departamento_destino,
+                    cargue.departamento,
                     cargue.descripcion_arancel,
                     cargue.empresa_declarante,
+                    cargue.empresa_operadora,
                     cargue.fecha.strftime('%Y-%m-%d'),
+                    cargue.mes,
                     cargue.nit,
                     cargue.nro_declaracion,
                     cargue.pais,
                     cargue.posicion,
+                    cargue.pos,
                     cargue.proveedor,
+                    cargue.total_peso_bruto,
+                    cargue.total_toneladas_bruto,
                     cargue.total_peso_neto,
-                    cargue.total_toneladas,
+                    cargue.total_toneladas_neto,
+                    cargue.factor_conversion,
                     cargue.total_valor_cif,
                     cargue.total_valor_fob,
                     cargue.via
@@ -754,9 +946,7 @@ class SicexResumenView(APIView):
 
             # Agregar la URL de descarga en vez del archivo en sí
             for item in resumen:
-                # item['archivo'] = request.build_absolute_uri(
-                #     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
-                # )
+
                 archivo_url = request.build_absolute_uri(
                     f"/apii/cartera/sicex-cargue/resumen/{item['consecutivo_sicex']}/archivo/"
                     )
@@ -826,12 +1016,14 @@ class CarteraDownloadView(APIView):
 
         fecha_str = data['fecha_compra'].split('T')[0] if data['fecha_compra'] else None
         fecha_compra = datetime.strptime(fecha_str, '%Y-%m-%d').date() if fecha_str else None
-        dia_limite = 10
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
         if not fecha_compra:
             raise ValidationError("La fecha de compra no es válida.")
 
         mes_compra = fecha_compra.month + 1 if fecha_compra.month < 12 else 1
         anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
+        
         fecha_limite = datetime(anio_compra, mes_compra, dia_limite).date()
 
 
@@ -890,22 +1082,89 @@ class CarteraDownloadView(APIView):
             "archivo": archivo
         }, status=status.HTTP_200_OK)
 
+
+class CarteraTotalesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        numero_documento = request.query_params.get('numero_documento')
+
+        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
+
+        # Excluir pagadas
+        liquidaciones_pagadas = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
+        facturas = facturas.exclude(id_liq_factura_unica__in=liquidaciones_pagadas)
+
+        # Filtrar por fechas
+        try:
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                facturas = facturas.filter(fecha_compra__range=[fecha_inicio, fecha_fin])
+
+            if numero_documento:
+                Utils.validador_dato_tipo("entero", numero_documento)
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+        except (ValueError, ValidationError) as e:
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener tasa interés DIAN
+        porcentaje = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_dian = Decimal(porcentaje.valor) if porcentaje else Decimal('0.00')
+
+        # Cálculo optimizado de valor_intereses en el queryset
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+
+        hoy = now().date()
+
+        facturas_data = []
+        for factura in facturas:
+            mes = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+            anio = factura.fecha_compra.year if mes > 1 else factura.fecha_compra.year + 1
+            fecha_limite_pago = datetime(anio, mes, dia_limite).date()
+            dias_mora = max((hoy - fecha_limite_pago).days, 0)
+
+            interes = (factura.cuota_fomento * tasa_dian * dias_mora) / Decimal('365') if factura.cuota_fomento > 0 else 0
+
+            facturas_data.append({
+                'total_kilos': float(factura.total_kilos),
+                'cuota_fomento': float(factura.cuota_fomento),
+                'valor_intereses': round(float(interes), 2)
+            })
+
+        # Calcular totales
+        total_kilos = sum(f['total_kilos'] for f in facturas_data)
+        total_cuota_fomento = sum(f['cuota_fomento'] for f in facturas_data)
+        total_interes = sum(f['valor_intereses'] for f in facturas_data)
+
+        return Response({
+            "success": True,
+            "detail": "Se encontraron las siguientes facturas",
+            "data": {
+                'total_kilos': round(total_kilos, 2),
+                'total_cuota_fomento': round(total_cuota_fomento, 2),
+                'total_interes': round(total_interes, 2)
+            }
+        })
+
+
 class CarteraInternoView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCartera]
     serializer_class = FacturasCarteraSerializer
-    serializer_class_totales = FacturasCarteraTotalSerializer
 
-    def get_totales(self, facturas_data):
-        return {
-            'total_kilos': sum(float(f['total_kilos']) for f in facturas_data),
-            'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
-            'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
-        }
-    
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
         return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
-
 
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
@@ -945,7 +1204,9 @@ class CarteraInternoView(generics.ListAPIView):
                     for factura in facturas:
                         mes_fecha_compra = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
                         anio_fecha_compra = factura.fecha_compra.year if mes_fecha_compra > 1 else factura.fecha_compra.year + 1
-                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+                        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+                        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+                        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
                         dias_mora = (now().date() - fecha_limite_pago.date()).days
                         if dias_mora < 0:
                             dias_mora = 0
@@ -961,8 +1222,6 @@ class CarteraInternoView(generics.ListAPIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
         
-        serializer_totales = self.serializer_class_totales(facturas, many=True)
-
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
 
@@ -976,7 +1235,6 @@ class CarteraInternoView(generics.ListAPIView):
         return paginator.get_paginated_response({
             "success": True,
             "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
             "data": data
         })
 
@@ -984,14 +1242,6 @@ class CarteraInternoView(generics.ListAPIView):
 class CarteraExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarCarteraExterno]
     serializer_class = FacturasCarteraSerializer
-    serializer_class_totales = FacturasCarteraTotalSerializer
-
-    def get_totales(self, facturas_data):
-        return {
-            'total_kilos': sum(float(f['total_kilos']) for f in facturas_data),
-            'total_cuota_fomento': sum(float(f['cuota_fomento']) for f in facturas_data),
-            'total_interes': sum(float(f['valor_intereses']) for f in facturas_data),
-        }
 
     def get_facturas_pagadas(self):
         liquidaciones = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
@@ -1028,7 +1278,7 @@ class CarteraExternoView(APIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
-        serializer_totales = self.serializer_class_totales(facturas, many=True)
+        # serializer_totales = self.serializer_class_totales(facturas, many=True)
 
         paginator = PageNumberPagination()
         paginator.page_size = 10  # Número de elementos por página
@@ -1042,8 +1292,7 @@ class CarteraExternoView(APIView):
 
         return paginator.get_paginated_response({
             "success": True,
-            "detail": "Se encontraron las siguientes facturas",
-            "totales": self.get_totales(serializer_totales.data),  # O usa `data` si prefieres
+            "detail": "Se encontraron las siguientes facturas", 
             "data": data
         })
     
@@ -1377,45 +1626,51 @@ class LiquidacionesPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_queryset(self):
-        usuario = self.request.user
-        persona = getattr(usuario, 'persona', None)
-
-        if not persona:
-            return LiquidacionesFacturaUnica.objects.none()
-
-        # Filtro de liquidaciones con estado 'P' asociadas al recaudador actual
-        queryset = LiquidacionesFacturaUnica.objects.filter(
+    def get_queryset(self, persona):
+        return LiquidacionesFacturaUnica.objects.filter(
             cod_estado='P',
             facturaunica__id_persona_recaudador=persona
-        ).distinct().order_by('id_liq_factura_unica')
+        ).select_related(
+            'doc_pago'
+        ).order_by('-nro_doc_pago').distinct()
 
-        return queryset
+    # def get_facturas_pagadas(self, liquidacion_id):
+    #     """Reutiliza la lógica de FacturasPagadasView para obtener facturas pagadas."""
+    #     facturas_view = FacturasPagadasView()
+    #     return facturas_view.obtener_facturas_pagadas([liquidacion_id])
 
     def get(self, request):
-        usuario = request.user
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-        
+        persona = getattr(request.user, 'persona', None)
+
         if not persona:
             return Response({
                 "success": False,
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Obtener queryset filtrado
-        liquidaciones_pagadas = self.get_queryset()
+        liquidaciones = self.get_queryset(persona)
 
-        if not liquidaciones_pagadas.exists():
+        if not liquidaciones.exists():
             return Response({
                 "success": False,
                 "detail": "No se encontraron liquidaciones pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Paginación
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(liquidaciones_pagadas, request)
+        # Filtrado: solo incluir las liquidaciones que tengan facturas pagadas
+        # liquidaciones_filtradas = [
+        #     liq for liq in liquidaciones
+        #     if self.get_facturas_pagadas(liq.id_liq_factura_unica)
+        # ]
 
-        # Serialización
+        # if not liquidaciones_filtradas:
+        #     return Response({
+        #         "success": False,
+        #         "detail": "No se encontraron liquidaciones con facturas pagadas."
+        #     }, status=status.HTTP_404_NOT_FOUND)
+
+        # Paginación y serialización
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(liquidaciones, request)
         serializer = self.serializer_class(page, many=True)
 
         return paginator.get_paginated_response({
@@ -1425,132 +1680,192 @@ class LiquidacionesPagadasView(APIView):
         })
 
 
+# class LiquidacionesPagadasView(APIView):
+#     serializer_class = LiquidacionFacturaPagadasSerializer
+#     permission_classes = [IsAuthenticated]
+#     pagination_class = CustomPagination
+
+#     def get_queryset(self, persona):
+#         return LiquidacionesFacturaUnica.objects.filter(
+#             cod_estado='P',
+#             facturaunica__id_persona_recaudador=persona
+#         ).select_related(
+#             'doc_pago'
+#         ).order_by('-nro_doc_pago').distinct()
+
+#     def get(self, request):
+#         persona = getattr(request.user, 'persona', None)
+
+#         if not persona:
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron datos del recaudador."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # Obtener todas las liquidaciones asociadas
+#         liquidaciones = self.get_queryset(persona)
+
+#         if not liquidaciones.exists():
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron liquidaciones pagadas."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # ✅ Reutilizamos FacturasPagadasView de forma masiva
+#         facturas_view = FacturasPagadasView()
+#         all_ids = [liq.id_liq_factura_unica for liq in liquidaciones]
+#         facturas_pagadas = facturas_view.obtener_facturas_pagadas(all_ids)
+
+#         # ✅ Creamos un set de IDs de liquidaciones que tienen facturas pagadas
+#         ids_con_facturas_pagadas = {
+#             factura.id_liq_factura_unica.id_liq_factura_unica
+#             for factura in facturas_pagadas
+#         }
+
+#         # ✅ Filtramos las liquidaciones de forma eficiente
+#         liquidaciones_filtradas = [
+#             liq for liq in liquidaciones
+#             if liq.id_liq_factura_unica in ids_con_facturas_pagadas
+#         ]
+
+#         if not liquidaciones_filtradas:
+#             return Response({
+#                 "success": False,
+#                 "detail": "No se encontraron liquidaciones con facturas pagadas."
+#             }, status=status.HTTP_404_NOT_FOUND)
+
+#         # Paginación y serialización
+#         paginator = self.pagination_class()
+#         page = paginator.paginate_queryset(liquidaciones_filtradas, request)
+#         serializer = self.serializer_class(page, many=True)
+
+#         return paginator.get_paginated_response({
+#             "success": True,
+#             "detail": "Liquidaciones pagadas encontradas correctamente.",
+#             "data": serializer.data
+#         })
+
+
+
 class FacturasPagadasView(APIView):
     serializer_class = FacturasPagadasSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
+
+    def get_total_kilos_certificados(self, factura, detalles, porcentaje_cacao):
+        total_kilos = 0
+
+        for detalle in detalles:
+            if detalle.id_tipo_cacao.nombre == 'Cacao en baba' and porcentaje_cacao:
+                total_kilos += round(detalle.nro_kilos * porcentaje_cacao.valor)
+            else:
+                total_kilos += round(detalle.nro_kilos)
+
+        return total_kilos
+
     def get_persona(self, user):
-        """Obtiene la persona asociada al usuario autenticado."""
         return getattr(user, 'persona', None)
 
-    def obtener_facturas_pagadas(self, persona, liquidacion_ids):
-        # facturas = FacturaUnica.objects.filter(
-        #     id_persona_recaudador=persona.id_persona,
-        #     id_porcentaje_cobro=2,
-        #     estado_factura='PA',
-        #     id_liq_factura_unica=liquidacion
-        # ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
-
-        facturas = FacturaUnica.objects.filter(
-            id_liq_factura_unica__in=liquidacion_ids,
-        ).order_by('-fecha_creacion').prefetch_related('pazysalvofacturas_set')
-
-        fechaVigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
-        dias_pagados = fechaVigencia.dias_vigencia if fechaVigencia else 0
+    def obtener_facturas_pagadas(self, liquidacion_ids):
+        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+        fecha_vigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
+        dias_pagados = fecha_vigencia.dias_vigencia if fecha_vigencia else 0
         fecha_limite = now().date() - timedelta(days=dias_pagados)
 
-        pagos = Pagos.objects.all()
-       
+        facturas = FacturaUnica.objects.filter(
+            id_liq_factura_unica__in=liquidacion_ids
+        ).select_related('id_liq_factura_unica').prefetch_related(
+            Prefetch('detallesfacturaunica_set'),
+            Prefetch('pazysalvofacturas_set')
+        ).order_by('-fecha_creacion')
 
-        facturas_filtradas = []
+        facturas_validas = []
+
         for factura in facturas:
-            kilos_reportados = PazYSalvoFacturas.objects.filter(
-                id_factura_unica=factura.id_factura_unica
-            ).aggregate(total=Sum('kilos_reportados'))['total'] or 0
-            if factura.total_kilos > kilos_reportados:
-                # fac_pagada = pagos.filter(id_liquidacion_pago = factura.id_liq_factura_unica,
-                #                         fecha_pago__lte=fecha_limite).first()
-                # if fac_pagada:                      
-                facturas_filtradas.append(factura)
+            detalles = list(factura.detallesfacturaunica_set.all())
+            kilos_certificados = self.get_total_kilos_certificados(factura, detalles, porcentaje_cacao)
 
-        
+            kilos_reportados = factura.pazysalvofacturas_set.aggregate(
+                total=Sum('kilos_reportados')
+            )['total'] or 0
 
-        return facturas_filtradas
+            if kilos_certificados > kilos_reportados:
+                facturas_validas.append(factura)
+
+        return facturas_validas
+
+    def validar_fechas(self, fecha_inicio, fecha_fin):
+        try:
+            # Validar formato con datetime y tu validador
+            fecha_inicio_dt = datetime.strptime(fecha_inicio, "%Y-%m-%d").date()
+            fecha_fin_dt = datetime.strptime(fecha_fin, "%Y-%m-%d").date()
+            Utils.validador_dato_tipo("fecha", fecha_inicio)
+            Utils.validador_dato_tipo("fecha", fecha_fin)
+
+            if fecha_inicio_dt > fecha_fin_dt:
+                raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+            return fecha_inicio_dt, fecha_fin_dt
+        except (ValueError, ValidationError) as e:
+            raise ValidationError(str(e))
+
+    def filtrar_por_fechas(self, facturas, fecha_inicio, fecha_fin):
+        return [
+            f for f in facturas
+            if fecha_inicio <= f.id_liq_factura_unica.fecha_pago.date() <= fecha_fin
+        ]
 
     def get(self, request):
-        liquidacion_ids = request.query_params.get('ids_liquidacion', None)
-        if liquidacion_ids:
-            liquidacion_ids = liquidacion_ids.split(',')
-            liquidacion_ids = [int(id_liquidacion) for id_liquidacion in liquidacion_ids if id_liquidacion.isdigit()]
-       
-        if not liquidacion_ids or liquidacion_ids == []:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron liquidaciones pagadas."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        usuario = request.user
-        persona = self.get_persona(usuario)
-        liquidaciones = LiquidacionesFacturaUnica.objects.filter(id_liq_factura_unica__in=liquidacion_ids, cod_estado='P')
-        if not liquidaciones:
-            return Response({
-                "success": False,
-                "detail": "Liquidación no encontrada."
-            }, status=status.HTTP_404_NOT_FOUND)
-        
-        if len(liquidacion_ids) != liquidaciones.count():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron todas las liquidaciones pagadas."
-            }, status=status.HTTP_404_NOT_FOUND)
+        ids_param = request.query_params.get('ids_liquidacion')
+        if not ids_param:
+            return Response({"success": False, "detail": "No se proporcionaron IDs de liquidación."}, status=400)
 
+        liquidacion_ids = [int(i) for i in ids_param.split(',') if i.isdigit()]
+        if not liquidacion_ids:
+            return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
+
+        persona = self.get_persona(request.user)
         if not persona:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron datos del recaudador."
-            }, status=status.HTTP_404_NOT_FOUND)
+            return Response({"success": False, "detail": "No se encontraron datos del recaudador."}, status=404)
 
-        # Obtener facturas válidas
-        facturas_pagadas = self.obtener_facturas_pagadas(persona, liquidacion_ids)
+        liquidaciones = LiquidacionesFacturaUnica.objects.filter(
+            id_liq_factura_unica__in=liquidacion_ids,
+            cod_estado='P'
+        )
 
+        if not liquidaciones.exists() or liquidaciones.count() != len(liquidacion_ids):
+            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas."}, status=404)
+
+        facturas_pagadas = self.obtener_facturas_pagadas(liquidacion_ids)
         if not facturas_pagadas:
-            return Response({
-                "success": False,
-                "detail": "No se encontraron registros."
-            }, status=status.HTTP_404_NOT_FOUND)
+            return Response({"success": False, "detail": "No se encontraron registros."}, status=404)
 
-        # Filtrado por rango de fechas
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
 
         if fecha_inicio and fecha_fin:
             try:
-                Utils.validador_dato_tipo("fecha", fecha_inicio)
-                Utils.validador_dato_tipo("fecha", fecha_fin)
-
-                if fecha_inicio > fecha_fin:
-                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
-
-                facturas_pagadas = [
-                    factura for factura in facturas_pagadas
-                    if fecha_inicio <= str(factura.id_liq_factura_unica.fecha_pago) <= fecha_fin
-                ]
+                fi, ff = self.validar_fechas(fecha_inicio, fecha_fin)
+                facturas_pagadas = self.filtrar_por_fechas(facturas_pagadas, fi, ff)
 
                 if not facturas_pagadas:
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
-                    }, status=status.HTTP_404_NOT_FOUND)
+                    }, status=404)
+            except ValidationError as e:
+                return Response({"success": False, "detail": str(e)}, status=400)
 
-            except (ValueError, ValidationError) as e:
-                return Response({
-                    "success": False,
-                    "detail": str(e)
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-        # Aplicar paginación
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(facturas_pagadas, request)
-        
-        # Serializar resultados
         serializer = self.serializer_class(page, many=True)
 
         return paginator.get_paginated_response({
             "success": True,
-            "detail": "Acuerdos de pago encontrados correctamente.",
+            "detail": "Facturas pagadas encontradas correctamente.",
             "data": serializer.data
         })
+
 
 
 class FacturasPagadasSeleccionadasView(APIView):
@@ -1704,8 +2019,9 @@ class PazySalvoCreateView(APIView):
         if serializer.is_valid():
             data_alerta = {
                 'cod_clase_alerta': 'Com_GenPS',
-                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre}",
-                'id_elemento_implicado': documento.id_documento_generado
+                'informacion_complemento_mensaje': f"{persona.numero_documento} - {persona.razon_social or persona.primer_nombre} y nro Paz y Salvo: {data['nro_paz_y_salvo']}",
+                'id_elemento_implicado': documento.id_documento_generado,
+                'id_persona': persona.id_persona
             }
            
             config_alerta = ConfiguracionClaseAlerta.objects.filter(
@@ -2045,20 +2361,24 @@ class PazySalvoUpdateView(APIView):
             email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
             email = Util.send_email(email_data)
 
-        
-
         # Guardar el historial de cambios
         historial = HistoricoPazYSalvo.objects.create(**data_historial)
 
-        data_alerta = {}
-        data_alerta['cod_clase_alerta'] = 'Com_GenPS'
-        data_alerta['informacion_complemento_mensaje'] = f"Se ha actualizado el Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}"
-
-        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta and configuracion_alerta.activa:
-            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_ActPS',
+                'informacion_complemento_mensaje': f"Se ha solicitado la actualización del Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}.",
+                'id_elemento_implicado': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_persona': paz_y_salvo.id_persona_genera.id_persona
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
+
             serializer.save()
             return Response({
                 "success": True,
@@ -2254,6 +2574,19 @@ class PazySalvoAprobarView(APIView):
             
         serializer = self.serializer_class(paz_y_salvo, data=data_aprobacion)
         if serializer.is_valid():
+            data_alerta = {
+                'cod_clase_alerta': 'Com_ActPS',
+                'informacion_complemento_mensaje': f"Ha sido {estado.lower()} la solicitud de actualización del Paz y Salvo {paz_y_salvo.nro_paz_y_salvo}.",
+                'id_elemento_implicado': paz_y_salvo.doc_paz_y_salvo.id_documento_generado,
+                'id_persona': paz_y_salvo.id_persona_genera.id_persona
+            }
+           
+            config_alerta = ConfiguracionClaseAlerta.objects.filter(
+                cod_clase_alerta=data_alerta['cod_clase_alerta']
+            ).first()
+
+            if config_alerta and config_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, config_alerta)
             serializer.save()
             return Response({
                 "success": True,
@@ -2273,6 +2606,271 @@ class PazySalvoAprobarView(APIView):
 class CobroPersuasivoView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
+
+    def asignar_consecutivo(self, cobro):
+        """Asignar consecutivo automático al cobro persuasivo"""
+        try:
+            # Obtener la configuración de consecutivo para CPER
+            config_consecutivo = ConfiguracionConsecutivo.objects.filter(
+                prefijo_consecutivo='CPER'
+            ).first()
+            
+            if not config_consecutivo:
+                print("WARNING: No se encontró configuración de consecutivo para CPER")
+                return
+            
+            # Incrementar el consecutivo actual
+            config_consecutivo.consecutivo_actual += 1
+            config_consecutivo.fecha_consecutivo_actual = datetime.now()
+            config_consecutivo.save()
+            
+            # Generar el consecutivo formateado
+            consecutivo = (
+                config_consecutivo.prefijo_consecutivo +
+                str(config_consecutivo.anio_consecutivo) +
+                str(config_consecutivo.consecutivo_actual).zfill(config_consecutivo.cantidad_digitos)
+            )
+            
+            # Asignar el consecutivo al cobro
+            cobro.consecutivo = consecutivo
+            cobro.save()
+            
+            print(f"DEBUG: Consecutivo asignado al cobro {cobro.id_cobro_persuasivo}: {consecutivo}")
+            
+        except Exception as e:
+            print(f"ERROR asignando consecutivo: {str(e)}")
+
+    def enviar_correo_cobro_persuasivo(self, cobro, documento, factura, tipo_accion):
+        """Enviar correo con documento de cobro persuasivo adjunto"""
+        try:
+            # Obtener el email del recaudador desde la factura (no desde el cobro)
+            email_recaudador = None
+            recaudador = factura.id_persona_recaudador
+            
+            if recaudador and recaudador.email:
+                email_recaudador = recaudador.email
+            elif cobro.email_recaudador:
+                email_recaudador = cobro.email_recaudador
+            
+            print(f"DEBUG {tipo_accion}: Enviando correo a email: {email_recaudador}")
+            print(f"DEBUG {tipo_accion}: Email desde recaudador: {recaudador.email if recaudador else 'N/A'}")
+            print(f"DEBUG {tipo_accion}: Email desde cobro: {cobro.email_recaudador if hasattr(cobro, 'email_recaudador') else 'N/A'}")
+            
+            if not email_recaudador:
+                print(f"WARNING {tipo_accion}: No se encontró email para el cobro {cobro.id_cobro_persuasivo}")
+                print(f"WARNING {tipo_accion}: Recaudador ID: {recaudador.id_persona if recaudador else 'N/A'}")
+                print(f"WARNING {tipo_accion}: Recaudador email: {recaudador.email if recaudador else 'N/A'}")
+                return
+            
+            # Obtener información del recaudador desde la factura
+            if recaudador and recaudador.tipo_persona == 'N':
+                nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.primer_apellido or ''}".strip()
+            elif recaudador:
+                nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
+            else:
+                nombre_recaudador = cobro.nombre_recaudador or "Estimado(a) recaudador(a)"
+            
+            # Obtener el nombre de la acción de cobro persuasivo
+            nombre_accion = "Notificación de Cobro"
+            if cobro.id_accion_cobro_persuasivo:
+                nombre_accion = cobro.id_accion_cobro_persuasivo.nombre
+            
+            # Obtener el consecutivo del cobro
+            consecutivo_cobro = cobro.consecutivo or f"{cobro.id_cobro_persuasivo:06d}"
+            
+            # Definir asunto y contenido según el tipo de acción
+            if tipo_accion == "ID1":
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = """Como Administradores del Fondo Nacional del Cacao, es nuestro deber informarles que, con base en lo dispuesto en la Ley 67 de 1983 y el Decreto 1000 de 1984, que:
+                                <br><br>"""
+            elif tipo_accion == "ID2":
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
+            elif tipo_accion == "ID3":
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
+            else:
+                subject = f"{nombre_accion} - {consecutivo_cobro}"
+                mensaje_tipo = nombre_accion.lower()
+                texto_inicial = ""
+            
+            # Crear el contenido HTML del correo
+            html_content = f"""
+            <!-- Contenedor Principal -->
+            <div style="padding: 0; margin: 0; display: block; min-width: 100%; width: 100%; background: #f6f8f9;">
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f6f8f9">
+                    <tr>
+                        <td align="center" valign="top">
+                            <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px;">
+                                <tr>
+                                    <td style="padding: 55px 0;">
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#EFE8E0" style="width: 100%; padding: 0;">
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px; background: #ffffff; border-radius: 12px;">
+                                                        <!-- Encabezado -->
+                                                        <tr>
+                                                            <td style="padding: 0; margin: 0; background: #EFE8E0; border-radius: 12px 12px 0 0;">
+                                                                <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546716/banner_fede_lml8tc.png"
+                                                                    style="width: 100%; max-width: 650px; height: auto; display: block; border-radius: 12px 12px 0 0;"
+                                                                    alt="Logo de Fedecacao">
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                        </table>
+
+                                        <!-- Contenido Principal -->
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="10" bgcolor="#ffffff">
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 22px; line-height: 25px; text-align: center; font-weight: bold;">
+                                                    COBRO PERSUASIVO
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
+                                                    Estimado(a) <strong>{nombre_recaudador}</strong>,
+                                                    <br><br>
+                                                    {texto_inicial}
+                                                    Le informamos que se ha generado una <strong>{mensaje_tipo}</strong> para la factura <strong>{factura.nro_factura_unica}</strong>.
+                                                    <br><br>
+                                                    A continuación encontrará los detalles del cobro:
+                                                </td>
+                                            </tr>
+
+                                            <!-- Detalles del Cobro -->
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="100%" cellpadding="15" cellspacing="0" style="background-color: #562707; border-radius: 10px;">
+                                                        <tr>
+                                                            <td style="color: #ffffff; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: center;">
+                                                                <span style="color: #FFFFFF;">Consecutivo:</span> <strong style="color: #FFFFFF;">{cobro.consecutivo or 'N/A'}</strong><br>
+                                                                <span style="color: #FFFFFF;">Factura:</span> <strong style="color: #FFFFFF;">{factura.nro_factura_unica}</strong><br>
+                                                                <span style="color: #FFFFFF;">Cuota de Fomento:</span> <strong style="color: #FFFFFF;">${factura.cuota_fomento:,.2f}</strong><br>
+                                                                <span style="color: #FFFFFF;">Fecha de Compra:</span> <strong style="color: #FFFFFF;">{factura.fecha_compra.strftime('%d/%m/%Y') if factura.fecha_compra else 'N/A'}</strong>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left; padding-top: 20px;">
+                                                    Adjunto encontrará el documento correspondiente con la información detallada de este {mensaje_tipo}.
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left;">
+                                                    Para cualquier consulta o aclaración, puede contactarnos a través de nuestros canales oficiales.
+                                                </td>
+                                            </tr>
+
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: left; padding-top: 10px;">
+                                                    Cordialmente,<br>
+                                                    <strong>Equipo de Recaudo<br>
+                                                    FEDECACAO - Fondo Nacional del Cacao</strong>
+                                                </td>
+                                            </tr>
+
+                                            <!-- Nota final -->
+                                            <tr>
+                                                <td style="color: #562707; font-family: sans-serif; font-size: 14px; text-align: center; padding-top: 30px;">
+                                                    Este correo electrónico fue generado de forma automática, este no dará respuesta a solicitudes futuras.
+                                                </td>
+                                            </tr>
+                                        </table>
+
+                                        <!-- Pie de Página -->
+                                        <table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#EFE8E0" style="padding: 30px;">
+                                            <tr>
+                                                <td align="center">
+                                                    <table width="650" border="0" cellspacing="0" cellpadding="0" style="max-width: 650px;">
+                                                        <tr>
+                                                            <!-- Logo -->
+                                                            <td width="30%" align="left" style="padding: 10px;">
+                                                                <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546706/logo_fedecacao_1_i6mvhq.avif" width="250" alt="Logo de Fedecacao">
+                                                            </td>
+                                                            <!-- Información adicional y Banner GOV.CO -->
+                                                            <td width="30%" align="left" style="color: #562707; font-family: Arial, sans-serif; font-size: 14px; line-height: 20px;">
+                                                                <strong>Fedecacao - Fondo Nacional del Cacao</strong><br>
+                                                                Calle 31 No. 17-27, Bogotá D.C., Colombia<br>
+                                                                PBX: +57 (601) 327 3000<br>
+                                                                Notificaciones Judiciales: <a href="mailto:notificaciones.judiciales@fedecacao.com.co" style="color: #562707; text-decoration: none;">notificaciones.judiciales@fedecacao.com.co</a><br>
+                                                                Correo institucional: <a href="mailto:info@fedecacao.com.co" style="color: #562707; text-decoration: none;">info@fedecacao.com.co</a><br>
+                                                                <br>
+                                                                <!-- Banner de GOV.CO -->
+                                                                <div style="background-color: #EFE8E0;">
+                                                                    <img src="https://res.cloudinary.com/dgmzeb84y/image/upload/v1743546694/logo_footer_duyhji.png" 
+                                                                    style="width: 85%; height: 55px; margin: auto;"
+                                                                        alt="GOV.CO">
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                        <!-- Línea divisoria -->
+                                        <hr style="border: 0; height: 1px; background-color: #562707; margin: 0; padding: 0;">
+
+                                        <!-- Copyright -->
+                                        <table width="100%" bgcolor="#562707" style="padding: 10px;">
+                                            <tr>
+                                                <td align="center">
+                                                    <p style="color: #EFE8E0; font-family: Arial, sans-serif; font-size: 12px; text-align: center;">
+                                                        Fedecacao® - Fondo Nacional del Cacao es una Marca Registrada - Todos los derechos reservados<br>
+                                                        Site Creado por <a href="https://tiendabandera.com" style="color: #EFE8E0; text-decoration: none;">tiendabandera.com</a>
+                                                    </p>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                        <!-- Fin del Contenido -->
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            """
+            
+            # Preparar datos para el envío
+            email_data = {
+                'email_subject': subject,
+                'template': html_content,
+                'to_email': email_recaudador
+            }
+            
+            # Obtener el archivo del documento desde S3
+            if documento and documento.documento_generado:
+                try:
+                    # Usar el método send_email_file con el archivo adjunto
+                    with documento.documento_generado.open('rb') as file:
+                        response = Util.send_email_file(email_data, file)
+                        
+                    if response:
+                        print(f"DEBUG: Correo enviado exitosamente para {tipo_accion} al email {email_recaudador}")
+                    else:
+                        print(f"ERROR: No se pudo enviar el correo para {tipo_accion}")
+                        
+                except Exception as e:
+                    print(f"ERROR enviando correo con adjunto: {str(e)}")
+                    # Si falla con adjunto, enviar sin adjunto
+                    response = Util.send_email(email_data)
+                    if response:
+                        print(f"DEBUG: Correo enviado sin adjunto para {tipo_accion}")
+            else:
+                # Enviar sin adjunto si no hay documento
+                response = Util.send_email(email_data)
+                if response:
+                    print(f"DEBUG: Correo enviado sin adjunto para {tipo_accion}")
+                    
+        except Exception as e:
+            print(f"ERROR enviando correo para cobro persuasivo: {str(e)}")
 
     def get(self, request):
         """Listar todos los cobros persuasivos"""
@@ -2328,14 +2926,652 @@ class CobroPersuasivoView(APIView):
             if serializer.is_valid():
                 cobro = serializer.save()
                 
+                # Generar consecutivo automático para el cobro persuasivo
+                self.asignar_consecutivo(cobro)
+                
+                print(f"DEBUG: Cobro creado con ID: {cobro.id_cobro_persuasivo}")
+                print(f"DEBUG: Acción asignada ID: {cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if cobro.id_accion_cobro_persuasivo else 'None'}")
+                print(f"DEBUG: Acción nombre: {cobro.id_accion_cobro_persuasivo.nombre if cobro.id_accion_cobro_persuasivo else 'None'}")
+                print(f"DEBUG: Consecutivo asignado: {cobro.consecutivo}")
+                
+                # Verificar si se debe generar documento para la acción "Enviar Mensaje Correo Electronico / SMS"
+                if cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 1:
+                    print(f"DEBUG: Acción seleccionada es 1, procediendo a generar documento")
+                    
+                    # Obtener las facturas asociadas al cobro persuasivo
+                    persuasivo_facturas = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro)
+                    print(f"DEBUG: Encontradas {persuasivo_facturas.count()} facturas asociadas")
+                    
+                    if persuasivo_facturas.exists():
+                        # Generar documento para cada factura
+                        documentos_generados = []
+                        
+                        for persuasivo_factura in persuasivo_facturas:
+                            factura = persuasivo_factura.factura
+                            print(f"DEBUG: Procesando factura {factura.nro_factura_unica}")
+                            
+                            # Calcular variables para el documento
+                            fecha_compra = factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else ''
+                            nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
+                            kilos = str(factura.total_kilos) if factura.total_kilos else '0'
+                            valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '0'
+                            
+                            # Calcular valor de intereses moratorios correcto
+                            valor_interes_calculado = 0
+                            if factura.fecha_compra:
+                                # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                                
+                                # Calcular días en mora
+                                fecha_actual = datetime.now().date()
+                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                
+                                # Obtener tasa de interés
+                                tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                                if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                    valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                                    
+                            valor_interes = Utils.formato_peso(str(int(valor_interes_calculado))) if valor_interes_calculado > 0 else '0'
+                            
+                            print(f"DEBUG: Variables calculadas - fecha_compra: {fecha_compra}, nro_factura: {nro_factura}, kilos: {kilos}, valor_cuota: {valor_cuota}, valor_interes: {valor_interes}")
+                            print(f"DEBUG: Valor interés calculado: {valor_interes_calculado}, días mora: {dias_mora if 'dias_mora' in locals() else 'N/A'}")
+                            
+                            # Variables para la plantilla
+                            variables = {
+                                "fechacompra": fecha_compra,
+                                "nfactura": nro_factura,
+                                "kilos": kilos,
+                                "valorcuota": valor_cuota,
+                                "valorinteres": valor_interes
+                            }
+                            
+                            # Verificar si existe la plantilla
+                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=100).first()
+                            if not plantilla:
+                                print(f"ERROR: No existe la plantilla con ID 100")
+                                continue
+                            else:
+                                print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+                            
+                            # Generar documento usando la plantilla con id_plantilla_doc = 100
+                            try:
+                                print(f"DEBUG: Intentando generar documento con plantilla ID 100")
+                                id_documento_generado = obtener_url_documento(request, 100, variables, True)  # Cambiar True a False
+                                print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
+                                
+                                if id_documento_generado and id_documento_generado != "No se generó el documento":
+                                    # Actualizar el cobro persuasivo con el documento generado
+                                    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+                                    if documento:
+                                        print(f"DEBUG: Documento encontrado en BD - ID: {documento.id_documento_generado}")
+                                        cobro.doc_persuasivo = documento
+                                        cobro.save()
+                                        print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID1")
+                                        
+                                        documentos_generados.append({
+                                            "factura": nro_factura,
+                                            "id_documento_generado": documento.id_documento_generado,
+                                            "documento_generado": documento.documento_generado.name,
+                                            "archivo": Util.obtener_archivos(documento.documento_generado.name)
+                                        })
+                                    else:
+                                        print(f"ERROR: No se encontró el documento generado en BD con ID: {id_documento_generado}")
+                                else:
+                                    print(f"ERROR: No se pudo generar el documento - resultado: {id_documento_generado}")
+                                
+                            except Exception as e:
+                                print(f"ERROR generando documento para factura {nro_factura}: {str(e)}")
+                    else:
+                        print(f"DEBUG: No se encontraron facturas asociadas al cobro persuasivo")
+                
+                # Verificar si se debe generar documento para la acción con ID 2
+                elif cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 2:
+                    print(f"DEBUG: Acción seleccionada es 2, procediendo a generar documento")
+                    
+                    # Obtener las facturas asociadas al cobro persuasivo
+                    persuasivo_facturas = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro)
+                    print(f"DEBUG: Encontradas {persuasivo_facturas.count()} facturas asociadas")
+                    
+                    if persuasivo_facturas.exists():
+                        # Generar documento para cada factura
+                        documentos_generados = []
+                        
+                        for persuasivo_factura in persuasivo_facturas:
+                            factura = persuasivo_factura.factura
+                            print(f"DEBUG: Procesando factura {factura.nro_factura_unica}")
+                            
+                            # Calcular variables para el documento ID 2
+                            fecha_actual = datetime.now().date()
+                            
+                            # Diccionario de meses en español
+                            meses_espanol = {
+                                1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                            }
+                            
+                            # fechadepago - FECHA DE LIQUIDACIÓN: fecha en que se está haciendo el cálculo
+                            fechadepago = fecha_actual.strftime('%d-%b-%Y').lower()
+                            
+                            # Información del recaudador - NOMBRE RECAUDADOR
+                            recaudador = factura.id_persona_recaudador
+                            if recaudador:
+                                if recaudador.tipo_persona == 'N':
+                                    nombre_recaudador = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                                else:
+                                    nombre_recaudador = recaudador.razon_social or recaudador.nombre_comercial or ''
+                                ndocumento = str(recaudador.numero_documento) if recaudador.numero_documento else ''
+                            else:
+                                nombre_recaudador = ''
+                                ndocumento = ''
+                            
+                            # Calcular fechas y mora
+                            fecha_vencimiento = None
+                            if factura.fecha_compra:
+                                # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                            
+                            if fecha_vencimiento:
+                                dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                # AÑO(S): año en el que se hizo la compra del cacao
+                                anos_compra = factura.fecha_compra.year if factura.fecha_compra else fecha_actual.year
+                                fecha_vencimiento_str = fecha_vencimiento.strftime('%d-%b-%Y').lower()
+                            else:
+                                dias_mora = 0
+                                anos_compra = fecha_actual.year
+                                fecha_vencimiento_str = ''
+                            
+                            # MES(ES) EN MORA: mes o meses en que no se pagó la cuota a tiempo
+                            mes_mora_numero = fecha_vencimiento.month if fecha_vencimiento else factura.fecha_compra.month if factura.fecha_compra else fecha_actual.month
+                            numeromesesmora = meses_espanol.get(mes_mora_numero, '').upper()
+                            
+                            # Variables básicas
+                            nro_factura = str(factura.nro_factura_unica) if factura.nro_factura_unica else ''
+                            valor_cuota = Utils.formato_peso(str(factura.cuota_fomento)) if factura.cuota_fomento else '$0'
+                            
+                            # Para la tabla de detalle mensual
+                            # AÑO: año de la factura de compra del cacao (año de la obligación)
+                            ano = str(anos_compra)
+                            
+                            # MES: nombre del mes en letras del mes de vencimiento
+                            mesenletras = meses_espanol.get(mes_mora_numero, '').capitalize()
+                            
+                            # FECHA: fecha de corte para ese mes (último día del mes de vencimiento)
+                            if fecha_vencimiento:
+                                # Obtener el último día del mes de vencimiento
+                                import calendar
+                                ultimo_dia = calendar.monthrange(fecha_vencimiento.year, fecha_vencimiento.month)[1]
+                                fecha_corte = datetime(fecha_vencimiento.year, fecha_vencimiento.month, ultimo_dia).date()
+                                fcompra = fecha_corte.strftime('%d-%b-%Y').lower()
+                            else:
+                                fcompra = ''
+                            
+                            # TASA: tasa de interés moratorio anual (%) vigente
+                            tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                            if tasa_interes_obj:
+                                tasa_decimal = tasa_interes_obj.valor
+                                tasa = f'{(tasa_decimal * 100):.2f}%'
+                            else:
+                                tasa_decimal = 0.3297  # 32.97% por defecto
+                                tasa = '32,97%'
+                            
+                            # No. DÍAS: número de días en mora acumulados
+                            ndias = str(dias_mora)
+                            
+                            # VALOR INTERESES: cálculo del interés
+                            # Fórmula: (valorcuota × tasa/100) × ndias/365
+                            valor_interes_calculado = 0
+                            if factura.cuota_fomento and dias_mora > 0:
+                                valor_interes_calculado = (factura.cuota_fomento * tasa_decimal * dias_mora) / 365
+                            
+                            valor_interes = f"{int(valor_interes_calculado):,}".replace(',', '.')
+                            valor_total_intereses = valor_interes  # TOTAL INTERESES DE MORA LIQUIDADOS
+                            
+                            print(f"DEBUG ID2: Variables calculadas para formato REF-FT-08:")
+                            print(f"  - fechadepago (FECHA DE LIQUIDACIÓN): {fechadepago}")
+                            print(f"  - NOMBRERECAUDADOR: {nombre_recaudador}")
+                            print(f"  - Ndocumento: {ndocumento}")
+                            print(f"  - numeromesesmora (MES EN MORA): {numeromesesmora}")
+                            print(f"  - anoscompra (AÑO DE COMPRA): {anos_compra}")
+                            print(f"  - valorcuota (VALOR CUOTA FOMENTO): {valor_cuota}")
+                            print(f"  - fechavencimiento: {fecha_vencimiento_str}")
+                            print(f"  - numerodiasmora: {dias_mora}")
+                            print(f"  - ano (AÑO tabla): {ano}")
+                            print(f"  - mesenletras (MES tabla): {mesenletras}")
+                            print(f"  - fcompra (FECHA corte): {fcompra}")
+                            print(f"  - tasa: {tasa}")
+                            print(f"  - ndias: {ndias}")
+                            print(f"  - valorinteres: {valor_interes}")
+                            
+                            # Variables para la plantilla ID 106 - Formato REF-FT-08 versión 3
+                            variables = {
+                                # ENCABEZADO GENERAL
+                                "fechadepago": fechadepago,                    # FECHA DE LIQUIDACIÓN
+                                "NOMBRERECAUDADOR": nombre_recaudador,         # NOMBRE RECAUDADOR
+                                "Ndocumento": ndocumento,                      # No DE IDENTIFICACIÓN
+                                "numeromesesmora": numeromesesmora,            # MES(ES) EN MORA
+                                "anoscompra": str(anos_compra),               # AÑO(S)
+                                # INFORMACIÓN DE LA OBLIGACIÓN
+                                "valorcuota": valor_cuota,                     # VALOR CUOTA DE FOMENTO
+                                "fechavencimiento": fecha_vencimiento_str,     # FECHA DE VENCIMIENTO
+                                "numerodiasmora": str(dias_mora),             # DÍAS EN MORA
+                                "nfactura": nro_factura,                      # Número de factura
+                                # DETALLE MENSUAL DE CÁLCULO DE INTERESES
+                                "ano": ano,                                   # AÑO (tabla)
+                                "mesenletras": mesenletras,                   # MES (tabla)
+                                "fcompra": fcompra,                           # FECHA (tabla)
+                                "tasa": tasa,                                 # TASA (tabla)
+                                "ndias": ndias,                               # No. DÍAS (tabla)
+                                "valorinteres": valor_interes,                # VALOR INTERESES (tabla)
+                                "VALORTOTALINTERESES": valor_total_intereses   # TOTAL INTERESES
+                            }
+                            
+                            # Verificar si existe la plantilla
+                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=106).first()
+                            if not plantilla:
+                                print(f"ERROR: No existe la plantilla con ID 106")
+                                continue  # Saltar a la siguiente iteración
+                            else:
+                                print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+                            
+                            # Generar documento usando la plantilla con id_plantilla_doc = 106
+                            try:
+                                print(f"DEBUG: Intentando generar documento con plantilla ID 106")
+                                id_documento_generado = obtener_url_documento(request, 106, variables, True)
+                                print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
+                                
+                                if id_documento_generado and id_documento_generado != "No se generó el documento":
+                                    # Actualizar el cobro persuasivo con el documento generado
+                                    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+                                    if documento:
+                                        print(f"DEBUG: Documento encontrado en BD - ID: {documento.id_documento_generado}")
+                                        cobro.doc_persuasivo = documento
+                                        cobro.save()
+                                        print(f"DEBUG: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID2")
+                                        
+                                        documentos_generados.append({
+                                            "factura": nro_factura,
+                                            "id_documento_generado": documento.id_documento_generado,
+                                            "documento_generado": documento.documento_generado.name,
+                                            "archivo": Util.obtener_archivos(documento.documento_generado.name)
+                                        })
+                                    else:
+                                        print(f"ERROR: No se encontró el documento generado en BD con ID: {id_documento_generado}")
+                                else:
+                                    print(f"ERROR: No se pudo generar el documento - resultado: {id_documento_generado}")
+                                
+                            except Exception as e:
+                                print(f"ERROR generando documento para factura {nro_factura}: {str(e)}")
+                    else:
+                        print(f"DEBUG: No se encontraron facturas asociadas al cobro persuasivo")
+                
+                # Verificar si se debe generar documento para la acción con ID 3
+                elif cobro.id_accion_cobro_persuasivo and cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo == 3:
+                    print(f"DEBUG ID3: Acción seleccionada es 3, procediendo a generar documento")
+                    print(f"DEBUG ID3: Cobro ID: {cobro.id_cobro_persuasivo}, Consecutivo: {cobro.consecutivo}")
+                    
+                    # Obtener las facturas asociadas al cobro persuasivo
+                    persuasivo_facturas = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro)
+                    print(f"DEBUG ID3: Encontradas {persuasivo_facturas.count()} facturas asociadas")
+                    
+                    if persuasivo_facturas.exists():
+                        print(f"DEBUG ID3: Iniciando generación de documentos para {persuasivo_facturas.count()} facturas")
+                        # Generar documento para cada factura
+                        documentos_generados = []
+                        
+                        # Obtener firmas de roles específicos
+                        def get_firma_por_rol(numero_documento_usuario):
+                            """Obtener firma de un usuario específico por su número de documento"""
+                            try:
+                                print(f"DEBUG ID3: Buscando firma para documento: {numero_documento_usuario}")
+                                persona = Personas.objects.filter(numero_documento=numero_documento_usuario).first()
+                                if persona:
+                                    usuario = User.objects.filter(persona=persona).first()
+                                    if usuario and usuario.firma_usuario:
+                                        return get_firma_base64(usuario.firma_usuario.name)
+                                print(f"DEBUG ID3: No se encontró firma para documento: {numero_documento_usuario}")
+                            except Exception as e:
+                                print(f"ERROR ID3: Error obteniendo firma para documento {numero_documento_usuario}: {str(e)}")
+                            return None
+                        
+                        def get_firma_base64(firma_key):
+                            """Obtener firma en base64 desde S3"""
+                            if not firma_key:
+                                return None
+                            try:
+                                s3_client = boto3.client(
+                                    's3',
+                                    aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                                    aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                                    region_name=settings.AWS_S3_REGION_NAME
+                                )
+                                
+                                response = s3_client.get_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=firma_key)
+                                return base64.b64encode(response['Body'].read()).decode('utf-8')
+                            except Exception as e:
+                                print(f"ERROR ID3: Error obteniendo firma desde S3 con key {firma_key}: {str(e)}")
+                                return None
+                        
+                        for persuasivo_factura in persuasivo_facturas:
+                            factura = persuasivo_factura.factura
+                            print(f"DEBUG ID3: Procesando factura {factura.nro_factura_unica}")
+                            
+                            try:
+                                # Calcular variables para el documento ID 3
+                                fecha_actual = datetime.now().date()
+                                fecha_registro_cobro = cobro.fecha_creacion.strftime('%Y-%m-%d') if cobro.fecha_creacion else ''
+                                
+                                # Ciudad (obtener del domicilio del recaudador)
+                                # Obtener datos del recaudador desde la factura
+                                recaudador = factura.id_persona_recaudador
+                                
+                                # CIUDAD: DE DOMICILIO DEL RECAUDADOR
+                                if recaudador and recaudador.municipio_residencia:
+                                    ciudad = recaudador.municipio_residencia.nombre
+                                    print(f"DEBUG ID3: Ciudad del domicilio del recaudador: {ciudad}")
+                                else:
+                                    ciudad = "Bogotá D.C."  # Valor por defecto si no tiene municipio de residencia
+                                    print(f"DEBUG ID3: Sin municipio de residencia, usando valor por defecto: {ciudad}")
+                                
+                                # Usar el consecutivo real del cobro
+                                consecutivo_adm = cobro.consecutivo or f"ADM-{cobro.id_cobro_persuasivo:06d}"
+                                
+                                # Obtener datos del recaudador desde la factura
+                                recaudador = factura.id_persona_recaudador
+                                
+                                # NOMBRE_EMPRESA ahora viene del recaudador
+                                if recaudador:
+                                    if recaudador.tipo_persona == 'J':
+                                        nombre_empresa = recaudador.razon_social or recaudador.nombre_comercial or "Sin nombre registrado"
+                                    else:  # Persona Natural
+                                        nombre_empresa = f"{recaudador.primer_nombre or ''} {recaudador.primer_apellido or ''}".strip()
+                                        if not nombre_empresa:
+                                            nombre_empresa = "Sin nombre registrado"
+                                else:
+                                    nombre_empresa = "Recaudador no encontrado"
+                                
+                                # CORREO_EMPRESA ahora viene del recaudador
+                                if recaudador and recaudador.email:
+                                    correo_empresa = recaudador.email
+                                elif recaudador and recaudador.email_empresarial:
+                                    correo_empresa = recaudador.email_empresarial
+                                else:
+                                    correo_empresa = "Sin correo registrado"
+                                
+                                # Diccionario de meses en español
+                                meses_espanol = {
+                                    1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                                    5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                                    9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+                                }
+                                
+                                # ID cuota de fomento (siempre es el número de factura única)
+                                id_cuota_fomento = factura.nro_factura_unica
+                                
+                                # CUENTA_COBRO: Si no tiene liquidación -> número de factura única, si tiene -> número del documento de liquidación
+                                if factura.id_liq_factura_unica:
+                                    cuenta_cobro = factura.id_liq_factura_unica.nro_doc_pago
+                                    print(f"DEBUG ID3: Factura tiene liquidación, usando nro_doc_pago: {cuenta_cobro}")
+                                else:
+                                    cuenta_cobro = factura.nro_factura_unica
+                                    print(f"DEBUG ID3: Factura sin liquidación, usando nro_factura_unica: {cuenta_cobro}")
+                                
+                                # DIA, MES, ANO: Si es factura única -> fecha de compra, si tiene liquidación -> fecha de liquidación
+                                if factura.id_liq_factura_unica and factura.id_liq_factura_unica.fecha_liquidacion:
+                                    fecha_referencia = factura.id_liq_factura_unica.fecha_liquidacion.date()
+                                    print(f"DEBUG ID3: Usando fecha de liquidación: {fecha_referencia}")
+                                elif factura.fecha_compra:
+                                    fecha_referencia = factura.fecha_compra
+                                    print(f"DEBUG ID3: Usando fecha de compra: {fecha_referencia}")
+                                else:
+                                    fecha_referencia = fecha_actual
+                                    print(f"DEBUG ID3: Sin fecha disponible, usando fecha actual: {fecha_referencia}")
+                                
+                                dia = str(fecha_referencia.day)
+                                mes = meses_espanol.get(fecha_referencia.month, '')
+                                ano = str(fecha_referencia.year)
+
+                                # Observaciones - usar descripción del cobro o valor por defecto
+                                observaciones_cobro = cobro.descripcion if cobro.descripcion else "Sin observaciones adicionales"
+                                
+                                # Mes y año de inicio de mora
+                                fecha_vencimiento = None
+                                if factura.fecha_compra:
+                                    # Calcular fecha de vencimiento (mes siguiente, día 10)
+                                    mes_vencimiento = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                                    ano_vencimiento = factura.fecha_compra.year if mes_vencimiento > 1 else factura.fecha_compra.year + 1
+                                    fecha_vencimiento = datetime(ano_vencimiento, mes_vencimiento, 10).date()
+                                
+                                if fecha_vencimiento:
+                                    mes_inicio_mora = meses_espanol.get(fecha_vencimiento.month, '')
+                                    ano_inicio_mora = str(fecha_vencimiento.year)
+                                else:
+                                    mes_inicio_mora = ""
+                                    ano_inicio_mora = ""
+                                
+                                # Valor de interés
+                                valor_interes_calculado = 0
+                                if factura.fecha_compra and fecha_vencimiento:
+                                    dias_mora = max(0, (fecha_actual - fecha_vencimiento).days)
+                                    tasa_interes_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+                                    if tasa_interes_obj and factura.cuota_fomento and dias_mora > 0:
+                                        valor_interes_calculado = (factura.cuota_fomento * tasa_interes_obj.valor * dias_mora) / 365
+                                
+                                valor_interes = f"{int(valor_interes_calculado):,}".replace(',', '.')
+                                
+                                print(f"DEBUG ID3: Variables calculadas - ciudad: {ciudad}, consecutivo_adm: {consecutivo_adm}, nombre_empresa: {nombre_empresa}")
+                                print(f"DEBUG ID3: Datos del recaudador - email: {correo_empresa}")
+                                print(f"DEBUG ID3: ID cuota fomento (número factura): {id_cuota_fomento}")
+                                print(f"DEBUG ID3: Cuenta cobro: {cuenta_cobro}, Fecha referencia: {fecha_referencia} ({dia}/{mes}/{ano})")
+                                
+                                # Obtener firmas usando el sistema real del proyecto
+                                def get_firma_base64(firma_key: str) -> str | None:
+                                    """Obtener firma en base64 desde S3"""
+                                    if not firma_key:
+                                        return None
+                                    try:
+                                        s3_client = boto3.client(
+                                            's3',
+                                            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                                            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                                            region_name=settings.AWS_S3_REGION_NAME
+                                        )
+                                        
+                                        response = s3_client.get_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=firma_key)
+                                        return base64.b64encode(response['Body'].read()).decode('utf-8')
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error obteniendo firma desde S3 con key {firma_key}: {str(e)}")
+                                        return None
+                                
+                                def get_firma_por_persona(persona):
+                                    """Obtener firma de una persona específica"""
+                                    if not persona:
+                                        return None
+                                    try:
+                                        usuario = User.objects.filter(persona=persona).first()
+                                        if usuario and usuario.firma_usuario:
+                                            return get_firma_base64(usuario.firma_usuario.name)
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error obteniendo firma para persona {persona.id_persona if persona else 'None'}: {str(e)}")
+                                    return None
+                                
+                                def get_firma_por_nombre_completo(primer_nombre, primer_apellido, segundo_apellido=None):
+                                    """Obtener firma buscando por nombre completo"""
+                                    try:
+                                        query = Q(primer_nombre__iexact=primer_nombre) & Q(primer_apellido__iexact=primer_apellido)
+                                        if segundo_apellido:
+                                            query &= Q(segundo_apellido__iexact=segundo_apellido)
+                                        
+                                        persona = Personas.objects.filter(query).first()
+                                        if persona:
+                                            print(f"DEBUG ID3: Persona encontrada: {persona.primer_nombre} {persona.primer_apellido} {persona.segundo_apellido or ''}")
+                                            return get_firma_por_persona(persona)
+                                        else:
+                                            print(f"DEBUG ID3: No se encontró persona con nombre: {primer_nombre} {primer_apellido} {segundo_apellido or ''}")
+                                    except Exception as e:
+                                        print(f"ERROR ID3: Error buscando persona por nombre: {str(e)}")
+                                    return None
+                                
+                                # Obtener firmas específicas del sistema real
+                                # 1. Representante Legal de Fedecacao
+                                firma_representante_legal_suplente = None
+                                try:
+                                    fedecacao = Personas.objects.filter(numero_documento='899999175').first()
+                                    if fedecacao and fedecacao.representante_legal:
+                                        firma_representante_legal_suplente = get_firma_por_persona(fedecacao.representante_legal)
+                                        print(f"DEBUG ID3: Firma RL Fedecacao obtenida: {'Sí' if firma_representante_legal_suplente else 'No'}")
+                                    else:
+                                        print(f"DEBUG ID3: No se encontró Fedecacao o su representante legal")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo RL Fedecacao: {str(e)}")
+                                
+                                # 2. Buscar firma de NUBIA STELLA CASTRO GUERRERO específicamente
+                                firma_asesor_juridico = None
+                                try:
+                                    # Buscar por nombre completo específico
+                                    firma_asesor_juridico = get_firma_por_nombre_completo("NUBIA STELLA", "CASTRO", "GUERRERO")
+                                    if not firma_asesor_juridico:
+                                        # Intentar búsquedas alternativas
+                                        firma_asesor_juridico = get_firma_por_nombre_completo("NUBIA", "CASTRO", "GUERRERO")
+                                    if not firma_asesor_juridico:
+                                        # Buscar por rol de asesor jurídico como alternativa
+                                        rol_asesor = Roles.objects.filter(nombre_rol__icontains='juridico').first()
+                                        if rol_asesor:
+                                            usuarios_asesor = UsuariosRol.objects.filter(id_rol=rol_asesor).first()
+                                            if usuarios_asesor:
+                                                firma_asesor_juridico = get_firma_por_persona(usuarios_asesor.id_usuario.persona)
+                                    print(f"DEBUG ID3: Firma Asesor Jurídico (Nubia Stella) obtenida: {'Sí' if firma_asesor_juridico else 'No'}")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo firma de Nubia Stella: {str(e)}")
+                                
+                                # 3. Buscar coordinadora de estadística y recaudo
+                                firma_coordinadora_estadistica = None
+                                try:
+                                    # Buscar por rol específico
+                                    rol_coordinadora = Roles.objects.filter(
+                                        Q(nombre_rol__icontains='estadistica') | 
+                                        Q(nombre_rol__icontains='recaudo') |
+                                        Q(nombre_rol__icontains='coordinadora')
+                                    ).first()
+                                    if rol_coordinadora:
+                                        usuarios_coordinadora = UsuariosRol.objects.filter(id_rol=rol_coordinadora).first()
+                                        if usuarios_coordinadora:
+                                            firma_coordinadora_estadistica = get_firma_por_persona(usuarios_coordinadora.id_usuario.persona)
+                                            print(f"DEBUG ID3: Firma Coordinadora obtenida: {'Sí' if firma_coordinadora_estadistica else 'No'}")
+                                except Exception as e:
+                                    print(f"DEBUG ID3: Error obteniendo Coordinadora: {str(e)}")
+                                
+                                print(f"DEBUG ID3: Resumen firmas - RL: {'Sí' if firma_representante_legal_suplente else 'No'}, Asesor (Nubia): {'Sí' if firma_asesor_juridico else 'No'}, Coordinadora: {'Sí' if firma_coordinadora_estadistica else 'No'}")
+                                
+                                # Variables para la plantilla ID 108 - nombres exactos según plantilla
+                                variables = {
+                                    # Variables principales del encabezado
+                                    "CIUDAD": ciudad,
+                                    "FECHA_REGISTRO_COBRO_PERSUASIVO": fecha_registro_cobro,
+                                    "CONSECUTIVO_ADM": consecutivo_adm,
+                                    "NOMBRE_EMPRESA": nombre_empresa,
+                                    "CORREO_EMPRESA": correo_empresa,
+                                    # Variables del cuerpo del documento
+                                    "ID_CUOTA_FOMENTO": id_cuota_fomento,
+                                    "CUENTA_COBRO": cuenta_cobro,
+                                    "DIA": dia,
+                                    "MES": mes,
+                                    "ANO": ano,
+                                    "MES_INICIO_MORA": mes_inicio_mora,
+                                    "ANO_INICIO_MORA": ano_inicio_mora,
+                                    "VALOR_INTERES": valor_interes,
+                                    # Firmas en formato firmasdoc con nombres específicos de la plantilla
+                                    "firmasdoc": {
+                                        "FIRMA_REPRESENTANTE_LEGAL_SUPLENTE": firma_representante_legal_suplente or "",
+                                        "FIRMA_ASESOR_JURIDICO": firma_asesor_juridico or "",
+                                        "FIRMA_COORDINADORA_ESTADISTICA_Y_RECAUDO": firma_coordinadora_estadistica or ""
+                                    }
+                                }
+                                
+                                print(f"DEBUG ID3: Variables preparadas: {list(variables.keys())}")
+                                print(f"DEBUG ID3: Valores de variables principales:")
+                                print(f"  - CONSECUTIVO_ADM: {variables['CONSECUTIVO_ADM']}")
+                                print(f"  - CIUDAD: {variables['CIUDAD']}")
+                                print(f"  - NOMBRE_EMPRESA: {variables['NOMBRE_EMPRESA']}")
+                                print(f"  - DIA: {variables['DIA']}, MES: {variables['MES']}, ANO: {variables['ANO']}")
+                                print(f"  - VALOR_INTERES: {variables['VALOR_INTERES']}")
+                                print(f"  - ID_CUOTA_FOMENTO: {variables['ID_CUOTA_FOMENTO']}")
+                                print(f"  - CUENTA_COBRO: {variables['CUENTA_COBRO']}")
+                                print(f"  - MES_INICIO_MORA: {variables['MES_INICIO_MORA']}, ANO_INICIO_MORA: {variables['ANO_INICIO_MORA']}")
+                                
+                                # Verificar si existe la plantilla
+                                plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=108).first()
+                                if not plantilla:
+                                    print(f"ERROR ID3: No existe la plantilla con ID 108")
+                                    continue  # Saltar a la siguiente iteración
+                                else:
+                                    print(f"DEBUG ID3: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
+                                    print(f"DEBUG ID3: Archivo plantilla: {plantilla.doc_plantilla.name if plantilla.doc_plantilla else 'Sin archivo'}")
+                                
+                                # Generar documento usando la plantilla con id_plantilla_doc = 108
+                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 108")
+                                print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
+                                id_documento_generado = obtener_url_documento(request, 108, variables, True)
+                                print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
+                                
+                                if id_documento_generado and id_documento_generado != "No se generó el documento":
+                                    # Actualizar el cobro persuasivo con el documento generado
+                                    documento = DocumentosGenerados.objects.filter(id_documento_generado=id_documento_generado).first()
+                                    if documento:
+                                        print(f"DEBUG ID3: Documento encontrado en BD - ID: {documento.id_documento_generado}")
+                                        cobro.doc_persuasivo = documento
+                                        cobro.save()
+                                        print(f"DEBUG ID3: Cobro persuasivo actualizado con documento")
+                                        
+                                        # Enviar correo con el documento adjunto
+                                        self.enviar_correo_cobro_persuasivo(cobro, documento, factura, "ID3")
+                                        
+                                        documentos_generados.append({
+                                            "factura": factura.nro_factura_unica,
+                                            "id_documento_generado": documento.id_documento_generado,
+                                            "documento_generado": documento.documento_generado.name,
+                                            "archivo": Util.obtener_archivos(documento.documento_generado.name)
+                                        })
+                                        print(f"DEBUG ID3: Documento agregado exitosamente para factura {factura.nro_factura_unica}")
+                                    else:
+                                        print(f"ERROR ID3: No se encontró el documento generado en BD con ID: {id_documento_generado}")
+                                else:
+                                    print(f"ERROR ID3: No se pudo generar el documento - resultado: {id_documento_generado}")
+                                
+                            except Exception as e:
+                                print(f"ERROR ID3: Error generando documento para factura {factura.nro_factura_unica}: {str(e)}")
+                                import traceback
+                                print(f"ERROR ID3: Traceback completo: {traceback.format_exc()}")
+                    else:
+                        print(f"DEBUG ID3: No se encontraron facturas asociadas al cobro persuasivo")
+                else:
+                    print(f"DEBUG: Acción seleccionada no es 1, 2 ni 3 - ID: {cobro.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if cobro.id_accion_cobro_persuasivo else 'None'}")
+                    print(f"DEBUG: Acción nombre: {cobro.id_accion_cobro_persuasivo.nombre if cobro.id_accion_cobro_persuasivo else 'None'}")
+                
                 # Serializar la respuesta completa
                 response_serializer = CobroPersuasivoSerializer(cobro, context={'request': request})
                 
-                return Response({
+                response_data = {
                     'success': True,
                     'data': response_serializer.data,
                     'message': 'Cobro persuasivo creado exitosamente.'
-                }, status=status.HTTP_201_CREATED)
+                }
+                
+                # Agregar información de documentos generados si existen
+                if 'documentos_generados' in locals() and documentos_generados:
+                    response_data['documentos_generados'] = documentos_generados
+                
+                return Response(response_data, status=status.HTTP_201_CREATED)
             else:
                 return Response({
                     'success': False,
@@ -2609,6 +3845,8 @@ class AccionesCobroPersuasivoView(APIView):
         try:
             activo = request.query_params.get('activo')
             activo = activo if activo != '' else None
+            tipo_cobro = request.query_params.get('tipo_cobro')
+            tipo_cobro = tipo_cobro if tipo_cobro != '' else None
             
             acciones = AccionesCobroPersuasivo.objects.all().order_by('nombre')
             
@@ -2622,6 +3860,15 @@ class AccionesCobroPersuasivoView(APIView):
                     return Response({
                         "success": False,
                         "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if tipo_cobro:
+                if tipo_cobro.upper() in ['PERSUASIVO', 'COACTIVO']:
+                    acciones = acciones.filter(tipo_cobro=tipo_cobro.upper())
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'tipo_cobro' debe ser 'PERSUASIVO' o 'COACTIVO'."
                     }, status=status.HTTP_400_BAD_REQUEST)
             
             if not acciones.exists():
@@ -2763,6 +4010,60 @@ class AccionesCobroPersuasivoDetailView(APIView):
             return Response({
                 "success": False,
                 "detail": f"Error al consultar acción: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AccionesCobroPersuasivoSimpleView(APIView):
+    """Vista simplificada para obtener solo ID y nombre de las acciones de cobro persuasivo"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Listar solo ID y nombre de las acciones de cobro persuasivo activas"""
+        try:
+            # Por defecto solo devolver las activas, pero permitir filtro
+            activo = request.query_params.get('activo', 'true')
+            
+            # Filtrar solo acciones de tipo PERSUASIVO
+            acciones = AccionesCobroPersuasivo.objects.filter(tipo_cobro='PERSUASIVO').order_by('nombre')
+            
+            if activo and activo != '':
+                Utils.validador_dato_tipo("booleano", activo)
+                if activo.lower() == 'true':
+                    acciones = acciones.filter(activo=True)
+                elif activo.lower() == 'false':
+                    acciones = acciones.filter(activo=False)
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not acciones.exists():
+                return Response({
+                    "success": True,
+                    "detail": "No se encontraron acciones de cobro persuasivo.",
+                    "data": []
+                }, status=status.HTTP_200_OK)
+            
+            # Crear respuesta simplificada con solo ID y nombre
+            data = [
+                {
+                    "id_accion_cobro_persuasivo": accion.id_accion_cobro_persuasivo,
+                    "nombre": accion.nombre
+                }
+                for accion in acciones
+            ]
+            
+            return Response({
+                "success": True,
+                "detail": "Acciones de cobro persuasivo consultadas exitosamente.",
+                "data": data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al consultar acciones: {str(error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

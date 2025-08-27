@@ -18,7 +18,7 @@ class PorcentajesCobro(models.Model):
     id_porcentaje_cobro = models.SmallAutoField(primary_key=True, editable=False, db_column='IdPorcentajeCobro')
     cod_tipo_cobro = models.CharField(max_length=2, unique=True, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobro')
     valor = models.DecimalField(max_digits=30, decimal_places=5, db_column='valor')
-   
+
     def __str__(self):
         return f"{self.cod_tipo_cobro}: {self.valor}%"
 
@@ -58,13 +58,10 @@ class LiquidacionesFacturaUnica(models.Model):
 
     def __str__(self):
         return f"Liquidación {self.id_liq_factura_unica} - Estado: {self.cod_estado}"
-    
-
     class Meta:
         db_table= 'LiquidacionesFacturaUnica'
         verbose_name = 'Liquidación de Factura Única'
         verbose_name_plural = 'Liquidaciones de Factura Única'
-
 
 class FacturaUnica(models.Model):
     id_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdFacturaUnica')
@@ -94,7 +91,6 @@ class FacturaUnica(models.Model):
         db_table= 'FacturaUnica'
         verbose_name = 'Factura Única'
         verbose_name_plural = 'Facturas Únicas'
-
 
 class TiposCacao(models.Model):
     id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
@@ -130,8 +126,6 @@ class DetallesFacturaUnica(models.Model):
         verbose_name = 'Detalle de Factura Única'
         verbose_name_plural = 'Detalles de Facturas Únicas'
 
-        
-    
 class ConfiguracionConsecutivo(models.Model):
     id_config_consecutivo = models.AutoField(primary_key=True, editable=False, db_column='IdConfigConsecutivo')
     consecutivo_inicial = models.SmallIntegerField(db_column='consecutivoInicial')
@@ -153,7 +147,6 @@ class ConfiguracionConsecutivo(models.Model):
         verbose_name_plural = 'Configuraciones de Consecutivos'
         unique_together = ('anio_consecutivo', 'prefijo_consecutivo')
 
-    
 class FechasCierre(models.Model):
     id_fecha_cierre = models.AutoField(primary_key=True, editable=False, db_column='IdFechaCierre')
     cod_tipo_cobro_fecha = models.CharField(max_length=2, choices=cod_tipo_cobro_CHOICES, db_column='CodTipoCobroFecha')
@@ -171,38 +164,42 @@ class FechasCierre(models.Model):
         verbose_name = 'Fecha de Cierre'
         verbose_name_plural = 'Fechas de Cierre'
 
-
 class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
     cod_tipo_cargue = models.CharField(max_length=3, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
-    aduana = models.CharField(max_length=255, db_column='aduana')
-    nit = models.CharField(max_length=255, db_column='nit')
-    nro_declaracion = models.CharField(max_length=255, db_column='nroDeclaracion')
-    pais = models.CharField(max_length=255, db_column='pais')
-    fecha = models.DateTimeField(db_column='fecha')
-    empresa_declarante = models.CharField(max_length=255, db_column='empresaDeclarante')
+    agno = models.CharField(max_length=4, db_column='agno')
+    aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque', default='')
+    auto_embarque = models.CharField(max_length=20, null=True, blank=True, db_column='autoEmbarque')
+    ciudad_ingreso = models.CharField(max_length=50, null=True, blank=True, db_column='ciudadIngreso')
+    continente = models.CharField(max_length=20, db_column='continente')
+    departamento = models.CharField(max_length=50, null=True, blank=True, db_column='departamento')
     descripcion_arancel = models.CharField(max_length=255, db_column='descripcionArancel')
-    continente = models.CharField(max_length=255, db_column='continente')
-    total_toneladas = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladas')
+    empresa_declarante = models.CharField(max_length=100, db_column='empresaDeclarante')
+    empresa_operadora = models.CharField(max_length=100, db_column='empresaOperadora')
+    fecha = models.DateTimeField(db_column='fecha')
+    mes = models.CharField(max_length=10, db_column='mes')
+    nit = models.CharField(max_length=20, db_column='nit')
+    nro_declaracion = models.CharField(max_length=20, db_column='nroDeclaracion')
+    pais = models.CharField(max_length=50, db_column='pais')
+    posicion = models.CharField(max_length=20, db_column='posicion')
+    pos = models.CharField(max_length=10, db_column='pos')
+    proveedor = models.CharField(max_length=100, null=True, blank=True, db_column='proveedor')
+    total_peso_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoBruto')
+    total_toneladas_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladasBruto')
+    total_peso_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoNeto')
+    total_toneladas_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladasNeto')
+    factor_conversion = models.DecimalField(max_digits=30, decimal_places=2, db_column='factorConversion')
     total_valor_cif = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorCIF')
     total_valor_fob = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorFOB')
-    via = models.CharField(max_length=255, db_column='via')
-    total_peso_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoNeto')
-    auto_embarque = models.CharField(max_length=255, db_column='autoEmbarque')
-    empresa_importador = models.CharField(max_length=255, null=True, blank=True, db_column='empresaImportador')
-    posicion = models.CharField(max_length=255, db_column='posicion')
-    ciudad_ingreso = models.CharField(max_length=255, null=True, blank=True, db_column='CiudadIngreso')
-    departamento_destino = models.CharField(max_length=255, null=True, blank=True, db_column='DepartamentoDestino')
-    proveedor = models.CharField(max_length=255, null=True ,blank=True , db_column='proveedor') 
+    via = models.CharField(max_length=20, db_column='via')
     fecha_cargue = models.DateTimeField(auto_now_add=True, db_column='fechaCargue')
     consecutivo_sicex = models.SmallIntegerField(db_column='consecutivoSicex')
-    id_persona_cargo = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCargo')
+    id_persona_cargue = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCargue')
 
     class Meta:
         db_table = 'CargueSicex'
         verbose_name = 'Cargue Sicex'
         verbose_name_plural = 'Cargues Sicex'
-
 
 class PuertosExportacion(models.Model):
     id_puerto_exportacion = models.AutoField(primary_key=True, editable=False, db_column='IdPuertoExportacion')
@@ -221,11 +218,16 @@ class PuertosExportacion(models.Model):
         verbose_name = 'Puerto de Exportación'
         verbose_name_plural = 'Puertos de Exportación'
 
-
 class AccionesCobroPersuasivo(models.Model):
+    TIPO_COBRO_CHOICES = [
+        ('PERSUASIVO', 'Cobro Persuasivo'),
+        ('COACTIVO', 'Cobro Coactivo'),
+    ]
+    
     id_accion_cobro_persuasivo = models.AutoField(primary_key=True, editable=False, db_column='IdAccionCobroPersuasivo')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     descripcion = models.CharField(max_length=255, db_column='descripcion')
+    tipo_cobro = models.CharField(max_length=20, choices=TIPO_COBRO_CHOICES, default='PERSUASIVO', db_column='tipoCobro')
     activo = models.BooleanField(default=True, db_column='activo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
@@ -239,7 +241,6 @@ class AccionesCobroPersuasivo(models.Model):
         verbose_name = 'Acción de Cobro Persuasivo'
         verbose_name_plural = 'Acciones de Cobro Persuasivo'
 
-
 class PazYSalvo (models.Model):
     id_paz_y_salvo = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo')
     nro_paz_y_salvo = models.CharField(max_length=255, db_column='nroPazYSalvo')
@@ -248,7 +249,7 @@ class PazYSalvo (models.Model):
     fecha_generacion = models.DateTimeField(db_column='fechaGeneracion')
     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
-    total_kilos_paz_y_salvo = models.SmallIntegerField(db_column='totalKilosPazYSalvo')
+    total_kilos_paz_y_salvo = models.BigIntegerField(db_column='totalKilosPazYSalvo')
     id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
     id_persona_genera = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaGenera')
     razon_social_tercero = models.CharField(null=True, blank=True,max_length=255, db_column='razonSocialTercero')
@@ -260,7 +261,6 @@ class PazYSalvo (models.Model):
         db_table = 'PazYSalvo'
         verbose_name = 'Paz y Salvo'
         verbose_name_plural = 'Paz y Salvos'
-
 
 class PazYSalvoFacturas(models.Model):
     id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')
@@ -289,6 +289,17 @@ class Pagos(models.Model):
     nro_celular_persona_paga = models.CharField(max_length=20, db_column='nroCelularPersonaPaga', null=True, blank=True)
     bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.SET_NULL, null=True, blank=True, db_column='docPago')
+    
+    # Campos adicionales para ZonaPagos
+    gateway = models.CharField(max_length=32, default="WEBHOOK", db_column='gateway')  # identifica la pasarela
+    medio_pago = models.CharField(max_length=64, null=True, blank=True, db_column='medioPago')  # PSE, TC, etc.
+    banco = models.CharField(max_length=128, null=True, blank=True, db_column='banco')
+    franquicia = models.CharField(max_length=32, null=True, blank=True, db_column='franquicia')  # VISA/MC/etc.
+    ult4 = models.CharField(max_length=4, null=True, blank=True, db_column='ult4')
+    cus = models.CharField(max_length=64, null=True, blank=True, db_column='cus')  # o CUS/TicketID
+    ticket_id = models.CharField(max_length=64, null=True, blank=True, db_column='ticketId')
+    descripcion_gateway = models.TextField(null=True, blank=True, db_column='descripcionGateway')  # str_descripcion
+    valor_iva_pagado = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, db_column='valorIvaPagado')
     
     def __str__(self):
         return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"

@@ -258,7 +258,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                 serializer = self.get_serializer(precios_mes, many=True)
                 
                 # Calcular estadísticas
-                precios = [precio.precio_cierre for precio in precios_mes]
+                precios = [int(precio.precio_cierre) for precio in precios_mes]
                 precio_promedio = sum(precios) / len(precios)
                 precio_min = min(precios)
                 precio_max = max(precios)
@@ -269,7 +269,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                         'registros': serializer.data,
                         'estadisticas': {
                             'total_registros': len(precios),
-                            'precio_promedio': round(precio_promedio, 2),
+                            'precio_promedio': int(round(precio_promedio)),
                             'precio_minimo': precio_min,
                             'precio_maximo': precio_max,
                             'rango': precio_max - precio_min
@@ -323,7 +323,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                 serializer = self.get_serializer(precios_rango, many=True)
                 
                 # Calcular estadísticas del rango
-                precios = [precio.precio_cierre for precio in precios_rango]
+                precios = [int(precio.precio_cierre) for precio in precios_rango]
                 precio_promedio = sum(precios) / len(precios)
                 precio_min = min(precios)
                 precio_max = max(precios)
@@ -334,7 +334,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                         'registros': serializer.data,
                         'estadisticas': {
                             'total_registros': len(precios),
-                            'precio_promedio': round(precio_promedio, 2),
+                            'precio_promedio': int(round(precio_promedio)),
                             'precio_minimo': precio_min,
                             'precio_maximo': precio_max,
                             'rango': precio_max - precio_min,
@@ -402,7 +402,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                     if fecha_str not in comparativo:
                         comparativo[fecha_str] = {}
                     comparativo[fecha_str]['bolsa_ny'] = {
-                        'precio': float(precio.precio_cierre),
+                        'precio': int(precio.precio_cierre),
                         'anio': precio.anio,
                         'mes': precio.mes
                     }
@@ -412,7 +412,7 @@ class BolsaNYViewSet(viewsets.ModelViewSet):
                     if fecha_str not in comparativo:
                         comparativo[fecha_str] = {}
                     comparativo[fecha_str]['trm'] = {
-                        'precio': float(precio.precio_trm),
+                        'precio': int(precio.precio_trm),
                         'anio': precio.anio,
                         'mes': precio.mes
                     }

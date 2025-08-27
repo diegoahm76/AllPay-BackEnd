@@ -14,6 +14,7 @@ from reportes.views import tablero4_view as tviews4
 from reportes.views import tablero5_view as tviews5
 from reportes.views import tablero6 as tviews6
 from reportes.views import tablero7_view as tviews7
+from reportes.views import tablero8 as tviews8
 
 from reportes.views import tablero10 as tviews10
 from reportes.views import trm_views as trm_views
@@ -74,6 +75,11 @@ urlpatterns = [
     path('tablero-control-promedio/', tviews5.TableroControlPromedio.as_view(), name='tablero-control-promedio'),
     path('tablero-control-compras-cacao-tabla/', tviews7.TableroControlComprasCacaoTabla.as_view(), name='tablero-control-compras-cacao-tabla'),
     path('tablero-control-compras-cacao/', tviews7.TableroControlComprasCacao.as_view(), name='tablero-control-compras-cacao'),
+    
+    # Tablero 8: Comparativo de Períodos
+    path('tablero8/', tviews8.Tablero8View.as_view(), name='tablero8'),
+    path('tablero8/filtros/', tviews8.Tablero8FiltrosView.as_view(), name='tablero8-filtros'),
+    
     # Tablero 10: Acuerdos de Pago
     path('select/tipos-documento/', tviews10.TiposDocumentoView.as_view(), name='tipos-documento'),
     path('tablero-acuerdos-pago/', tviews10.TableroAcuerdosPago.as_view(), name='tablero-acuerdos-pago'),

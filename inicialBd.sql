@@ -2362,8 +2362,9 @@ VALUES
 (3, 'Gestor de Recaudo', 1, 1, 'GERE', NULL),
 (4, 'Gestor Deudores', 1, 1, 'GEDE', NULL),
 (5, 'Reportes', 1, 1, 'REPO', NULL),
-(6, 'Configuraciones', 1, 1, 'CONF', NULL);
-(7, 'Estadisticas', 1, 1, 'ESTA', NULL);
+(6, 'Estadisticas', 1, 1, 'ESTA', NULL),
+(7, 'Configuraciones', 1, 1, 'CONF', NULL);
+
 
 INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUES
 (1,  'Rol Super Usuario', 'Rol exclusivo para creación y administración de usuarios', TRUE),
@@ -2479,7 +2480,7 @@ VALUES
 (65, 'Configuración de Tipos de cacao', 'Módulo para configurar los tipos de cacao', 'CONF', '/recaudadores/tipos_cacao/', 'test', 'f', 7, 8),
 (66, 'Configuración de Tipos de Comprador', 'Módulo para configurar los tipos de comprador', 'CONF', '/seguridad/tipos_comprador/', 'test', 'f', 7, 9),
 (67, 'Generador de Documentos', 'Módulo para generar los documentos del sistema', 'CONF', '/plantilla/generacion_documento/', 'test', 'f', 7, 10),
-(68, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'SEGU', '/seguridad/acciones_cobros', 'test', 'f', 7, 11);
+(68, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'CONF', '/seguridad/acciones_cobros', 'test', 'f', 7, 11);
 
 --
 -- TOC entry 5156 (class 0 OID 18957)

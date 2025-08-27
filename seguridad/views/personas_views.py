@@ -2155,11 +2155,18 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
 
         #ASIGNARLE ROL USUARIO EXTERNO POR DEFECTO
+        # rol = Roles.objects.get(id_rol=2)
+        # usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
+        # UsuariosRol.objects.create(
+        #     id_rol = rol,
+        #     id_usuario = usuario_por_asignar
+        # )
+        
+        # ASIGNARLE ROL USUARIO EXTERNO POR DEFECTO
         rol = Roles.objects.get(id_rol=2)
-        usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
         UsuariosRol.objects.create(
             id_rol = rol,
-            id_usuario = usuario_por_asignar
+            id_usuario = serializer_response  # 👈 aquí ya tienes el usuario creado
         )
 
         # Historico de direcciónes
@@ -2417,9 +2424,12 @@ class CreatePersonaNaturalAndUsuario(generics.CreateAPIView):
             usuario.save()
 
             # Asignar rol de usuario externo por defecto
+            # rol = Roles.objects.get(id_rol=2)
+            # usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
+            # UsuariosRol.objects.create(id_rol=rol, id_usuario=usuario_por_asignar)
+            
             rol = Roles.objects.get(id_rol=2)
-            usuario_por_asignar = User.objects.get(nombre_de_usuario=nombre_de_usuario)
-            UsuariosRol.objects.create(id_rol=rol, id_usuario=usuario_por_asignar)
+            UsuariosRol.objects.create(id_rol=rol, id_usuario=usuario)
 
             Util.crear_bandeja_alertas(persona)
 

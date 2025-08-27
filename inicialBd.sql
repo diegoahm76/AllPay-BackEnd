@@ -2366,10 +2366,8 @@ VALUES
 (7, 'Estadisticas', 1, 1, 'ESTA', NULL);
 
 INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUES
-(1,  'Rol Super Usuario',              'Rol exclusivo para creación y administración de usuarios', TRUE),
-(2,  'Rol Usuarios Web',               'Usuarios externos con acceso limitado', TRUE),
-
-ON CONFLICT DO NOTHING;
+(1,  'Rol Super Usuario', 'Rol exclusivo para creación y administración de usuarios', TRUE),
+(2,  'Rol Usuarios Web', 'Usuarios externos con acceso limitado', TRUE);
 
 INSERT INTO public."Usuarios" 
 ("IdUsuario", "nombreUsuario", contrasegna, activo, "superUser", staff, bloqueado, "creadoPorPortal", "fechaCreacion", "fechaActivacionInicial", "tipoUsuario", "tiene2FA", "fechaUltimoLogin", "Id_UsuarioCreador", "Id_Persona", image_profile, firma_usuario)
@@ -2482,6 +2480,14 @@ VALUES
 (66, 'Configuración de Tipos de Comprador', 'Módulo para configurar los tipos de comprador', 'CONF', '/seguridad/tipos_comprador/', 'test', 'f', 7, 9),
 (67, 'Generador de Documentos', 'Módulo para generar los documentos del sistema', 'CONF', '/plantilla/generacion_documento/', 'test', 'f', 7, 10),
 (68, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'SEGU', '/seguridad/acciones_cobros', 'test', 'f', 7, 11);
+
+--
+-- TOC entry 5156 (class 0 OID 18957)
+-- Dependencies: 232
+-- Data for Name: Permisos; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+-- PERMISOS
+
 
 --
 -- TOC entry 5156 (class 0 OID 18957)
@@ -2610,6 +2616,7 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Funcionalidades del Subsistema de Gestor de Recaudo.
 -- Módulo "GESTOR DE RECAUDO"
+
 
 -- Módulo "Identificación de Recaudadores"
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (48, 22, 'CR');
@@ -2942,6 +2949,12 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Funcionalidades del Subsistema de Gestor de Recaudo.
 -- Módulo "GESTOR DE RECAUDO"
 
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+-- GESTOR DE RECAUDO
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+-- Funcionalidades del Subsistema de Gestor de Recaudo.
+-- Módulo "GESTOR DE RECAUDO"
+
 -- Módulo "Identificación de Recaudadores"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (48, 1, 48);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (49, 1, 49);
@@ -3005,6 +3018,7 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "Aprobar Acuerdos de Pago Gerencia"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (77, 1, 77);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (78, 1, 78);
+
 
 -- Módulo "Notificar Acuerdos de Pago"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (79, 1, 79);
@@ -4696,4 +4710,5 @@ VALUES
 ('Com_GenPS', 'Generación de Paz y Salvo', 'Alerta para comunicar que un recaudador ha generado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha generado un Paz y Salvo por parte del recaudador:', '', '', FALSE, '', 13, 0),
 ('Com_ValCom', 'Validar kilos de compras de cacao', 'Alerta para comunicar que se hizo una validacion de los kilos al momento de hacer una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha validado una compra de cacao:', '', '', FALSE, '', 20, 0),
 ('Com_NotAcP', 'Notificar acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno notifica un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha notificado un acuerdo de pago:', '', '', FALSE, '', 0, 0);
+
 

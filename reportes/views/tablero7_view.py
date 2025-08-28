@@ -23,6 +23,7 @@ class TableroControlComprasCacaoTabla(APIView):
         estado = request.query_params.get('estado', None)
         id_departamento = request.query_params.get('id_departamento', None)
         id_municipio = request.query_params.get('id_municipio', None)
+        id_recaudador = request.query_params.get('id_recaudador', None)
 
         if not fecha_inicio_str or not fecha_fin_str:
             return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
@@ -53,6 +54,12 @@ class TableroControlComprasCacaoTabla(APIView):
             except (ValueError, TypeError):
                 return Response({"success": False, "detail": "El formato del ID de municipio es inválido."}, status=status.HTTP_400_BAD_REQUEST)
             facturas = facturas.filter(id_municipio_cacao=id_municipio)
+        if id_recaudador:
+            try:
+                id_recaudador = int(id_recaudador)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de recaudador es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_persona_recaudador=id_recaudador)
 
         if not facturas.exists():
             return Response({
@@ -78,6 +85,7 @@ class TableroControlComprasCacao(APIView):
         estado = request.query_params.get('estado', None)
         id_departamento = request.query_params.get('id_departamento', None)
         id_municipio = request.query_params.get('id_municipio', None)
+        id_recaudador = request.query_params.get('id_recaudador', None)
 
         if not fecha_inicio_str or not fecha_fin_str:
             return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
@@ -108,6 +116,12 @@ class TableroControlComprasCacao(APIView):
             except (ValueError, TypeError):
                 return Response({"success": False, "detail": "El formato del ID de municipio es inválido."}, status=status.HTTP_400_BAD_REQUEST)
             facturas = facturas.filter(id_municipio_cacao=id_municipio)
+        if id_recaudador:
+            try:
+                id_recaudador = int(id_recaudador)
+            except (ValueError, TypeError):
+                return Response({"success": False, "detail": "El formato del ID de recaudador es inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            facturas = facturas.filter(id_persona_recaudador=id_recaudador)
 
         if not facturas.exists():
             return Response({

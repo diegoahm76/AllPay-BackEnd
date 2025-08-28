@@ -167,22 +167,29 @@ class TableroComparativoPreciosNalNy(APIView):
                 datos_der = {
                     'nal_cop': 0,
                     'usd_ton_nal': 0.0,
-                    'usd_ton_ny': 0.0,
-                    'trm_prom_cop': 0.0
+                    'usd_ton_ny': 0.0
                 }
             
-            # Calcular diferencia porcentual solo si hay datos en ambos periodos
-            dif_porcentaje = None
-            if datos_periodo_2 and datos_izq['usd_ton_nal'] > 0 and datos_der['usd_ton_ny'] > 0:
-                try:
-                    dif_porcentaje = ((datos_izq['usd_ton_nal'] - datos_der['usd_ton_ny']) / datos_der['usd_ton_ny']) * 100
-                    dif_porcentaje = round(dif_porcentaje, 1)
-                except (ZeroDivisionError, TypeError):
-                    dif_porcentaje = None
-            
-            # Agregar diferencia porcentual al periodo izquierdo
-            if dif_porcentaje is not None:
-                datos_izq['dif_porcentaje'] = dif_porcentaje
+            # Calcular y agregar diferencias (absoluta y %) dentro de cada periodo
+            try:
+                ny_izq = float(datos_izq.get('usd_ton_ny') or 0)
+                nal_izq = float(datos_izq.get('usd_ton_nal') or 0)
+                dif_abs_izq = nal_izq - ny_izq
+                dif_pct_izq = ((dif_abs_izq / ny_izq) * 100) if ny_izq != 0 else None
+                datos_izq['dif_abs'] = round(dif_abs_izq, 3)
+                datos_izq['dif_pct'] = round(dif_pct_izq, 1) if dif_pct_izq is not None else None
+            except Exception:
+                pass
+
+            try:
+                ny_der = float(datos_der.get('usd_ton_ny') or 0)
+                nal_der = float(datos_der.get('usd_ton_nal') or 0)
+                dif_abs_der = nal_der - ny_der
+                dif_pct_der = ((dif_abs_der / ny_der) * 100) if ny_der != 0 else None
+                datos_der['dif_abs'] = round(dif_abs_der, 3)
+                datos_der['dif_pct'] = round(dif_pct_der, 1) if dif_pct_der is not None else None
+            except Exception:
+                pass
             
             fila = {
                 "mes": mes,
@@ -245,8 +252,7 @@ class TableroComparativoPreciosNalNy(APIView):
         return {
             'nal_cop': int(total_valor_neto),
             'usd_ton_nal': round(float(usd_ton_nal), 3),
-            'usd_ton_ny': round(float(usd_ton_ny), 3),
-            'trm_prom_cop': round(float(trm_prom_cop), 1)
+            'usd_ton_ny': round(float(usd_ton_ny), 3)
         }
 
     def calcular_resumen_anual(self, datos_periodo_1, datos_periodo_2, comparar_periodo_anterior):
@@ -275,31 +281,33 @@ class TableroComparativoPreciosNalNy(APIView):
             total=Sum('valor_neto')
         )['total'] or Decimal('0')
         
-        # Promedio TRM
+        # TRM promedio del periodo (para cálculo interno)
         prom_trm_cop = trm_diario.aggregate(
             promedio=Avg('precio_trm')
         )['promedio'] or Decimal('0')
-        
-        # Promedio Bolsa NY
-        prom_usd_ton_ny = bolsa_ny_diario.aggregate(
+
+        # Bolsa NY promedio del periodo
+        usd_ton_ny = bolsa_ny_diario.aggregate(
             promedio=Avg('precio_cierre')
         )['promedio'] or Decimal('0')
-        
-        # Promedio USD/TON nacional
-        prom_usd_ton_nal = Decimal('0')
-        if prom_trm_cop > 0:
-            # Calcular promedio ponderado de precios nacionales
-            total_kilos = facturas.aggregate(
-                total=Sum('total_kilos')
-            )['total'] or Decimal('0')
-            
-            if total_kilos > 0:
-                precio_promedio_cop_kg = total_nal_cop / total_kilos
-                prom_usd_ton_nal = (precio_promedio_cop_kg / prom_trm_cop) * 1000
-        
+
+        # USD/TON nacional del periodo (usando precio ponderado COP/kg)
+        usd_ton_nal = Decimal('0')
+        total_kilos = facturas.aggregate(
+            total=Sum('total_kilos')
+        )['total'] or Decimal('0')
+        if prom_trm_cop > 0 and total_kilos > 0:
+            precio_promedio_cop_kg = total_nal_cop / total_kilos
+            usd_ton_nal = (precio_promedio_cop_kg / prom_trm_cop) * 1000
+
+        # Diferencias a nivel de periodo
+        dif_abs = float(usd_ton_nal) - float(usd_ton_ny)
+        dif_pct = ((dif_abs / float(usd_ton_ny)) * 100) if float(usd_ton_ny) != 0 else None
+
         return {
             "total_nal_cop": int(total_nal_cop),
-            "prom_usd_ton_nal": round(float(prom_usd_ton_nal), 3),
-            "prom_usd_ton_ny": round(float(prom_usd_ton_ny), 3),
-            "prom_trm_cop": round(float(prom_trm_cop), 1)
+            "usd_ton_nal": round(float(usd_ton_nal), 3),
+            "usd_ton_ny": round(float(usd_ton_ny), 3),
+            "dif_abs": round(dif_abs, 3),
+            "dif_pct": round(dif_pct, 1) if dif_pct is not None else None
         }

@@ -70,6 +70,8 @@ class TableroControlSicex(APIView):
         comparativo_agno = request.query_params.get('comparativo_agno', None)
         tipo_cargue = request.query_params.get('tipo_cargue', None)
         tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
+        pais = request.query_params.get('pais', None)
+        empresa = request.query_params.get('empresa', None)
         fecha_inicio = None
         fecha_fin = None
 
@@ -103,6 +105,10 @@ class TableroControlSicex(APIView):
             cargues_sicex = cargues_sicex.filter(continente__icontains=continente)
         if via:
             cargues_sicex = cargues_sicex.filter(via__icontains=via)    
+        if pais:
+            cargues_sicex = cargues_sicex.filter(pais__icontains=pais)
+        if empresa:
+            cargues_sicex = cargues_sicex.filter(empresa_declarante__icontains=empresa)
 
         if not cargues_sicex:
             return Response({
@@ -180,6 +186,10 @@ class TableroControlSicex(APIView):
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(continente__icontains=continente)
             if via:
                 cargues_sicex_comparativa = cargues_sicex_comparativa.filter(via__icontains=via)
+            if pais:
+                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(pais__icontains=pais)
+            if empresa:
+                cargues_sicex_comparativa = cargues_sicex_comparativa.filter(empresa_declarante__icontains=empresa)
 
             if cargues_sicex_comparativa:
                 total_toneladas_comparativa =  cargues_sicex_comparativa.aggregate(total_toneladas_neto=Sum('total_toneladas_neto'))['total_toneladas_neto'] or 0

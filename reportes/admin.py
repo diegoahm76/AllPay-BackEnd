@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TRM, BolsaNY
+from .models import TRM, BolsaNY, Department, Municipality
 
 
 @admin.register(TRM)
@@ -54,3 +54,44 @@ class BolsaNYAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('idusuario')
+
+
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name')
+    list_display_links = ('code', 'name')
+    search_fields = ('code', 'name')
+    ordering = ('name',)
+    
+    fieldsets = (
+        ('Información del Departamento', {
+            'fields': ('code', 'name')
+        }),
+    )
+
+
+@admin.register(Municipality)
+class MunicipalityAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name', 'department', 'unique_code')
+    list_display_links = ('code', 'name')
+    list_filter = ('department',)
+    search_fields = ('code', 'name', 'department__name', 'unique_code')
+    ordering = ('department__name', 'name')
+    
+    fieldsets = (
+        ('Información del Municipio', {
+            'fields': ('code', 'name', 'department')
+        }),
+        ('Código Único', {
+            'fields': ('unique_code',),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    readonly_fields = ('unique_code',)
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('department')
+
+
+

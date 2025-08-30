@@ -17,8 +17,11 @@ from reportes.views import tablero7_view as tviews7
 from reportes.views import tablero8 as tviews8
 
 from reportes.views import tablero10 as tviews10
+from reportes.views import tablero9 as tviews9
 from reportes.views import trm_views as trm_views
 from reportes.views import bolsa_ny_views as bolsa_ny_views
+from reportes.views import geografia_views as geografia_views
+from reportes.views import agregacion_views as agregacion_views
 
 urlpatterns = [
 
@@ -112,5 +115,25 @@ urlpatterns = [
     path('api/bolsa-ny/resumen-mensual/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'resumen_mensual'}), name='bolsa-ny-resumen-mensual'),
     path('api/bolsa-ny/rango-fechas/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'rango_fechas'}), name='bolsa-ny-rango-fechas'),
     path('api/bolsa-ny/comparativo-trm/', bolsa_ny_views.BolsaNYViewSet.as_view({'get': 'comparativo_trm'}), name='bolsa-ny-comparativo-trm'),
+
+    # Geografía (Departamentos y Municipios)
+    path('api/departamentos/', geografia_views.DepartmentViewSet.as_view({'get': 'list'}), name='departamentos-list'),
+    path('api/departamentos/<str:pk>/', geografia_views.DepartmentViewSet.as_view({'get': 'retrieve'}), name='departamentos-detail'),
+    path('api/departamentos/<str:pk>/municipios/', geografia_views.DepartmentViewSet.as_view({'get': 'municipalities'}), name='departamentos-municipios'),
+    
+    path('api/municipios/', geografia_views.MunicipalityViewSet.as_view({'get': 'list'}), name='municipios-list'),
+    path('api/municipios/<int:pk>/', geografia_views.MunicipalityViewSet.as_view({'get': 'retrieve'}), name='municipios-detail'),
+    path('api/municipios/search/', geografia_views.MunicipalityViewSet.as_view({'get': 'search'}), name='municipios-search'),
+    path('api/municipios/by-department/', geografia_views.MunicipalityViewSet.as_view({'get': 'by_department'}), name='municipios-by-department'),
+
+    # Servicios de Agregación
+    path('api/agregacion/departamentos/', agregacion_views.AgregacionViewSet.as_view({'get': 'departamentos'}), name='agregacion-departamentos'),
+    path('api/agregacion/municipios-por-departamento/', agregacion_views.AgregacionViewSet.as_view({'get': 'municipios_por_departamento'}), name='agregacion-municipios-por-departamento'),
+    path('api/agregacion/resumen-general/', agregacion_views.AgregacionViewSet.as_view({'get': 'resumen_general'}), name='agregacion-resumen-general'),
+
+    # Tablero 9: Servicios de Agregación Mejorados
+    path('api/tablero9/departamentos/', tviews9.DepartamentosAgregacionView.as_view(), name='tablero9-departamentos'),
+    path('api/tablero9/municipios-por-departamento/', tviews9.MunicipiosPorDepartamentoView.as_view(), name='tablero9-municipios-por-departamento'),
+    path('api/tablero9/resumen-general/', tviews9.ResumenGeneralView.as_view(), name='tablero9-resumen-general'),
 
 ]

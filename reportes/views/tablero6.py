@@ -599,6 +599,15 @@ class SerieMensualNalNyView(APIView):
             # Unificar categorías (se asume mismo número de meses por simplicidad)
             categorias = cat1 if len(cat1) >= len(cat2) else cat2
 
+            # Construir mapas mes->valor para cada serie
+            def to_map(labels, values):
+                return {labels[i].lower(): values[i] for i in range(len(labels))}
+
+            map_nal_1 = to_map(cat1, nal1)
+            map_ny_1 = to_map(cat1, ny1)
+            map_nal_2 = to_map(cat2, nal2)
+            map_ny_2 = to_map(cat2, ny2)
+
             # KPIs y cards
             def avg_int(values):
                 vals = [v for v in values if v is not None]
@@ -624,10 +633,10 @@ class SerieMensualNalNyView(APIView):
                 },
                 "categorias": categorias,
                 "series": [
-                    {"key": "usd_ton_nal_1p", "label": "USD/TON NAL (US$) 1P", "values": nal1},
-                    {"key": "usd_ton_ny_1p",  "label": "USD/TON N.Y. (US$) 1P",  "values": ny1},
-                    {"key": "usd_ton_nal_2p", "label": "USD/TON NAL (US$) 2P", "values": nal2},
-                    {"key": "usd_ton_ny_2p",  "label": "USD/TON N.Y. (US$) 2P",  "values": ny2},
+                    {"key": "usd_ton_nal_1p", "label": "USD/TON NAL (US$) 1P", "values": map_nal_1},
+                    {"key": "usd_ton_ny_1p",  "label": "USD/TON N.Y. (US$) 1P",  "values": map_ny_1},
+                    {"key": "usd_ton_nal_2p", "label": "USD/TON NAL (US$) 2P", "values": map_nal_2},
+                    {"key": "usd_ton_ny_2p",  "label": "USD/TON N.Y. (US$) 2P",  "values": map_ny_2},
                 ],
                 "kpis": {
                     "ny": {

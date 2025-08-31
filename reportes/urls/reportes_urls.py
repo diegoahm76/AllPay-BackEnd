@@ -95,6 +95,14 @@ urlpatterns = [
     path('tablero-comparativo-precios-nal-ny/', tviews6.TableroComparativoPreciosNalNy.as_view(), name='tablero-comparativo-precios-nal-ny'),
     path('tablero-precio-promedio/', tviews6.TableroComparativoPreciosNalNy.as_view(), name='tablero-precio-promedio'),
 
+    # Tablero 6: Endpoints de promedios mensuales
+    path('tablero6/nal-promedio-mensual/', tviews6.NalPromedioMensualView.as_view(), name='tablero6-nal-promedio-mensual'),
+    path('tablero6/trm-promedio-mensual/', tviews6.TrmPromedioMensualView.as_view(), name='tablero6-trm-promedio-mensual'),
+    path('tablero6/bolsa-ny-promedio-mensual/', tviews6.BolsaNyPromedioMensualView.as_view(), name='tablero6-bolsa-ny-promedio-mensual'),
+    path('tablero6/promedios-mensuales/', tviews6.PromediosMensualesCombinadoView.as_view(), name='tablero6-promedios-mensuales'),
+    path('tablero6/promedios-mensuales-comparado/', tviews6.PromediosMensualesComparadoView.as_view(), name='tablero6-promedios-mensuales-comparado'),
+    path('tablero6/serie-nal-ny/', tviews6.SerieMensualNalNyView.as_view(), name='tablero6-serie-nal-ny'),
+
     # TRM (Tasa Representativa del Mercado)
     path('api/trm/', trm_views.TRMViewSet.as_view({'get': 'list', 'post': 'create'}), name='trm-list-create'),
     path('api/trm/<int:pk>/', trm_views.TRMViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='trm-detail'),

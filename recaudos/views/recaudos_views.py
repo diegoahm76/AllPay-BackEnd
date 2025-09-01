@@ -3088,15 +3088,26 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            df = pd.read_excel(archivo, header=1)
-            encabezado_fila_2 = df.iloc[0]
-            df.columns = encabezado_fila_2
-            df = df.drop(index=0).reset_index(drop=True)
-        except Exception as e:
+        # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
+        read_error = None
+        for hdr in (1, 0):
+            try:
+                df = pd.read_excel(archivo, header=hdr)
+                if hdr == 1 and len(df) > 0:
+                    encabezado = df.iloc[0]
+                    df.columns = encabezado
+                    df = df.drop(index=0).reset_index(drop=True)
+                # Normalizar encabezados a UPPER y sin espacios extras
+                df.columns = df.columns.astype(str).str.strip().str.upper()
+                break
+            except Exception as e:
+                read_error = e
+                df = None
+                continue
+        if df is None:
             return Response({
                 "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
+                "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         df = df.rename(columns={
@@ -3104,7 +3115,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
-            "No FACTURA UNICA": "nro_factura_unica",
+            "NO FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
             # "TIPO DE COMPRADOR": "tipo_comprador",
@@ -3199,12 +3210,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         #             "error": str(e)
         #         })
 
-        if errores:
-            return Response({
-                "success": False,
-                "detail": "No se procesó ningún registro debido a inconsistencias en los datos.",
-                "errores": errores
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # No abortar completamente: permitir carga parcial. Se reportan errores al final.
 
         try:
             cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
@@ -3457,10 +3463,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 })
                 continue
 
-        if errores:
+        # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
+        if not facturas_creadas:
             return Response({
                 "success": False,
-                "detail": "Ocurrieron errores al procesar el archivo.",
+                "detail": "No se creó ninguna factura.",
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
         
@@ -3564,8 +3571,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_serializadas
+            "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
+            "facturas_creadas": facturas_serializadas,
+            "errores": errores
         }, status=status.HTTP_201_CREATED)
 
 
@@ -3619,21 +3627,31 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            df = pd.read_excel(archivo, header=1)
-            encabezado_fila_2 = df.iloc[0]
-            df.columns = encabezado_fila_2
-            df = df.drop(index=0).reset_index(drop=True)
-        except Exception as e:
+        # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
+        read_error = None
+        for hdr in (1, 0):
+            try:
+                df = pd.read_excel(archivo, header=hdr)
+                if hdr == 1 and len(df) > 0:
+                    encabezado = df.iloc[0]
+                    df.columns = encabezado
+                    df = df.drop(index=0).reset_index(drop=True)
+                df.columns = df.columns.astype(str).str.strip().str.upper()
+                break
+            except Exception as e:
+                read_error = e
+                df = None
+                continue
+        if df is None:
             return Response({
                 "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
+                "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
         df = df.rename(columns={
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
-            "No FACTURA UNICA": "nro_factura_unica",
+            "NO FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
             # "TIPO DE COMPRADOR": "tipo_comprador",
@@ -3960,10 +3978,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 })
                 continue
 
-        if errores:
+        # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
+        if not facturas_creadas:
             return Response({
                 "success": False,
-                "detail": "Ocurrieron errores al procesar el archivo.",
+                "detail": "No se creó ninguna factura.",
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
                 
@@ -4078,8 +4097,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_serializadas
+            "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
+            "facturas_creadas": facturas_serializadas,
+            "errores": errores
         }, status=status.HTTP_201_CREATED)
     
 

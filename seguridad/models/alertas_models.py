@@ -14,7 +14,7 @@ class ConfiguracionClaseAlerta(models.Model):
     cant_dias_post = models.SmallIntegerField(null=True, blank=True, db_column='ctdadRepeticionesPost')
     frecuencia_post = models.SmallIntegerField(null=True, blank=True, db_column='frecuenciaRepeticionesPost')
     envios_email = models.BooleanField(default=False, db_column='envioSimultaneoEmail')	
-    nivel_prioridad = models.CharField(max_length=1, choices=NIVEL_PRIORIDAD_CHOICES, db_column=' nivelPrioridad')# nivelPrioridad
+    nivel_prioridad = models.CharField(max_length=1, choices=NIVEL_PRIORIDAD_CHOICES, db_column='nivelPrioridad')# nivelPrioridad
     activa = models.BooleanField(default=True, db_column='activa')
     mensaje_base_dia = models.CharField(max_length=255, db_column='mensajeBaseDelDia')
     mensaje_base_previo = models.CharField(blank=True, max_length=255, db_column='mensajeBasePrevio')

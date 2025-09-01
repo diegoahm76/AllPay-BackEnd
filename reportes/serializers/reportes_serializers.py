@@ -8,7 +8,7 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
-from ..models import TRM, BolsaNY
+from ..models import TRM, BolsaNY, Department, Municipality
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -574,4 +574,78 @@ class BolsaNYSerializer(serializers.ModelSerializer):
         """Validar que el precio de cierre sea positivo"""
         if value <= 0:
             raise serializers.ValidationError("El precio de cierre debe ser mayor a 0")
-        return value 
+        return value
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    """Serializer para el modelo Department"""
+    
+    class Meta:
+        model = Department
+        fields = ['code', 'name']
+        read_only_fields = ['code']
+
+
+class MunicipalitySerializer(serializers.ModelSerializer):
+    """Serializer para el modelo Municipality"""
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    concatenated_code = serializers.CharField(read_only=True)
+    
+    class Meta:
+        model = Municipality
+        fields = ['department', 'code', 'name', 'department_name', 'concatenated_code']
+
+
+class MunicipalityListSerializer(serializers.ModelSerializer):
+    """Serializer para listar municipios con información del departamento"""
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    department_code = serializers.CharField(source='department.code', read_only=True)
+    concatenated_code = serializers.CharField(read_only=True)
+    
+    class Meta:
+        model = Municipality
+        fields = ['code', 'name', 'department_code', 'department_name', 'concatenated_code']
+
+
+# Nuevos serializers para servicios de agregación
+class DepartmentAggregationSerializer(serializers.Serializer):
+    """Serializer para agregación por departamento"""
+    codigo = serializers.IntegerField(source='department_code')
+    nombre = serializers.CharField(source='department__name')
+    kilos = serializers.IntegerField()
+    cuota_fomento = serializers.IntegerField()
+    valor_neto = serializers.IntegerField()
+
+
+class MunicipalityAggregationSerializer(serializers.Serializer):
+    """Serializer para agregación por municipio"""
+    codigo = serializers.IntegerField(source='municipality_code')
+    nombre = serializers.CharField(source='municipality__name')
+    kilos = serializers.IntegerField()
+    cuota_fomento = serializers.IntegerField()
+    valor_neto = serializers.IntegerField()
+
+
+
+
+
+class DepartmentSummarySerializer(serializers.Serializer):
+    """Serializer para resumen de departamento con totales"""
+    codigo = serializers.IntegerField()
+    nombre = serializers.CharField()
+    total_kilos = serializers.IntegerField()
+    total_cuota_fomento = serializers.IntegerField()
+    total_valor_neto = serializers.IntegerField()
+    total_transacciones = serializers.IntegerField()
+
+
+class MunicipalitySummarySerializer(serializers.Serializer):
+    """Serializer para resumen de municipio con totales"""
+    codigo = serializers.IntegerField()
+    nombre = serializers.CharField()
+    department_code = serializers.IntegerField()
+    department_name = serializers.CharField()
+    total_kilos = serializers.IntegerField()
+    total_cuota_fomento = serializers.IntegerField()
+    total_valor_neto = serializers.IntegerField()
+    total_transacciones = serializers.IntegerField() 

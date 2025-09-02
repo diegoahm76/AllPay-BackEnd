@@ -2161,6 +2161,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
             id_rol = rol,
             id_usuario = usuario_por_asignar
         )
+    
 
         # Historico de direcciónes
         historico_direcciones_validacion(request.data, serializador, True)

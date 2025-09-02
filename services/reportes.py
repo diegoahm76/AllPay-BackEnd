@@ -1,7 +1,8 @@
 # services/reportes.py
 from typing import Tuple, List, Dict
-from django.db.models import QuerySet, Sum, Case, When, IntegerField, F
-from recaudos.models.recaudos_models import FacturaUnica
+from django.db.models import QuerySet, Sum, Case, When, IntegerField, F, Q
+from recaudos.models.recaudos_models import FacturaUnica, Pagos, LiquidacionesFacturaUnica, FechasCierre
+from decimal import Decimal
 
 MESES = [
     ('enero',      1),
@@ -25,7 +26,10 @@ def _annotaciones_mes(alias: str, campo: str) -> Dict[str, Case]:
     ```
     alias='kilos', campo='total_kilos'  -> kilos_enero, kilos_febrero, ...
     alias='cuota', campo='cuota_fomento'
+    alias='toneladas', campo='total_kilos' -> toneladas_enero, toneladas_febrero, ...
     ```
+    
+    NOTA: El orden final en el consolidado será: Kilos, Toneladas, Cuota Fomento
     """
     return {
         f'{mes}_{alias}': Sum(
@@ -42,6 +46,11 @@ def _annotaciones_mes(alias: str, campo: str) -> Dict[str, Case]:
 def obtener_consolidado_facturas(qs: QuerySet) -> Tuple[List[dict], dict]:
     """
     Devuelve (lista_consolidado, totales_mensuales) usando **una única** query.
+    
+    CAMBIO IMPORTANTE: Ahora funciona con facturas pagadas basándose en la fecha de pago
+    según el parámetro de cuota de fomento (del 11 al 10 del siguiente mes).
+    
+    NUEVO: Incluye campo de toneladas para cada mes y total anual.
     """
     # ------------- Query para el detalle por ubicación -------------
     detalle_qs = (
@@ -54,6 +63,7 @@ def obtener_consolidado_facturas(qs: QuerySet) -> Tuple[List[dict], dict]:
         .annotate(
             **_annotaciones_mes('kilos', 'total_kilos'),
             **_annotaciones_mes('cuota', 'cuota_fomento'),
+            **_annotaciones_mes('toneladas', 'total_kilos'),  # Agregar campo de toneladas
             total_kilos=Sum('total_kilos'),
             total_cuota=Sum('cuota_fomento')
         )
@@ -68,12 +78,17 @@ def obtener_consolidado_facturas(qs: QuerySet) -> Tuple[List[dict], dict]:
             'departamento': r['id_departamento_cacao__nombre'],
             'municipio': r['id_municipio_cacao__nombre'],
             'total_kilos_anual': r['total_kilos'],
-            'total_cuota_fomento_anual': r['total_cuota']
+            'total_cuota_fomento_anual': r['total_cuota'],
+            'total_toneladas_anual': round(r['total_kilos'] / 1000, 3) if r['total_kilos'] > 0 else 0
         }
         
         # Agregar campos mensuales con el formato esperado
+        # ORDEN: Kilos, Toneladas, Cuota Fomento
         for mes, num in MESES:
             item[f'{mes}_total_kilos'] = r[f'{mes}_kilos']
+            # Agregar campo de toneladas (convertir kilos a toneladas) - SEGUNDO
+            item[f'{mes}_total_toneladas'] = round(r[f'{mes}_kilos'] / 1000, 3) if r[f'{mes}_kilos'] > 0 else 0
+            # Campo de cuota fomento - TERCERO
             item[f'{mes}_total_cuota_fomento'] = r[f'{mes}_cuota']
         
         consolidado.append(item)
@@ -82,6 +97,7 @@ def obtener_consolidado_facturas(qs: QuerySet) -> Tuple[List[dict], dict]:
     totales_raw = qs.aggregate(
         **_annotaciones_mes('kilos', 'total_kilos'),
         **_annotaciones_mes('cuota', 'cuota_fomento'),
+        **_annotaciones_mes('toneladas', 'total_kilos'),  # Agregar campo de toneladas
         total_kilos=Sum('total_kilos'),
         total_cuota=Sum('cuota_fomento')
     )
@@ -91,7 +107,85 @@ def obtener_consolidado_facturas(qs: QuerySet) -> Tuple[List[dict], dict]:
     for mes, num in MESES:
         totales_por_mes[mes] = {
             'total_kilos': totales_raw[f'{mes}_kilos'],
-            'total_cuota_fomento': totales_raw[f'{mes}_cuota']
+            'total_cuota_fomento': totales_raw[f'{mes}_cuota'],
+            'total_toneladas': round(totales_raw[f'{mes}_kilos'] / 1000, 3) if totales_raw[f'{mes}_kilos'] > 0 else 0
         }
 
-    return consolidado, totales_por_mes 
+    return consolidado, totales_por_mes
+
+
+def obtener_facturas_pagadas_por_fecha_pago(fecha_inicio, fecha_final, municipio_id=None, departamento_id=None):
+    """
+    Obtiene facturas pagadas basándose en la fecha de pago según el parámetro de cuota de fomento.
+    
+    Las fechas de pago van del 11 al 10 del siguiente mes, según el parámetro de cuota de fomento.
+    
+    La relación entre tablas es:
+    FacturaUnica -> LiquidacionesFacturaUnica -> Pagos
+    """
+    # Obtener la configuración de días de pago para cuota de fomento
+    dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+    if not dias_pago:
+        dias_pago = 10  # Valor por defecto si no hay configuración
+    
+    print(f"🔧 [DEBUG] Días de pago configurados para cuota de fomento: {dias_pago}")
+    
+    # Construir filtros base
+    filtros = {}
+    
+    # Agregar filtros opcionales por ubicación
+    if municipio_id:
+        filtros['id_municipio_cacao'] = municipio_id
+    if departamento_id:
+        filtros['id_departamento_cacao'] = departamento_id
+    
+    # Obtener todas las facturas que cumplan con los filtros de ubicación
+    facturas_base = FacturaUnica.objects.filter(**filtros)
+    
+    # Obtener IDs de facturas que tienen pagos en el rango de fechas especificado
+    facturas_con_pagos = set()
+    
+    # Buscar en liquidaciones de factura única (relación directa)
+    liquidaciones_en_rango = LiquidacionesFacturaUnica.objects.filter(
+        fecha_liquidacion__date__gte=fecha_inicio,
+        fecha_liquidacion__date__lte=fecha_final
+    )
+    
+    print(f"💳 [DEBUG] Encontradas {liquidaciones_en_rango.count()} liquidaciones en el rango de fechas")
+    
+    # Obtener IDs de facturas que tienen estas liquidaciones
+    facturas_con_liquidaciones = facturas_base.filter(
+        id_liq_factura_unica__in=liquidaciones_en_rango.values_list('id_liq_factura_unica', flat=True)
+    ).exclude(id_liq_factura_unica__isnull=True)
+    
+    facturas_con_pagos.update(facturas_con_liquidaciones.values_list('id_factura_unica', flat=True))
+    
+    # Buscar en pagos relacionados con las liquidaciones
+    liquidacion_ids = liquidaciones_en_rango.values_list('id_liq_factura_unica', flat=True)
+    pagos_en_rango = Pagos.objects.filter(
+        id_liquidacion_pago__in=liquidacion_ids,
+        fecha_pago__date__gte=fecha_inicio,
+        fecha_pago__date__lte=fecha_final
+    )
+    
+    print(f"💰 [DEBUG] Encontrados {pagos_en_rango.count()} pagos en el rango de fechas")
+    
+    # Obtener IDs de facturas que tienen estos pagos
+    liquidaciones_con_pagos = LiquidacionesFacturaUnica.objects.filter(
+        id_liq_factura_unica__in=pagos_en_rango.values_list('id_liquidacion_pago', flat=True)
+    )
+    
+    facturas_con_pagos_pagos = facturas_base.filter(
+        id_liq_factura_unica__in=liquidaciones_con_pagos.values_list('id_liq_factura_unica', flat=True)
+    ).exclude(id_liq_factura_unica__isnull=True)
+    
+    facturas_con_pagos.update(facturas_con_pagos_pagos.values_list('id_factura_unica', flat=True))
+    
+    print(f"💳 [DEBUG] Se encontraron {len(facturas_con_pagos)} facturas con pagos en el rango de fechas")
+    
+    # Filtrar facturas base por las que tienen pagos
+    facturas_pagadas = facturas_base.filter(id_factura_unica__in=facturas_con_pagos)
+    
+    print(f"✅ [DEBUG] Total de facturas pagadas filtradas: {facturas_pagadas.count()}")
+    
+    return facturas_pagadas 

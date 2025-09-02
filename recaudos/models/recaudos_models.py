@@ -168,7 +168,7 @@ class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
     cod_tipo_cargue = models.CharField(max_length=3, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
     agno = models.CharField(max_length=4, db_column='agno')
-    aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque')
+    aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque', default='')
     auto_embarque = models.CharField(max_length=20, null=True, blank=True, db_column='autoEmbarque')
     ciudad_ingreso = models.CharField(max_length=50, null=True, blank=True, db_column='ciudadIngreso')
     continente = models.CharField(max_length=20, db_column='continente')
@@ -289,6 +289,17 @@ class Pagos(models.Model):
     nro_celular_persona_paga = models.CharField(max_length=20, db_column='nroCelularPersonaPaga', null=True, blank=True)
     bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.SET_NULL, null=True, blank=True, db_column='docPago')
+    
+    # Campos adicionales para ZonaPagos
+    gateway = models.CharField(max_length=32, default="WEBHOOK", db_column='gateway')  # identifica la pasarela
+    medio_pago = models.CharField(max_length=64, null=True, blank=True, db_column='medioPago')  # PSE, TC, etc.
+    banco = models.CharField(max_length=128, null=True, blank=True, db_column='banco')
+    franquicia = models.CharField(max_length=32, null=True, blank=True, db_column='franquicia')  # VISA/MC/etc.
+    ult4 = models.CharField(max_length=4, null=True, blank=True, db_column='ult4')
+    cus = models.CharField(max_length=64, null=True, blank=True, db_column='cus')  # o CUS/TicketID
+    ticket_id = models.CharField(max_length=64, null=True, blank=True, db_column='ticketId')
+    descripcion_gateway = models.TextField(null=True, blank=True, db_column='descripcionGateway')  # str_descripcion
+    valor_iva_pagado = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, db_column='valorIvaPagado')
     
     def __str__(self):
         return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"

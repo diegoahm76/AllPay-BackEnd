@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 from recaudos.views import recaudos_views as views
 from recaudos.views import pagos_views as views_pagos
 
@@ -154,6 +154,9 @@ urlpatterns = [
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
     path('pagos/obtener-pagos/', views_pagos.PagosListView.as_view(), name='obtener-pagos'),
     path('pagos/generar-documento/', views_pagos.DocumentoPagoView.as_view(), name='generar-documento-pago'),
+
+    # Incluir URLs de ZonaPagos
+    path('pagos/', include('recaudos.urls.pagos_zonapagos_urls')),
 
     
 ]

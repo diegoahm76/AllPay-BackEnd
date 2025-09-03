@@ -280,25 +280,46 @@ class Util:
 
     @staticmethod
     def notificacion(persona,subject_email,template_name,**kwargs):
+        # Evitar 500 por notificación: si no hay email, salir silenciosamente
+        if not getattr(persona, 'email', None):
+            return True
 
-        if persona.tipo_persona == "N":
-            primer_nombre = [persona.primer_nombre, persona.primer_apellido]
-            primer_nombre = ' '.join(item for item in primer_nombre if item is not None)
-            context = {'primer_nombre': primer_nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
-            for field, value in kwargs.items():
-                context[field] = value
-            template = render_to_string((template_name), context)
-            subject = subject_email + ' ' + primer_nombre
-            email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email}
-            Util.send_email(email_data)
-        else:
-            context = {'razon_social': persona.razon_social,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email}
-            for field, value in kwargs.items():
-                context[field] = value
-            template = render_to_string((template_name), context)
-            subject = subject_email + ' ' + persona.razon_social
-            email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
-            Util.send_email(email_data)
+        try:
+            if persona.tipo_persona == "N":
+                primer_nombre = [persona.primer_nombre, persona.primer_apellido]
+                primer_nombre = ' '.join(item for item in primer_nombre if item is not None)
+                context = {
+                    'primer_nombre': primer_nombre,
+                    'fecha_actual': str(datetime.now().replace(microsecond=0)),
+                    'email': persona.email,
+                    'tipo_persona': persona.get_tipo_persona_display()
+                }
+                for field, value in kwargs.items():
+                    context[field] = value
+                template = render_to_string((template_name), context)
+                subject = subject_email + ' ' + primer_nombre
+                email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email}
+                Util.send_email(email_data)
+            else:
+                context = {
+                    'razon_social': persona.razon_social,
+                    'fecha_actual': str(datetime.now().replace(microsecond=0)),
+                    'email': persona.email
+                }
+                for field, value in kwargs.items():
+                    context[field] = value
+                template = render_to_string((template_name), context)
+                subject = subject_email + ' ' + (persona.razon_social or '')
+                email_data = {
+                    'template': template,
+                    'email_subject': subject,
+                    'to_email': persona.email,
+                    'tipo_persona': persona.get_tipo_persona_display()
+                }
+                Util.send_email(email_data)
+        except Exception:
+            # No interrumpir el flujo de negocio por fallo de notificación
+            return False
         return True
 
     @staticmethod

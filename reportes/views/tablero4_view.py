@@ -90,25 +90,20 @@ class TableroControlEstimados(APIView):
 
     def get(self, request):
         # Obtener parámetros
-        fecha_inicio_periodo_1_str = request.query_params.get('fecha_inicio_periodo_1')
-        fecha_fin_periodo_1_str = request.query_params.get('fecha_fin_periodo_1')
-        fecha_inicio_periodo_2_str = request.query_params.get('fecha_inicio_periodo_2')
-        fecha_fin_periodo_2_str = request.query_params.get('fecha_fin_periodo_2')
-        calcular_variacion = request.query_params.get('calcular_variacion', 'false').lower() == 'true'
+        fecha_inicio_str = request.query_params.get('fecha_inicio')
+        fecha_fin_str = request.query_params.get('fecha_fin')
 
         # Validar parámetros presentes
-        if not all([fecha_inicio_periodo_1_str, fecha_fin_periodo_1_str, fecha_inicio_periodo_2_str, fecha_fin_periodo_2_str]):
+        if not all([fecha_inicio_str, fecha_fin_str]):
             return Response({
                 "success": False,
-                "detail": "Parámetros requeridos: fecha_inicio_periodo_1, fecha_fin_periodo_1, fecha_inicio_periodo_2 y fecha_fin_periodo_2."
+                "detail": "Parámetros requeridos: fecha_inicio y fecha_fin."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Convertir a fecha
         try:
-            fecha_inicio_1 = datetime.strptime(fecha_inicio_periodo_1_str, "%Y-%m-%d").date()
-            fecha_fin_1 = datetime.strptime(fecha_fin_periodo_1_str, "%Y-%m-%d").date()
-            fecha_inicio_2 = datetime.strptime(fecha_inicio_periodo_2_str, "%Y-%m-%d").date()
-            fecha_fin_2 = datetime.strptime(fecha_fin_periodo_2_str, "%Y-%m-%d").date()
+            fecha_inicio = datetime.strptime(fecha_inicio_str, "%Y-%m-%d").date()
+            fecha_fin = datetime.strptime(fecha_fin_str, "%Y-%m-%d").date()
         except ValueError:
             return Response({
                 "success": False,
@@ -118,100 +113,31 @@ class TableroControlEstimados(APIView):
         fecha_actual = datetime.now().date()
 
         # Validar que ninguna fecha sea mayor a la actual
-        if any(f > fecha_actual for f in [fecha_inicio_1, fecha_fin_1, fecha_inicio_2, fecha_fin_2]):
+        if fecha_inicio > fecha_actual or fecha_fin > fecha_actual:
             return Response({
                 "success": False,
                 "detail": "Las fechas no pueden ser mayores que la fecha actual."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que fecha inicio <= fecha fin
-        if fecha_inicio_1 > fecha_fin_1 or fecha_inicio_2 > fecha_fin_2:
+        if fecha_inicio > fecha_fin:
             return Response({
                 "success": False,
-                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin en ninguno de los periodos."
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar que el periodo 2 comience después que el periodo 1
-        if fecha_inicio_2 <= fecha_inicio_1:
-            return Response({
-                "success": False,
-                "detail": "El periodo 2 debe iniciar después que el periodo 1."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Validar que no haya solapamiento entre los periodos
-        if fecha_inicio_1 <= fecha_fin_2 and fecha_inicio_2 <= fecha_fin_1:
-            return Response({
-                "success": False,
-                "detail": "Los periodos no pueden solaparse."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # PERIODO 1 y PERIODO 2 usando la función
-        total_tonelada_periodo_1, total_cuota_periodo_1, tabla_meses_periodo_1 = obtener_datos_periodo(fecha_inicio_1, fecha_fin_1)
-        total_tonelada_periodo_2, total_cuota_periodo_2, tabla_meses_periodo_2 = obtener_datos_periodo(fecha_inicio_2, fecha_fin_2)
-
-        # Inicializar variables
-        total_toneladas_periodo_e = 0
-        total_cuota_periodo_e = 0
-        total_toneladas_var = 0
-        total_cuota_var = 0
-        total_porcentaje_ton_var = 0
-        tabla_meses_var = []
-        tabla_meses_periodo_e = []
-
-        # Cálculo de variaciones
-        if calcular_variacion:
-            total_toneladas_var = total_tonelada_periodo_2 - total_tonelada_periodo_1
-            total_cuota_var = total_cuota_periodo_2 - total_cuota_periodo_1
-            total_porcentaje_ton_var = (total_tonelada_periodo_2 - total_tonelada_periodo_1) / total_tonelada_periodo_1 * 100 if total_tonelada_periodo_1 != 0 else 0
-
-            # Comparar meses uno a uno
-            for mes1, mes2 in zip(tabla_meses_periodo_1, tabla_meses_periodo_2):
-                var_ton = mes2['total_toneladas'] - mes1['total_toneladas']
-                var_cuota = mes2['total_cuota_fomento'] - mes1['total_cuota_fomento']
-                porc_var_ton = (var_ton / mes1['total_toneladas'] * 100) if mes1['total_toneladas'] != 0 else 0
-                porc_var_cuota = (var_cuota / mes1['total_cuota_fomento'] * 100) if mes1['total_cuota_fomento'] != 0 else 0
-
-                tabla_meses_var.append({
-                    "mes": mes2['mes'],
-                    "variacion_toneladas": var_ton,
-                    "variacion_cuota_fomento": var_cuota,
-                    "porc_variacion_toneladas": porc_var_ton,
-                    "porc_variacion_cuota_fomento": porc_var_cuota
-                })
-
-                # Calcular periodo E
-                tabla_meses_periodo_e.append({
-                    "mes": mes2['mes'],
-                    "total_toneladas": Decimal(mes2['total_toneladas']) * Decimal(1 + porc_var_ton / 100),
-                    "total_cuota_fomento": Decimal(mes2['total_cuota_fomento']) * Decimal(1 + porc_var_cuota / 100)
-                })
-
-            # Totales periodo E
-            total_toneladas_periodo_e = sum(m['total_toneladas'] for m in tabla_meses_periodo_e)
-            total_cuota_periodo_e = sum(m['total_cuota_fomento'] for m in tabla_meses_periodo_e)
-
+        # Obtener datos del periodo
+        total_toneladas, total_cuota_fomento, tabla_meses = obtener_datos_periodo(fecha_inicio, fecha_fin)
 
         return Response({
             "success": True,
-            "detail": "Datos obtenidos correctamente.",
+            "detail": "Datos de producción obtenidos correctamente.",
             "data": {
-                "total_toneladas_periodo_1": total_tonelada_periodo_1,
-                "total_cuota_periodo_1": total_cuota_periodo_1,
-
-                "total_toneladas_periodo_2": total_tonelada_periodo_2,
-                "total_cuota_periodo_2": total_cuota_periodo_2,
-
-                "total_toneladas_variacion": total_toneladas_var,
-                "total_cuota_variacion": total_cuota_var,
-                "total_porcentaje_ton_variacion": total_porcentaje_ton_var,
-
-                "total_toneladas_periodo_e": total_toneladas_periodo_e,
-                "total_cuota_periodo_e": total_cuota_periodo_e,
-
-                "tabla_meses_periodo_1": list(tabla_meses_periodo_1),
-                "tabla_meses_periodo_2": list(tabla_meses_periodo_2),
-                "tabla_meses_variacion": list(tabla_meses_var),
-                "tabla_meses_periodo_e": list(tabla_meses_periodo_e)
+                "fecha_inicio": fecha_inicio,
+                "fecha_fin": fecha_fin,
+                "total_toneladas": total_toneladas,
+                "total_cuota_fomento": total_cuota_fomento,
+                "detalle_por_meses": tabla_meses
             }
         })
 

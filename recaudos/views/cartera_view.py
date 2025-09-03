@@ -79,7 +79,7 @@ from permissions.permissions_gestor_de_deudores import (
 )
 from django.template.loader import render_to_string
 from seguridad.models.seguridad_models import Roles, UsuariosRol
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import pandas as pd
 from django.utils.timezone import make_aware
@@ -234,63 +234,179 @@ class FechasVigenciaDetailView(APIView):
             "detail": "Fecha de cierre obtenida correctamente.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
-            
+
 
 class CargueMasivoSicexValidate(APIView):
     permission_classes = [IsAuthenticated]
-        
-    def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
 
+    CAMPOS_REQUERIDOS = {
+        "EXP": [
+            'AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+            'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES',
+            'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+            'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)',
+            'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA'
+        ],
+        "IMP": [
+            'AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+            'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES',
+            'NIT', 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR',
+            'TOTAL PESO BRUTO (KG)', 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)',
+            'TOTAL EN TONELADAS (NETO)', 'FACTOR DE CONVERSIÓN A GRANO',
+            'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA'
+        ]
+    }
+
+    # def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
+    #     if df.empty:
+    #         raise ValidationError("El archivo Excel está vacío.")
+
+    #     tipo_cargue = tipo_cargue.upper()
+    #     if tipo_cargue not in self.CAMPOS_REQUERIDOS:
+    #         raise ValidationError(f"Tipo de cargue inválido: {tipo_cargue}")
+
+    #     campos_requeridos = set(self.CAMPOS_REQUERIDOS[tipo_cargue])
+    #     columnas_archivo = set(df.columns)
+
+    #     # 1️⃣ Validar columnas faltantes
+    #     faltantes = campos_requeridos - columnas_archivo
+    #     if faltantes:
+    #         raise ValidationError(f"Faltan columnas obligatorias en el archivo: {', '.join(faltantes)}")
+
+    #     # 2️⃣ Validar valores nulos
+    #     nulos = {col: df.index[df[col].isnull()].tolist() for col in campos_requeridos if df[col].isnull().any()}
+    #     if nulos:
+    #         errores = "; ".join([f"{col} (filas: {filas})" for col, filas in nulos.items()])
+    #         raise ValidationError(f"Se encontraron valores nulos en columnas: {errores}")
+
+    #     # 3️⃣ Validar rango de fechas
+    #     if 'FECHA (YYYY-MM-DD)' not in df.columns:
+    #         raise ValidationError("No existe la columna 'FECHA (YYYY-MM-DD)' en el archivo.")
+
+    #     df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
+
+    #     if fecha_inicio and fecha_fin:
+    #         fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
+    #         fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
+    #         df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
+
+    #     cant_registros = len(df)
+    #     if cant_registros == 0:
+    #         raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
+
+    #     return df, cant_registros
+
+
+    def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
         if df.empty:
             raise ValidationError("El archivo Excel está vacío.")
-        
-        if tipo_cargue == 'EXP':
 
-            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
-                                 'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
-                                 'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
-                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
-                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']                                 
-            
-            for campo in campos_requeridos:
-                if campo not in df.columns:
-                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
-                if df[campo].isnull().any():
-                    raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
-            
-        elif tipo_cargue == 'IMP':
+        tipo_cargue = tipo_cargue.upper()
+        if tipo_cargue not in self.CAMPOS_REQUERIDOS:
+            raise ValidationError(f"Tipo de cargue inválido: {tipo_cargue}")
 
-            campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
-                                 'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
-                                 'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
-                                 'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
-                                 'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
-            
-            for campo in campos_requeridos:
-                if campo not in df.columns:
-                    raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
-                if df[campo].isnull().any():
-                    filas_nulas = df[df[campo].isnull()].index.tolist()
-                    raise ValidationError(
-                        f"La columna '{campo}' no puede tener valores nulos. Filas afectadas: {filas_nulas}"
-                    )
-                    # raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
-                
-        cant_registros = 0
-        
-        # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
-        if 'FECHA (YYYY-MM-DD)' in df.columns:
-            df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
-            if fecha_inicio and fecha_fin:
-                fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
-                fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
-                df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
-                cant_registros = len(df)
+        campos_requeridos = set(self.CAMPOS_REQUERIDOS[tipo_cargue])
+        columnas_archivo = set(df.columns)
 
+        # Validar rango de fechas
+        if 'FECHA (YYYY-MM-DD)' not in df.columns:
+            raise ValidationError("No existe la columna 'FECHA (YYYY-MM-DD)' en el archivo.")
+
+        df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
+
+        if fecha_inicio and fecha_fin:
+            fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
+            fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
+            df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
+
+        # Validar columnas faltantes
+        faltantes = campos_requeridos - columnas_archivo
+        if faltantes:
+            raise ValidationError(f"Faltan columnas obligatorias en el archivo: {', '.join(faltantes)}")
+
+        # Validar valores nulos con multihilos
+        def check_nulos(col):
+            if df[col].isnull().any():
+                return col, df.index[df[col].isnull()].tolist()
+            return None
+
+        nulos = {}
+        with ThreadPoolExecutor(max_workers=8) as executor:  # ajusta según CPU
+            futures = {executor.submit(check_nulos, col): col for col in campos_requeridos}
+            for future in as_completed(futures):
+                result = future.result()
+                if result:
+                    col, filas = result
+                    nulos[col] = filas
+
+        if nulos:
+            errores = "; ".join([f"{col} (filas: {filas})" for col, filas in nulos.items()])
+            raise ValidationError(f"Se encontraron valores nulos en columnas: {errores}")
+
+        cant_registros = len(df)
         if cant_registros == 0:
             raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
-        else:        
-            return df, cant_registros
+
+        return df, cant_registros
+
+
+
+
+# class CargueMasivoSicexValidate(APIView):
+#     permission_classes = [IsAuthenticated]
+        
+#     def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
+
+#         if df.empty:
+#             raise ValidationError("El archivo Excel está vacío.")
+        
+#         if tipo_cargue == 'EXP':
+
+#             campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'AUTO EMBARQUE', 'CONTINENTE', 'DESCRIPCIÓN ARANCEL',
+#                                  'EMPRESA DECLARANTE/EXPORTADOR', 'EMPRESA IMPORTADOR','FECHA (YYYY-MM-DD)', 'MES',
+#                                  'NIT', 'NO. DECLARACIÓN', 'PAÍS DESTINO', 'POSICIÓN', 'POS', 'TOTAL PESO BRUTO (KG)',
+#                                  'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+#                                  'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']                                 
+            
+#             for campo in campos_requeridos:
+#                 if campo not in df.columns:
+#                     raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
+#                 if df[campo].isnull().any():
+#                     raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+            
+#         elif tipo_cargue == 'IMP':
+
+#             campos_requeridos = ['AÑO', 'ADUANA EMBARQUE', 'CIUDAD DE INGRESO', 'CONTINENTE', 'DEPARTAMENTO', 'DESCRIPCIÓN ARANCEL',
+#                                  'EMPRESA DECLARANTE/IMPORTADOR', 'EMPRESA EXPORTADOR', 'FECHA (YYYY-MM-DD)', 'MES', 'NIT', 
+#                                  'NO. DECLARACIÓN', 'PAÍS ORIGEN', 'POSICIÓN', 'POS', 'PROVEEDOR', 'TOTAL PESO BRUTO (KG)', 
+#                                  'TOTAL EN TONELADAS (BRUTO)', 'TOTAL PESO NETO (KG)', 'TOTAL EN TONELADAS (NETO)', 
+#                                  'FACTOR DE CONVERSIÓN A GRANO', 'TOTAL VALOR CIF (US$)', 'TOTAL VALOR FOB (US$)', 'VÍA']
+            
+#             for campo in campos_requeridos:
+#                 if campo not in df.columns:
+#                     raise ValidationError(f"El archivo Excel debe contener la columna '{campo}'.")
+#                 if df[campo].isnull().any():
+#                     filas_nulas = df[df[campo].isnull()].index.tolist()
+#                     raise ValidationError(
+#                         f"La columna '{campo}' no puede tener valores nulos. Filas afectadas: {filas_nulas}"
+#                     )
+#                     # raise ValidationError(f"La columna '{campo}' no puede tener valores nulos.")
+                
+#         cant_registros = 0
+        
+#         # Obtener cantidad de registros dentro del rango de fecha inicio y fecha fin
+#         if 'FECHA (YYYY-MM-DD)' in df.columns:
+#             df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
+#             if fecha_inicio and fecha_fin:
+#                 fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
+#                 fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
+#                 df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
+#                 cant_registros = len(df)
+
+#         if cant_registros == 0:
+#             raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
+#         else:        
+#             return df, cant_registros
         
     def post(self, request):
         usuario = request.user
@@ -360,346 +476,355 @@ class CargueMasivoSicexValidate(APIView):
         }, status=status.HTTP_200_OK)
     
 
-# class CargueMasivoSicexView(APIView):
-#     permission_classes = [IsAuthenticated]
-#     serializer_class = CargueSicexSerializer
-
-#     def formatear_decimal(self, valor):
-        
-#         if isinstance(valor, str):
-#             valor = valor.replace(".", "").replace(",", ".")
-#         try:
-#             return "{:,.2f}".format(round(float(valor),2)).replace(",", "")
-#         except (ValueError, TypeError):
-#             return valor
-
-#     def get_consecutivo_sicex(self):
-#         try:
-#             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
-#         except CargueSicex.DoesNotExist:
-#             return 1
-        
-#     def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
-#         try:
-#             Utils.validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
-#         except ValidationError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         try:
-#             df = pd.read_excel(archivo, header=0)
-#             validate_info = CargueMasivoSicexValidate()
-#             df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
-#             print(cant_registros)
-#         except ValueError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-#         except Exception as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": f"Error al leer el Excel: {str(e)}"
-#             }, status=status.HTTP_400_BAD_REQUEST)
-#         except ValidationError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         try:
-#             data = {
-#                 "cod_tipo_cargue": tipo_cargue,
-#                 "consecutivo_sicex": consecutivo_sicex,
-#                 "id_persona_cargue": usuario.persona.id_persona
-#             }
-
-#             if tipo_cargue == 'EXP':
-#                 # Procesar datos de exportación
-#                 for _, fila in df.iterrows():
-#                     # Aquí se procesan los datos de exportación
-#                     data["agno"] = fila["AÑO"]
-#                     data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
-#                     data["auto_embarque"] = fila["AUTO EMBARQUE"]
-#                     data["ciudad_ingreso"] = ""
-#                     data["continente"] = fila["CONTINENTE"]
-#                     data["departamento"] = ""
-#                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-#                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
-#                     data["empresa_operadora"] = fila["EMPRESA IMPORTADOR"]
-#                     data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
-#                     data["mes"] = fila["MES"]
-#                     data["nit"] = fila["NIT"]
-#                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-#                     data["pais"] = fila["PAÍS DESTINO"]
-#                     data["posicion"] = fila["POSICIÓN"]
-#                     data["pos"] = fila["POS"]
-#                     data["proveedor"] = ""
-#                     data["total_peso_bruto"] = self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"])
-#                     data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
-#                     data["total_peso_neto"] = self.formatear_decimal(fila["TOTAL PESO NETO (KG)"])
-#                     data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
-#                     data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
-#                     data["total_valor_cif"] = self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"])
-#                     data["total_valor_fob"] = self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"])
-#                     data["via"] = fila["VÍA"]
-                    
-#                     serializer = self.serializer_class(data=data)
-#                     if serializer.is_valid():
-#                         serializer.save()
-#                     else:
-#                         raise ValidationError(serializer.errors)
-
-#             elif tipo_cargue == 'IMP':
-#                 # Procesar datos de importación
-#                 for _, fila in df.iterrows():
-                   
-#                     # Aquí se procesan los datos de importación
-#                     data["agno"] = fila["AÑO"]
-#                     data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
-#                     data["auto_embarque"] = ""
-#                     data["ciudad_ingreso"] = fila["CIUDAD DE INGRESO"]
-#                     data["continente"] = fila["CONTINENTE"]
-#                     data["departamento"] = fila["DEPARTAMENTO"]
-#                     data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
-#                     data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
-#                     data["empresa_operadora"] = fila["EMPRESA EXPORTADOR"]
-#                     data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
-#                     data["mes"] = fila["MES"]
-#                     data["nit"] = fila["NIT"]
-#                     data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
-#                     data["pais"] = fila["PAÍS ORIGEN"]
-#                     data["posicion"] = fila["POSICIÓN"]
-#                     data["pos"] = fila["POS"]
-#                     data["proveedor"] = fila["PROVEEDOR"]
-#                     data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
-#                     data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
-#                     data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
-#                     data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
-#                     data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
-#                     data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
-#                     data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
-#                     data["via"] = fila["VÍA"]
-
-#                     serializer = self.serializer_class(data=data)
-#                     if serializer.is_valid():
-#                         serializer.save()
-#                     else:
-#                         raise ValidationError(f"Errores de validación en la fila {fila.name}: ", serializer.errors)
-
-#             return cant_registros
-                    
-#         except Exception as e:
-#             raise ValidationError(f"Error al crear el registro: {str(e)}")
-
-#     @transaction.atomic
-#     def post(self, request):
-
-#         usuario = request.user
-#         tipo_cargue = request.data.get("tipo_cargue")
-#         archivo = request.FILES.get("archivo")
-#         fecha_inicio = request.data.get("fecha_inicio")
-#         fecha_fin = request.data.get("fecha_fin")
-#         tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
-
-#         try:
-#             Utils.validador_dato_tipo("texto", tipo_cargue)
-#             if tipo_cargue not in ['EXP', 'IMP']:
-#                 raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
-#             Utils.validador_dato_tipo("fecha", fecha_inicio)
-#             Utils.validador_dato_tipo("fecha", fecha_fin)
-#         except ValueError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-
-#         if not tipo_cargue:
-#             return Response({
-#                 "success": False,
-#                 "detail": "El tipo de cargue es obligatorio."
-#             }, status=status.HTTP_400_BAD_REQUEST)
-
-#         if not archivo:
-#             return Response({
-#                 "success": False,
-#                 "detail": "Debe adjuntar el archivo Excel."
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         try:
-#             consecutivo_sicex = self.get_consecutivo_sicex()
-#             cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)  
-#         except Exception as e:
-#             # Manejo de errores
-#             print(f"Error al procesar el archivo: {str(e)}")
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         except ValidationError as e:
-#             return Response({
-#                 "success": False,
-#                 "detail": str(e)
-#             }, status=status.HTTP_400_BAD_REQUEST)
-        
-#         data_alerta = {}
-#         data_alerta['cod_clase_alerta'] = 'Com_CarSic'
-#         data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX creado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
-
-#         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-#         if configuracion_alerta and configuracion_alerta.activa:
-#             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
-
-#         data = {
-#             "tipo_cargue": tipo_cargue,
-#             "consecutivo_sicex": consecutivo_sicex,
-#             "cantidad_registros": cant_registros,
-#             "fecha_inicio": fecha_inicio,
-#             "fecha_fin": fecha_fin
-#         }
-
-
-#         return Response({
-#             "success": True,
-#             "detail": f"Se procesaron exitosamente los registros.",
-#             "data": data
-#         }, status=status.HTTP_201_CREATED)
-
-
 class CargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
 
     def formatear_decimal(self, valor):
+        
         if isinstance(valor, str):
             valor = valor.replace(".", "").replace(",", ".")
         try:
-            return round(float(valor), 2)
+            return "{:,.2f}".format(round(float(valor),2)).replace(",", "")
         except (ValueError, TypeError):
-            return 0.0
+            return valor
 
     def get_consecutivo_sicex(self):
         try:
             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
         except CargueSicex.DoesNotExist:
             return 1
+        
+    def create_cargue_sicex(self, archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin):
+        try:
+            Utils.validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            df = pd.read_excel(archivo, header=0)
+            validate_info = CargueMasivoSicexValidate()
+            df, cant_registros = validate_info.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+            print(cant_registros)
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al leer el Excel: {str(e)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            data = {
+                "cod_tipo_cargue": tipo_cargue,
+                "consecutivo_sicex": consecutivo_sicex,
+                "id_persona_cargue": usuario.persona.id_persona
+            }
 
-    def map_row_to_instance(self, fila, tipo_cargue, consecutivo_sicex, id_persona_cargue):
-        is_exp = tipo_cargue == 'EXP'
-        return CargueSicex(
-            cod_tipo_cargue=tipo_cargue,
-            consecutivo_sicex=consecutivo_sicex,
-            id_persona_cargue_id=id_persona_cargue,
-            agno=fila["AÑO"],
-            aduana_embarque=fila["ADUANA EMBARQUE"],
-            auto_embarque=fila["AUTO EMBARQUE"] if is_exp else "",
-            ciudad_ingreso=fila["CIUDAD DE INGRESO"] if not is_exp else "",
-            continente=fila["CONTINENTE"],
-            departamento=fila["DEPARTAMENTO"] if not is_exp else "",
-            descripcion_arancel=fila["DESCRIPCIÓN ARANCEL"],
-            empresa_declarante=fila["EMPRESA DECLARANTE/EXPORTADOR"] if is_exp else fila["EMPRESA DECLARANTE/IMPORTADOR"],
-            empresa_operadora=fila["EMPRESA IMPORTADOR"] if is_exp else fila["EMPRESA EXPORTADOR"],
-            fecha=fila["FECHA (YYYY-MM-DD)"],
-            mes=fila["MES"],
-            nit=fila["NIT"],
-            nro_declaracion=fila["NO. DECLARACIÓN"],
-            pais=fila["PAÍS DESTINO"] if is_exp else fila["PAÍS ORIGEN"],
-            posicion=fila["POSICIÓN"],
-            pos=fila["POS"],
-            proveedor="" if is_exp else fila["PROVEEDOR"],
-            total_peso_bruto=self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"]),
-            total_toneladas_bruto=self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"]),
-            total_peso_neto=self.formatear_decimal(fila["TOTAL PESO NETO (KG)"]),
-            total_toneladas_neto=self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"]),
-            factor_conversion=self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"]),
-            total_valor_cif=self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"]),
-            total_valor_fob=self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"]),
-            via=fila["VÍA"]
-        )
+            if tipo_cargue == 'EXP':
+                # Procesar datos de exportación
+                for _, fila in df.iterrows():
+                    # Aquí se procesan los datos de exportación
+                    data["agno"] = fila["AÑO"]
+                    data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
+                    data["auto_embarque"] = fila["AUTO EMBARQUE"]
+                    data["ciudad_ingreso"] = ""
+                    data["continente"] = fila["CONTINENTE"]
+                    data["departamento"] = ""
+                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/EXPORTADOR"]
+                    data["empresa_operadora"] = fila["EMPRESA IMPORTADOR"]
+                    data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+                    data["mes"] = fila["MES"]
+                    data["nit"] = fila["NIT"]
+                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+                    data["pais"] = fila["PAÍS DESTINO"]
+                    data["posicion"] = fila["POSICIÓN"]
+                    data["pos"] = fila["POS"]
+                    data["proveedor"] = ""
+                    data["total_peso_bruto"] = self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"])
+                    data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
+                    data["total_peso_neto"] = self.formatear_decimal(fila["TOTAL PESO NETO (KG)"])
+                    data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
+                    data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
+                    data["total_valor_cif"] = self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"])
+                    data["total_valor_fob"] = self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"])
+                    data["via"] = fila["VÍA"]
+                    
+                    serializer = self.serializer_class(data=data)
+                    if serializer.is_valid():
+                        serializer.save()
+                    else:
+                        raise ValidationError(serializer.errors)
 
-    def create_cargue_sicex(self, df, tipo_cargue, consecutivo_sicex, id_persona_cargue):
-        def procesar_lote(sub_df):
-            instances = []
-            for _, fila in sub_df.iterrows():
-                try:
-                    instance = self.map_row_to_instance(fila, tipo_cargue, consecutivo_sicex, id_persona_cargue)
-                    instances.append(instance)
-                except Exception as e:
-                    raise ValidationError(f"Error al procesar la fila {fila.name}: {str(e)}")
-            if instances:
-                CargueSicex.objects.bulk_create(instances, batch_size=500)
-            else:
-                raise ValidationError("No se generaron instancias para guardar.")
+            elif tipo_cargue == 'IMP':
+                # Procesar datos de importación
+                for _, fila in df.iterrows():
+                   
+                    # Aquí se procesan los datos de importación
+                    data["agno"] = fila["AÑO"]
+                    data["aduana_embarque"] = fila["ADUANA EMBARQUE"]
+                    data["auto_embarque"] = ""
+                    data["ciudad_ingreso"] = fila["CIUDAD DE INGRESO"]
+                    data["continente"] = fila["CONTINENTE"]
+                    data["departamento"] = fila["DEPARTAMENTO"]
+                    data["descripcion_arancel"] = fila["DESCRIPCIÓN ARANCEL"]
+                    data["empresa_declarante"] = fila["EMPRESA DECLARANTE/IMPORTADOR"]
+                    data["empresa_operadora"] = fila["EMPRESA EXPORTADOR"]
+                    data["fecha"] = fila["FECHA (YYYY-MM-DD)"]
+                    data["mes"] = fila["MES"]
+                    data["nit"] = fila["NIT"]
+                    data["nro_declaracion"] = fila["NO. DECLARACIÓN"]
+                    data["pais"] = fila["PAÍS ORIGEN"]
+                    data["posicion"] = fila["POSICIÓN"]
+                    data["pos"] = fila["POS"]
+                    data["proveedor"] = fila["PROVEEDOR"]
+                    data["total_peso_bruto"] = fila["TOTAL PESO BRUTO (KG)"]
+                    data["total_toneladas_bruto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"])
+                    data["total_peso_neto"] = fila["TOTAL PESO NETO (KG)"]
+                    data["total_toneladas_neto"] = self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"])
+                    data["factor_conversion"] = self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"])
+                    data["total_valor_cif"] = fila["TOTAL VALOR CIF (US$)"]
+                    data["total_valor_fob"] = fila["TOTAL VALOR FOB (US$)"]
+                    data["via"] = fila["VÍA"]
+
+                    serializer = self.serializer_class(data=data)
+                    if serializer.is_valid():
+                        serializer.save()
+                    else:
+                        raise ValidationError(f"Errores de validación en la fila {fila.name}: ", serializer.errors)
+
+            return cant_registros
+                    
+        except Exception as e:
+            raise ValidationError(f"Error al crear el registro: {str(e)}")
 
 
-        num_hilos = 5
-        dfs = np.array_split(df, num_hilos)
-
-        with ThreadPoolExecutor(max_workers=num_hilos) as executor:
-            try:
-                executor.map(procesar_lote, dfs)
-            except Exception as e:
-                raise ValidationError(f"Error al procesar los lotes: {str(e)}")
-            except ValidationError as e:
-                raise ValidationError(f"Error de validación: {str(e)}")
-
-        return len(df)
-
-    @transaction.atomic
     def post(self, request):
+
         usuario = request.user
-        tipo_cargue = request.data.get("tipo_cargue", "").upper()
+        tipo_cargue = request.data.get("tipo_cargue")
         archivo = request.FILES.get("archivo")
         fecha_inicio = request.data.get("fecha_inicio")
         fecha_fin = request.data.get("fecha_fin")
-        persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
-
-        if not tipo_cargue or tipo_cargue not in ['EXP', 'IMP']:
-            return Response({"success": False, "detail": "El tipo de cargue debe ser 'EXP' o 'IMP'."}, status=status.HTTP_400_BAD_REQUEST)
-        if not archivo:
-            return Response({"success": False, "detail": "Debe adjuntar el archivo Excel."}, status=status.HTTP_400_BAD_REQUEST)
+        tipo_cargue = tipo_cargue.upper() if tipo_cargue else None
 
         try:
+            Utils.validador_dato_tipo("texto", tipo_cargue)
+            if tipo_cargue not in ['EXP', 'IMP']:
+                raise ValueError("El tipo de cargue debe ser 'EXP' o 'IMP'.")
             Utils.validador_dato_tipo("fecha", fecha_inicio)
             Utils.validador_dato_tipo("fecha", fecha_fin)
-            Utils.validate_file(archivo, ["xls", "xlsx"])
-
-            df = pd.read_excel(archivo, header=0)
-            validator = CargueMasivoSicexValidate()
-            df, _ = validator.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
-
-            consecutivo = self.get_consecutivo_sicex()
-            cantidad_registros = self.create_cargue_sicex(df, tipo_cargue, consecutivo, persona.id_persona)
-
-            # Crear alerta (opcional)
-            data_alerta = {
-                'cod_clase_alerta': 'Com_CarSic',
-                'informacion_complemento_mensaje': f"Cargue SICEX creado. Tipo: {tipo_cargue}, Consecutivo: {consecutivo}, Registros: {cantidad_registros}"
-            }
-            alerta_config = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta='Com_CarSic').first()
-            if alerta_config and alerta_config.activa:
-                Util.crear_alerta_evento_inmediato(data_alerta, alerta_config)
-
+        except ValueError as e:
             return Response({
-                "success": True,
-                "detail": "Registros cargados exitosamente.",
-                "data": {
-                    "tipo_cargue": tipo_cargue,
-                    "consecutivo_sicex": consecutivo,
-                    "cantidad_registros": cantidad_registros,
-                    "fecha_inicio": fecha_inicio,
-                    "fecha_fin": fecha_fin
-                }
-            }, status=status.HTTP_201_CREATED)
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-        except ValidationError as e:
-            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        if not tipo_cargue:
+            return Response({
+                "success": False,
+                "detail": "El tipo de cargue es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not archivo:
+            return Response({
+                "success": False,
+                "detail": "Debe adjuntar el archivo Excel."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            consecutivo_sicex = self.get_consecutivo_sicex()
+            cant_registros = self.create_cargue_sicex(archivo, tipo_cargue, consecutivo_sicex, usuario, fecha_inicio, fecha_fin)  
         except Exception as e:
-            print(f"Error en POST: {str(e)}")
-            return Response({"success": False, "detail": f"Error inesperado: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
+            # Manejo de errores
+            print(f"Error al procesar el archivo: {str(e)}")
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        data_alerta = {}
+        data_alerta['cod_clase_alerta'] = 'Com_CarSic'
+        data_alerta['informacion_complemento_mensaje'] = f"Cargue SICEX creado. Tipo de cargue: {tipo_cargue}, Consecutivo: {consecutivo_sicex}, Registros procesados: {cant_registros}"
+
+        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+        if configuracion_alerta and configuracion_alerta.activa:
+            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+        data = {
+            "tipo_cargue": tipo_cargue,
+            "consecutivo_sicex": consecutivo_sicex,
+            "cantidad_registros": cant_registros,
+            "fecha_inicio": fecha_inicio,
+            "fecha_fin": fecha_fin
+        }
+
+
+        return Response({
+            "success": True,
+            "detail": f"Se procesaron exitosamente los registros.",
+            "data": data
+        }, status=status.HTTP_201_CREATED)
+
+
+# class CargueMasivoSicexView(APIView):
+#     permission_classes = [IsAuthenticated]
+#     serializer_class = CargueSicexSerializer
+
+#     def formatear_decimal(self, valor):
+#         if isinstance(valor, str):
+#             valor = valor.replace(".", "").replace(",", ".")
+#         try:
+#             return round(float(valor), 2)
+#         except (ValueError, TypeError):
+#             return 0.0
+
+#     def get_consecutivo_sicex(self):
+#         try:
+#             return CargueSicex.objects.latest('consecutivo_sicex').consecutivo_sicex + 1
+#         except CargueSicex.DoesNotExist:
+#             return 1
+
+#     def map_row_to_instance(self, fila, tipo_cargue, consecutivo_sicex, id_persona_cargue):
+#         is_exp = tipo_cargue == 'EXP'
+#         return CargueSicex(
+#             cod_tipo_cargue=tipo_cargue,
+#             consecutivo_sicex=consecutivo_sicex,
+#             id_persona_cargue_id=id_persona_cargue,
+#             agno=fila["AÑO"],
+#             aduana_embarque=fila["ADUANA EMBARQUE"],
+#             auto_embarque=fila["AUTO EMBARQUE"] if is_exp else "",
+#             ciudad_ingreso=fila["CIUDAD DE INGRESO"] if not is_exp else "",
+#             continente=fila["CONTINENTE"],
+#             departamento=fila["DEPARTAMENTO"] if not is_exp else "",
+#             descripcion_arancel=fila["DESCRIPCIÓN ARANCEL"],
+#             empresa_declarante=fila["EMPRESA DECLARANTE/EXPORTADOR"] if is_exp else fila["EMPRESA DECLARANTE/IMPORTADOR"],
+#             empresa_operadora=fila["EMPRESA IMPORTADOR"] if is_exp else fila["EMPRESA EXPORTADOR"],
+#             fecha=fila["FECHA (YYYY-MM-DD)"],
+#             mes=fila["MES"],
+#             nit=fila["NIT"],
+#             nro_declaracion=fila["NO. DECLARACIÓN"],
+#             pais=fila["PAÍS DESTINO"] if is_exp else fila["PAÍS ORIGEN"],
+#             posicion=fila["POSICIÓN"],
+#             pos=fila["POS"],
+#             proveedor="" if is_exp else fila["PROVEEDOR"],
+#             total_peso_bruto=self.formatear_decimal(fila["TOTAL PESO BRUTO (KG)"]),
+#             total_toneladas_bruto=self.formatear_decimal(fila["TOTAL EN TONELADAS (BRUTO)"]),
+#             total_peso_neto=self.formatear_decimal(fila["TOTAL PESO NETO (KG)"]),
+#             total_toneladas_neto=self.formatear_decimal(fila["TOTAL EN TONELADAS (NETO)"]),
+#             factor_conversion=self.formatear_decimal(fila["FACTOR DE CONVERSIÓN A GRANO"]),
+#             total_valor_cif=self.formatear_decimal(fila["TOTAL VALOR CIF (US$)"]),
+#             total_valor_fob=self.formatear_decimal(fila["TOTAL VALOR FOB (US$)"]),
+#             via=fila["VÍA"]
+#         )
+
+
+#     def create_cargue_sicex(self, df, tipo_cargue, consecutivo_sicex, id_persona_cargue):
+#         def procesar_lote(sub_df):
+#             instances = []
+#             for fila in sub_df.itertuples(index=True):  # 👈 Incluye el índice
+#                 try:
+#                     instance = self.map_row_to_instance(
+#                         fila._asdict(),
+#                         tipo_cargue,
+#                         consecutivo_sicex,
+#                         id_persona_cargue
+#                     )
+#                     instances.append(instance)
+#                 except Exception as e:
+#                     raise ValidationError(f"Error al procesar la fila {fila.Index}: {str(e)}")
+
+#             if instances:
+#                 CargueSicex.objects.bulk_create(instances, batch_size=500)
+#             else:
+#                 raise ValidationError("No se generaron instancias para guardar.")
+
+#         num_hilos = 5
+#         dfs = np.array_split(df, num_hilos)
+
+#         try:
+#             with ThreadPoolExecutor(max_workers=num_hilos) as executor:
+#                 list(executor.map(procesar_lote, dfs))
+#         except Exception as e:
+#             # Rollback manual
+#             CargueSicex.objects.filter(consecutivo_sicex=consecutivo_sicex).delete()
+#             raise ValidationError(
+#                 f"Error durante el cargue, se eliminaron registros del consecutivo {consecutivo_sicex}. "
+#                 f"Detalle: {str(e)}"
+#             )
+
+#         return len(df)
+
+
+#     def post(self, request):
+#         usuario = request.user
+#         tipo_cargue = request.data.get("tipo_cargue", "").upper()
+#         archivo = request.FILES.get("archivo")
+#         fecha_inicio = request.data.get("fecha_inicio")
+#         fecha_fin = request.data.get("fecha_fin")
+#         persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+
+#         if not tipo_cargue or tipo_cargue not in ['EXP', 'IMP']:
+#             return Response({"success": False, "detail": "El tipo de cargue debe ser 'EXP' o 'IMP'."}, status=status.HTTP_400_BAD_REQUEST)
+#         if not archivo:
+#             return Response({"success": False, "detail": "Debe adjuntar el archivo Excel."}, status=status.HTTP_400_BAD_REQUEST)
+
+#         try:
+#             Utils.validador_dato_tipo("fecha", fecha_inicio)
+#             Utils.validador_dato_tipo("fecha", fecha_fin)
+#             Utils.validate_file(archivo, ["xls", "xlsx"])
+
+#             df = pd.read_excel(archivo, header=0)
+#             validator = CargueMasivoSicexValidate()
+#             df, _ = validator.validar_info_excel(df, tipo_cargue, fecha_inicio, fecha_fin)
+
+#             consecutivo = self.get_consecutivo_sicex()
+#             cantidad_registros = self.create_cargue_sicex(df, tipo_cargue, consecutivo, persona.id_persona)
+
+#             # Crear alerta (opcional)
+#             data_alerta = {
+#                 'cod_clase_alerta': 'Com_CarSic',
+#                 'informacion_complemento_mensaje': f"Cargue SICEX creado. Tipo: {tipo_cargue}, Consecutivo: {consecutivo}, Registros: {cantidad_registros}"
+#             }
+#             alerta_config = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta='Com_CarSic').first()
+#             if alerta_config and alerta_config.activa:
+#                 Util.crear_alerta_evento_inmediato(data_alerta, alerta_config)
+
+#             return Response({
+#                 "success": True,
+#                 "detail": "Registros cargados exitosamente.",
+#                 "data": {
+#                     "tipo_cargue": tipo_cargue,
+#                     "consecutivo_sicex": consecutivo,
+#                     "cantidad_registros": cantidad_registros,
+#                     "fecha_inicio": fecha_inicio,
+#                     "fecha_fin": fecha_fin
+#                 }
+#             }, status=status.HTTP_201_CREATED)
+
+#         except ValidationError as e:
+#             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+#         except Exception as e:
+#             print(f"Error en POST: {str(e)}")
+#             return Response({"success": False, "detail": f"Error inesperado: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class SicexListView(APIView):

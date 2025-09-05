@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from seguridad.models.transversal_models import Departamento
 
 
 class TRM(models.Model):
@@ -143,4 +144,92 @@ class Municipality(models.Model):
         return str(self.unique_code)
 
 
+class ProduccionCacaoHistorico(models.Model):
+    """
+    Modelo para almacenar el histórico de producción de cacao por año y mes
+    """
+    ano = models.IntegerField(verbose_name="Año")
+    enero = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Enero")
+    febrero = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Febrero")
+    marzo = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Marzo")
+    abril = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Abril")
+    mayo = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Mayo")
+    junio = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Junio")
+    julio = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Julio")
+    agosto = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Agosto")
+    septiembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Septiembre")
+    octubre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Octubre")
+    noviembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Noviembre")
+    diciembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Diciembre")
+    pano = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True, verbose_name="Total Año")
+
+    class Meta:
+        db_table = 'ProduccionCacaoHistorico'
+        verbose_name = 'Producción de Cacao Histórico'
+        verbose_name_plural = 'Producción de Cacao Histórico'
+        ordering = ['-ano']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ano'],
+                name='unique_ano_produccion_cacao'
+            )
+        ]
+
+    def __str__(self):
+        return f"Producción Cacao {self.ano}"
+
+    def save(self, *args, **kwargs):
+        """
+        Auto-calcular el total anual (pano) sumando todos los meses
+        """
+        meses = [
+            self.enero, self.febrero, self.marzo, self.abril,
+            self.mayo, self.junio, self.julio, self.agosto,
+            self.septiembre, self.octubre, self.noviembre, self.diciembre
+        ]
+        
+        # Filtrar solo los valores que no son None y sumarlos
+        total_anual = sum(mes for mes in meses if mes is not None)
+        self.pano = total_anual if total_anual > 0 else None
+        
+        super().save(*args, **kwargs)
+
+
+class ProduccionDepartamentoAnual(models.Model):
+    """
+    Producción anual por departamento (toneladas o la unidad que manejes en 'Produccion').
+    FK enlaza al código DANE de 2 dígitos en DepartamentosPais.
+    """
+    departamento = models.ForeignKey(
+        Departamento,
+        to_field='cod_departamento',
+        db_column='CodDepartamento',
+        on_delete=models.PROTECT,
+        related_name='producciones'
+    )
+    ano = models.IntegerField(verbose_name="Año")
+    produccion = models.DecimalField(
+        max_digits=14, 
+        decimal_places=3,
+        verbose_name="Producción (toneladas)"
+    )
+
+    class Meta:
+        db_table = 'ProduccionDepartamentoAnual'
+        verbose_name = 'Producción Departamento Anual'
+        verbose_name_plural = 'Producción Departamento Anual'
+        ordering = ['-ano', 'departamento__nombre']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['departamento', 'ano'],
+                name='uq_prod_dep_ano'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['ano']),
+            models.Index(fields=['departamento', 'ano']),
+        ]
+
+    def __str__(self):
+        return f'{self.departamento_id} - {self.ano}: {self.produccion}'
 

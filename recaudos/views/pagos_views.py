@@ -6,12 +6,17 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from recaudos.models.recaudos_models import Pagos
+from recaudos.models.recaudos_models import FacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from seguridad.utils import Util
+from django.db.utils import ProgrammingError, OperationalError, DatabaseError
+from django.db import transaction
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+from django.utils import timezone
 
 class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()
@@ -493,3 +498,138 @@ class DocumentoPagoView(APIView):
                 "success": False,
                 "detail": f"Error interno: {str(e)}"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class MarcarFacturasPagadasPorRangoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            desde = request.data.get('nro_factura_desde')
+            hasta = request.data.get('nro_factura_hasta')
+            medio_pago = request.data.get('cod_medio_pago', 'bank_account')
+            valor_pagado = request.data.get('valor_pagado')
+            fecha_pago = request.data.get('fecha_pago')
+
+            if desde is None or hasta is None:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe enviar nro_factura_desde y nro_factura_hasta.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            facturas = FacturaUnica.objects.filter(
+                nro_factura_unica__gte=desde,
+                nro_factura_unica__lte=hasta
+            )
+            if not facturas.exists():
+                return Response({'success': False, 'detail': 'No se encontraron facturas en el rango.'}, status=status.HTTP_404_NOT_FOUND)
+
+            # Tomar todas las facturas del rango (sin importar estado previo)
+            cuota_fomento_total = sum([f.cuota_fomento for f in facturas])
+            intereses_total = 0
+
+            doc_pago_id = request.data.get('doc_pago_id')
+            if not doc_pago_id:
+                return Response({'success': False, 'detail': 'doc_pago_id es obligatorio para crear/actualizar la liquidación.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            doc_pago = DocumentosGenerados.objects.filter(id_documento_generado=doc_pago_id).first()
+            if not doc_pago or not getattr(doc_pago, 'consecutivo', None):
+                return Response({'success': False, 'detail': 'Documento de pago inválido o sin consecutivo.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            liquidacion = LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).first()
+            if liquidacion:
+                liquidacion.valor_pagar = cuota_fomento_total
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.doc_pago = doc_pago
+                liquidacion.codigo_barras = request.data.get('codigo_barras', getattr(liquidacion, 'codigo_barras', '') or '')
+                liquidacion.save()
+            else:
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado='L',
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=cuota_fomento_total,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=request.data.get('codigo_barras', ''),
+                )
+
+            # Asociar TODAS las facturas del rango a la liquidación
+            facturas.update(id_liq_factura_unica=liquidacion)
+
+            pago = None
+            nota = None
+            try:
+                with transaction.atomic():
+                    pago, _ = Pagos.objects.get_or_create(
+                        id_liquidacion_pago=liquidacion,
+                        defaults={
+                            'cod_pago_realizado': doc_pago.consecutivo,
+                            'cod_estado_pago': 'AP',
+                            'fecha_estado_pago': timezone.now(),
+                            'cod_medio_pago': medio_pago,
+                            'valor_pagado': valor_pagado or cuota_fomento_total,
+                            'fecha_pago': fecha_pago or timezone.now(),
+                        }
+                    )
+                    if pago.cod_estado_pago != 'AP':
+                        pago.cod_estado_pago = 'AP'
+                        pago.valor_pagado = valor_pagado or cuota_fomento_total
+                        pago.fecha_estado_pago = timezone.now()
+                        pago.fecha_pago = fecha_pago or timezone.now()
+                        pago.cod_medio_pago = medio_pago
+                        pago.save()
+            except (ProgrammingError, OperationalError, DatabaseError) as e:
+                # Si faltan columnas en la tabla Pagos, revertimos solo el bloque de pago y continuamos
+                nota = f"Pago no registrado por esquema de BD: {str(e).split('\n')[0]}"
+
+            liquidacion.cod_estado = 'P'
+            liquidacion.fecha_pago = timezone.now()
+            liquidacion.save()
+
+            # Marcar TODAS las facturas del rango como pagadas
+            facturas.update(estado_factura='PA')
+
+            # Marcar cuotas asociadas como pagadas (si existen)
+            try:
+                detalles = DetalleAcuerdoPago.objects.filter(
+                    id_factura_unica__in=facturas.values_list('id_factura_unica', flat=True),
+                    id_cuota_acuerdo_pago__isnull=False
+                ).select_related('id_cuota_acuerdo_pago', 'id_cuota_acuerdo_pago__id_plan_pago', 'id_cuota_acuerdo_pago__id_plan_pago__id_solicitud_acuerdo_pago')
+
+                cuotas_actualizadas = set()
+                for det in detalles:
+                    cuota = det.id_cuota_acuerdo_pago
+                    if cuota and cuota.id_cuota_acuerdo_pago not in cuotas_actualizadas:
+                        cuota.pagada = True
+                        cuota.fecha_pago = timezone.now()
+                        cuota.save()
+                        cuotas_actualizadas.add(cuota.id_cuota_acuerdo_pago)
+
+                        plan = getattr(cuota, 'id_plan_pago', None)
+                        if plan and not plan.cuotasacuerdopago_set.filter(pagada=False).exists():
+                            plan.estado = 'PA'
+                            plan.save()
+                            solicitud = getattr(plan, 'id_solicitud_acuerdo_pago', None)
+                            if solicitud:
+                                solicitud.estado = 'PA'
+                                solicitud.save()
+            except Exception:
+                # Si falla, no interrumpir el marcado principal
+                pass
+
+            return Response({
+                'success': True,
+                'detail': f'Facturas del {desde} al {hasta} marcadas como pagadas.',
+                'nro_doc_pago': liquidacion.nro_doc_pago,
+                'liquidacion': liquidacion.id_liq_factura_unica,
+                'facturas_actualizadas': list(facturas.values_list('nro_factura_unica', flat=True)),
+                'nota': nota
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({'success': False, 'detail': f'Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

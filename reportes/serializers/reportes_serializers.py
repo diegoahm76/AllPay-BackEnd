@@ -8,7 +8,7 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
-from ..models import TRM, BolsaNY, Department, Municipality
+from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -648,4 +648,79 @@ class MunicipalitySummarySerializer(serializers.Serializer):
     total_kilos = serializers.IntegerField()
     total_cuota_fomento = serializers.IntegerField()
     total_valor_neto = serializers.IntegerField()
-    total_transacciones = serializers.IntegerField() 
+    total_transacciones = serializers.IntegerField()
+
+
+class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
+    """Serializer para el modelo ProduccionCacaoHistorico"""
+    
+    class Meta:
+        model = ProduccionCacaoHistorico
+        fields = [
+            'id',
+            'ano',
+            'enero',
+            'febrero',
+            'marzo',
+            'abril',
+            'mayo',
+            'junio',
+            'julio',
+            'agosto',
+            'septiembre',
+            'octubre',
+            'noviembre',
+            'diciembre',
+            'pano'
+        ]
+        read_only_fields = ['pano']  # El total anual se calcula automáticamente
+
+    def validate_ano(self, value):
+        """Validar que el año sea válido"""
+        from django.utils import timezone
+        current_year = timezone.now().year
+        
+        if value < 1900:
+            raise serializers.ValidationError("El año debe ser mayor a 1900")
+        if value > current_year + 10:
+            raise serializers.ValidationError(f"El año no puede ser mayor a {current_year + 10}")
+        return value
+
+    def validate(self, data):
+        """Validación general del modelo"""
+        # Verificar que al menos un mes tenga datos
+        meses = [
+            'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+            'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+        ]
+        
+        tiene_datos = any(data.get(mes) is not None for mes in meses)
+        if not tiene_datos:
+            raise serializers.ValidationError("Debe proporcionar datos para al menos un mes")
+        
+        # Validar que todos los valores numéricos sean positivos
+        for mes in meses:
+            valor = data.get(mes)
+            if valor is not None and valor < 0:
+                raise serializers.ValidationError(f"El valor para {mes} no puede ser negativo")
+        
+        return data
+
+    def create(self, validated_data):
+        """Crear un nuevo registro"""
+        # Verificar que no exista ya un registro para ese año
+        ano = validated_data['ano']
+        if ProduccionCacaoHistorico.objects.filter(ano=ano).exists():
+            raise serializers.ValidationError(f"Ya existe un registro para el año {ano}")
+        
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        """Actualizar un registro existente"""
+        # Si se cambia el año, verificar que no exista ya otro registro
+        if 'ano' in validated_data and validated_data['ano'] != instance.ano:
+            ano = validated_data['ano']
+            if ProduccionCacaoHistorico.objects.filter(ano=ano).exclude(pk=instance.pk).exists():
+                raise serializers.ValidationError(f"Ya existe un registro para el año {ano}")
+        
+        return super().update(instance, validated_data) 

@@ -61,6 +61,7 @@ from django.core.files import File
 from dateutil.relativedelta import relativedelta
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.models.recaudos_models import Pagos
+from recaudos.views.pagos_views import PagosWebhookView
 
 
 # Definir tamaño máximo de archivos (10MB)
@@ -3090,6 +3091,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
         read_error = None
+        df = None
         for hdr in (1, 0):
             try:
                 df = pd.read_excel(archivo, header=hdr)
@@ -3629,6 +3631,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
         read_error = None
+        df = None
         for hdr in (1, 0):
             try:
                 df = pd.read_excel(archivo, header=hdr)

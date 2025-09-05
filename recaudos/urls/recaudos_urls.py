@@ -154,6 +154,7 @@ urlpatterns = [
     path('pagos/webhook/', views_pagos.PagosWebhookView.as_view(), name='pagos-webhook'), 
     path('pagos/obtener-pagos/', views_pagos.PagosListView.as_view(), name='obtener-pagos'),
     path('pagos/generar-documento/', views_pagos.DocumentoPagoView.as_view(), name='generar-documento-pago'),
+    path('pagos/marcar-facturas-pagadas-rango/', views_pagos.MarcarFacturasPagadasPorRangoView.as_view(), name='marcar-facturas-pagadas-rango'),
 
     # Incluir URLs de ZonaPagos
     path('pagos/', include('recaudos.urls.pagos_zonapagos_urls')),

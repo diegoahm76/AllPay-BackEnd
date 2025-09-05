@@ -22,6 +22,8 @@ from reportes.views import trm_views as trm_views
 from reportes.views import bolsa_ny_views as bolsa_ny_views
 from reportes.views import geografia_views as geografia_views
 from reportes.views import agregacion_views as agregacion_views
+from reportes.views import historico_precio as historico_precio_views
+from reportes.views import historico_dept as historico_dept_views
 
 urlpatterns = [
 
@@ -143,5 +145,18 @@ urlpatterns = [
     path('api/tablero9/departamentos/', tviews9.DepartamentosAgregacionView.as_view(), name='tablero9-departamentos'),
     path('api/tablero9/municipios-por-departamento/', tviews9.MunicipiosPorDepartamentoView.as_view(), name='tablero9-municipios-por-departamento'),
     path('api/tablero9/resumen-general/', tviews9.ResumenGeneralView.as_view(), name='tablero9-resumen-general'),
+
+    # Producción de Cacao Histórico
+    path('api/produccion-cacao/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'list', 'post': 'create'}), name='produccion-cacao-list-create'),
+    path('api/produccion-cacao/<int:pk>/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'retrieve', 'put': 'update', 'patch': 'partial_update', 'delete': 'destroy'}), name='produccion-cacao-detail'),
+    path('api/produccion-cacao/resumen-general/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'resumen_general'}), name='produccion-cacao-resumen-general'),
+    path('api/produccion-cacao/por-ano/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'por_ano'}), name='produccion-cacao-por-ano'),
+    path('api/produccion-cacao/validar-ano/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'validar_ano'}), name='produccion-cacao-validar-ano'),
+    path('api/produccion-cacao/<int:pk>/detalles-mes/', historico_precio_views.ProduccionCacaoHistoricoViewSet.as_view({'get': 'detalles_mes'}), name='produccion-cacao-detalles-mes'),
+
+    # Histórico de Producción por Departamento
+    path('api/historico-produccion-departamento/', historico_dept_views.HistoricoProduccionDepartamentoView.as_view(), name='historico-produccion-departamento'),
+    path('api/resumen-produccion-departamento/', historico_dept_views.ResumenProduccionDepartamentoView.as_view(), name='resumen-produccion-departamento'),
+    path('api/top-departamentos-produccion/', historico_dept_views.TopDepartamentosProduccionView.as_view(), name='top-departamentos-produccion'),
 
 ]

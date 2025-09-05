@@ -18,6 +18,7 @@ from reportes.views import tablero8 as tviews8
 
 from reportes.views import tablero10 as tviews10
 from reportes.views import tablero9 as tviews9
+from reportes.views import tablero11 as tviews11
 from reportes.views import trm_views as trm_views
 from reportes.views import bolsa_ny_views as bolsa_ny_views
 from reportes.views import geografia_views as geografia_views
@@ -158,5 +159,9 @@ urlpatterns = [
     path('api/historico-produccion-departamento/', historico_dept_views.HistoricoProduccionDepartamentoView.as_view(), name='historico-produccion-departamento'),
     path('api/resumen-produccion-departamento/', historico_dept_views.ResumenProduccionDepartamentoView.as_view(), name='resumen-produccion-departamento'),
     path('api/top-departamentos-produccion/', historico_dept_views.TopDepartamentosProduccionView.as_view(), name='top-departamentos-produccion'),
+
+    # Tablero 11: Producción por Departamentos con Áreas y Rendimientos
+    path('api/tablero11/produccion-departamentos/', tviews11.Tablero11ProduccionDepartamentosView.as_view(), name='tablero11-produccion-departamentos'),
+    path('api/tablero11/produccion-departamentos-ejemplo/', tviews11.Tablero11ProduccionDepartamentosRealView.as_view(), name='tablero11-produccion-departamentos-ejemplo'),
 
 ]

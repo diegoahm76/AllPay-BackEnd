@@ -5,12 +5,14 @@ from django.db import connection
 
 from reportes.models import ProduccionDepartamentoAnual
 from seguridad.models.transversal_models import Departamento
+from reportes.utils import CustomPagination
 
 
-class HistoricoProduccionDepartamentoView(generics.GenericAPIView):
+class HistoricoProduccionDepartamentoView(generics.ListAPIView):
     """
     Vista para obtener el histórico de producción por departamento
     """
+    pagination_class = CustomPagination
     
     def get(self, request, *args, **kwargs):
         """
@@ -42,9 +44,13 @@ class HistoricoProduccionDepartamentoView(generics.GenericAPIView):
             # Ordenar por año y departamento
             queryset = queryset.order_by('-ano', 'departamento__nombre')
             
+            # Aplicar paginación
+            paginator = self.pagination_class()
+            paginated_queryset = paginator.paginate_queryset(queryset, request)
+            
             # Preparar los datos para la respuesta
             data = []
-            for produccion in queryset:
+            for produccion in paginated_queryset:
                 data.append({
                     'codigo_departamento': produccion.departamento.cod_departamento,
                     'nombre_departamento': produccion.departamento.nombre,
@@ -53,12 +59,8 @@ class HistoricoProduccionDepartamentoView(generics.GenericAPIView):
                     'unidad': 'toneladas'
                 })
             
-            return Response({
-                'success': True,
-                'message': f'Se encontraron {len(data)} registros de producción histórica',
-                'data': data,
-                'total_registros': len(data)
-            }, status=status.HTTP_200_OK)
+            # Retornar respuesta paginada
+            return paginator.get_paginated_response(data)
             
         except Exception as e:
             return Response({

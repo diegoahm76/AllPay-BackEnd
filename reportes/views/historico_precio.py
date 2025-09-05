@@ -8,6 +8,7 @@ from rest_framework.filters import OrderingFilter, SearchFilter
 
 from ..models import ProduccionCacaoHistorico
 from ..serializers.reportes_serializers import ProduccionCacaoHistoricoSerializer
+from ..utils import CustomPagination
 
 
 class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
@@ -24,6 +25,7 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
     queryset = ProduccionCacaoHistorico.objects.all()
     serializer_class = ProduccionCacaoHistoricoSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
     filter_backends = [OrderingFilter, SearchFilter]
     ordering_fields = ['ano', 'pano']
     ordering = ['-ano']  # Por defecto ordenar por año descendente

@@ -22,10 +22,14 @@ class Tablero11ProduccionDepartamentosView(APIView):
         Obtiene los datos de producción por departamento para el tablero 11
         Parámetros opcionales:
         - ano: año a consultar (default: último año disponible)
+        - estimacion: porcentaje (0-1] para estimar producción. Ej: 0.85 (default: 0.85)
+        - rendimiento_prom_nal: rendimiento promedio nacional. Ej: 448.17 (default: 448.17)
         """
         try:
             # Obtener el año del parámetro o usar el último año disponible
             ano_param = request.query_params.get('ano')
+            estimacion_param = request.query_params.get('estimacion')
+            rendimiento_prom_nal_param = request.query_params.get('rendimiento_prom_nal')
             
             if ano_param:
                 try:
@@ -56,12 +60,35 @@ class Tablero11ProduccionDepartamentosView(APIView):
                     "detail": f"No se encontraron datos de producción para el año {ano}."
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            # Calcular rendimiento promedio nacional
+            # Calcular rendimiento promedio nacional (overridable por parámetro)
             total_produccion = sum(float(p.produccion) for p in producciones)
-            
-            # Datos base simulados (estos deberían venir de otras tablas en un sistema real)
-            # Por ahora usaremos cálculos basados en la producción actual
-            rendimiento_prom_nal = 448.17  # Valor fijo del ejemplo
+
+            # Parseo de estimación y rendimiento promedio nacional
+            def _parse_float_param(value: str, default: float, name: str) -> float:
+                if value is None or value == "":
+                    return default
+                try:
+                    # Permitir comas decimales (ej: 0,85)
+                    value = value.replace(',', '.')
+                    parsed = float(value)
+                except Exception:
+                    raise ValueError(f"El parámetro '{name}' debe ser un número válido.")
+                return parsed
+
+            try:
+                estimacion = _parse_float_param(estimacion_param, 0.85, 'estimacion')
+                rendimiento_prom_nal = _parse_float_param(rendimiento_prom_nal_param, 448.17, 'rendimiento_prom_nal')
+            except ValueError as ve:
+                return Response({
+                    "success": False,
+                    "detail": str(ve)
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if estimacion <= 0:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'estimacion' debe ser mayor que 0."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             data = []
             total_area_total = 0
@@ -72,7 +99,8 @@ class Tablero11ProduccionDepartamentosView(APIView):
 
             for produccion in producciones:
                 # Calcular datos estimados basados en la producción real
-                produccion_ton = float(produccion.produccion)
+                produccion_ton_real = float(produccion.produccion)
+                produccion_ton = produccion_ton_real * estimacion
                 
                 # Estimaciones basadas en ratios del ejemplo proporcionado
                 # Estos valores deberían venir de tablas reales en producción
@@ -126,6 +154,10 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 "success": True,
                 "detail": f"Datos de producción por departamento obtenidos para el año {ano}.",
                 "ano_consultado": ano,
+                "parametros": {
+                    "estimacion": estimacion,
+                    "rendimiento_prom_nal": rendimiento_prom_nal
+                },
                 "total_departamentos": len(data) - 1,  # Excluir la fila de totales
                 "data": data
             }, status=status.HTTP_200_OK)
@@ -280,6 +312,9 @@ class Tablero11SeriesAnualesView(APIView):
         """
         Obtiene las series anuales de producción de cacao con datos mensuales,
         variaciones porcentuales y proyecciones
+        Parámetros opcionales:
+        - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
+        - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
         """
         try:
             # Datos de series anuales de producción de cacao
@@ -396,18 +431,62 @@ class Tablero11SeriesAnualesView(APIView):
                 }
             ]
 
-            # Calcular variación promedio
-            variaciones = [serie["variacion_pct"] for serie in series_anuales if serie["variacion_pct"] != 0]
+            # Parámetros de consulta
+            anio_actual_param = request.query_params.get('anio_actual') or request.query_params.get('ano_actual')
+            periodos_param = request.query_params.get('periodos_estadisticos') or request.query_params.get('periodos')
+
+            # Determinar defaults basados en los datos disponibles
+            max_anio_disponible = max(serie["anio"] for serie in series_anuales)
+
+            try:
+                anio_actual = int(anio_actual_param) if anio_actual_param else max_anio_disponible
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'anio_actual' debe ser un entero válido."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                periodos_estadisticos = int(periodos_param) if periodos_param else 10
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'periodos_estadisticos' debe ser un entero válido."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if periodos_estadisticos <= 0:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'periodos_estadisticos' debe ser mayor que 0."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            anio_inicio = anio_actual - periodos_estadisticos + 1
+
+            # Filtrar series al rango solicitado
+            series_filtradas = [s for s in series_anuales if anio_inicio <= s["anio"] <= anio_actual]
+
+            if not series_filtradas:
+                return Response({
+                    "success": False,
+                    "detail": f"No hay series disponibles para el rango {anio_inicio}-{anio_actual}."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Calcular variación promedio sobre el rango filtrado
+            variaciones = [serie["variacion_pct"] for serie in series_filtradas if serie["variacion_pct"] != 0]
             variacion_promedio_pct = round(sum(variaciones) / len(variaciones), 1) if variaciones else 0
 
-            # Proyección para 2026 basada en la tendencia
-            proyeccion_2026 = {
-                "meses": {
-                    "ene": 10933, "feb": 5258, "mar": 3170, "abr": 3348,
-                    "may": 5876, "jun": 4865, "jul": 5767, "ago": 3572,
-                    "sep": 3082, "oct": 4357, "nov": 6403, "dic": 7882
-                },
-                "produccion_anual": 64512
+            # Proyección para el siguiente año basada en la tendencia del rango
+            siguiente_anio = anio_actual + 1
+            base_serie = max(series_filtradas, key=lambda x: x["anio"])  # última serie del rango
+            suma_base = sum(base_serie["meses"].values())
+            objetivo_total = round(base_serie["produccion_anual"] * (1 + (variacion_promedio_pct / 100))) if suma_base > 0 else base_serie["produccion_anual"]
+            escala = (objetivo_total / suma_base) if suma_base > 0 else 1
+            meses_orden = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+            meses_proyectados = {mes: int(round(base_serie["meses"][mes] * escala)) for mes in meses_orden}
+            produccion_anual_proj = sum(meses_proyectados.values())
+            proyeccion_siguiente = {
+                "meses": meses_proyectados,
+                "produccion_anual": produccion_anual_proj
             }
 
             # Calcular distribución mensual promedio
@@ -418,8 +497,8 @@ class Tablero11SeriesAnualesView(APIView):
             total_distribucion = 0
             
             for mes in meses:
-                suma_mes = sum(serie["meses"][mes] for serie in series_anuales)
-                promedio_mes = round(suma_mes / len(series_anuales))
+                suma_mes = sum(serie["meses"][mes] for serie in series_filtradas)
+                promedio_mes = round(suma_mes / len(series_filtradas))
                 distribucion_mensual["meses"][mes] = promedio_mes
                 total_distribucion += promedio_mes
             
@@ -432,9 +511,9 @@ class Tablero11SeriesAnualesView(APIView):
             participacion_pct["total"] = 100
 
             response_data = {
-                "series_anuales": series_anuales,
+                "series_anuales": series_filtradas,
                 "variacion_promedio_pct": variacion_promedio_pct,
-                "proyeccion_2026": proyeccion_2026,
+                f"proyeccion_{siguiente_anio}": proyeccion_siguiente,
                 "distribucion_mensual": distribucion_mensual,
                 "participacion_pct": participacion_pct
             }
@@ -442,6 +521,10 @@ class Tablero11SeriesAnualesView(APIView):
             return Response({
                 "success": True,
                 "detail": "Series anuales de producción de cacao obtenidas correctamente.",
+                "parametros": {
+                    "anio_actual": anio_actual,
+                    "periodos_estadisticos": periodos_estadisticos
+                },
                 "data": response_data
             }, status=status.HTTP_200_OK)
 
@@ -449,4 +532,127 @@ class Tablero11SeriesAnualesView(APIView):
             return Response({
                 "success": False,
                 "detail": f"Error al obtener las series anuales: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class Tablero11PronosticoLinealView(APIView):
+    """
+    Tablero 11: Pronóstico lineal de producción anual y distribución mensual
+    Parámetros opcionales:
+    - anio_actual | ano_actual: año de referencia para pronóstico (default: max disponible)
+    - periodos_estadisticos | periodos: número de años históricos para el ajuste (default: 10)
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            # Serie base histórica (mismos datos de Tablero11SeriesAnualesView)
+            series_base = [
+                {"anio": 2015, "meses": {"ene": 6261, "feb": 3151, "mar": 4270, "abr": 5474, "may": 6538, "jun": 5859, "jul": 5533, "ago": 3458, "sep": 1949, "oct": 2602, "nov": 4097, "dic": 5606}, "produccion_anual": 54798},
+                {"anio": 2016, "meses": {"ene": 3343, "feb": 3049, "mar": 4981, "abr": 4327, "may": 6092, "jun": 6458, "jul": 4048, "ago": 2557, "sep": 2456, "oct": 4222, "nov": 6723, "dic": 8529}, "produccion_anual": 56785},
+                {"anio": 2017, "meses": {"ene": 5505, "feb": 5138, "mar": 4049, "abr": 6489, "may": 5685, "jun": 6862, "jul": 5378, "ago": 3425, "sep": 2320, "oct": 3884, "nov": 5451, "dic": 6349}, "produccion_anual": 60535},
+                {"anio": 2018, "meses": {"ene": 5336, "feb": 4050, "mar": 3218, "abr": 4154, "may": 6604, "jun": 5590, "jul": 5341, "ago": 2516, "sep": 2498, "oct": 2949, "nov": 6801, "dic": 7810}, "produccion_anual": 56867},
+                {"anio": 2019, "meses": {"ene": 6607, "feb": 3143, "mar": 3533, "abr": 5468, "may": 6212, "jun": 7141, "jul": 4521, "ago": 2495, "sep": 1952, "oct": 4533, "nov": 5876, "dic": 8258}, "produccion_anual": 59740},
+                {"anio": 2020, "meses": {"ene": 6250, "feb": 3796, "mar": 4127, "abr": 5863, "may": 7730, "jun": 7105, "jul": 5077, "ago": 3152, "sep": 2514, "oct": 3940, "nov": 5777, "dic": 8084}, "produccion_anual": 63416},
+                {"anio": 2021, "meses": {"ene": 7832, "feb": 7595, "mar": 5409, "abr": 5661, "may": 5645, "jun": 6431, "jul": 6232, "ago": 3920, "sep": 3678, "oct": 4496, "nov": 5989, "dic": 6152}, "produccion_anual": 69040},
+                {"anio": 2022, "meses": {"ene": 5587, "feb": 3953, "mar": 4883, "abr": 6191, "may": 7273, "jun": 6566, "jul": 5462, "ago": 3149, "sep": 3039, "oct": 4044, "nov": 6120, "dic": 5891}, "produccion_anual": 62158},
+                {"anio": 2023, "meses": {"ene": 4338, "feb": 4226, "mar": 4974, "abr": 4809, "may": 5758, "jun": 6814, "jul": 5239, "ago": 4170, "sep": 2844, "oct": 3043, "nov": 6197, "dic": 7420}, "produccion_anual": 59831},
+                {"anio": 2024, "meses": {"ene": 8279, "feb": 3026, "mar": 2682, "abr": 5171, "may": 8490, "jun": 5501, "jul": 4982, "ago": 2870, "sep": 2699, "oct": 5944, "nov": 9575, "dic": 8458}, "produccion_anual": 67678},
+            ]
+
+            # Parámetros
+            anio_actual_param = request.query_params.get('anio_actual') or request.query_params.get('ano_actual')
+            periodos_param = request.query_params.get('periodos_estadisticos') or request.query_params.get('periodos')
+
+            max_anio = max(s["anio"] for s in series_base)
+            min_anio = min(s["anio"] for s in series_base)
+
+            try:
+                anio_actual = int(anio_actual_param) if anio_actual_param else max_anio + 1
+            except ValueError:
+                return Response({"success": False, "detail": "El parámetro 'anio_actual' debe ser un entero válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                periodos_estadisticos = int(periodos_param) if periodos_param else 10
+            except ValueError:
+                return Response({"success": False, "detail": "El parámetro 'periodos_estadisticos' debe ser un entero válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+            if periodos_estadisticos <= 0:
+                return Response({"success": False, "detail": "'periodos_estadisticos' debe ser mayor que 0."}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Determinar rango histórico [inicio, fin] usando años previos al anio_actual
+            fin_hist = min(anio_actual - 1, max_anio)
+            inicio_hist = max(fin_hist - periodos_estadisticos + 1, min_anio)
+            historicas = [s for s in series_base if inicio_hist <= s["anio"] <= fin_hist]
+
+            if len(historicas) == 0:
+                return Response({"success": False, "detail": f"No hay datos históricos entre {inicio_hist} y {fin_hist}."}, status=status.HTTP_404_NOT_FOUND)
+
+            # Ajuste lineal sobre producciones anuales históricas
+            ys = [s["produccion_anual"] for s in historicas]
+            xs = list(range(len(ys)))  # 0..N-1
+            n = len(xs)
+            sum_x = sum(xs)
+            sum_y = sum(ys)
+            sum_xx = sum(x * x for x in xs)
+            sum_xy = sum(x * y for x, y in zip(xs, ys))
+            denom = (n * sum_xx - sum_x * sum_x) or 1
+            m = (n * sum_xy - sum_x * sum_y) / denom
+            b = (sum_y - m * sum_x) / n
+
+            # Predicción para anio_actual y anio_actual+1
+            idx_ultimo = n - 1
+            y_pred_1 = int(round(m * (idx_ultimo + 1) + b))
+            y_pred_2 = int(round(m * (idx_ultimo + 2) + b))
+
+            # Distribución mensual promedio basada en históricas
+            meses_orden = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+            suma_meses = {mes: 0 for mes in meses_orden}
+            total_historico_meses = 0
+            for s in historicas:
+                for mes in meses_orden:
+                    suma_meses[mes] += s["meses"][mes]
+                    total_historico_meses += s["meses"][mes]
+
+            if total_historico_meses == 0:
+                total_historico_meses = 1
+
+            pesos = {mes: suma_meses[mes] / total_historico_meses for mes in meses_orden}
+
+            def distribuir(total_objetivo: int) -> dict:
+                asignados = {}
+                acumulado = 0
+                for i, mes in enumerate(meses_orden):
+                    if i < len(meses_orden) - 1:
+                        valor = int(round(total_objetivo * pesos[mes]))
+                        asignados[mes] = valor
+                        acumulado += valor
+                    else:
+                        asignados[mes] = max(total_objetivo - acumulado, 0)
+                return asignados
+
+            meses_pred_1 = distribuir(y_pred_1)
+            meses_pred_2 = distribuir(y_pred_2)
+
+            # Construir respuesta: históricas + predicciones
+            pronostico = []
+            pronostico.extend({"anio": s["anio"], "meses": s["meses"], "produccion_anual": s["produccion_anual"]} for s in historicas)
+            pronostico.append({"anio": anio_actual, "meses": meses_pred_1, "produccion_anual": sum(meses_pred_1.values())})
+            pronostico.append({"anio": anio_actual + 1, "meses": meses_pred_2, "produccion_anual": sum(meses_pred_2.values())})
+
+            return Response({
+                "success": True,
+                "detail": "Pronóstico lineal generado correctamente.",
+                "parametros": {
+                    "anio_actual": anio_actual,
+                    "periodos_estadisticos": periodos_estadisticos,
+                    "rango_historico": [inicio_hist, fin_hist]
+                },
+                "data": {"pronostico_lineal": pronostico}
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al generar el pronóstico lineal: {str(e)}"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

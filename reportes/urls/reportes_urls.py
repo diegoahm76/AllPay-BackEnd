@@ -164,5 +164,6 @@ urlpatterns = [
     path('api/tablero11/produccion-departamentos/', tviews11.Tablero11ProduccionDepartamentosView.as_view(), name='tablero11-produccion-departamentos'),
     path('api/tablero11/produccion-departamentos-ejemplo/', tviews11.Tablero11ProduccionDepartamentosRealView.as_view(), name='tablero11-produccion-departamentos-ejemplo'),
     path('api/tablero11/series-anuales/', tviews11.Tablero11SeriesAnualesView.as_view(), name='tablero11-series-anuales'),
+    path('api/tablero11/pronostico-lineal/', tviews11.Tablero11PronosticoLinealView.as_view(), name='tablero11-pronostico-lineal'),
 
 ]

@@ -6,6 +6,10 @@ from django.db import connection
 from reportes.models import ProduccionDepartamentoAnual
 from seguridad.models.transversal_models import Departamento
 from reportes.utils import CustomPagination
+from reportes.serializers.reportes_serializers import (
+    ProduccionDepartamentoAnualWriteSerializer,
+    ProduccionDepartamentoAnualReadSerializer,
+)
 
 
 class HistoricoProduccionDepartamentoView(generics.ListAPIView):
@@ -52,6 +56,7 @@ class HistoricoProduccionDepartamentoView(generics.ListAPIView):
             data = []
             for produccion in paginated_queryset:
                 data.append({
+                    'id': produccion.id,
                     'codigo_departamento': produccion.departamento.cod_departamento,
                     'nombre_departamento': produccion.departamento.nombre,
                     'ano': produccion.ano,
@@ -166,6 +171,7 @@ class TopDepartamentosProduccionView(generics.GenericAPIView):
             data = []
             for i, produccion in enumerate(queryset, 1):
                 data.append({
+                    'id': produccion.id,
                     'ranking': i,
                     'codigo_departamento': produccion.departamento.cod_departamento,
                     'nombre_departamento': produccion.departamento.nombre,
@@ -193,4 +199,192 @@ class TopDepartamentosProduccionView(generics.GenericAPIView):
                 'success': False,
                 'message': f'Error al consultar el ranking de departamentos: {str(e)}',
                 'data': []
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class RegistrarProduccionDepartamentoView(generics.GenericAPIView):
+    """
+    Servicio para registrar o actualizar (upsert) la producción por departamento y año.
+    """
+    def post(self, request, *args, **kwargs):
+        try:
+            serializer = ProduccionDepartamentoAnualWriteSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'message': 'Error de validación en los datos enviados',
+                    'errors': serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            cod_departamento = serializer.validated_data['cod_departamento']
+            ano = serializer.validated_data['ano']
+            produccion = serializer.validated_data['produccion']
+            
+            # Buscar existente
+            instance = ProduccionDepartamentoAnual.objects.select_related('departamento') \
+                .filter(departamento__cod_departamento=cod_departamento, ano=ano).first()
+
+            if instance:
+                valor_anterior = float(instance.produccion)
+                instance.produccion = produccion
+                instance.save()
+                read = ProduccionDepartamentoAnualReadSerializer(instance).data
+                return Response({
+                    'success': True,
+                    'message': f'Registro actualizado para {read["nombre_departamento"]} - {ano} (de {valor_anterior} a {float(produccion)})',
+                    'data': read,
+                    'accion': 'update'
+                }, status=status.HTTP_200_OK)
+
+            # Crear nuevo
+            new_instance = serializer.save()
+            read = ProduccionDepartamentoAnualReadSerializer(new_instance).data
+            return Response({
+                'success': True,
+                'message': f'Registro creado para {read["nombre_departamento"]} - {ano}',
+                'data': read,
+                'accion': 'create'
+            }, status=status.HTTP_201_CREATED)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error al procesar la solicitud: {str(e)}',
+                'errors': None
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def put(self, request, *args, **kwargs):
+        """
+        Actualizar un registro existente por ID (actualización completa)
+        """
+        try:
+            record_id = kwargs.get('pk')
+            if not record_id:
+                return Response({
+                    'success': False,
+                    'message': 'ID del registro es requerido para actualización'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Buscar el registro existente
+            try:
+                instance = ProduccionDepartamentoAnual.objects.select_related('departamento').get(id=record_id)
+            except ProduccionDepartamentoAnual.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'message': f'No se encontró registro con ID {record_id}'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Validar datos
+            serializer = ProduccionDepartamentoAnualWriteSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'message': 'Error de validación en los datos enviados',
+                    'errors': serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Actualizar el registro
+            cod_departamento = serializer.validated_data['cod_departamento']
+            ano = serializer.validated_data['ano']
+            produccion = serializer.validated_data['produccion']
+
+            # Verificar si el nuevo año/departamento ya existe en otro registro
+            existing = ProduccionDepartamentoAnual.objects.filter(
+                departamento__cod_departamento=cod_departamento, 
+                ano=ano
+            ).exclude(id=record_id).first()
+            
+            if existing:
+                return Response({
+                    'success': False,
+                    'message': f'Ya existe un registro para el departamento {cod_departamento} en el año {ano}'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Actualizar campos
+            departamento = Departamento.objects.get(cod_departamento=cod_departamento)
+            instance.departamento = departamento
+            instance.ano = ano
+            instance.produccion = produccion
+            instance.save()
+
+            read = ProduccionDepartamentoAnualReadSerializer(instance).data
+            return Response({
+                'success': True,
+                'message': f'Registro actualizado exitosamente',
+                'data': read,
+                'accion': 'update'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error al actualizar el registro: {str(e)}',
+                'errors': None
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def patch(self, request, *args, **kwargs):
+        """
+        Actualizar un registro existente por ID (actualización parcial)
+        """
+        try:
+            record_id = kwargs.get('pk')
+            if not record_id:
+                return Response({
+                    'success': False,
+                    'message': 'ID del registro es requerido para actualización'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Buscar el registro existente
+            try:
+                instance = ProduccionDepartamentoAnual.objects.select_related('departamento').get(id=record_id)
+            except ProduccionDepartamentoAnual.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'message': f'No se encontró registro con ID {record_id}'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Validar solo los campos enviados
+            serializer = ProduccionDepartamentoAnualWriteSerializer(data=request.data, partial=True)
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'message': 'Error de validación en los datos enviados',
+                    'errors': serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Actualizar solo los campos enviados
+            changes_made = []
+            
+            if 'cod_departamento' in serializer.validated_data:
+                cod_departamento = serializer.validated_data['cod_departamento']
+                departamento = Departamento.objects.get(cod_departamento=cod_departamento)
+                instance.departamento = departamento
+                changes_made.append(f'Departamento: {instance.departamento.nombre}')
+
+            if 'ano' in serializer.validated_data:
+                ano = serializer.validated_data['ano']
+                instance.ano = ano
+                changes_made.append(f'Año: {ano}')
+
+            if 'produccion' in serializer.validated_data:
+                produccion = serializer.validated_data['produccion']
+                instance.produccion = produccion
+                changes_made.append(f'Producción: {produccion}')
+
+            instance.save()
+
+            read = ProduccionDepartamentoAnualReadSerializer(instance).data
+            return Response({
+                'success': True,
+                'message': f'Registro actualizado exitosamente',
+                'changes': changes_made,
+                'data': read,
+                'accion': 'update'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error al actualizar el registro: {str(e)}',
+                'errors': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

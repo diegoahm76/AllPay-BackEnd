@@ -17,10 +17,12 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
     
     Endpoints disponibles:
     - GET /api/produccion-cacao/ → lista todo el histórico
-    - POST /api/produccion-cacao/ → inserta un registro nuevo
+    - POST /api/produccion-cacao/ → inserta SOLO registros nuevos (no actualiza)
     - GET /api/produccion-cacao/{id}/ → consulta por id
-    - PUT/PATCH /api/produccion-cacao/{id}/ → actualiza
+    - PUT/PATCH /api/produccion-cacao/{id}/ → actualiza registro existente por ID
     - DELETE /api/produccion-cacao/{id}/ → elimina
+    
+    Nota: POST rechaza duplicados con HTTP 409. Para editar usar PUT/PATCH con ID.
     """
     queryset = ProduccionCacaoHistorico.objects.all()
     serializer_class = ProduccionCacaoHistoricoSerializer
@@ -60,23 +62,26 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         """
         Crear un nuevo registro de producción de cacao.
-        Si ya existe un registro para el año, intenta actualizarlo con los nuevos datos.
+        Solo permite crear registros nuevos. Para editar usar PUT/PATCH con ID específico.
         """
         ano = request.data.get('ano')
         
         # Verificar si ya existe un registro para ese año
-        existing_record = None
         if ano:
             try:
                 existing_record = ProduccionCacaoHistorico.objects.get(ano=ano)
+                # Si ya existe, devolver error simple
+                return Response(
+                    {
+                        'success': False,
+                        'message': f'Ya existe un registro para el año {ano}'
+                    },
+                    status=status.HTTP_409_CONFLICT
+                )
             except ProduccionCacaoHistorico.DoesNotExist:
                 pass
         
-        if existing_record:
-            # Si existe, intentar actualizar con los nuevos datos
-            return self._update_existing_record(request, existing_record)
-        
-        # Si no existe, crear uno nuevo
+        # Crear nuevo registro
         serializer = self.get_serializer(data=request.data)
         if serializer.is_valid():
             try:
@@ -104,11 +109,8 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
         error_messages = []
         
         for field, field_errors in errors.items():
-            if field == 'ano' and any('Ya existe' in str(error) for error in field_errors):
-                error_messages.append(f'Ya existe un registro para el año {ano}. Los datos se pueden actualizar usando PUT/PATCH o enviando nuevamente.')
-            else:
-                for error in field_errors:
-                    error_messages.append(f'{field}: {error}')
+            for error in field_errors:
+                error_messages.append(f'{field}: {error}')
         
         return Response(
             {
@@ -120,76 +122,6 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
             status=status.HTTP_400_BAD_REQUEST
         )
     
-    def _update_existing_record(self, request, existing_record):
-        """
-        Método auxiliar para actualizar un registro existente con nuevos datos mensuales
-        """
-        # Obtener los datos actuales del registro
-        current_data = self.get_serializer(existing_record).data
-        
-        # Fusionar los datos nuevos con los existentes (solo campos no nulos)
-        meses = [
-            'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-            'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
-        ]
-        
-        updated_data = {}
-        changes_made = []
-        
-        for mes in meses:
-            new_value = request.data.get(mes)
-            current_value = getattr(existing_record, mes)
-            
-            if new_value is not None:
-                if current_value is None:
-                    updated_data[mes] = new_value
-                    changes_made.append(f'Agregado {mes}: {new_value}')
-                elif float(current_value) != float(new_value):
-                    updated_data[mes] = new_value
-                    changes_made.append(f'Actualizado {mes}: {current_value} → {new_value}')
-        
-        if not updated_data:
-            return Response(
-                {
-                    'success': False,
-                    'message': f'No se encontraron cambios para aplicar al registro del año {existing_record.ano}',
-                    'data': self.get_serializer(existing_record).data
-                },
-                status=status.HTTP_200_OK
-            )
-        
-        # Actualizar el registro
-        serializer = self.get_serializer(existing_record, data=updated_data, partial=True)
-        if serializer.is_valid():
-            try:
-                instance = serializer.save()
-                return Response(
-                    {
-                        'success': True,
-                        'message': f'Registro para el año {instance.ano} actualizado exitosamente',
-                        'changes': changes_made,
-                        'data': self.get_serializer(instance).data
-                    },
-                    status=status.HTTP_200_OK
-                )
-            except Exception as e:
-                return Response(
-                    {
-                        'success': False,
-                        'message': f'Error al actualizar el registro: {str(e)}',
-                        'errors': None
-                    },
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-        
-        return Response(
-            {
-                'success': False,
-                'message': 'Error de validación en los datos de actualización',
-                'errors': serializer.errors
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
 
     def update(self, request, *args, **kwargs):
         """

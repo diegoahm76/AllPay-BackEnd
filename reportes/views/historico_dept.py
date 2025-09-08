@@ -204,7 +204,8 @@ class TopDepartamentosProduccionView(generics.GenericAPIView):
 
 class RegistrarProduccionDepartamentoView(generics.GenericAPIView):
     """
-    Servicio para registrar o actualizar (upsert) la producción por departamento y año.
+    Servicio para registrar producción por departamento y año.
+    Solo permite crear registros nuevos. Para editar usar PUT con ID específico.
     """
     def post(self, request, *args, **kwargs):
         try:
@@ -220,23 +221,19 @@ class RegistrarProduccionDepartamentoView(generics.GenericAPIView):
             ano = serializer.validated_data['ano']
             produccion = serializer.validated_data['produccion']
             
-            # Buscar existente
+            # Verificar si ya existe un registro
             instance = ProduccionDepartamentoAnual.objects.select_related('departamento') \
                 .filter(departamento__cod_departamento=cod_departamento, ano=ano).first()
 
             if instance:
-                valor_anterior = float(instance.produccion)
-                instance.produccion = produccion
-                instance.save()
-                read = ProduccionDepartamentoAnualReadSerializer(instance).data
+                # Si ya existe, devolver error simple
+                departamento_nombre = instance.departamento.nombre if instance.departamento else cod_departamento
                 return Response({
-                    'success': True,
-                    'message': f'Registro actualizado para {read["nombre_departamento"]} - {ano} (de {valor_anterior} a {float(produccion)})',
-                    'data': read,
-                    'accion': 'update'
-                }, status=status.HTTP_200_OK)
+                    'success': False,
+                    'message': f'Ya existe un registro para {departamento_nombre} en el año {ano}'
+                }, status=status.HTTP_409_CONFLICT)
 
-            # Crear nuevo
+            # Crear nuevo registro
             new_instance = serializer.save()
             read = ProduccionDepartamentoAnualReadSerializer(new_instance).data
             return Response({

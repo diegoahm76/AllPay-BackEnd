@@ -825,70 +825,51 @@ class Tablero11ProduccionHistoricaView(APIView):
         complementada con proyecciones y datos históricos predefinidos
         """
         try:
-            # Datos históricos base (pueden incluir proyecciones y datos externos)
-            datos_historicos_base = [
-                {"anio": 2015, "produccion": 54798},
-                {"anio": 2016, "produccion": 56785},
-                {"anio": 2017, "produccion": 60535},
-                {"anio": 2018, "produccion": 56867},
-                {"anio": 2019, "produccion": 59740},
-                {"anio": 2020, "produccion": 63416},
-                {"anio": 2021, "produccion": 69040},
-                {"anio": 2022, "produccion": 62158},
-                {"anio": 2023, "produccion": 59831, "variacion_pct": -3.7},
-                {"anio": 2024, "produccion": 67678},
-                {"anio": 2025, "produccion": 62124},
-                {"anio": 2026, "produccion": 64512}
+            # Usar exactamente los mismos datos que series-anuales para consistencia
+            series_anuales_base = [
+                {"anio": 2015, "produccion_anual": 54798},
+                {"anio": 2016, "produccion_anual": 56785},
+                {"anio": 2017, "produccion_anual": 60535},
+                {"anio": 2018, "produccion_anual": 56867},
+                {"anio": 2019, "produccion_anual": 59740},
+                {"anio": 2020, "produccion_anual": 63416},
+                {"anio": 2021, "produccion_anual": 69040},
+                {"anio": 2022, "produccion_anual": 62158},
+                {"anio": 2023, "produccion_anual": 59831},
+                {"anio": 2024, "produccion_anual": 67678},
+                {"anio": 2025, "produccion_anual": 62124}
             ]
-
-            # Obtener datos reales de la base de datos
-            producciones_bd = ProduccionDepartamentoAnual.objects.values('ano').annotate(
-                total_produccion=Sum('produccion')
-            ).order_by('ano')
-
-            # Crear diccionario de datos reales por año
-            datos_reales = {}
-            for prod in producciones_bd:
-                ano = prod['ano']
-                total = float(prod['total_produccion']) if prod['total_produccion'] else 0
-                datos_reales[ano] = total
-
-            # Combinar datos históricos base con datos reales
-            produccion_historica = []
             
-            for dato_base in datos_historicos_base:
-                ano = dato_base['anio']
-                
-                # Si tenemos datos reales para este año, usarlos
-                if ano in datos_reales and datos_reales[ano] > 0:
-                    produccion = int(datos_reales[ano])
-                else:
-                    # Usar datos históricos base
-                    produccion = dato_base['produccion']
-                
-                # Crear registro
-                registro = {
-                    "anio": ano,
-                    "produccion": produccion
-                }
-                
-                # Agregar variación porcentual si está disponible
-                if "variacion_pct" in dato_base:
-                    registro["variacion_pct"] = dato_base["variacion_pct"]
-                
-                produccion_historica.append(registro)
-
-            # Agregar años adicionales que estén en la BD pero no en los datos base
-            anos_base = {dato['anio'] for dato in datos_historicos_base}
-            for ano, total in datos_reales.items():
-                if ano not in anos_base and total > 0:
-                    produccion_historica.append({
-                        "anio": ano,
-                        "produccion": int(total)
+            # Agregar proyección de 2026
+            proyeccion_2026 = {"anio": 2026, "produccion_anual": 63739}
+            
+            # Agregar datos históricos más antiguos desde ProduccionCacaoHistorico para años anteriores a 2015
+            from ..models import ProduccionCacaoHistorico
+            datos_antiguos = []
+            historico_antiguo = ProduccionCacaoHistorico.objects.filter(ano__lt=2015).order_by('ano')
+            
+            for registro in historico_antiguo:
+                if registro.pano:
+                    # Corregir unidades para 1980-1981 (convertir de toneladas a miles de toneladas)
+                    produccion_valor = float(registro.pano)
+                    if registro.ano in [1980, 1981]:
+                        produccion_valor = produccion_valor / 1000  # Convertir a miles de toneladas
+                    
+                    datos_antiguos.append({
+                        "anio": registro.ano,
+                        "produccion_anual": round(produccion_valor, 3)  # Preservar decimales
                     })
-
-            # Ordenar por año
-            produccion_historica.sort(key=lambda x: x['anio'])
+            
+            # Combinar datos antiguos + series base + proyección
+            todos_los_datos = datos_antiguos + series_anuales_base + [proyeccion_2026]
+            
+            # Convertir a formato de produccion_historica
+            produccion_historica = []
+            for dato in todos_los_datos:
+                produccion_historica.append({
+                    "anio": dato["anio"],
+                    "produccion": dato["produccion_anual"]
+                })
 
             # Calcular variaciones porcentuales para años consecutivos
             for i in range(1, len(produccion_historica)):
@@ -911,6 +892,11 @@ class Tablero11ProduccionHistoricaView(APIView):
             variaciones = [p.get('variacion_pct', 0) for p in produccion_historica if p.get('variacion_pct') is not None]
             variacion_promedio = round(sum(variaciones) / len(variaciones), 1) if variaciones else 0
 
+            # Calcular estadísticas
+            anos_con_datos_bd = len(datos_antiguos)
+            anos_con_series_base = len(series_anuales_base)
+            anos_proyectados = 1  # Solo 2026 es proyección
+            
             response_data = {
                 "produccion_historica": produccion_historica,
                 "estadisticas": {
@@ -919,8 +905,8 @@ class Tablero11ProduccionHistoricaView(APIView):
                     "produccion_maxima": produccion_maxima,
                     "produccion_minima": produccion_minima,
                     "variacion_promedio_pct": variacion_promedio,
-                    "anos_con_datos_reales": len(datos_reales),
-                    "anos_proyectados": len(datos_historicos_base) - len(datos_reales)
+                    "anos_con_datos_reales": anos_con_datos_bd + anos_con_series_base,
+                    "anos_proyectados": anos_proyectados
                 }
             }
 

@@ -652,8 +652,44 @@ class MunicipalitySummarySerializer(serializers.Serializer):
     total_transacciones = serializers.IntegerField()
 
 
+class FormattedDecimalField(serializers.DecimalField):
+    """Campo decimal personalizado que formatea la salida con separadores de miles y sin ceros innecesarios"""
+    
+    def to_representation(self, value):
+        if value is None:
+            return None
+        
+        # Convertir a float para eliminar ceros innecesarios, luego formatear
+        float_value = float(value)
+        
+        # Si es un número entero, mostrar sin decimales
+        if float_value == int(float_value):
+            return f"{int(float_value):,}".replace(',', '.')
+        else:
+            # Si tiene decimales, mostrar con hasta 3 decimales (sin ceros al final)
+            formatted = f"{float_value:,.3f}".replace(',', '.')
+            # Eliminar ceros trailing después del punto decimal
+            formatted = formatted.rstrip('0').rstrip('.')
+            return formatted
+
+
 class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
     """Serializer para el modelo ProduccionCacaoHistorico"""
+    
+    # Campos decimales personalizados con formato de separadores de miles
+    enero = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    febrero = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    marzo = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    abril = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    mayo = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    junio = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    julio = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    agosto = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    septiembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    octubre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    noviembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    diciembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
+    pano = FormattedDecimalField(max_digits=12, decimal_places=3, required=False, allow_null=True, read_only=True)
     
     class Meta:
         model = ProduccionCacaoHistorico

@@ -17,12 +17,16 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
     
     Endpoints disponibles:
     - GET /api/produccion-cacao/ → lista todo el histórico
-    - POST /api/produccion-cacao/ → inserta SOLO registros nuevos (no actualiza)
+    - POST /api/produccion-cacao/ → crea nuevos registros o agrega meses null a registros existentes
     - GET /api/produccion-cacao/{id}/ → consulta por id
     - PUT/PATCH /api/produccion-cacao/{id}/ → actualiza registro existente por ID
     - DELETE /api/produccion-cacao/{id}/ → elimina
     
-    Nota: POST rechaza duplicados con HTTP 409. Para editar usar PUT/PATCH con ID.
+    Comportamiento inteligente de POST:
+    - Crea nuevos años sin problema
+    - Para años existentes: permite agregar solo meses que están en null
+    - Rechaza sobrescribir meses que ya tienen valores
+    - Para sobrescribir usar PUT/PATCH con ID específico
     """
     queryset = ProduccionCacaoHistorico.objects.all()
     serializer_class = ProduccionCacaoHistoricoSerializer
@@ -70,14 +74,8 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
         if ano:
             try:
                 existing_record = ProduccionCacaoHistorico.objects.get(ano=ano)
-                # Si ya existe, devolver error simple
-                return Response(
-                    {
-                        'success': False,
-                        'message': f'Ya existe un registro para el año {ano}'
-                    },
-                    status=status.HTTP_409_CONFLICT
-                )
+                # Si ya existe, verificar si solo se están agregando meses que están en null
+                return self._handle_existing_record_smart_update(request, existing_record)
             except ProduccionCacaoHistorico.DoesNotExist:
                 pass
         
@@ -122,6 +120,87 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
             status=status.HTTP_400_BAD_REQUEST
         )
     
+    def _handle_existing_record_smart_update(self, request, existing_record):
+        """
+        Maneja la actualización inteligente: permite agregar solo meses que están en null,
+        pero rechaza sobrescribir meses que ya tienen valores.
+        """
+        meses = [
+            'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+            'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+        ]
+        
+        # Verificar qué meses se están intentando agregar/actualizar
+        conflictos = []
+        meses_a_agregar = []
+        
+        for mes in meses:
+            nuevo_valor = request.data.get(mes)
+            if nuevo_valor is not None:
+                valor_actual = getattr(existing_record, mes)
+                if valor_actual is not None:
+                    # Ya existe valor para este mes, es conflicto
+                    conflictos.append(f'{mes} (actual: {valor_actual}, nuevo: {nuevo_valor})')
+                else:
+                    # El mes está en null, se puede agregar
+                    meses_a_agregar.append(mes)
+        
+        # Si hay conflictos, rechazar la operación
+        if conflictos:
+            return Response(
+                {
+                    'success': False,
+                    'message': f'Ya existe un registro para el año {existing_record.ano}. Los siguientes meses ya tienen valores: {", ".join(conflictos)}'
+                },
+                status=status.HTTP_409_CONFLICT
+            )
+        
+        # Si no hay conflictos pero tampoco hay meses a agregar
+        if not meses_a_agregar:
+            return Response(
+                {
+                    'success': False,
+                    'message': f'Ya existe un registro para el año {existing_record.ano} y no se proporcionaron meses nuevos para agregar'
+                },
+                status=status.HTTP_409_CONFLICT
+            )
+        
+        # Actualizar solo los meses que están en null
+        updated_data = {}
+        for mes in meses_a_agregar:
+            updated_data[mes] = request.data.get(mes)
+        
+        serializer = self.get_serializer(existing_record, data=updated_data, partial=True)
+        if serializer.is_valid():
+            try:
+                instance = serializer.save()
+                return Response(
+                    {
+                        'success': True,
+                        'message': f'Meses agregados al registro del año {instance.ano}: {", ".join(meses_a_agregar)}',
+                        'meses_agregados': meses_a_agregar,
+                        'data': self.get_serializer(instance).data
+                    },
+                    status=status.HTTP_200_OK
+                )
+            except Exception as e:
+                return Response(
+                    {
+                        'success': False,
+                        'message': f'Error al actualizar el registro: {str(e)}',
+                        'errors': None
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        return Response(
+            {
+                'success': False,
+                'message': 'Error de validación en los datos de actualización',
+                'errors': serializer.errors
+            },
+            status=status.HTTP_400_BAD_REQUEST
+        )
 
     def update(self, request, *args, **kwargs):
         """

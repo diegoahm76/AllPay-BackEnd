@@ -996,41 +996,10 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 }
             ]
 
-            # Obtener datos reales de la base de datos para complementar
-            producciones_bd = ProduccionDepartamentoAnual.objects.values('ano').annotate(
-                total_produccion=Sum('produccion')
-            ).order_by('ano')
-
-            # Crear diccionario de datos reales por año
-            datos_reales = {}
-            for prod in producciones_bd:
-                ano = prod['ano']
-                total = float(prod['total_produccion']) if prod['total_produccion'] else 0
-                datos_reales[ano] = total
-
-            # Combinar datos históricos con datos reales si están disponibles
+            # Usar datos históricos exactos (sin ajustes) - igual que pronostico-lineal
             escenario_pronostico = []
-            
             for dato_historico in datos_historicos:
-                ano = dato_historico['anio']
-                
-                # Si tenemos datos reales para este año, ajustar la producción anual
-                if ano in datos_reales and datos_reales[ano] > 0:
-                    # Mantener distribución mensual proporcionalmente
-                    factor_ajuste = datos_reales[ano] / dato_historico['produccion_anual']
-                    meses_ajustados = {}
-                    for mes, valor in dato_historico['meses'].items():
-                        meses_ajustados[mes] = int(valor * factor_ajuste)
-                    
-                    registro = {
-                        "anio": ano,
-                        "meses": meses_ajustados,
-                        "produccion_anual": int(datos_reales[ano])
-                    }
-                else:
-                    # Usar datos históricos tal como están
-                    registro = dato_historico.copy()
-                
+                registro = dato_historico.copy()
                 escenario_pronostico.append(registro)
 
             # Calcular tendencia lineal para proyecciones
@@ -1060,8 +1029,8 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 # Calcular producción proyectada usando regresión lineal
                 produccion_proyectada = int(pendiente * ano_proyeccion + intercepto)
                 
-                # Asegurar que la proyección sea realista (no negativa ni extrema)
-                produccion_proyectada = max(40000, min(produccion_proyectada, 80000))
+                # Asegurar que la proyección sea realista (rango 55,000 - 75,000)
+                produccion_proyectada = max(55000, min(produccion_proyectada, 75000))
                 
                 # Calcular distribución mensual basada en patrones históricos
                 # Usar promedio de los últimos 3 años para distribución mensual

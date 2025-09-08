@@ -14,6 +14,12 @@ class Tablero11ProduccionDepartamentosView(APIView):
     """
     Tablero 11: Vista para obtener datos de producción por departamento
     incluyendo área total, área de producción, rendimientos y producción
+    
+    Fórmulas aplicadas:
+    1. Area de producción = Producción del año × Estimación de producción
+    2. Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
+    3. Producción kilos = Area de producción × Rendimiento promedio nacional
+    4. Producción toneladas = Producción kilos ÷ 1000
     """
     permission_classes = [IsAuthenticated]
 
@@ -98,14 +104,14 @@ class Tablero11ProduccionDepartamentosView(APIView):
             total_produccion_ton = 0
 
             for produccion in producciones:
-                # Calcular datos estimados basados en la producción real
+                # Calcular datos según las fórmulas correctas
                 produccion_ton_real = float(produccion.produccion)
-                produccion_ton = produccion_ton_real * estimacion
                 
-                # Estimaciones basadas en ratios del ejemplo proporcionado
-                # Estos valores deberían venir de tablas reales en producción
-                area_produccion = int(produccion_ton * 2.2)  # Ratio estimado
-                area_total = int(area_produccion * 1.17)  # 17% más que área de producción
+                # Fórmula 1: Area de producción = Producción del año × Estimación de producción
+                area_produccion = int(produccion_ton_real * estimacion)
+                
+                # Para area_total, usamos un ratio estimado (17% más que área de producción)
+                area_total = int(area_produccion * 1.17)
                 
                 # Calcular rendimiento del censo (variación alrededor del promedio nacional)
                 import random
@@ -113,8 +119,14 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 variacion = random.uniform(0.85, 1.15)  # Variación del ±15%
                 rendimiento_censo = round(rendimiento_prom_nal * variacion, 2)
                 
+                # Fórmula 2: Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
                 produccion_ton_censo = int(area_produccion * rendimiento_censo / 1000)
-                produccion_kilos = int(produccion_ton * 1000)
+                
+                # Fórmula 3: Producción kilos = Area de producción × Rendimiento promedio nacional
+                produccion_kilos = int(area_produccion * rendimiento_prom_nal)
+                
+                # Producción en toneladas (convertir kilos a toneladas)
+                produccion_ton = int(produccion_kilos / 1000)
 
                 departamento_data = {
                     "departamento": produccion.departamento.nombre,

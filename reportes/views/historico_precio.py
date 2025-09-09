@@ -8,6 +8,7 @@ from rest_framework.filters import OrderingFilter, SearchFilter
 
 from ..models import ProduccionCacaoHistorico
 from ..serializers.reportes_serializers import ProduccionCacaoHistoricoSerializer
+from ..utils import CustomPagination
 
 
 class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
@@ -16,14 +17,21 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
     
     Endpoints disponibles:
     - GET /api/produccion-cacao/ → lista todo el histórico
-    - POST /api/produccion-cacao/ → inserta un registro nuevo
+    - POST /api/produccion-cacao/ → crea nuevos registros o agrega meses null a registros existentes
     - GET /api/produccion-cacao/{id}/ → consulta por id
-    - PUT/PATCH /api/produccion-cacao/{id}/ → actualiza
+    - PUT/PATCH /api/produccion-cacao/{id}/ → actualiza registro existente por ID
     - DELETE /api/produccion-cacao/{id}/ → elimina
+    
+    Comportamiento inteligente de POST:
+    - Crea nuevos años sin problema
+    - Para años existentes: permite agregar solo meses que están en null
+    - Rechaza sobrescribir meses que ya tienen valores
+    - Para sobrescribir usar PUT/PATCH con ID específico
     """
     queryset = ProduccionCacaoHistorico.objects.all()
     serializer_class = ProduccionCacaoHistoricoSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
     filter_backends = [OrderingFilter, SearchFilter]
     ordering_fields = ['ano', 'pano']
     ordering = ['-ano']  # Por defecto ordenar por año descendente
@@ -57,14 +65,28 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """
-        Crear un nuevo registro de producción de cacao
+        Crear un nuevo registro de producción de cacao.
+        Solo permite crear registros nuevos. Para editar usar PUT/PATCH con ID específico.
         """
+        ano = request.data.get('ano')
+        
+        # Verificar si ya existe un registro para ese año
+        if ano:
+            try:
+                existing_record = ProduccionCacaoHistorico.objects.get(ano=ano)
+                # Si ya existe, verificar si solo se están agregando meses que están en null
+                return self._handle_existing_record_smart_update(request, existing_record)
+            except ProduccionCacaoHistorico.DoesNotExist:
+                pass
+        
+        # Crear nuevo registro
         serializer = self.get_serializer(data=request.data)
         if serializer.is_valid():
             try:
                 instance = serializer.save()
                 return Response(
                     {
+                        'success': True,
                         'message': f'Registro de producción para el año {instance.ano} creado exitosamente',
                         'data': self.get_serializer(instance).data
                     },
@@ -72,11 +94,111 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
                 )
             except Exception as e:
                 return Response(
-                    {'error': f'Error al crear el registro: {str(e)}'},
+                    {
+                        'success': False,
+                        'message': f'Error al crear el registro: {str(e)}',
+                        'errors': None
+                    },
                     status=status.HTTP_400_BAD_REQUEST
                 )
+        
+        # Mejorar el formato de errores de validación
+        errors = serializer.errors
+        error_messages = []
+        
+        for field, field_errors in errors.items():
+            for error in field_errors:
+                error_messages.append(f'{field}: {error}')
+        
         return Response(
-            {'errors': serializer.errors},
+            {
+                'success': False,
+                'message': 'Error de validación en los datos enviados',
+                'errors': error_messages,
+                'details': errors
+            },
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    def _handle_existing_record_smart_update(self, request, existing_record):
+        """
+        Maneja la actualización inteligente: permite agregar solo meses que están en null,
+        pero rechaza sobrescribir meses que ya tienen valores.
+        """
+        meses = [
+            'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+            'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+        ]
+        
+        # Verificar qué meses se están intentando agregar/actualizar
+        conflictos = []
+        meses_a_agregar = []
+        
+        for mes in meses:
+            nuevo_valor = request.data.get(mes)
+            if nuevo_valor is not None:
+                valor_actual = getattr(existing_record, mes)
+                if valor_actual is not None:
+                    # Ya existe valor para este mes, es conflicto
+                    conflictos.append(f'{mes} (actual: {valor_actual}, nuevo: {nuevo_valor})')
+                else:
+                    # El mes está en null, se puede agregar
+                    meses_a_agregar.append(mes)
+        
+        # Si hay conflictos, rechazar la operación
+        if conflictos:
+            return Response(
+                {
+                    'success': False,
+                    'message': f'Ya existe un registro para el año {existing_record.ano}. Los siguientes meses ya tienen valores: {", ".join(conflictos)}'
+                },
+                status=status.HTTP_409_CONFLICT
+            )
+        
+        # Si no hay conflictos pero tampoco hay meses a agregar
+        if not meses_a_agregar:
+            return Response(
+                {
+                    'success': False,
+                    'message': f'Ya existe un registro para el año {existing_record.ano} y no se proporcionaron meses nuevos para agregar'
+                },
+                status=status.HTTP_409_CONFLICT
+            )
+        
+        # Actualizar solo los meses que están en null
+        updated_data = {}
+        for mes in meses_a_agregar:
+            updated_data[mes] = request.data.get(mes)
+        
+        serializer = self.get_serializer(existing_record, data=updated_data, partial=True)
+        if serializer.is_valid():
+            try:
+                instance = serializer.save()
+                return Response(
+                    {
+                        'success': True,
+                        'message': f'Meses agregados al registro del año {instance.ano}: {", ".join(meses_a_agregar)}',
+                        'meses_agregados': meses_a_agregar,
+                        'data': self.get_serializer(instance).data
+                    },
+                    status=status.HTTP_200_OK
+                )
+            except Exception as e:
+                return Response(
+                    {
+                        'success': False,
+                        'message': f'Error al actualizar el registro: {str(e)}',
+                        'errors': None
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        return Response(
+            {
+                'success': False,
+                'message': 'Error de validación en los datos de actualización',
+                'errors': serializer.errors
+            },
             status=status.HTTP_400_BAD_REQUEST
         )
 
@@ -86,6 +208,7 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
         """
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
+        old_ano = instance.ano
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         
         if serializer.is_valid():
@@ -93,6 +216,7 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
                 instance = serializer.save()
                 return Response(
                     {
+                        'success': True,
                         'message': f'Registro de producción para el año {instance.ano} actualizado exitosamente',
                         'data': self.get_serializer(instance).data
                     },
@@ -100,11 +224,29 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
                 )
             except Exception as e:
                 return Response(
-                    {'error': f'Error al actualizar el registro: {str(e)}'},
+                    {
+                        'success': False,
+                        'message': f'Error al actualizar el registro: {str(e)}',
+                        'errors': None
+                    },
                     status=status.HTTP_400_BAD_REQUEST
                 )
+        
+        # Mejorar el formato de errores de validación
+        errors = serializer.errors
+        error_messages = []
+        
+        for field, field_errors in errors.items():
+            for error in field_errors:
+                error_messages.append(f'{field}: {error}')
+        
         return Response(
-            {'errors': serializer.errors},
+            {
+                'success': False,
+                'message': 'Error de validación en los datos enviados',
+                'errors': error_messages,
+                'details': errors
+            },
             status=status.HTTP_400_BAD_REQUEST
         )
 
@@ -112,13 +254,26 @@ class ProduccionCacaoHistoricoViewSet(viewsets.ModelViewSet):
         """
         Eliminar un registro
         """
-        instance = self.get_object()
-        ano = instance.ano
-        instance.delete()
-        return Response(
-            {'message': f'Registro de producción para el año {ano} eliminado exitosamente'},
-            status=status.HTTP_204_NO_CONTENT
-        )
+        try:
+            instance = self.get_object()
+            ano = instance.ano
+            instance.delete()
+            return Response(
+                {
+                    'success': True,
+                    'message': f'Registro de producción para el año {ano} eliminado exitosamente'
+                },
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {
+                    'success': False,
+                    'message': f'Error al eliminar el registro: {str(e)}',
+                    'errors': None
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
     @action(detail=False, methods=['get'])
     def resumen_general(self, request):

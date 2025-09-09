@@ -317,156 +317,38 @@ class Tablero11SeriesAnualesView(APIView):
     """
     Tablero 11: Vista para obtener series anuales de producción de cacao
     incluyendo datos mensuales, variaciones y proyecciones
+    Obtiene todos los datos desde la base de datos (ProduccionCacaoHistorico)
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         """
         Obtiene las series anuales de producción de cacao con datos mensuales,
-        variaciones porcentuales y proyecciones
-        Parámetros opcionales:
-        - anio_actual: año actual para calcular proyección (default: año actual del sistema)
-        - periodos_estadisticos: número de períodos para estadísticas (default: 10)
+        variaciones porcentuales y proyecciones desde la base de datos
         Parámetros opcionales:
         - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
         - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
         """
         try:
-            # Obtener parámetros de consulta
-            anio_actual_param = request.query_params.get('anio_actual')
-            periodos_estadisticos = int(request.query_params.get('periodos_estadisticos', 10))
+            from ..models import ProduccionCacaoHistorico
             
-            if anio_actual_param:
-                try:
-                    anio_actual = int(anio_actual_param)
-                except ValueError:
-                    return Response({
-                        "success": False,
-                        "detail": "El parámetro 'anio_actual' debe ser un número entero válido."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-            else:
-                from django.utils import timezone
-                anio_actual = timezone.now().year
-            # Datos de series anuales de producción de cacao
-            series_anuales = [
-                {
-                    "anio": 2015,
-                    "meses": {
-                        "ene": 6261, "feb": 3151, "mar": 4270, "abr": 5474,
-                        "may": 6538, "jun": 5859, "jul": 5533, "ago": 3458,
-                        "sep": 1949, "oct": 2602, "nov": 4097, "dic": 5606
-                    },
-                    "produccion_anual": 54798,
-                    "variacion_pct": 14.8
-                },
-                {
-                    "anio": 2016,
-                    "meses": {
-                        "ene": 3343, "feb": 3049, "mar": 4981, "abr": 4327,
-                        "may": 6092, "jun": 6458, "jul": 4048, "ago": 2557,
-                        "sep": 2456, "oct": 4222, "nov": 6723, "dic": 8529
-                    },
-                    "produccion_anual": 56785,
-                    "variacion_pct": 3.6
-                },
-                {
-                    "anio": 2017,
-                    "meses": {
-                        "ene": 5505, "feb": 5138, "mar": 4049, "abr": 6489,
-                        "may": 5685, "jun": 6862, "jul": 5378, "ago": 3425,
-                        "sep": 2320, "oct": 3884, "nov": 5451, "dic": 6349
-                    },
-                    "produccion_anual": 60535,
-                    "variacion_pct": 6.6
-                },
-                {
-                    "anio": 2018,
-                    "meses": {
-                        "ene": 5336, "feb": 4050, "mar": 3218, "abr": 4154,
-                        "may": 6604, "jun": 5590, "jul": 5341, "ago": 2516,
-                        "sep": 2498, "oct": 2949, "nov": 6801, "dic": 7810
-                    },
-                    "produccion_anual": 56867,
-                    "variacion_pct": -6.1
-                },
-                {
-                    "anio": 2019,
-                    "meses": {
-                        "ene": 6607, "feb": 3143, "mar": 3533, "abr": 5468,
-                        "may": 6212, "jun": 7141, "jul": 4521, "ago": 2495,
-                        "sep": 1952, "oct": 4533, "nov": 5876, "dic": 8258
-                    },
-                    "produccion_anual": 59740,
-                    "variacion_pct": 5.1
-                },
-                {
-                    "anio": 2020,
-                    "meses": {
-                        "ene": 6250, "feb": 3796, "mar": 4127, "abr": 5863,
-                        "may": 7730, "jun": 7105, "jul": 5077, "ago": 3152,
-                        "sep": 2514, "oct": 3940, "nov": 5777, "dic": 8084
-                    },
-                    "produccion_anual": 63416,
-                    "variacion_pct": 6.2
-                },
-                {
-                    "anio": 2021,
-                    "meses": {
-                        "ene": 7832, "feb": 7595, "mar": 5409, "abr": 5661,
-                        "may": 5645, "jun": 6431, "jul": 6232, "ago": 3920,
-                        "sep": 3678, "oct": 4496, "nov": 5989, "dic": 6152
-                    },
-                    "produccion_anual": 69040,
-                    "variacion_pct": 8.9
-                },
-                {
-                    "anio": 2022,
-                    "meses": {
-                        "ene": 5587, "feb": 3953, "mar": 4883, "abr": 6191,
-                        "may": 7273, "jun": 6566, "jul": 5462, "ago": 3149,
-                        "sep": 3039, "oct": 4044, "nov": 6120, "dic": 5891
-                    },
-                    "produccion_anual": 62158,
-                    "variacion_pct": -10.0
-                },
-                {
-                    "anio": 2023,
-                    "meses": {
-                        "ene": 4338, "feb": 4226, "mar": 4974, "abr": 4809,
-                        "may": 5758, "jun": 6814, "jul": 5239, "ago": 4170,
-                        "sep": 2844, "oct": 3043, "nov": 6197, "dic": 7420
-                    },
-                    "produccion_anual": 59831,
-                    "variacion_pct": -3.7
-                },
-                {
-                    "anio": 2024,
-                    "meses": {
-                        "ene": 8279, "feb": 3026, "mar": 2682, "abr": 5171,
-                        "may": 8490, "jun": 5501, "jul": 4982, "ago": 2870,
-                        "sep": 2699, "oct": 5944, "nov": 9575, "dic": 8458
-                    },
-                    "produccion_anual": 67678,
-                    "variacion_pct": 13.1
-                },
-                {
-                    "anio": 2025,
-                    "meses": {
-                        "ene": 10529, "feb": 5064, "mar": 3052, "abr": 3224,
-                        "may": 5658, "jun": 4684, "jul": 5553, "ago": 3440,
-                        "sep": 2968, "oct": 4196, "nov": 6166, "dic": 7590
-                    },
-                    "produccion_anual": 62124,
-                    "variacion_pct": 0.0
-                }
-            ]
-
-            # Parámetros de consulta
+            # Obtener parámetros de consulta
             anio_actual_param = request.query_params.get('anio_actual') or request.query_params.get('ano_actual')
             periodos_param = request.query_params.get('periodos_estadisticos') or request.query_params.get('periodos')
 
-            # Determinar defaults basados en los datos disponibles
-            max_anio_disponible = max(serie["anio"] for serie in series_anuales)
+            # Obtener datos desde la base de datos
+            registros_bd = ProduccionCacaoHistorico.objects.filter(
+                pano__isnull=False  # Solo registros con total anual
+            ).order_by('ano')
+
+            if not registros_bd.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No hay datos de producción histórica disponibles en la base de datos."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Determinar año máximo disponible
+            max_anio_disponible = registros_bd.aggregate(max_ano=Max('ano'))['max_ano']
 
             try:
                 anio_actual = int(anio_actual_param) if anio_actual_param else max_anio_disponible
@@ -492,17 +374,58 @@ class Tablero11SeriesAnualesView(APIView):
 
             anio_inicio = anio_actual - periodos_estadisticos + 1
 
-            # Filtrar series al rango solicitado
-            series_filtradas = [s for s in series_anuales if anio_inicio <= s["anio"] <= anio_actual]
+            # Filtrar registros al rango solicitado
+            registros_filtrados = registros_bd.filter(
+                ano__gte=anio_inicio,
+                ano__lte=anio_actual
+            )
 
-            if not series_filtradas:
+            if not registros_filtrados.exists():
                 return Response({
                     "success": False,
-                    "detail": f"No hay series disponibles para el rango {anio_inicio}-{anio_actual}."
+                    "detail": f"No hay datos disponibles para el rango {anio_inicio}-{anio_actual}."
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            # Calcular variación promedio de los últimos períodos estadísticos sobre el rango filtrado
-            ultimas_variaciones = [serie["variacion_pct"] for serie in series_filtradas[-periodos_estadisticos:] if serie["variacion_pct"] != 0]
+            # Convertir registros de BD a formato de series anuales
+            series_anuales = []
+            for registro in registros_filtrados:
+                # Obtener datos mensuales
+                meses_data = {
+                    "ene": float(registro.enero) if registro.enero else 0,
+                    "feb": float(registro.febrero) if registro.febrero else 0,
+                    "mar": float(registro.marzo) if registro.marzo else 0,
+                    "abr": float(registro.abril) if registro.abril else 0,
+                    "may": float(registro.mayo) if registro.mayo else 0,
+                    "jun": float(registro.junio) if registro.junio else 0,
+                    "jul": float(registro.julio) if registro.julio else 0,
+                    "ago": float(registro.agosto) if registro.agosto else 0,
+                    "sep": float(registro.septiembre) if registro.septiembre else 0,
+                    "oct": float(registro.octubre) if registro.octubre else 0,
+                    "nov": float(registro.noviembre) if registro.noviembre else 0,
+                    "dic": float(registro.diciembre) if registro.diciembre else 0
+                }
+                
+                produccion_anual = float(registro.pano) if registro.pano else 0
+                
+                serie = {
+                    "anio": registro.ano,
+                    "meses": meses_data,
+                    "produccion_anual": int(produccion_anual),
+                    "variacion_pct": 0.0  # Se calculará después
+                }
+                series_anuales.append(serie)
+
+            # Calcular variaciones porcentuales
+            for i in range(1, len(series_anuales)):
+                actual = series_anuales[i]
+                anterior = series_anuales[i-1]
+                
+                if anterior['produccion_anual'] > 0:
+                    variacion = ((actual['produccion_anual'] - anterior['produccion_anual']) / anterior['produccion_anual']) * 100
+                    actual['variacion_pct'] = round(variacion, 1)
+
+            # Calcular variación promedio de los últimos períodos estadísticos
+            ultimas_variaciones = [serie["variacion_pct"] for serie in series_anuales[-periodos_estadisticos:] if serie["variacion_pct"] != 0]
             variacion_promedio_pct = round(sum(ultimas_variaciones) / len(ultimas_variaciones), 1) if ultimas_variaciones else 0
 
             # Proyección para el siguiente año basada en la tendencia
@@ -534,11 +457,11 @@ class Tablero11SeriesAnualesView(APIView):
                 proyeccion = {
                     "anio": año_proyeccion,
                     "meses": {
-                        "ene": 10933, "feb": 5258, "mar": 3170, "abr": 3348,
-                        "may": 5876, "jun": 4865, "jul": 5767, "ago": 3572,
-                        "sep": 3082, "oct": 4357, "nov": 6403, "dic": 7882
+                        "ene": 0, "feb": 0, "mar": 0, "abr": 0,
+                        "may": 0, "jun": 0, "jul": 0, "ago": 0,
+                        "sep": 0, "oct": 0, "nov": 0, "dic": 0
                     },
-                    "produccion_anual": 64512,
+                    "produccion_anual": 0,
                     "variacion_pct": 0.0
                 }
 
@@ -550,8 +473,8 @@ class Tablero11SeriesAnualesView(APIView):
             total_distribucion = 0
             
             for mes in meses:
-                suma_mes = sum(serie["meses"][mes] for serie in series_filtradas)
-                promedio_mes = round(suma_mes / len(series_filtradas))
+                suma_mes = sum(serie["meses"][mes] for serie in series_anuales)
+                promedio_mes = round(suma_mes / len(series_anuales)) if series_anuales else 0
                 distribucion_mensual["meses"][mes] = promedio_mes
                 total_distribucion += promedio_mes
             
@@ -560,11 +483,14 @@ class Tablero11SeriesAnualesView(APIView):
             # Calcular participación porcentual por mes
             participacion_pct = {}
             for mes in meses:
-                participacion_pct[mes] = round((distribucion_mensual["meses"][mes] / total_distribucion) * 100)
+                if total_distribucion > 0:
+                    participacion_pct[mes] = round((distribucion_mensual["meses"][mes] / total_distribucion) * 100)
+                else:
+                    participacion_pct[mes] = 0
             participacion_pct["total"] = 100
 
             response_data = {
-                "series_anuales": series_filtradas,
+                "series_anuales": series_anuales,
                 "variacion_promedio_pct": variacion_promedio_pct,
                 "proyeccion": proyeccion,
                 "distribucion_mensual": distribucion_mensual,
@@ -578,7 +504,7 @@ class Tablero11SeriesAnualesView(APIView):
 
             return Response({
                 "success": True,
-                "detail": "Series anuales de producción de cacao obtenidas correctamente.",
+                "detail": "Series anuales de producción de cacao obtenidas correctamente desde la base de datos.",
                 "parametros": {
                     "anio_actual": anio_actual,
                     "periodos_estadisticos": periodos_estadisticos

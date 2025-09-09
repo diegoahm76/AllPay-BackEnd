@@ -343,8 +343,8 @@ class Tablero11SeriesAnualesView(APIView):
             ).order_by('ano')
 
             if not registros_bd.exists():
-                return Response({
-                    "success": False,
+                    return Response({
+                        "success": False,
                     "detail": "No hay datos de producción histórica disponibles en la base de datos."
                 }, status=status.HTTP_404_NOT_FOUND)
 
@@ -419,7 +419,7 @@ class Tablero11SeriesAnualesView(APIView):
                     "anio": registro.ano,
                     "meses": meses_data,
                     # Mostrar como entero (miles) pero conservar crudo para cálculos
-                    "produccion_anual": int(produccion_anual),
+                    "produccion_anual": f"{produccion_anual:.3f}",
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
                 }
@@ -463,7 +463,7 @@ class Tablero11SeriesAnualesView(APIView):
             ultimo_año = series_anuales[-1] if series_anuales else None
             if ultimo_año:
                 factor_crecimiento = 1 + (variacion_promedio_pct / 100)
-                produccion_proyectada = int(ultimo_año["produccion_anual"] * factor_crecimiento)
+                produccion_proyectada = int(ultimo_año["produccion_anual_raw"] * factor_crecimiento)
                 
                 # Proyectar distribución mensual basada en el último año + variación promedio (en miles, 3 decimales)
                 def fmt3(val: float) -> str:
@@ -710,19 +710,29 @@ class Tablero11PronosticoLinealView(APIView):
 class Tablero11DistribucionMensualView(APIView):
     """
     Tablero 11: Vista para obtener estimación de distribución mensual de producción
-    con participación porcentual y toneladas por mes
+    con participación porcentual, proyección y datos históricos
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         """
         Obtiene la estimación de distribución mensual de producción de cacao
-        con participación porcentual y toneladas por mes
+        con participación porcentual, proyección y datos históricos
+        Parámetros opcionales:
+        - ano: año de referencia (default: último año disponible)
+        - anio_actual: año actual para proyección (default: año del parámetro ano)
+        - periodos_estadisticos: número de períodos para estadísticas (default: 10)
         """
         try:
-            # Obtener el año del parámetro o usar el último año disponible
-            ano_param = request.query_params.get('ano')
+            from ..models import ProduccionCacaoHistorico
+            import math
             
+            # Obtener parámetros
+            ano_param = request.query_params.get('ano')
+            anio_actual_param = request.query_params.get('anio_actual')
+            periodos_param = request.query_params.get('periodos_estadisticos', 10)
+            
+            # Determinar año de referencia
             if ano_param:
                 try:
                     ano = int(ano_param)
@@ -741,57 +751,198 @@ class Tablero11DistribucionMensualView(APIView):
                     }, status=status.HTTP_404_NOT_FOUND)
                 ano = ultimo_registro.ano
 
-            # Calcular total de producción para el año
-            total_produccion = ProduccionDepartamentoAnual.objects.filter(ano=ano).aggregate(
-                total=Sum('produccion')
-            )['total'] or 0
-            
-            total_toneladas = float(total_produccion)
+            # Usar ano como anio_actual si no se especifica
+            anio_actual = int(anio_actual_param) if anio_actual_param else ano
+            periodos_estadisticos = int(periodos_param)
 
-            # Distribución mensual basada en patrones históricos del cacao
-            # Estos porcentajes están basados en datos reales de producción de cacao
-            distribucion_mensual = [
-                {"mes": "Enero", "participacion_pct": 11, "toneladas": int(total_toneladas * 0.11)},
-                {"mes": "Febrero", "participacion_pct": 7, "toneladas": int(total_toneladas * 0.07)},
-                {"mes": "Marzo", "participacion_pct": 7, "toneladas": int(total_toneladas * 0.07)},
-                {"mes": "Abril", "participacion_pct": 8, "toneladas": int(total_toneladas * 0.08)},
-                {"mes": "Mayo", "participacion_pct": 11, "toneladas": int(total_toneladas * 0.11)},
-                {"mes": "Junio", "participacion_pct": 10, "toneladas": int(total_toneladas * 0.10)},
-                {"mes": "Julio", "participacion_pct": 9, "toneladas": int(total_toneladas * 0.09)},
-                {"mes": "Agosto", "participacion_pct": 5, "toneladas": int(total_toneladas * 0.05)},
-                {"mes": "Septiembre", "participacion_pct": 4, "toneladas": int(total_toneladas * 0.04)},
-                {"mes": "Octubre", "participacion_pct": 7, "toneladas": int(total_toneladas * 0.07)},
-                {"mes": "Noviembre", "participacion_pct": 10, "toneladas": int(total_toneladas * 0.10)},
-                {"mes": "Diciembre", "participacion_pct": 12, "toneladas": int(total_toneladas * 0.12)}
+            # Obtener datos desde la base de datos
+            registros_bd = ProduccionCacaoHistorico.objects.filter(
+                pano__isnull=False  # Solo registros con total anual
+            ).order_by('ano')
+
+            if not registros_bd.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No hay datos de producción histórica disponibles en la base de datos."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Determinar año máximo disponible
+            max_anio_disponible = registros_bd.aggregate(max_ano=Max('ano'))['max_ano']
+            anio_actual = min(anio_actual, max_anio_disponible)
+            anio_inicio = anio_actual - periodos_estadisticos
+
+            # Para calcular la variación del primer año visible contra el año anterior,
+            # incluimos el año previo (anio_inicio - 1) en la consulta
+            registros_filtrados_ext = registros_bd.filter(
+                ano__gte=anio_inicio - 1,
+                ano__lte=anio_actual
+            )
+
+            if not registros_filtrados_ext.exists():
+                return Response({
+                    "success": False,
+                    "detail": f"No hay datos disponibles para el rango extendido {anio_inicio-1}-{anio_actual}."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Convertir registros de BD a formato de series anuales
+            series_ext = []
+            for registro in registros_filtrados_ext:
+                # Obtener datos mensuales
+                def fmt3(val):
+                    try:
+                        return f"{float(val):.3f}"
+                    except Exception:
+                        return "0.000"
+
+                meses_data = {
+                    "ene": fmt3(registro.enero) if registro.enero is not None else "0.000",
+                    "feb": fmt3(registro.febrero) if registro.febrero is not None else "0.000",
+                    "mar": fmt3(registro.marzo) if registro.marzo is not None else "0.000",
+                    "abr": fmt3(registro.abril) if registro.abril is not None else "0.000",
+                    "may": fmt3(registro.mayo) if registro.mayo is not None else "0.000",
+                    "jun": fmt3(registro.junio) if registro.junio is not None else "0.000",
+                    "jul": fmt3(registro.julio) if registro.julio is not None else "0.000",
+                    "ago": fmt3(registro.agosto) if registro.agosto is not None else "0.000",
+                    "sep": fmt3(registro.septiembre) if registro.septiembre is not None else "0.000",
+                    "oct": fmt3(registro.octubre) if registro.octubre is not None else "0.000",
+                    "nov": fmt3(registro.noviembre) if registro.noviembre is not None else "0.000",
+                    "dic": fmt3(registro.diciembre) if registro.diciembre is not None else "0.000"
+                }
+                
+                produccion_anual = float(registro.pano) if registro.pano else 0
+                
+                serie = {
+                    "anio": registro.ano,
+                    "meses": meses_data,
+                    # Mostrar como entero (miles) pero conservar crudo para cálculos
+                    "produccion_anual": f"{produccion_anual:.3f}",
+                    "produccion_anual_raw": produccion_anual,
+                    "variacion_pct": 0.0  # Se calculará después
+                }
+                series_ext.append(serie)
+
+            # Calcular variaciones porcentuales
+            for i in range(1, len(series_ext)):
+                actual = series_ext[i]
+                anterior = series_ext[i-1]
+                
+                # Usar los totales anuales con decimales para mayor precisión
+                if anterior.get('produccion_anual_raw', 0) > 0:
+                    variacion = ((actual.get('produccion_anual_raw', 0) - anterior.get('produccion_anual_raw', 0)) / anterior.get('produccion_anual_raw', 0)) * 100
+                    actual['variacion_pct'] = round(variacion, 1)
+
+            # Quedarnos solo con el rango visible [anio_inicio, anio_actual]
+            series_anuales = [s for s in series_ext if s["anio"] >= anio_inicio]
+
+            # No calcular variación para el año seleccionado (anio_actual)
+            for serie in series_anuales:
+                if serie["anio"] == anio_actual:
+                    serie["variacion_pct"] = 0.0
+
+            # Calcular variación promedio sobre el rango visible EXCLUYENDO anio_actual
+            ultimas_variaciones = [
+                serie["variacion_pct"]
+                for serie in series_anuales
+                if serie.get("variacion_pct") is not None and serie["anio"] != anio_actual
             ]
+            promedio_bruto = (sum(ultimas_variaciones) / len(ultimas_variaciones)) if ultimas_variaciones else 0
+            # Truncamiento a 1 decimal (tipo Excel): trunc(valor*10)/10
+            variacion_promedio_pct = math.trunc(promedio_bruto * 10) / 10 if ultimas_variaciones else 0.0
+            # Normalizar -0.0 -> 0.0
+            if variacion_promedio_pct == -0.0:
+                variacion_promedio_pct = 0.0
 
-            # Verificar que la suma de porcentajes sea 100%
-            suma_porcentajes = sum(mes["participacion_pct"] for mes in distribucion_mensual)
-            suma_toneladas = sum(mes["toneladas"] for mes in distribucion_mensual)
+            # Proyección para el siguiente año basada en la tendencia
+            año_proyeccion = anio_actual + 1
+            
+            # Calcular proyección basada en el último año y la variación promedio
+            ultimo_año = series_anuales[-1] if series_anuales else None
+            if ultimo_año:
+                factor_crecimiento = 1 + (variacion_promedio_pct / 100)
+                produccion_proyectada = int(ultimo_año["produccion_anual_raw"] * factor_crecimiento)
+                
+                # Proyectar distribución mensual basada en el último año + variación promedio (en miles, 3 decimales)
+                def fmt3(val: float) -> str:
+                    return f"{val:.3f}"
 
-            # Ajustar el último mes si hay diferencia por redondeo
-            if suma_porcentajes != 100:
-                diferencia = 100 - suma_porcentajes
-                distribucion_mensual[-1]["participacion_pct"] += diferencia
+                proyeccion_mensual = {}
+                suma_proyeccion = 0.0
+                for mes in ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]:
+                    base_mes = float(ultimo_año["meses"][mes]) if mes in ultimo_año["meses"] else 0.0
+                    proyectado = base_mes * (1 + (variacion_promedio_pct / 100))
+                    proyeccion_mensual[mes] = fmt3(proyectado)
+                    suma_proyeccion += proyectado
+                
+                proyeccion = {
+                    "anio": año_proyeccion,
+                    "meses": proyeccion_mensual,
+                    # Producción anual proyectada en miles con 3 decimales (suma de meses)
+                    "produccion_anual": fmt3(suma_proyeccion)
+                }
+            else:
+                # Proyección por defecto si no hay datos
+                proyeccion = {
+                    "anio": año_proyeccion,
+                    "meses": {
+                        "ene": "0.000", "feb": "0.000", "mar": "0.000", "abr": "0.000",
+                        "may": "0.000", "jun": "0.000", "jul": "0.000", "ago": "0.000",
+                        "sep": "0.000", "oct": "0.000", "nov": "0.000", "dic": "0.000"
+                    },
+                    "produccion_anual": "0.000"
+                }
 
-            if suma_toneladas != total_toneladas:
-                diferencia_ton = int(total_toneladas) - suma_toneladas
-                distribucion_mensual[-1]["toneladas"] += diferencia_ton
+            # Calcular distribución mensual promedio (incluyendo el año proyectado)
+            meses = ["ene", "feb", "mar", "abr", "may", "jun", 
+                    "jul", "ago", "sep", "oct", "nov", "dic"]
+            
+            distribucion_mensual = {"meses": {}}
+            total_distribucion = 0.0
+            
+            # Incluir el año proyectado en el promedio
+            series_para_promedio = list(series_anuales)
+            if proyeccion and isinstance(proyeccion, dict) and "meses" in proyeccion:
+                series_para_promedio.append({"meses": proyeccion["meses"]})
 
-            # Datos de totales
-            totales = {
-                "participacion_pct": 100,
-                "toneladas": int(total_toneladas)
-            }
+            cantidad_series = len(series_para_promedio)
+            
+            def fmt3(val: float) -> str:
+                return f"{val:.3f}"
+
+            promedios_float_por_mes = {}
+            for mes in meses:
+                # Convertir cada valor mensual desde string a float para sumar
+                suma_mes = sum(float(serie["meses"][mes]) for serie in series_para_promedio)
+                promedio_mes_float = (suma_mes / cantidad_series) if cantidad_series > 0 else 0.0
+                promedios_float_por_mes[mes] = promedio_mes_float
+                distribucion_mensual["meses"][mes] = fmt3(promedio_mes_float)
+                total_distribucion += promedio_mes_float
+            
+            # Total en miles con 3 decimales (como los meses)
+            distribucion_mensual["total"] = fmt3(total_distribucion)
+
+            # Calcular participación porcentual por mes
+            participacion_pct = {}
+            for mes in meses:
+                if total_distribucion > 0:
+                    participacion_pct[mes] = round((promedios_float_por_mes[mes] / total_distribucion) * 100)
+                else:
+                    participacion_pct[mes] = 0
+            participacion_pct["total"] = 100
 
             response_data = {
-                "estimacion_distribucion_mensual": distribucion_mensual,
-                "total": totales
+                "proyeccion": proyeccion,
+                "distribucion_mensual": distribucion_mensual,
+                "participacion_pct": participacion_pct,
+                "parametros": {
+                    "anio_actual": anio_actual,
+                    "año_proyeccion": año_proyeccion,
+                    "periodos_estadisticos": periodos_estadisticos
+                }
             }
 
             return Response({
                 "success": True,
-                "detail": f"Estimación de distribución mensual obtenida para el año {ano}.",
+                "detail": f"Distribución mensual obtenida correctamente para el año {ano}.",
                 "ano_consultado": ano,
                 "data": response_data
             }, status=status.HTTP_200_OK)
@@ -813,64 +964,156 @@ class Tablero11ProduccionHistoricaView(APIView):
     def get(self, request):
         """
         Obtiene la producción histórica de cacao con datos reales de la BD
-        complementada con proyecciones y datos históricos predefinidos
+        incluyendo proyecciones, usando los mismos filtros que series-anuales
+        Parámetros opcionales:
+        - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
+        - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
         """
         try:
-            # Construir producción histórica completa desde BD
             from ..models import ProduccionCacaoHistorico
-            registros = ProduccionCacaoHistorico.objects.filter(pano__isnull=False).order_by('ano')
-            todos_los_datos = [{"anio": r.ano, "produccion_anual": float(r.pano)} for r in registros]
+            import math
             
-            # Convertir a formato de produccion_historica
-            produccion_historica = []
-            for dato in todos_los_datos:
-                produccion_historica.append({
-                    "anio": dato["anio"],
-                    "produccion": dato["produccion_anual"]
-                })
+            # Obtener parámetros de consulta (mismos que series-anuales)
+            anio_actual_param = request.query_params.get('anio_actual') or request.query_params.get('ano_actual')
+            periodos_param = request.query_params.get('periodos_estadisticos') or request.query_params.get('periodos')
 
-            # Calcular variaciones porcentuales para años consecutivos
-            for i in range(1, len(produccion_historica)):
-                actual = produccion_historica[i]
-                anterior = produccion_historica[i-1]
+            # Obtener datos desde la base de datos
+            registros_bd = ProduccionCacaoHistorico.objects.filter(
+                pano__isnull=False  # Solo registros con total anual
+            ).order_by('ano')
+
+            if not registros_bd.exists():
+                return Response({
+                    "success": False,
+                    "detail": "No hay datos de producción histórica disponibles en la base de datos."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Determinar año máximo disponible
+            max_anio_disponible = registros_bd.aggregate(max_ano=Max('ano'))['max_ano']
+
+            try:
+                anio_actual = int(anio_actual_param) if anio_actual_param else max_anio_disponible
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'anio_actual' debe ser un entero válido."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                periodos_estadisticos = int(periodos_param) if periodos_param else 10
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'periodos_estadisticos' debe ser un entero válido."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if periodos_estadisticos <= 0:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'periodos_estadisticos' debe ser mayor que 0."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            anio_inicio = anio_actual - periodos_estadisticos
+
+            # Para calcular la variación del primer año visible contra el año anterior,
+            # incluimos el año previo (anio_inicio - 1) en la consulta
+            registros_filtrados_ext = registros_bd.filter(
+                ano__gte=anio_inicio - 1,
+                ano__lte=anio_actual
+            )
+
+            if not registros_filtrados_ext.exists():
+                return Response({
+                    "success": False,
+                    "detail": f"No hay datos disponibles para el rango extendido {anio_inicio-1}-{anio_actual}."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Convertir registros de BD a formato de series anuales
+            series_ext = []
+            for registro in registros_filtrados_ext:
+                produccion_anual = float(registro.pano) if registro.pano else 0
                 
-                # Solo calcular si no tiene variación predefinida
-                if "variacion_pct" not in actual:
-                    if anterior['produccion'] > 0:
-                        variacion = ((actual['produccion'] - anterior['produccion']) / anterior['produccion']) * 100
-                        actual['variacion_pct'] = round(variacion, 1)
+                serie = {
+                    "anio": registro.ano,
+                    "produccion_anual": f"{produccion_anual:.3f}",
+                    "produccion_anual_raw": produccion_anual,
+                    "variacion_pct": 0.0  # Se calculará después
+                }
+                series_ext.append(serie)
 
-            # Calcular estadísticas adicionales
-            producciones = [p['produccion'] for p in produccion_historica]
-            promedio_produccion = int(sum(producciones) / len(producciones)) if producciones else 0
-            produccion_maxima = max(producciones) if producciones else 0
-            produccion_minima = min(producciones) if producciones else 0
-            
-            # Variaciones porcentuales disponibles
-            variaciones = [p.get('variacion_pct', 0) for p in produccion_historica if p.get('variacion_pct') is not None]
-            variacion_promedio = round(sum(variaciones) / len(variaciones), 1) if variaciones else 0
+            # Calcular variaciones porcentuales
+            for i in range(1, len(series_ext)):
+                actual = series_ext[i]
+                anterior = series_ext[i-1]
+                
+                # Usar los totales anuales con decimales para mayor precisión
+                if anterior.get('produccion_anual_raw', 0) > 0:
+                    variacion = ((actual.get('produccion_anual_raw', 0) - anterior.get('produccion_anual_raw', 0)) / anterior.get('produccion_anual_raw', 0)) * 100
+                    actual['variacion_pct'] = round(variacion, 1)
 
-            # Calcular estadísticas
-            anos_con_datos_bd = len(datos_antiguos)
-            anos_con_series_base = len(series_anuales_base)
-            anos_proyectados = 1  # Solo 2026 es proyección
+            # Quedarnos solo con el rango visible [anio_inicio, anio_actual]
+            series_anuales = [s for s in series_ext if s["anio"] >= anio_inicio]
+
+            # No calcular variación para el año seleccionado (anio_actual)
+            for serie in series_anuales:
+                if serie["anio"] == anio_actual:
+                    serie["variacion_pct"] = 0.0
+
+            # Calcular variación promedio sobre el rango visible EXCLUYENDO anio_actual
+            ultimas_variaciones = [
+                serie["variacion_pct"]
+                for serie in series_anuales
+                if serie.get("variacion_pct") is not None and serie["anio"] != anio_actual
+            ]
+            promedio_bruto = (sum(ultimas_variaciones) / len(ultimas_variaciones)) if ultimas_variaciones else 0
+            # Truncamiento a 1 decimal (tipo Excel): trunc(valor*10)/10
+            variacion_promedio_pct = math.trunc(promedio_bruto * 10) / 10 if ultimas_variaciones else 0.0
+            # Normalizar -0.0 -> 0.0
+            if variacion_promedio_pct == -0.0:
+                variacion_promedio_pct = 0.0
+
+            # Proyección para el siguiente año basada en la tendencia
+            año_proyeccion = anio_actual + 1
             
+            # Calcular proyección basada en el último año y la variación promedio
+            ultimo_año = series_anuales[-1] if series_anuales else None
+            if ultimo_año:
+                factor_crecimiento = 1 + (variacion_promedio_pct / 100)
+                produccion_proyectada = ultimo_año["produccion_anual_raw"] * factor_crecimiento
+                
+                proyeccion = {
+                    "anio": año_proyeccion,
+                    "produccion_anual": f"{produccion_proyectada:.3f}"
+                }
+            else:
+                # Proyección por defecto si no hay datos
+                proyeccion = {
+                    "anio": año_proyeccion,
+                    "produccion_anual": "0.000"
+                }
+
+            # Limpiar campo interno crudo antes de responder
+            series_salida = []
+            for s in series_anuales:
+                s_out = {k: v for k, v in s.items() if k != 'produccion_anual_raw'}
+                series_salida.append(s_out)
+
+            # Agregar la proyección a la lista
+            series_salida.append(proyeccion)
+
             response_data = {
-                "produccion_historica": produccion_historica,
-                "estadisticas": {
-                    "total_anos": len(produccion_historica),
-                    "promedio_produccion": promedio_produccion,
-                    "produccion_maxima": produccion_maxima,
-                    "produccion_minima": produccion_minima,
-                    "variacion_promedio_pct": variacion_promedio,
-                    "anos_con_datos_reales": len(produccion_historica),
-                    "anos_proyectados": 0
+                "produccion_historica": series_salida,
+                "variacion_promedio_pct": variacion_promedio_pct,
+                "parametros": {
+                    "anio_actual": anio_actual,
+                    "año_proyeccion": año_proyeccion,
+                    "periodos_estadisticos": periodos_estadisticos
                 }
             }
 
             return Response({
                 "success": True,
-                "detail": f"Producción histórica obtenida para {len(produccion_historica)} años.",
+                "detail": f"Producción histórica obtenida para {len(series_salida)} años ({len(series_anuales)} históricos + 1 proyectado).",
                 "data": response_data
             }, status=status.HTTP_200_OK)
 

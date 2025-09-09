@@ -638,7 +638,7 @@ class Tablero11PronosticoLinealView(APIView):
 
             # Determinar rango histórico [inicio, fin] incluyendo el anio_actual si está disponible
             fin_hist = min(anio_actual, max_anio)
-            inicio_hist = max(fin_hist - periodos_estadisticos + 1, min_anio)
+            inicio_hist = max(fin_hist - periodos_estadisticos, min_anio)
             historicas = [s for s in series_base if inicio_hist <= s["anio"] <= fin_hist]
 
             if len(historicas) == 0:
@@ -1159,136 +1159,154 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
     def get(self, request):
         """
         Obtiene el escenario de pronóstico lineal con datos históricos y proyecciones
+        Usa exactamente la misma lógica que pronostico-lineal
         Parámetros opcionales:
-        - anos_proyeccion: número de años a proyectar hacia el futuro (default: 2)
-        - ano_base: año base para iniciar proyecciones (default: 2025)
+        - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
+        - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
         """
         try:
-            # Obtener parámetros de consulta
-            anos_proyeccion = int(request.query_params.get('anos_proyeccion', 2))
-            ano_base = int(request.query_params.get('ano_base', 2025))
-
-            # Datos históricos base con distribución mensual real desde BD
+            # Construir serie base desde BD
             from ..models import ProduccionCacaoHistorico
             registros = ProduccionCacaoHistorico.objects.filter(pano__isnull=False).order_by('ano')
-            datos_historicos = []
+            series_base = []
             for r in registros:
+                # Función para formatear con 3 decimales
+                def fmt3(val):
+                    try:
+                        return f"{float(val):.3f}"
+                    except Exception:
+                        return "0.000"
+                
                 meses = {
-                    "ene": int(round(float(r.enero or 0))),
-                    "feb": int(round(float(r.febrero or 0))),
-                    "mar": int(round(float(r.marzo or 0))),
-                    "abr": int(round(float(r.abril or 0))),
-                    "may": int(round(float(r.mayo or 0))),
-                    "jun": int(round(float(r.junio or 0))),
-                    "jul": int(round(float(r.julio or 0))),
-                    "ago": int(round(float(r.agosto or 0))),
-                    "sep": int(round(float(r.septiembre or 0))),
-                    "oct": int(round(float(r.octubre or 0))),
-                    "nov": int(round(float(r.noviembre or 0))),
-                    "dic": int(round(float(r.diciembre or 0)))
+                    "ene": fmt3(r.enero) if r.enero is not None else "0.000",
+                    "feb": fmt3(r.febrero) if r.febrero is not None else "0.000",
+                    "mar": fmt3(r.marzo) if r.marzo is not None else "0.000",
+                    "abr": fmt3(r.abril) if r.abril is not None else "0.000",
+                    "may": fmt3(r.mayo) if r.mayo is not None else "0.000",
+                    "jun": fmt3(r.junio) if r.junio is not None else "0.000",
+                    "jul": fmt3(r.julio) if r.julio is not None else "0.000",
+                    "ago": fmt3(r.agosto) if r.agosto is not None else "0.000",
+                    "sep": fmt3(r.septiembre) if r.septiembre is not None else "0.000",
+                    "oct": fmt3(r.octubre) if r.octubre is not None else "0.000",
+                    "nov": fmt3(r.noviembre) if r.noviembre is not None else "0.000",
+                    "dic": fmt3(r.diciembre) if r.diciembre is not None else "0.000"
                 }
-                datos_historicos.append({
+                series_base.append({
                     "anio": r.ano,
                     "meses": meses,
-                    "produccion_anual": int(round(float(r.pano or 0)))
+                    "produccion_anual": fmt3(r.pano) if r.pano is not None else "0.000"
                 })
 
-            # Usar datos históricos exactos (sin ajustes) - igual que pronostico-lineal
+            if len(series_base) == 0:
+                return Response({"success": False, "detail": "No hay datos históricos en BD."}, status=status.HTTP_404_NOT_FOUND)
+
+            # Parámetros
+            anio_actual_param = request.query_params.get('anio_actual') or request.query_params.get('ano_actual')
+            periodos_param = request.query_params.get('periodos_estadisticos') or request.query_params.get('periodos')
+
+            max_anio = max(s["anio"] for s in series_base)
+            min_anio = min(s["anio"] for s in series_base)
+
+            try:
+                anio_actual = int(anio_actual_param) if anio_actual_param else max_anio + 1
+            except ValueError:
+                return Response({"success": False, "detail": "El parámetro 'anio_actual' debe ser un entero válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                periodos_estadisticos = int(periodos_param) if periodos_param else 10
+            except ValueError:
+                return Response({"success": False, "detail": "El parámetro 'periodos_estadisticos' debe ser un entero válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+            if periodos_estadisticos <= 0:
+                return Response({"success": False, "detail": "'periodos_estadisticos' debe ser mayor que 0."}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Determinar rango histórico [inicio, fin] incluyendo el anio_actual si está disponible
+            fin_hist = min(anio_actual, max_anio)
+            inicio_hist = max(fin_hist - periodos_estadisticos, min_anio)
+            historicas = [s for s in series_base if inicio_hist <= s["anio"] <= fin_hist]
+
+            if len(historicas) == 0:
+                return Response({"success": False, "detail": f"No hay datos históricos entre {inicio_hist} y {fin_hist}."}, status=status.HTTP_404_NOT_FOUND)
+
+            # Función para calcular regresión lineal (equivalente a PRONOSTICO.LINEAL de Excel)
+            def pronostico_lineal(x_nuevo, x_conocidos, y_conocidos):
+                """
+                Calcula la predicción lineal usando el método de mínimos cuadrados
+                Equivalente a PRONOSTICO.LINEAL(x_nuevo, y_conocidos, x_conocidos) de Excel
+                """
+                n = len(x_conocidos)
+                if n != len(y_conocidos) or n < 2:
+                    return 0.0
+                
+                # Calcular pendiente (m) e intercepto (b)
+                sum_x = sum(x_conocidos)
+                sum_y = sum(y_conocidos)
+                sum_xy = sum(x * y for x, y in zip(x_conocidos, y_conocidos))
+                sum_x2 = sum(x * x for x in x_conocidos)
+                
+                denom = n * sum_x2 - sum_x * sum_x
+                if denom == 0:
+                    return 0.0
+                
+                m = (n * sum_xy - sum_x * sum_y) / denom
+                b = (sum_y - m * sum_x) / n
+                
+                # Calcular predicción para x_nuevo
+                return m * x_nuevo + b
+
+            # Preparar datos para regresión lineal
+            meses_orden = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+            x_conocidos = [s["anio"] for s in historicas]  # Años históricos
+            
+            # Calcular proyección mes por mes usando regresión lineal
+            def calcular_proyeccion_mensual(anio_objetivo):
+                meses_proyeccion = {}
+                for mes in meses_orden:
+                    # Valores y conocidos para este mes
+                    y_conocidos = [float(s["meses"][mes]) for s in historicas]
+                    # Calcular predicción para el año objetivo
+                    prediccion = pronostico_lineal(anio_objetivo, x_conocidos, y_conocidos)
+                    meses_proyeccion[mes] = f"{prediccion:.3f}"
+                return meses_proyeccion
+
+            # Calcular proyecciones para anio_actual y anio_actual+1
+            meses_pred_1 = calcular_proyeccion_mensual(anio_actual)
+            meses_pred_2 = calcular_proyeccion_mensual(anio_actual + 1)
+
+            # Construir respuesta: históricas + predicciones
             escenario_pronostico = []
-            for dato_historico in datos_historicos:
-                registro = dato_historico.copy()
-                escenario_pronostico.append(registro)
-
-            # Calcular tendencia lineal para proyecciones
-            producciones_anuales = [registro['produccion_anual'] for registro in escenario_pronostico[-5:]]  # Últimos 5 años
-            anos_base_calculo = [registro['anio'] for registro in escenario_pronostico[-5:]]
+            escenario_pronostico.extend({"anio": s["anio"], "meses": s["meses"], "produccion_anual": s["produccion_anual"]} for s in historicas)
             
-            if len(producciones_anuales) >= 2:
-                # Regresión lineal simple
-                n = len(producciones_anuales)
-                sum_x = sum(anos_base_calculo)
-                sum_y = sum(producciones_anuales)
-                sum_xy = sum(x * y for x, y in zip(anos_base_calculo, producciones_anuales))
-                sum_x2 = sum(x * x for x in anos_base_calculo)
-                
-                # Calcular pendiente y intercepto
-                pendiente = (n * sum_xy - sum_x * sum_y) / (n * sum_x2 - sum_x * sum_x)
-                intercepto = (sum_y - pendiente * sum_x) / n
-            else:
-                # Usar crecimiento promedio si no hay suficientes datos
-                pendiente = 1000  # Crecimiento conservador
-                intercepto = producciones_anuales[-1] if producciones_anuales else 60000
-
-            # Generar proyecciones
-            for i in range(anos_proyeccion):
-                ano_proyeccion = ano_base + i
-                
-                # Calcular producción proyectada usando regresión lineal
-                produccion_proyectada = int(pendiente * ano_proyeccion + intercepto)
-                
-                # Asegurar que la proyección sea realista (rango 55,000 - 75,000)
-                produccion_proyectada = max(55000, min(produccion_proyectada, 75000))
-                
-                # Calcular distribución mensual basada en patrones históricos
-                # Usar promedio de los últimos 3 años para distribución mensual
-                distribucion_base = {}
-                meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-                
-                for mes in meses:
-                    valores_mes = [registro['meses'][mes] for registro in escenario_pronostico[-3:] if mes in registro['meses']]
-                    promedio_mes = sum(valores_mes) / len(valores_mes) if valores_mes else 5000
-                    distribucion_base[mes] = promedio_mes
-                
-                # Ajustar distribución mensual para que coincida con la producción anual proyectada
-                total_distribucion = sum(distribucion_base.values())
-                factor_ajuste = produccion_proyectada / total_distribucion
-                
-                meses_proyectados = {}
-                for mes in meses:
-                    meses_proyectados[mes] = int(distribucion_base[mes] * factor_ajuste)
-                
-                # Ajustar pequeñas diferencias por redondeo
-                total_ajustado = sum(meses_proyectados.values())
-                diferencia = produccion_proyectada - total_ajustado
-                if diferencia != 0:
-                    meses_proyectados["dic"] += diferencia
-
-                proyeccion = {
-                    "anio": ano_proyeccion,
-                    "proyeccion": True,
-                    "meses": meses_proyectados,
-                    "produccion_anual": produccion_proyectada
-                }
-                
-                escenario_pronostico.append(proyeccion)
-
-            # Calcular estadísticas del escenario
-            total_anos = len(escenario_pronostico)
-            anos_historicos = sum(1 for registro in escenario_pronostico if not registro.get('proyeccion', False))
-            anos_proyectados = total_anos - anos_historicos
+            # Solo agregar proyecciones para años que no existen en los datos históricos
+            anos_historicos = {s["anio"] for s in historicas}
             
-            promedio_produccion = int(sum(registro['produccion_anual'] for registro in escenario_pronostico) / total_anos)
+            # Proyección para anio_actual solo si no existe en los datos históricos
+            if anio_actual not in anos_historicos:
+                total_pred_1 = sum(float(v) for v in meses_pred_1.values())
+                escenario_pronostico.append({
+                    "anio": anio_actual, 
+                    "meses": meses_pred_1, 
+                    "produccion_anual": f"{total_pred_1:.3f}"
+                })
             
-            response_data = {
-                "escenario_pronostico_lineal": escenario_pronostico,
-                "estadisticas": {
-                    "total_anos": total_anos,
-                    "anos_historicos": anos_historicos,
-                    "anos_proyectados": anos_proyectados,
-                    "promedio_produccion": promedio_produccion,
-                    "tendencia_anual": round(pendiente, 2),
-                    "anos_base_proyeccion": anos_base_calculo
-                },
-                "parametros": {
-                    "anos_proyeccion": anos_proyeccion,
-                    "ano_base": ano_base
-                }
-            }
+            # Proyección para anio_actual + 1 solo si no existe en los datos históricos
+            if (anio_actual + 1) not in anos_historicos:
+                total_pred_2 = sum(float(v) for v in meses_pred_2.values())
+                escenario_pronostico.append({
+                    "anio": anio_actual + 1, 
+                    "meses": meses_pred_2, 
+                    "produccion_anual": f"{total_pred_2:.3f}"
+                })
 
             return Response({
                 "success": True,
-                "detail": f"Escenario de pronóstico lineal obtenido para {total_anos} años ({anos_historicos} históricos + {anos_proyectados} proyectados).",
-                "data": response_data
+                "detail": "Escenario de pronóstico lineal generado correctamente.",
+                "parametros": {
+                    "anio_actual": anio_actual,
+                    "periodos_estadisticos": periodos_estadisticos,
+                    "rango_historico": [inicio_hist, fin_hist]
+                },
+                "data": {"escenario_pronostico_lineal": escenario_pronostico}
             }, status=status.HTTP_200_OK)
 
         except Exception as e:

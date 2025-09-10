@@ -392,25 +392,25 @@ class Tablero11SeriesAnualesView(APIView):
             series_ext = []
             for registro in registros_filtrados_ext:
                 # Obtener datos mensuales
-                def fmt3(val):
+                def fmt_int(val):
                     try:
-                        return f"{float(val):.3f}"
+                        return int(float(val))
                     except Exception:
-                        return "0.000"
+                        return 0
 
                 meses_data = {
-                    "ene": fmt3(registro.enero) if registro.enero is not None else "0.000",
-                    "feb": fmt3(registro.febrero) if registro.febrero is not None else "0.000",
-                    "mar": fmt3(registro.marzo) if registro.marzo is not None else "0.000",
-                    "abr": fmt3(registro.abril) if registro.abril is not None else "0.000",
-                    "may": fmt3(registro.mayo) if registro.mayo is not None else "0.000",
-                    "jun": fmt3(registro.junio) if registro.junio is not None else "0.000",
-                    "jul": fmt3(registro.julio) if registro.julio is not None else "0.000",
-                    "ago": fmt3(registro.agosto) if registro.agosto is not None else "0.000",
-                    "sep": fmt3(registro.septiembre) if registro.septiembre is not None else "0.000",
-                    "oct": fmt3(registro.octubre) if registro.octubre is not None else "0.000",
-                    "nov": fmt3(registro.noviembre) if registro.noviembre is not None else "0.000",
-                    "dic": fmt3(registro.diciembre) if registro.diciembre is not None else "0.000"
+                    "ene": fmt_int(registro.enero) if registro.enero is not None else 0,
+                    "feb": fmt_int(registro.febrero) if registro.febrero is not None else 0,
+                    "mar": fmt_int(registro.marzo) if registro.marzo is not None else 0,
+                    "abr": fmt_int(registro.abril) if registro.abril is not None else 0,
+                    "may": fmt_int(registro.mayo) if registro.mayo is not None else 0,
+                    "jun": fmt_int(registro.junio) if registro.junio is not None else 0,
+                    "jul": fmt_int(registro.julio) if registro.julio is not None else 0,
+                    "ago": fmt_int(registro.agosto) if registro.agosto is not None else 0,
+                    "sep": fmt_int(registro.septiembre) if registro.septiembre is not None else 0,
+                    "oct": fmt_int(registro.octubre) if registro.octubre is not None else 0,
+                    "nov": fmt_int(registro.noviembre) if registro.noviembre is not None else 0,
+                    "dic": fmt_int(registro.diciembre) if registro.diciembre is not None else 0
                 }
                 
                 produccion_anual = float(registro.pano) if registro.pano else 0
@@ -419,7 +419,7 @@ class Tablero11SeriesAnualesView(APIView):
                     "anio": registro.ano,
                     "meses": meses_data,
                     # Mostrar como entero (miles) pero conservar crudo para cálculos
-                    "produccion_anual": f"{produccion_anual:.3f}",
+                    "produccion_anual": int(produccion_anual),
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
                 }
@@ -466,22 +466,22 @@ class Tablero11SeriesAnualesView(APIView):
                 produccion_proyectada = int(ultimo_año["produccion_anual_raw"] * factor_crecimiento)
                 
                 # Proyectar distribución mensual basada en el último año + variación promedio (en miles, 3 decimales)
-                def fmt3(val: float) -> str:
-                    return f"{val:.3f}"
+                def fmt_int(val: float) -> int:
+                    return int(val)
 
                 proyeccion_mensual = {}
                 suma_proyeccion = 0.0
                 for mes in ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]:
                     base_mes = float(ultimo_año["meses"][mes]) if mes in ultimo_año["meses"] else 0.0
                     proyectado = base_mes * (1 + (variacion_promedio_pct / 100))
-                    proyeccion_mensual[mes] = fmt3(proyectado)
+                    proyeccion_mensual[mes] = fmt_int(proyectado)
                     suma_proyeccion += proyectado
                 
                 proyeccion = {
                     "anio": año_proyeccion,
                     "meses": proyeccion_mensual,
                     # Producción anual proyectada en miles con 3 decimales (suma de meses)
-                    "produccion_anual": fmt3(suma_proyeccion)
+                    "produccion_anual": fmt_int(suma_proyeccion)
                 }
             else:
                 # Proyección por defecto si no hay datos
@@ -510,8 +510,8 @@ class Tablero11SeriesAnualesView(APIView):
 
             cantidad_series = len(series_para_promedio)
             
-            def fmt3(val: float) -> str:
-                return f"{val:.3f}"
+            def fmt_int(val: float) -> int:
+                return int(val)
 
             promedios_float_por_mes = {}
             for mes in meses:
@@ -519,11 +519,11 @@ class Tablero11SeriesAnualesView(APIView):
                 suma_mes = sum(float(serie["meses"][mes]) for serie in series_para_promedio)
                 promedio_mes_float = (suma_mes / cantidad_series) if cantidad_series > 0 else 0.0
                 promedios_float_por_mes[mes] = promedio_mes_float
-                distribucion_mensual["meses"][mes] = fmt3(promedio_mes_float)
+                distribucion_mensual["meses"][mes] = round(promedio_mes_float)
                 total_distribucion += promedio_mes_float
             
-            # Total en miles con 3 decimales (como los meses)
-            distribucion_mensual["total"] = fmt3(total_distribucion)
+            # Total redondeado al entero más cercano
+            distribucion_mensual["total"] = round(total_distribucion)
 
             # Calcular participación porcentual por mes
             participacion_pct = {}
@@ -587,30 +587,30 @@ class Tablero11PronosticoLinealView(APIView):
             series_base = []
             for r in registros:
                 # Función para formatear con 3 decimales
-                def fmt3(val):
+                def fmt_int(val):
                     try:
-                        return f"{float(val):.3f}"
+                        return int(float(val))
                     except Exception:
-                        return "0.000"
+                        return 0
                 
                 meses = {
-                    "ene": fmt3(r.enero) if r.enero is not None else "0.000",
-                    "feb": fmt3(r.febrero) if r.febrero is not None else "0.000",
-                    "mar": fmt3(r.marzo) if r.marzo is not None else "0.000",
-                    "abr": fmt3(r.abril) if r.abril is not None else "0.000",
-                    "may": fmt3(r.mayo) if r.mayo is not None else "0.000",
-                    "jun": fmt3(r.junio) if r.junio is not None else "0.000",
-                    "jul": fmt3(r.julio) if r.julio is not None else "0.000",
-                    "ago": fmt3(r.agosto) if r.agosto is not None else "0.000",
-                    "sep": fmt3(r.septiembre) if r.septiembre is not None else "0.000",
-                    "oct": fmt3(r.octubre) if r.octubre is not None else "0.000",
-                    "nov": fmt3(r.noviembre) if r.noviembre is not None else "0.000",
-                    "dic": fmt3(r.diciembre) if r.diciembre is not None else "0.000"
+                    "ene": fmt_int(r.enero) if r.enero is not None else 0,
+                    "feb": fmt_int(r.febrero) if r.febrero is not None else 0,
+                    "mar": fmt_int(r.marzo) if r.marzo is not None else 0,
+                    "abr": fmt_int(r.abril) if r.abril is not None else 0,
+                    "may": fmt_int(r.mayo) if r.mayo is not None else 0,
+                    "jun": fmt_int(r.junio) if r.junio is not None else 0,
+                    "jul": fmt_int(r.julio) if r.julio is not None else 0,
+                    "ago": fmt_int(r.agosto) if r.agosto is not None else 0,
+                    "sep": fmt_int(r.septiembre) if r.septiembre is not None else 0,
+                    "oct": fmt_int(r.octubre) if r.octubre is not None else 0,
+                    "nov": fmt_int(r.noviembre) if r.noviembre is not None else 0,
+                    "dic": fmt_int(r.diciembre) if r.diciembre is not None else 0
                 }
                 series_base.append({
                     "anio": r.ano,
                     "meses": meses,
-                    "produccion_anual": fmt3(r.pano) if r.pano is not None else "0.000"
+                    "produccion_anual": fmt_int(r.pano) if r.pano is not None else 0
                 })
 
             if len(series_base) == 0:
@@ -682,7 +682,7 @@ class Tablero11PronosticoLinealView(APIView):
                     y_conocidos = [float(s["meses"][mes]) for s in historicas]
                     # Calcular predicción para el año objetivo
                     prediccion = pronostico_lineal(anio_objetivo, x_conocidos, y_conocidos)
-                    meses_proyeccion[mes] = f"{prediccion:.3f}"
+                    meses_proyeccion[mes] = round(prediccion)
                 return meses_proyeccion
 
             # Calcular proyecciones para anio_actual y anio_actual+1
@@ -702,7 +702,7 @@ class Tablero11PronosticoLinealView(APIView):
                 pronostico.append({
                     "anio": anio_actual, 
                     "meses": meses_pred_1, 
-                    "produccion_anual": f"{total_pred_1:.3f}"
+                    "produccion_anual": round(total_pred_1)
                 })
             
             # Proyección para anio_actual + 1 solo si no existe en los datos históricos
@@ -711,7 +711,7 @@ class Tablero11PronosticoLinealView(APIView):
                 pronostico.append({
                     "anio": anio_actual + 1, 
                     "meses": meses_pred_2, 
-                    "produccion_anual": f"{total_pred_2:.3f}"
+                    "produccion_anual": round(total_pred_2)
                 })
 
             return Response({
@@ -813,25 +813,25 @@ class Tablero11DistribucionMensualView(APIView):
             series_ext = []
             for registro in registros_filtrados_ext:
                 # Obtener datos mensuales
-                def fmt3(val):
+                def fmt_int(val):
                     try:
-                        return f"{float(val):.3f}"
+                        return int(float(val))
                     except Exception:
-                        return "0.000"
+                        return 0
 
                 meses_data = {
-                    "ene": fmt3(registro.enero) if registro.enero is not None else "0.000",
-                    "feb": fmt3(registro.febrero) if registro.febrero is not None else "0.000",
-                    "mar": fmt3(registro.marzo) if registro.marzo is not None else "0.000",
-                    "abr": fmt3(registro.abril) if registro.abril is not None else "0.000",
-                    "may": fmt3(registro.mayo) if registro.mayo is not None else "0.000",
-                    "jun": fmt3(registro.junio) if registro.junio is not None else "0.000",
-                    "jul": fmt3(registro.julio) if registro.julio is not None else "0.000",
-                    "ago": fmt3(registro.agosto) if registro.agosto is not None else "0.000",
-                    "sep": fmt3(registro.septiembre) if registro.septiembre is not None else "0.000",
-                    "oct": fmt3(registro.octubre) if registro.octubre is not None else "0.000",
-                    "nov": fmt3(registro.noviembre) if registro.noviembre is not None else "0.000",
-                    "dic": fmt3(registro.diciembre) if registro.diciembre is not None else "0.000"
+                    "ene": fmt_int(registro.enero) if registro.enero is not None else 0,
+                    "feb": fmt_int(registro.febrero) if registro.febrero is not None else 0,
+                    "mar": fmt_int(registro.marzo) if registro.marzo is not None else 0,
+                    "abr": fmt_int(registro.abril) if registro.abril is not None else 0,
+                    "may": fmt_int(registro.mayo) if registro.mayo is not None else 0,
+                    "jun": fmt_int(registro.junio) if registro.junio is not None else 0,
+                    "jul": fmt_int(registro.julio) if registro.julio is not None else 0,
+                    "ago": fmt_int(registro.agosto) if registro.agosto is not None else 0,
+                    "sep": fmt_int(registro.septiembre) if registro.septiembre is not None else 0,
+                    "oct": fmt_int(registro.octubre) if registro.octubre is not None else 0,
+                    "nov": fmt_int(registro.noviembre) if registro.noviembre is not None else 0,
+                    "dic": fmt_int(registro.diciembre) if registro.diciembre is not None else 0
                 }
                 
                 produccion_anual = float(registro.pano) if registro.pano else 0
@@ -840,7 +840,7 @@ class Tablero11DistribucionMensualView(APIView):
                     "anio": registro.ano,
                     "meses": meses_data,
                     # Mostrar como entero (miles) pero conservar crudo para cálculos
-                    "produccion_anual": f"{produccion_anual:.3f}",
+                    "produccion_anual": int(produccion_anual),
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
                 }
@@ -887,33 +887,33 @@ class Tablero11DistribucionMensualView(APIView):
                 produccion_proyectada = int(ultimo_año["produccion_anual_raw"] * factor_crecimiento)
                 
                 # Proyectar distribución mensual basada en el último año + variación promedio (en miles, 3 decimales)
-                def fmt3(val: float) -> str:
-                    return f"{val:.3f}"
+                def fmt_int(val: float) -> int:
+                    return int(val)
 
                 proyeccion_mensual = {}
                 suma_proyeccion = 0.0
                 for mes in ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]:
                     base_mes = float(ultimo_año["meses"][mes]) if mes in ultimo_año["meses"] else 0.0
                     proyectado = base_mes * (1 + (variacion_promedio_pct / 100))
-                    proyeccion_mensual[mes] = fmt3(proyectado)
+                    proyeccion_mensual[mes] = fmt_int(proyectado)
                     suma_proyeccion += proyectado
                 
                 proyeccion = {
                     "anio": año_proyeccion,
                     "meses": proyeccion_mensual,
                     # Producción anual proyectada en miles con 3 decimales (suma de meses)
-                    "produccion_anual": fmt3(suma_proyeccion)
+                    "produccion_anual": fmt_int(suma_proyeccion)
                 }
             else:
                 # Proyección por defecto si no hay datos
                 proyeccion = {
                     "anio": año_proyeccion,
                     "meses": {
-                        "ene": "0.000", "feb": "0.000", "mar": "0.000", "abr": "0.000",
-                        "may": "0.000", "jun": "0.000", "jul": "0.000", "ago": "0.000",
-                        "sep": "0.000", "oct": "0.000", "nov": "0.000", "dic": "0.000"
+                        "ene": 0, "feb": 0, "mar": 0, "abr": 0,
+                        "may": 0, "jun": 0, "jul": 0, "ago": 0,
+                        "sep": 0, "oct": 0, "nov": 0, "dic": 0
                     },
-                    "produccion_anual": "0.000"
+                    "produccion_anual": 0
                 }
 
             # Calcular distribución mensual promedio (incluyendo el año proyectado)
@@ -930,8 +930,8 @@ class Tablero11DistribucionMensualView(APIView):
 
             cantidad_series = len(series_para_promedio)
             
-            def fmt3(val: float) -> str:
-                return f"{val:.3f}"
+            def fmt_int(val: float) -> int:
+                return int(val)
 
             promedios_float_por_mes = {}
             for mes in meses:
@@ -939,11 +939,11 @@ class Tablero11DistribucionMensualView(APIView):
                 suma_mes = sum(float(serie["meses"][mes]) for serie in series_para_promedio)
                 promedio_mes_float = (suma_mes / cantidad_series) if cantidad_series > 0 else 0.0
                 promedios_float_por_mes[mes] = promedio_mes_float
-                distribucion_mensual["meses"][mes] = fmt3(promedio_mes_float)
+                distribucion_mensual["meses"][mes] = round(promedio_mes_float)
                 total_distribucion += promedio_mes_float
             
-            # Total en miles con 3 decimales (como los meses)
-            distribucion_mensual["total"] = fmt3(total_distribucion)
+            # Total redondeado al entero más cercano
+            distribucion_mensual["total"] = round(total_distribucion)
 
             # Calcular participación porcentual por mes
             participacion_pct = {}
@@ -1060,7 +1060,7 @@ class Tablero11ProduccionHistoricaView(APIView):
                 
                 serie = {
                     "anio": registro.ano,
-                    "produccion_anual": f"{produccion_anual:.3f}",
+                    "produccion_anual": int(produccion_anual),
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
                 }
@@ -1108,13 +1108,13 @@ class Tablero11ProduccionHistoricaView(APIView):
                 
                 proyeccion = {
                     "anio": año_proyeccion,
-                    "produccion_anual": f"{produccion_proyectada:.3f}"
+                    "produccion_anual": round(produccion_proyectada)
                 }
             else:
                 # Proyección por defecto si no hay datos
                 proyeccion = {
                     "anio": año_proyeccion,
-                    "produccion_anual": "0.000"
+                    "produccion_anual": 0
                 }
 
             # Limpiar campo interno crudo antes de responder
@@ -1125,7 +1125,7 @@ class Tablero11ProduccionHistoricaView(APIView):
 
             # Agregar la proyección a la lista
             series_salida.append(proyeccion)
-
+            
             response_data = {
                 "produccion_historica": series_salida,
                 "variacion_promedio_pct": variacion_promedio_pct,
@@ -1171,30 +1171,30 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
             series_base = []
             for r in registros:
                 # Función para formatear con 3 decimales
-                def fmt3(val):
+                def fmt_int(val):
                     try:
-                        return f"{float(val):.3f}"
+                        return int(float(val))
                     except Exception:
-                        return "0.000"
+                        return 0
                 
                 meses = {
-                    "ene": fmt3(r.enero) if r.enero is not None else "0.000",
-                    "feb": fmt3(r.febrero) if r.febrero is not None else "0.000",
-                    "mar": fmt3(r.marzo) if r.marzo is not None else "0.000",
-                    "abr": fmt3(r.abril) if r.abril is not None else "0.000",
-                    "may": fmt3(r.mayo) if r.mayo is not None else "0.000",
-                    "jun": fmt3(r.junio) if r.junio is not None else "0.000",
-                    "jul": fmt3(r.julio) if r.julio is not None else "0.000",
-                    "ago": fmt3(r.agosto) if r.agosto is not None else "0.000",
-                    "sep": fmt3(r.septiembre) if r.septiembre is not None else "0.000",
-                    "oct": fmt3(r.octubre) if r.octubre is not None else "0.000",
-                    "nov": fmt3(r.noviembre) if r.noviembre is not None else "0.000",
-                    "dic": fmt3(r.diciembre) if r.diciembre is not None else "0.000"
+                    "ene": fmt_int(r.enero) if r.enero is not None else 0,
+                    "feb": fmt_int(r.febrero) if r.febrero is not None else 0,
+                    "mar": fmt_int(r.marzo) if r.marzo is not None else 0,
+                    "abr": fmt_int(r.abril) if r.abril is not None else 0,
+                    "may": fmt_int(r.mayo) if r.mayo is not None else 0,
+                    "jun": fmt_int(r.junio) if r.junio is not None else 0,
+                    "jul": fmt_int(r.julio) if r.julio is not None else 0,
+                    "ago": fmt_int(r.agosto) if r.agosto is not None else 0,
+                    "sep": fmt_int(r.septiembre) if r.septiembre is not None else 0,
+                    "oct": fmt_int(r.octubre) if r.octubre is not None else 0,
+                    "nov": fmt_int(r.noviembre) if r.noviembre is not None else 0,
+                    "dic": fmt_int(r.diciembre) if r.diciembre is not None else 0
                 }
                 series_base.append({
                     "anio": r.ano,
                     "meses": meses,
-                    "produccion_anual": fmt3(r.pano) if r.pano is not None else "0.000"
+                    "produccion_anual": fmt_int(r.pano) if r.pano is not None else 0
                 })
 
             if len(series_base) == 0:
@@ -1266,7 +1266,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                     y_conocidos = [float(s["meses"][mes]) for s in historicas]
                     # Calcular predicción para el año objetivo
                     prediccion = pronostico_lineal(anio_objetivo, x_conocidos, y_conocidos)
-                    meses_proyeccion[mes] = f"{prediccion:.3f}"
+                    meses_proyeccion[mes] = round(prediccion)
                 return meses_proyeccion
 
             # Calcular proyecciones para anio_actual y anio_actual+1
@@ -1286,7 +1286,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 escenario_pronostico.append({
                     "anio": anio_actual, 
                     "meses": meses_pred_1, 
-                    "produccion_anual": f"{total_pred_1:.3f}"
+                    "produccion_anual": round(total_pred_1)
                 })
             
             # Proyección para anio_actual + 1 solo si no existe en los datos históricos
@@ -1295,7 +1295,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 escenario_pronostico.append({
                     "anio": anio_actual + 1, 
                     "meses": meses_pred_2, 
-                    "produccion_anual": f"{total_pred_2:.3f}"
+                    "produccion_anual": round(total_pred_2)
                 })
 
             return Response({

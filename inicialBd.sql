@@ -2928,7 +2928,7 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- RECAUDADORES
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Funcionalidades del Subsistema de Recaudadores
-.
+
 -- Módulo "Registro Compras de Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (18, 1, 18);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (19, 1, 19);

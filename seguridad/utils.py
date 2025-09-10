@@ -35,9 +35,64 @@ from seguridad.servicio__sse import SSEService
 class Util:
 
     @staticmethod
+    def limpiar_caracteres_unicode(texto):
+        """
+        Limpia caracteres Unicode problemáticos que pueden causar errores en SMTP
+        """
+        if not texto:
+            return texto
+        
+        # Reemplazar caracteres problemáticos comunes
+        caracteres_problematicos = {
+            '\xa0': ' ',  # Espacio no separador
+            '\u00a0': ' ',  # Espacio no separador (otra codificación)
+            '\u2000': ' ',  # En quad
+            '\u2001': ' ',  # Em quad
+            '\u2002': ' ',  # En space
+            '\u2003': ' ',  # Em space
+            '\u2004': ' ',  # Three-per-em space
+            '\u2005': ' ',  # Four-per-em space
+            '\u2006': ' ',  # Six-per-em space
+            '\u2007': ' ',  # Figure space
+            '\u2008': ' ',  # Punctuation space
+            '\u2009': ' ',  # Thin space
+            '\u200a': ' ',  # Hair space
+            '\u200b': '',   # Zero width space
+            '\u200c': '',   # Zero width non-joiner
+            '\u200d': '',   # Zero width joiner
+            '\u2028': ' ',  # Line separator
+            '\u2029': ' ',  # Paragraph separator
+            '\u202f': ' ',  # Narrow no-break space
+            '\u205f': ' ',  # Medium mathematical space
+            '\u3000': ' ',  # Ideographic space
+        }
+        
+        texto_limpio = texto
+        for char_problematico, reemplazo in caracteres_problematicos.items():
+            texto_limpio = texto_limpio.replace(char_problematico, reemplazo)
+        
+        # Limpiar espacios múltiples
+        texto_limpio = ' '.join(texto_limpio.split())
+        
+        return texto_limpio
+
+    @staticmethod
     def send_email_files(data,path_files=None):
-        email = EmailMessage(subject= data['email_subject'], body=data['template'], to=[data['to_email']], from_email=EMAIL_HOST_USER)
-        email.content_subtype ='html'
+        # Limpiar el subject y template de caracteres problemáticos
+        subject = Util.limpiar_caracteres_unicode(data['email_subject'])
+        template = Util.limpiar_caracteres_unicode(data['template'])
+        
+        email = EmailMessage(
+            subject=subject, 
+            body=template, 
+            to=[data['to_email']], 
+            from_email=EMAIL_HOST_USER
+        )
+        
+        email.content_subtype = 'html'
+        # Configurar la codificación UTF-8 para el email
+        email.encoding = 'utf-8'
+        
         for path_file in path_files:
             email.attach_file(path_file['ruta_archivo'])
         response = email.send(fail_silently=True)
@@ -46,9 +101,20 @@ class Util:
 
     @staticmethod
     def send_email_file(data,file=None):
-        email = EmailMultiAlternatives(subject= data['email_subject'], body=data['template'], to=[data['to_email']], from_email=EMAIL_HOST_USER)
+        # Limpiar el subject y template de caracteres problemáticos
+        subject = Util.limpiar_caracteres_unicode(data['email_subject'])
+        template = Util.limpiar_caracteres_unicode(data['template'])
+        
+        email = EmailMultiAlternatives(
+            subject=subject, 
+            body=template, 
+            to=[data['to_email']], 
+            from_email=EMAIL_HOST_USER
+        )
 
-        email.content_subtype ='html'
+        email.content_subtype = 'html'
+        # Configurar la codificación UTF-8 para el email
+        email.encoding = 'utf-8'
 
         if file:
             file_name = file.name
@@ -60,9 +126,20 @@ class Util:
 
     @staticmethod
     def send_email(data):
-        email = EmailMultiAlternatives(subject= data['email_subject'], body=data['template'], to=[data['to_email']], from_email=EMAIL_HOST_USER)
+        # Limpiar el subject y template de caracteres problemáticos
+        subject = Util.limpiar_caracteres_unicode(data['email_subject'])
+        template = Util.limpiar_caracteres_unicode(data['template'])
+        
+        email = EmailMultiAlternatives(
+            subject=subject, 
+            body=template, 
+            to=[data['to_email']], 
+            from_email=EMAIL_HOST_USER
+        )
 
-        email.content_subtype ='html'
+        email.content_subtype = 'html'
+        # Configurar la codificación UTF-8 para el email
+        email.encoding = 'utf-8'
         response = email.send(fail_silently=False)
         return response
 
@@ -284,19 +361,42 @@ class Util:
         if persona.tipo_persona == "N":
             primer_nombre = [persona.primer_nombre, persona.primer_apellido]
             primer_nombre = ' '.join(item for item in primer_nombre if item is not None)
-            context = {'primer_nombre': primer_nombre,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
+            # Limpiar caracteres problemáticos en los nombres
+            primer_nombre = Util.limpiar_caracteres_unicode(primer_nombre)
+            
+            context = {
+                'primer_nombre': primer_nombre,
+                'fecha_actual': str(datetime.now().replace(microsecond=0)),
+                'email': persona.email, 
+                'tipo_persona': persona.get_tipo_persona_display()
+            }
             for field, value in kwargs.items():
-                context[field] = value
+                # Limpiar todos los valores que se pasan al contexto
+                if isinstance(value, str):
+                    context[field] = Util.limpiar_caracteres_unicode(value)
+                else:
+                    context[field] = value
             template = render_to_string((template_name), context)
-            subject = subject_email + ' ' + primer_nombre
+            subject = Util.limpiar_caracteres_unicode(subject_email + ' ' + primer_nombre)
             email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email}
             Util.send_email(email_data)
         else:
-            context = {'razon_social': persona.razon_social,'fecha_actual':str(datetime.now().replace(microsecond=0)),'email': persona.email}
+            # Limpiar caracteres problemáticos en la razón social
+            razon_social = Util.limpiar_caracteres_unicode(persona.razon_social)
+            
+            context = {
+                'razon_social': razon_social,
+                'fecha_actual': str(datetime.now().replace(microsecond=0)),
+                'email': persona.email
+            }
             for field, value in kwargs.items():
-                context[field] = value
+                # Limpiar todos los valores que se pasan al contexto
+                if isinstance(value, str):
+                    context[field] = Util.limpiar_caracteres_unicode(value)
+                else:
+                    context[field] = value
             template = render_to_string((template_name), context)
-            subject = subject_email + ' ' + persona.razon_social
+            subject = Util.limpiar_caracteres_unicode(subject_email + ' ' + razon_social)
             email_data = {'template': template, 'email_subject': subject, 'to_email': persona.email, 'tipo_persona': persona.get_tipo_persona_display()}
             Util.send_email(email_data)
         return True

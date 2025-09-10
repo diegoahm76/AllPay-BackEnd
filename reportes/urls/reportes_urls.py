@@ -25,6 +25,7 @@ from reportes.views import geografia_views as geografia_views
 from reportes.views import agregacion_views as agregacion_views
 from reportes.views import historico_precio as historico_precio_views
 from reportes.views import historico_dept as historico_dept_views
+from reportes.views import rendimiento_censo_views
 
 urlpatterns = [
 
@@ -172,5 +173,10 @@ urlpatterns = [
     path('api/tablero11/distribucion-mensual/', tviews11.Tablero11DistribucionMensualView.as_view(), name='tablero11-distribucion-mensual'),
     path('api/tablero11/produccion-historica/', tviews11.Tablero11ProduccionHistoricaView.as_view(), name='tablero11-produccion-historica'),
     path('api/tablero11/escenario-pronostico-lineal/', tviews11.Tablero11EscenarioPronosticoLinealView.as_view(), name='tablero11-escenario-pronostico-lineal'),
+
+    # CRUD Rendimiento Censo por Departamento
+    path('api/rendimiento-censo/', rendimiento_censo_views.RendimientoCensoDepartamentoListCreateView.as_view(), name='rendimiento-censo-list-create'),
+    path('api/rendimiento-censo/<str:cod_departamento>/', rendimiento_censo_views.RendimientoCensoDepartamentoRetrieveUpdateDestroyView.as_view(), name='rendimiento-censo-detail'),
+    path('api/rendimiento-censo/bulk-update/', rendimiento_censo_views.RendimientoCensoDepartamentoBulkUpdateView.as_view(), name='rendimiento-censo-bulk-update'),
 
 ] 

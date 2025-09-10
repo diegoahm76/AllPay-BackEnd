@@ -149,19 +149,19 @@ class ProduccionCacaoHistorico(models.Model):
     Modelo para almacenar el histórico de producción de cacao por año y mes
     """
     ano = models.IntegerField(verbose_name="Año")
-    enero = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Enero")
-    febrero = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Febrero")
-    marzo = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Marzo")
-    abril = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Abril")
-    mayo = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Mayo")
-    junio = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Junio")
-    julio = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Julio")
-    agosto = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Agosto")
-    septiembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Septiembre")
-    octubre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Octubre")
-    noviembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Noviembre")
-    diciembre = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, verbose_name="Diciembre")
-    pano = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True, verbose_name="Total Año")
+    enero = models.IntegerField(null=True, blank=True, verbose_name="Enero")
+    febrero = models.IntegerField(null=True, blank=True, verbose_name="Febrero")
+    marzo = models.IntegerField(null=True, blank=True, verbose_name="Marzo")
+    abril = models.IntegerField(null=True, blank=True, verbose_name="Abril")
+    mayo = models.IntegerField(null=True, blank=True, verbose_name="Mayo")
+    junio = models.IntegerField(null=True, blank=True, verbose_name="Junio")
+    julio = models.IntegerField(null=True, blank=True, verbose_name="Julio")
+    agosto = models.IntegerField(null=True, blank=True, verbose_name="Agosto")
+    septiembre = models.IntegerField(null=True, blank=True, verbose_name="Septiembre")
+    octubre = models.IntegerField(null=True, blank=True, verbose_name="Octubre")
+    noviembre = models.IntegerField(null=True, blank=True, verbose_name="Noviembre")
+    diciembre = models.IntegerField(null=True, blank=True, verbose_name="Diciembre")
+    pano = models.IntegerField(null=True, blank=True, verbose_name="Total Año")
 
     class Meta:
         db_table = 'ProduccionCacaoHistorico'
@@ -182,6 +182,8 @@ class ProduccionCacaoHistorico(models.Model):
         """
         Auto-calcular el total anual (pano) sumando todos los meses
         """
+        from decimal import Decimal
+        
         meses = [
             self.enero, self.febrero, self.marzo, self.abril,
             self.mayo, self.junio, self.julio, self.agosto,

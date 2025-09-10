@@ -659,37 +659,63 @@ class FormattedDecimalField(serializers.DecimalField):
         if value is None:
             return None
         
-        # Convertir a float para eliminar ceros innecesarios, luego formatear
-        float_value = float(value)
+        # Convertir de miles a unidades multiplicando por 1000
+        from decimal import Decimal
+        float_value = float(value * Decimal('1000'))
         
         # Si es un número entero, mostrar sin decimales
         if float_value == int(float_value):
-            return f"{int(float_value):,}".replace(',', '.')
+            return int(float_value)
         else:
             # Si tiene decimales, mostrar con hasta 3 decimales (sin ceros al final)
             formatted = f"{float_value:,.3f}".replace(',', '.')
             # Eliminar ceros trailing después del punto decimal
             formatted = formatted.rstrip('0').rstrip('.')
             return formatted
+    
+    def to_internal_value(self, data):
+        """Método para procesar datos de entrada convirtiendo a miles"""
+        from decimal import Decimal
+        
+        if data is None:
+            return None
+        
+        # Si es un string, convertirlo a Decimal directamente
+        if isinstance(data, str):
+            # Remover separadores de miles si existen
+            data = data.replace('.', '').replace(',', '')
+            try:
+                value = Decimal(str(data))
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("Debe ser un número válido")
+        else:
+            # Si ya es un número, convertirlo a Decimal
+            try:
+                value = Decimal(str(data))
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("Debe ser un número válido")
+        
+        # Convertir a miles dividiendo por 1000
+        return value / Decimal('1000')
 
 
 class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
     """Serializer para el modelo ProduccionCacaoHistorico"""
     
-    # Campos decimales personalizados con formato de separadores de miles
-    enero = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    febrero = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    marzo = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    abril = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    mayo = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    junio = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    julio = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    agosto = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    septiembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    octubre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    noviembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    diciembre = FormattedDecimalField(max_digits=10, decimal_places=3, required=False, allow_null=True)
-    pano = FormattedDecimalField(max_digits=12, decimal_places=3, required=False, allow_null=True, read_only=True)
+    # Campos enteros para valores sin decimales
+    enero = serializers.IntegerField(required=False, allow_null=True)
+    febrero = serializers.IntegerField(required=False, allow_null=True)
+    marzo = serializers.IntegerField(required=False, allow_null=True)
+    abril = serializers.IntegerField(required=False, allow_null=True)
+    mayo = serializers.IntegerField(required=False, allow_null=True)
+    junio = serializers.IntegerField(required=False, allow_null=True)
+    julio = serializers.IntegerField(required=False, allow_null=True)
+    agosto = serializers.IntegerField(required=False, allow_null=True)
+    septiembre = serializers.IntegerField(required=False, allow_null=True)
+    octubre = serializers.IntegerField(required=False, allow_null=True)
+    noviembre = serializers.IntegerField(required=False, allow_null=True)
+    diciembre = serializers.IntegerField(required=False, allow_null=True)
+    pano = serializers.IntegerField(required=False, allow_null=True, read_only=True)
     
     class Meta:
         model = ProduccionCacaoHistorico

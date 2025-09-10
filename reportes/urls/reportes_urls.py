@@ -173,4 +173,4 @@ urlpatterns = [
     path('api/tablero11/produccion-historica/', tviews11.Tablero11ProduccionHistoricaView.as_view(), name='tablero11-produccion-historica'),
     path('api/tablero11/escenario-pronostico-lineal/', tviews11.Tablero11EscenarioPronosticoLinealView.as_view(), name='tablero11-escenario-pronostico-lineal'),
 
-]
+] 

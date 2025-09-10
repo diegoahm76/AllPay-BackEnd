@@ -8,7 +8,8 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
-from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico
+from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual
+from seguridad.models.transversal_models import Departamento
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -651,8 +652,70 @@ class MunicipalitySummarySerializer(serializers.Serializer):
     total_transacciones = serializers.IntegerField()
 
 
+class FormattedDecimalField(serializers.DecimalField):
+    """Campo decimal personalizado que formatea la salida con separadores de miles y sin ceros innecesarios"""
+    
+    def to_representation(self, value):
+        if value is None:
+            return None
+        
+        # Convertir de miles a unidades multiplicando por 1000
+        from decimal import Decimal
+        float_value = float(value * Decimal('1000'))
+        
+        # Si es un número entero, mostrar sin decimales
+        if float_value == int(float_value):
+            return int(float_value)
+        else:
+            # Si tiene decimales, mostrar con hasta 3 decimales (sin ceros al final)
+            formatted = f"{float_value:,.3f}".replace(',', '.')
+            # Eliminar ceros trailing después del punto decimal
+            formatted = formatted.rstrip('0').rstrip('.')
+            return formatted
+    
+    def to_internal_value(self, data):
+        """Método para procesar datos de entrada convirtiendo a miles"""
+        from decimal import Decimal
+        
+        if data is None:
+            return None
+        
+        # Si es un string, convertirlo a Decimal directamente
+        if isinstance(data, str):
+            # Remover separadores de miles si existen
+            data = data.replace('.', '').replace(',', '')
+            try:
+                value = Decimal(str(data))
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("Debe ser un número válido")
+        else:
+            # Si ya es un número, convertirlo a Decimal
+            try:
+                value = Decimal(str(data))
+            except (ValueError, TypeError):
+                raise serializers.ValidationError("Debe ser un número válido")
+        
+        # Convertir a miles dividiendo por 1000
+        return value / Decimal('1000')
+
+
 class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
     """Serializer para el modelo ProduccionCacaoHistorico"""
+    
+    # Campos enteros para valores sin decimales
+    enero = serializers.IntegerField(required=False, allow_null=True)
+    febrero = serializers.IntegerField(required=False, allow_null=True)
+    marzo = serializers.IntegerField(required=False, allow_null=True)
+    abril = serializers.IntegerField(required=False, allow_null=True)
+    mayo = serializers.IntegerField(required=False, allow_null=True)
+    junio = serializers.IntegerField(required=False, allow_null=True)
+    julio = serializers.IntegerField(required=False, allow_null=True)
+    agosto = serializers.IntegerField(required=False, allow_null=True)
+    septiembre = serializers.IntegerField(required=False, allow_null=True)
+    octubre = serializers.IntegerField(required=False, allow_null=True)
+    noviembre = serializers.IntegerField(required=False, allow_null=True)
+    diciembre = serializers.IntegerField(required=False, allow_null=True)
+    pano = serializers.IntegerField(required=False, allow_null=True, read_only=True)
     
     class Meta:
         model = ProduccionCacaoHistorico
@@ -708,11 +771,8 @@ class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         """Crear un nuevo registro"""
-        # Verificar que no exista ya un registro para ese año
-        ano = validated_data['ano']
-        if ProduccionCacaoHistorico.objects.filter(ano=ano).exists():
-            raise serializers.ValidationError(f"Ya existe un registro para el año {ano}")
-        
+        # La validación de duplicados se maneja ahora en el ViewSet
+        # para permitir actualizaciones automáticas
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
@@ -724,3 +784,53 @@ class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f"Ya existe un registro para el año {ano}")
         
         return super().update(instance, validated_data) 
+
+
+class ProduccionDepartamentoAnualWriteSerializer(serializers.Serializer):
+    """Serializer de escritura para registrar producción por departamento (upsert)."""
+    cod_departamento = serializers.CharField()
+    ano = serializers.IntegerField()
+    produccion = serializers.DecimalField(max_digits=14, decimal_places=3)
+
+    def validate_ano(self, value):
+        from django.utils import timezone
+        current_year = timezone.now().year
+        if value < 1900:
+            raise serializers.ValidationError("El año debe ser mayor a 1900")
+        if value > current_year + 10:
+            raise serializers.ValidationError(f"El año no puede ser mayor a {current_year + 10}")
+        return value
+
+    def validate_produccion(self, value):
+        if value is None or value < 0:
+            raise serializers.ValidationError("La producción debe ser un número no negativo")
+        return value
+
+    def validate_cod_departamento(self, value):
+        # Convertir a string para asegurar consistencia
+        value_str = str(value).zfill(2)  # Asegurar formato de 2 dígitos
+        if not Departamento.objects.filter(cod_departamento=value_str).exists():
+            raise serializers.ValidationError(f"El código de departamento '{value_str}' no existe")
+        return value_str
+
+    def create(self, validated_data):
+        departamento = Departamento.objects.get(cod_departamento=validated_data['cod_departamento'])
+        return ProduccionDepartamentoAnual.objects.create(
+            departamento=departamento,
+            ano=validated_data['ano'],
+            produccion=validated_data['produccion']
+        )
+
+    def update(self, instance, validated_data):
+        instance.produccion = validated_data.get('produccion', instance.produccion)
+        instance.save()
+        return instance
+
+
+class ProduccionDepartamentoAnualReadSerializer(serializers.ModelSerializer):
+    codigo_departamento = serializers.CharField(source='departamento.cod_departamento', read_only=True)
+    nombre_departamento = serializers.CharField(source='departamento.nombre', read_only=True)
+
+    class Meta:
+        model = ProduccionDepartamentoAnual
+        fields = ['id', 'codigo_departamento', 'nombre_departamento', 'ano', 'produccion']

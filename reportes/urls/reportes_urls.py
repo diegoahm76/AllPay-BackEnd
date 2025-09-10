@@ -159,10 +159,18 @@ urlpatterns = [
     path('api/historico-produccion-departamento/', historico_dept_views.HistoricoProduccionDepartamentoView.as_view(), name='historico-produccion-departamento'),
     path('api/resumen-produccion-departamento/', historico_dept_views.ResumenProduccionDepartamentoView.as_view(), name='resumen-produccion-departamento'),
     path('api/top-departamentos-produccion/', historico_dept_views.TopDepartamentosProduccionView.as_view(), name='top-departamentos-produccion'),
+    # Registro de Producción por Departamento (upsert)
+    path('api/registrar-produccion-departamento/', historico_dept_views.RegistrarProduccionDepartamentoView.as_view(), name='registrar-produccion-departamento'),
+    # Editar Producción por Departamento por ID
+    path('api/registrar-produccion-departamento/<int:pk>/', historico_dept_views.RegistrarProduccionDepartamentoView.as_view(), name='editar-produccion-departamento'),
 
     # Tablero 11: Producción por Departamentos con Áreas y Rendimientos
     path('api/tablero11/produccion-departamentos/', tviews11.Tablero11ProduccionDepartamentosView.as_view(), name='tablero11-produccion-departamentos'),
     path('api/tablero11/produccion-departamentos-ejemplo/', tviews11.Tablero11ProduccionDepartamentosRealView.as_view(), name='tablero11-produccion-departamentos-ejemplo'),
     path('api/tablero11/series-anuales/', tviews11.Tablero11SeriesAnualesView.as_view(), name='tablero11-series-anuales'),
+    path('api/tablero11/pronostico-lineal/', tviews11.Tablero11PronosticoLinealView.as_view(), name='tablero11-pronostico-lineal'),
+    path('api/tablero11/distribucion-mensual/', tviews11.Tablero11DistribucionMensualView.as_view(), name='tablero11-distribucion-mensual'),
+    path('api/tablero11/produccion-historica/', tviews11.Tablero11ProduccionHistoricaView.as_view(), name='tablero11-produccion-historica'),
+    path('api/tablero11/escenario-pronostico-lineal/', tviews11.Tablero11EscenarioPronosticoLinealView.as_view(), name='tablero11-escenario-pronostico-lineal'),
 
 ]

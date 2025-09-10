@@ -982,14 +982,14 @@ class Tablero11DistribucionMensualView(APIView):
 class Tablero11ProduccionHistoricaView(APIView):
     """
     Tablero 11: Vista para obtener producción histórica de cacao por año
-    incluyendo datos reales, proyecciones y variaciones porcentuales
+    incluyendo datos reales, proyecciones, variaciones porcentuales y datos mensuales
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         """
         Obtiene la producción histórica de cacao con datos reales de la BD
-        incluyendo proyecciones, usando los mismos filtros que series-anuales
+        incluyendo proyecciones y datos mensuales, usando los mismos filtros que series-anuales
         Parámetros opcionales:
         - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
         - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
@@ -1056,10 +1056,33 @@ class Tablero11ProduccionHistoricaView(APIView):
             # Convertir registros de BD a formato de series anuales
             series_ext = []
             for registro in registros_filtrados_ext:
+                # Obtener datos mensuales
+                def fmt_int(val):
+                    try:
+                        return int(float(val))
+                    except Exception:
+                        return 0
+
+                meses_data = {
+                    "ene": fmt_int(registro.enero) if registro.enero is not None else 0,
+                    "feb": fmt_int(registro.febrero) if registro.febrero is not None else 0,
+                    "mar": fmt_int(registro.marzo) if registro.marzo is not None else 0,
+                    "abr": fmt_int(registro.abril) if registro.abril is not None else 0,
+                    "may": fmt_int(registro.mayo) if registro.mayo is not None else 0,
+                    "jun": fmt_int(registro.junio) if registro.junio is not None else 0,
+                    "jul": fmt_int(registro.julio) if registro.julio is not None else 0,
+                    "ago": fmt_int(registro.agosto) if registro.agosto is not None else 0,
+                    "sep": fmt_int(registro.septiembre) if registro.septiembre is not None else 0,
+                    "oct": fmt_int(registro.octubre) if registro.octubre is not None else 0,
+                    "nov": fmt_int(registro.noviembre) if registro.noviembre is not None else 0,
+                    "dic": fmt_int(registro.diciembre) if registro.diciembre is not None else 0
+                }
+                
                 produccion_anual = float(registro.pano) if registro.pano else 0
                 
                 serie = {
                     "anio": registro.ano,
+                    "meses": meses_data,
                     "produccion_anual": int(produccion_anual),
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
@@ -1106,14 +1129,32 @@ class Tablero11ProduccionHistoricaView(APIView):
                 factor_crecimiento = 1 + (variacion_promedio_pct / 100)
                 produccion_proyectada = ultimo_año["produccion_anual_raw"] * factor_crecimiento
                 
+                # Proyectar distribución mensual basada en el último año + variación promedio
+                def fmt_int(val: float) -> int:
+                    return int(val)
+
+                proyeccion_mensual = {}
+                suma_proyeccion = 0.0
+                for mes in ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]:
+                    base_mes = float(ultimo_año["meses"][mes]) if mes in ultimo_año["meses"] else 0.0
+                    proyectado = base_mes * (1 + (variacion_promedio_pct / 100))
+                    proyeccion_mensual[mes] = fmt_int(proyectado)
+                    suma_proyeccion += proyectado
+                
                 proyeccion = {
                     "anio": año_proyeccion,
+                    "meses": proyeccion_mensual,
                     "produccion_anual": round(produccion_proyectada)
                 }
             else:
                 # Proyección por defecto si no hay datos
                 proyeccion = {
                     "anio": año_proyeccion,
+                    "meses": {
+                        "ene": 0, "feb": 0, "mar": 0, "abr": 0,
+                        "may": 0, "jun": 0, "jul": 0, "ago": 0,
+                        "sep": 0, "oct": 0, "nov": 0, "dic": 0
+                    },
                     "produccion_anual": 0
                 }
 

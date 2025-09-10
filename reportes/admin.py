@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TRM, BolsaNY, Department, Municipality
+from .models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual, RendimientoCensoDepartamento
 
 
 @admin.register(TRM)
@@ -92,6 +92,50 @@ class MunicipalityAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('department')
+
+
+@admin.register(ProduccionCacaoHistorico)
+class ProduccionCacaoHistoricoAdmin(admin.ModelAdmin):
+    list_display = ('ano', 'pano', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio')
+    list_filter = ('ano',)
+    search_fields = ('ano',)
+    ordering = ('-ano',)
+
+
+@admin.register(ProduccionDepartamentoAnual)
+class ProduccionDepartamentoAnualAdmin(admin.ModelAdmin):
+    list_display = ('departamento', 'ano', 'produccion')
+    list_filter = ('ano', 'departamento__nombre')
+    search_fields = ('departamento__nombre', 'departamento__cod_departamento')
+    ordering = ('-ano', 'departamento__nombre')
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('departamento')
+
+
+@admin.register(RendimientoCensoDepartamento)
+class RendimientoCensoDepartamentoAdmin(admin.ModelAdmin):
+    list_display = ('departamento', 'rendimiento_censo', 'fecha_actualizacion', 'usuario_actualizacion')
+    list_filter = ('fecha_actualizacion', 'usuario_actualizacion')
+    search_fields = ('departamento__nombre', 'departamento__cod_departamento')
+    ordering = ('departamento__nombre',)
+    readonly_fields = ('fecha_actualizacion',)
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('departamento', 'usuario_actualizacion')
+    
+    fieldsets = (
+        ('Información del Departamento', {
+            'fields': ('departamento',)
+        }),
+        ('Rendimiento Censo', {
+            'fields': ('rendimiento_censo',)
+        }),
+        ('Auditoría', {
+            'fields': ('fecha_actualizacion', 'usuario_actualizacion'),
+            'classes': ('collapse',)
+        }),
+    )
 
 
 

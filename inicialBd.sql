@@ -478,71 +478,6 @@ CREATE INDEX IF NOT EXISTS idx_conf_alerta_mod_destino
 CREATE INDEX IF NOT EXISTS idx_conf_alerta_mod_generador
   ON public."ConfiguracionClasesAlerta" ("Id_ModuloGenerador");
 
--- Asegura PK en Modulos("IdModulo")
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.table_constraints
-    WHERE table_schema='public' AND table_name='Modulos' AND constraint_type='PRIMARY KEY'
-  ) THEN
-    ALTER TABLE public."Modulos"
-      ADD CONSTRAINT modulos_pkey PRIMARY KEY ("IdModulo");
-  END IF;
-END$$;
-
--- FKs desde ConfiguracionClasesAlerta a Modulos
-ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_destino"
-  FOREIGN KEY ("Id_ModuloDestino") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
-
-ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_generador"
-  FOREIGN KEY ("Id_ModuloGenerador") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
-
-
-ALTER TABLE public."ConfiguracionClasesAlerta" OWNER TO postgres;
-
---
--- TOC entry 308 (class 1259 OID 20922)
--- Name: CuotasAcuerdoPago; Type: TABLE; Schema: public; Owner: postgres
---
-
--- TRM (tasa representativa del mercado)
-CREATE TABLE IF NOT EXISTS public.trm (
-    idregistro SERIAL PRIMARY KEY,
-    fecha_registro DATE NOT NULL,
-    precio_trm INTEGER NOT NULL,
-    anio INTEGER NOT NULL,
-    mes INTEGER NOT NULL,
-    usuario_que_registra INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_trm_fecha ON public.trm (fecha_registro);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_trm_fecha ON public.trm (fecha_registro);
-
--- Bolsa de Nueva York (precios)
-CREATE TABLE IF NOT EXISTS public.bolsa_ny (
-    idregistro SERIAL PRIMARY KEY,
-    idusuario_id INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE,
-    fecha_registro DATE NOT NULL,
-    anio INTEGER NOT NULL,
-    mes SMALLINT NOT NULL,
-    precio_cierre INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_bolsany_fecha ON public.bolsa_ny (fecha_registro);
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'uq_bolsany_fecha' AND conrelid = 'bolsa_ny'::regclass
-    ) THEN
-        ALTER TABLE public.bolsa_ny ADD CONSTRAINT uq_bolsany_fecha UNIQUE (fecha_registro);
-    END IF;
-END$$;
-
 CREATE TABLE public."CuotasAcuerdoPago" (
     "IdCuotaAcuerdoPago" integer NOT NULL,
     "nroCuota" integer NOT NULL,
@@ -2993,7 +2928,7 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- RECAUDADORES
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Funcionalidades del Subsistema de Recaudadores
-
+.
 -- Módulo "Registro Compras de Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (18, 1, 18);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (19, 1, 19);
@@ -5042,30 +4977,28 @@ CREATE INDEX IF NOT EXISTS prod_dep_anual_dep_ano_idx ON public."ProduccionDepar
 
 COMMENT ON TABLE public."ProduccionDepartamentoAnual" IS 'Producción anual por departamento (cód. DANE 2 dígitos).';
 
-
-
 -- Asegura PK en Modulos("IdModulo")
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.table_constraints
-    WHERE table_schema='public' AND table_name='Modulos' AND constraint_type='PRIMARY KEY'
-  ) THEN
-    ALTER TABLE public."Modulos"
-      ADD CONSTRAINT modulos_pkey PRIMARY KEY ("IdModulo");
-  END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_schema='public' AND table_name='Modulos' AND constraint_type='PRIMARY KEY'
+    ) THEN
+        ALTER TABLE public."Modulos"
+        ADD CONSTRAINT modulos_pkey PRIMARY KEY ("IdModulo");
+    END IF;
 END$$;
 
 -- FKs desde ConfiguracionClasesAlerta a Modulos
 ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_destino"
-  FOREIGN KEY ("Id_ModuloDestino") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
+    ADD CONSTRAINT "fk_conf_alerta_mod_destino"
+    FOREIGN KEY ("Id_ModuloDestino") REFERENCES public."Modulos" ("IdModulo")
+    ON UPDATE CASCADE ON DELETE SET NULL;
 
 ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_generador"
-  FOREIGN KEY ("Id_ModuloGenerador") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
+    ADD CONSTRAINT "fk_conf_alerta_mod_generador"
+    FOREIGN KEY ("Id_ModuloGenerador") REFERENCES public."Modulos" ("IdModulo")
+    ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 ALTER TABLE public."ConfiguracionClasesAlerta" OWNER TO postgres;

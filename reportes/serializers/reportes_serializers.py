@@ -8,7 +8,7 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica
 from django.db.models import Sum
-from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual
+from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual, RendimientoCensoDepartamento
 from seguridad.models.transversal_models import Departamento
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
@@ -790,7 +790,7 @@ class ProduccionDepartamentoAnualWriteSerializer(serializers.Serializer):
     """Serializer de escritura para registrar producción por departamento (upsert)."""
     cod_departamento = serializers.CharField()
     ano = serializers.IntegerField()
-    produccion = serializers.DecimalField(max_digits=14, decimal_places=3)
+    produccion = serializers.IntegerField()
 
     def validate_ano(self, value):
         from django.utils import timezone
@@ -834,3 +834,39 @@ class ProduccionDepartamentoAnualReadSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProduccionDepartamentoAnual
         fields = ['id', 'codigo_departamento', 'nombre_departamento', 'ano', 'produccion']
+
+
+class RendimientoCensoDepartamentoSerializer(serializers.ModelSerializer):
+    codigo_departamento = serializers.CharField(source='departamento.cod_departamento', read_only=True)
+    nombre_departamento = serializers.CharField(source='departamento.nombre', read_only=True)
+    usuario_actualizacion_nombre = serializers.CharField(source='usuario_actualizacion.get_full_name', read_only=True)
+
+    class Meta:
+        model = RendimientoCensoDepartamento
+        fields = [
+            'departamento', 'codigo_departamento', 'nombre_departamento',
+            'rendimiento_censo', 'fecha_actualizacion', 'usuario_actualizacion',
+            'usuario_actualizacion_nombre'
+        ]
+        read_only_fields = ['fecha_actualizacion']
+
+    def validate_rendimiento_censo(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError("El rendimiento censo debe ser un número positivo")
+        if value > 9999.99:
+            raise serializers.ValidationError("El rendimiento censo no puede ser mayor a 9999.99 kg/ha")
+        return value
+
+    def create(self, validated_data):
+        # Asignar el usuario actual si está autenticado
+        request = self.context.get('request')
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['usuario_actualizacion'] = request.user
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        # Asignar el usuario actual si está autenticado
+        request = self.context.get('request')
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['usuario_actualizacion'] = request.user
+        return super().update(instance, validated_data)

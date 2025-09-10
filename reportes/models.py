@@ -210,9 +210,7 @@ class ProduccionDepartamentoAnual(models.Model):
         related_name='producciones'
     )
     ano = models.IntegerField(verbose_name="Año")
-    produccion = models.DecimalField(
-        max_digits=14, 
-        decimal_places=3,
+    produccion = models.IntegerField(
         verbose_name="Producción (toneladas)"
     )
 
@@ -234,4 +232,44 @@ class ProduccionDepartamentoAnual(models.Model):
 
     def __str__(self):
         return f'{self.departamento_id} - {self.ano}: {self.produccion}'
+
+
+class RendimientoCensoDepartamento(models.Model):
+    """
+    Rendimiento censo por departamento para cálculos de producción
+    """
+    departamento = models.OneToOneField(
+        Departamento,
+        to_field='cod_departamento',
+        db_column='CodDepartamento',
+        on_delete=models.PROTECT,
+        related_name='rendimiento_censo',
+        primary_key=True,
+        verbose_name="Departamento"
+    )
+    rendimiento_censo = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        verbose_name="Rendimiento Censo (kg/ha)"
+    )
+    fecha_actualizacion = models.DateTimeField(
+        auto_now=True,
+        verbose_name="Fecha de Actualización"
+    )
+    usuario_actualizacion = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        verbose_name="Usuario que actualizó"
+    )
+
+    class Meta:
+        db_table = 'RendimientoCensoDepartamento'
+        verbose_name = 'Rendimiento Censo por Departamento'
+        verbose_name_plural = 'Rendimientos Censo por Departamento'
+        ordering = ['departamento__nombre']
+
+    def __str__(self):
+        return f'{self.departamento.nombre}: {self.rendimiento_censo} kg/ha'
 

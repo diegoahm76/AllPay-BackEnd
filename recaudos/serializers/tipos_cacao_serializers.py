@@ -84,6 +84,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
     doc_pago_liquidacion = serializers.SerializerMethodField()
+    fecha_pago_liquidacion = serializers.SerializerMethodField()
     estado_factura_display = serializers.CharField(source='get_estado_factura_display', read_only=True)
 
     class Meta:
@@ -166,6 +167,11 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
             doc_pago = obj.id_liq_factura_unica.doc_pago
             if doc_pago.documento_generado: 
                 return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
+        return None
+    
+    def get_fecha_pago_liquidacion(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.fecha_pago:
+            return obj.id_liq_factura_unica.fecha_pago
         return None
     
     def get_nombres_tipo_comprador(self, obj):

@@ -478,71 +478,6 @@ CREATE INDEX IF NOT EXISTS idx_conf_alerta_mod_destino
 CREATE INDEX IF NOT EXISTS idx_conf_alerta_mod_generador
   ON public."ConfiguracionClasesAlerta" ("Id_ModuloGenerador");
 
--- Asegura PK en Modulos("IdModulo")
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.table_constraints
-    WHERE table_schema='public' AND table_name='Modulos' AND constraint_type='PRIMARY KEY'
-  ) THEN
-    ALTER TABLE public."Modulos"
-      ADD CONSTRAINT modulos_pkey PRIMARY KEY ("IdModulo");
-  END IF;
-END$$;
-
--- FKs desde ConfiguracionClasesAlerta a Modulos
-ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_destino"
-  FOREIGN KEY ("Id_ModuloDestino") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
-
-ALTER TABLE public."ConfiguracionClasesAlerta"
-  ADD CONSTRAINT "fk_conf_alerta_mod_generador"
-  FOREIGN KEY ("Id_ModuloGenerador") REFERENCES public."Modulos" ("IdModulo")
-  ON UPDATE CASCADE ON DELETE SET NULL;
-
-
-ALTER TABLE public."ConfiguracionClasesAlerta" OWNER TO postgres;
-
---
--- TOC entry 308 (class 1259 OID 20922)
--- Name: CuotasAcuerdoPago; Type: TABLE; Schema: public; Owner: postgres
---
-
--- TRM (tasa representativa del mercado)
-CREATE TABLE IF NOT EXISTS public.trm (
-    idregistro SERIAL PRIMARY KEY,
-    fecha_registro DATE NOT NULL,
-    precio_trm INTEGER NOT NULL,
-    anio INTEGER NOT NULL,
-    mes INTEGER NOT NULL,
-    usuario_que_registra INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_trm_fecha ON public.trm (fecha_registro);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_trm_fecha ON public.trm (fecha_registro);
-
--- Bolsa de Nueva York (precios)
-CREATE TABLE IF NOT EXISTS public.bolsa_ny (
-    idregistro SERIAL PRIMARY KEY,
-    idusuario_id INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE,
-    fecha_registro DATE NOT NULL,
-    anio INTEGER NOT NULL,
-    mes SMALLINT NOT NULL,
-    precio_cierre INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_bolsany_fecha ON public.bolsa_ny (fecha_registro);
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'uq_bolsany_fecha' AND conrelid = 'bolsa_ny'::regclass
-    ) THEN
-        ALTER TABLE public.bolsa_ny ADD CONSTRAINT uq_bolsany_fecha UNIQUE (fecha_registro);
-    END IF;
-END$$;
-
 CREATE TABLE public."CuotasAcuerdoPago" (
     "IdCuotaAcuerdoPago" integer NOT NULL,
     "nroCuota" integer NOT NULL,
@@ -2491,70 +2426,75 @@ VALUES
 (19, 'Liquidación Acuerdos de Pago', 'Módulo para realizar la liquidación de las cuotas del plan de pago por parte de un recaudador', 'RECA', '/acuerdos_pago/liquidacion', 'test', 't', 2, 13),
 (20, 'Pagar en Línea Acuerdo de Pago', 'Módulo para realizar pago de las cuotas en linea', 'RECA', '/pagar_cuota/consultar_liquidadas/', 'test', 't', 2, 14),
 (21, 'Consulta Cartera Externo', 'Modulo para consultar la cartera como usuario externo', 'RECA', 'recaudadores/cartera_externo', 'test', 't', 2, 15),
+(22, 'Consulta Facturas Pagadas', 'Modulo para consultar la facturas pagadas como usuario externo', 'RECA', '/PSE/consultar/', 'test', 't', 2, 16),
 
 -- GESTOR DE RECAUDO
 
-(22, 'Identificación de Recaudadores', 'Módulo para registrar información sobre los recaudadores', 'GERE', '/recaudadores/identificacion_temporal/', 'test', 'f', 3, 1),
-(23, 'Registro de Compra de Cacao', 'Módulo para realizar la registro de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/registrar_compra/', 'test', 'f', 3, 2),
-(24, 'Consultar Compras de Cacao', 'Módulo para realizar la consulta de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_factura/', 'test', 'f', 3, 3),
-(25, 'Consultar de Liquidaciones', 'Módulo para realizar la consulta de liquidaciones de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_liquidacion/', 'test', 'f', 3, 4),
-(26, 'Consultar de Paz y Salvo Interno', 'Módulo para consultar los paz y salvo por parte de un usuario interno de la federación', 'GERE', 'recaudadores/consultar_paz_salvo', 'test', 'f', 3, 5),
-(27, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 6),
-(28, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
-(29, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
+(23, 'Identificación de Recaudadores', 'Módulo para registrar información sobre los recaudadores', 'GERE', '/recaudadores/identificacion_temporal/', 'test', 'f', 3, 1),
+(24, 'Registro de Compra de Cacao', 'Módulo para realizar la registro de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/registrar_compra/', 'test', 'f', 3, 2),
+(25, 'Consultar Compras de Cacao', 'Módulo para realizar la consulta de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_factura/', 'test', 'f', 3, 3),
+(26, 'Consultar de Liquidaciones', 'Módulo para realizar la consulta de liquidaciones de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_liquidacion/', 'test', 'f', 3, 4),
+(27, 'Consultar de Paz y Salvo Interno', 'Módulo para consultar los paz y salvo por parte de un usuario interno de la federación', 'GERE', 'recaudadores/consultar_paz_salvo', 'test', 'f', 3, 5),
+(28, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 6),
+(29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
+(30, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
+(31, 'Consulta Facturas Pagadas', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/', 'test', 't', 3, 9),
 
 -- GESTOR DEUDORES
 
-(30, 'Consulta de Cartera', 'Módulo para consultar de cartera', 'GEDE', '/recaudadores/cartera/', 'test', 'f', 4, 1),
-(31, 'Consulta de Acuerdos de Pago', 'Módulo para consultar los acuerdos de pago de un recaudador', 'GEDE', 'acuerdos_pago/consultar', 'test', 'f', 4, 2),
-(32, 'Gestionar Acuerdos de Pago', 'Módulo para gestionar los acuerdos de pago de los recaudadores', 'GEDE', 'acuerdos_pago/gestionar', 'test', 'f', 4, 3),
-(33, 'Aprobar Acuerdos de Pago Juridica', 'Módulo para Aprobar los acuerdos de pago de los recaudadores por parte de juridica', 'GEDE', 'acuerdos_pago/aprobacion/juridica', 'test', 'f', 4, 4),
-(34, 'Aprobar Acuerdos de Pago Gerencia', 'Módulo para Aprobar los acuerdos de pago de los recaudadores por parte de Dirección', 'GEDE', 'acuerdos_pago/aprobacion/direccion', 'test', 'f', 4, 5),
-(35, 'Notificar Acuerdos de Pago', 'Módulo para Notificar los acuerdos de pago de los recaudadores', 'GEDE', '/acuerdos_pago/notificacion/', 'test', 'f', 4, 6),
-(36, 'Cobro Persuasivo', 'Módulo para realizar el cobro persuasivo a un deudor', 'GEDE', '/cobros/consulta', 'test', 'f', 4, 7),
-(37, 'Cobro Coactivo', 'Módulo para realizar el cobro Coactivo a un deudor', 'GEDE', '', 'test', 'f', 4, 8),
-(38, 'Liquidación Cuotas Usuario Interno', 'Módulo para realizar la liquidación de las cuotas del plan de pago por parte de un usuario interno', 'GEDE', '/acuerdos_pago/liquidacion', 'test', 'f', 4, 9),
-(39, 'Consulta Pagos en Línea interno', 'Módulo para consultar cuotas pagadas para usuarios internos', 'GEDE', '/acuerdos_pago/consultar_pagadas', 'test', 'f', 4, 10),
+(32, 'Consulta de Cartera', 'Módulo para consultar de cartera', 'GEDE', '/recaudadores/cartera/', 'test', 'f', 4, 1),
+(33, 'Consulta de Acuerdos de Pago', 'Módulo para consultar los acuerdos de pago de un recaudador', 'GEDE', 'acuerdos_pago/consultar', 'test', 'f', 4, 2),
+(34, 'Gestionar Acuerdos de Pago', 'Módulo para gestionar los acuerdos de pago de los recaudadores', 'GEDE', 'acuerdos_pago/gestionar', 'test', 'f', 4, 3),
+(35, 'Aprobar Acuerdos de Pago Juridica', 'Módulo para Aprobar los acuerdos de pago de los recaudadores por parte de juridica', 'GEDE', 'acuerdos_pago/aprobacion/juridica', 'test', 'f', 4, 4),
+(36, 'Aprobar Acuerdos de Pago Gerencia', 'Módulo para Aprobar los acuerdos de pago de los recaudadores por parte de Dirección', 'GEDE', 'acuerdos_pago/aprobacion/direccion', 'test', 'f', 4, 5),
+(37, 'Notificar Acuerdos de Pago', 'Módulo para Notificar los acuerdos de pago de los recaudadores', 'GEDE', '/acuerdos_pago/notificacion/', 'test', 'f', 4, 6),
+(38, 'Cobro Persuasivo', 'Módulo para realizar el cobro persuasivo a un deudor', 'GEDE', '/cobros/consulta', 'test', 'f', 4, 7),
+(39, 'Cobro Coactivo', 'Módulo para realizar el cobro Coactivo a un deudor', 'GEDE', '', 'test', 'f', 4, 8),
+(40, 'Liquidación Cuotas Usuario Interno', 'Módulo para realizar la liquidación de las cuotas del plan de pago por parte de un usuario interno', 'GEDE', '/acuerdos_pago/liquidacion', 'test', 'f', 4, 9),
+(41, 'Consulta Pagos en Línea interno', 'Módulo para consultar cuotas pagadas para usuarios internos', 'GEDE', '/acuerdos_pago/consultar_pagadas', 'test', 'f', 4, 10),
 
 -- REPORTES
 
-(40, 'Reporte Libro de Compra', 'Módulo para generar reporte del libro de compras', 'REPO', '/reportes/compra_cacao_recaudador/', 'test', 'f', 5, 1),
-(41, 'Reporte Consolidado Libro de Compras', 'Módulo para generar el reporte del consolidado del libro de compras.\n', 'REPO', '/reportes/compra_cacao_fecha/', 'test', 'f', 5, 2),
-(42, 'Reporte Consolidado Pago de Cuotas de Fomento', 'Módulo para generar el reporte consolidado de pago de cuota de fomento.\n', 'REPO', '/reportes/cuota_fomento_recaudador/', 'test', 'f', 5, 3),
-(43, 'Reporte Consolidado Demanda Nacional de Cacao', 'Reporte Consolidado Demanda Nacional de Cacao', 'REPO', '/reportes/cuota_fomento_fecha/', 'test', 'f', 5, 4),
-(44, 'Reporte Sabana Importación/Exportación de Cacao', 'Módulo para generar el reporte sabana de importación/exportación de cacao.', 'REPO', '/reportes/sicex_fecha/', 'test', 'f', 5, 5),
-(45, 'Reporte Consolidado de Pago en Línea', 'Módulo para generar el reporte consolidado de pagos en línea.', 'REPO', '/reportes/pagos_linea_cuota_fomento/', 'test', 'f', 5, 6),
-(46, 'Reporte Precio Nacional de Cacao', 'Módulo para generar el reporte del precio nacional del cacao.', 'REPO', '/reportes/precio_nacional/', 'test', 'f', 5, 7),
-(47, 'Reporte Consolidado Acuerdo de Pago', 'Módulo para generar el reporte consolidado de acuerdos de pago.', 'REPO', '/reportes/acuerdos_pago_fecha/', 'test', 'f', 5, 8),
-(48, 'Reporte Consolidado Producción Nacional de Cacao', 'Módulo para generar el reporte consolidado de producción nacional de cacao.', 'REPO', '/reportes/produccion_nacional_cacao/', 'test', 'f', 5, 9),
+(42, 'Reporte Libro de Compra', 'Módulo para generar reporte del libro de compras', 'REPO', '/reportes/compra_cacao_recaudador/', 'test', 'f', 5, 1),
+(43, 'Reporte Consolidado Libro de Compras', 'Módulo para generar el reporte del consolidado del libro de compras.\n', 'REPO', '/reportes/compra_cacao_fecha/', 'test', 'f', 5, 2),
+(44, 'Reporte Consolidado Pago de Cuotas de Fomento', 'Módulo para generar el reporte consolidado de pago de cuota de fomento.\n', 'REPO', '/reportes/cuota_fomento_recaudador/', 'test', 'f', 5, 3),
+(45, 'Reporte Consolidado Demanda Nacional de Cacao', 'Reporte Consolidado Demanda Nacional de Cacao', 'REPO', '/reportes/cuota_fomento_fecha/', 'test', 'f', 5, 4),
+(46, 'Reporte Sabana Importación/Exportación de Cacao', 'Módulo para generar el reporte sabana de importación/exportación de cacao.', 'REPO', '/reportes/sicex_fecha/', 'test', 'f', 5, 5),
+(47, 'Reporte Consolidado de Pago en Línea', 'Módulo para generar el reporte consolidado de pagos en línea.', 'REPO', '/reportes/pagos_linea_cuota_fomento/', 'test', 'f', 5, 6),
+(48, 'Reporte Precio Nacional de Cacao', 'Módulo para generar el reporte del precio nacional del cacao.', 'REPO', '/reportes/precio_nacional/', 'test', 'f', 5, 7),
+(49, 'Reporte Consolidado Acuerdo de Pago', 'Módulo para generar el reporte consolidado de acuerdos de pago.', 'REPO', '/reportes/acuerdos_pago_fecha/', 'test', 'f', 5, 8),
+(50, 'Reporte Consolidado Producción Nacional de Cacao', 'Módulo para generar el reporte consolidado de producción nacional de cacao.', 'REPO', '/reportes/produccion_nacional_cacao/', 'test', 'f', 5, 9),
 
 -- ESTADISTICAS
 
-(49, 'Exportacion Partida', 'Módulo para visualizar la estadistica de exportacion partida', 'ESTA', 'estadisticas/exportacion_partida', 'test', 'f', 6, 1 ),
-(50, 'Exportacion Mensual', 'Módulo para visualizar la estadistica de exportacion mensual', 'ESTA', 'estadisticas/exportacion_mensual', 'test', 'f',6 , 2),
-(51, 'Derivado Cacao', 'Módulo para visualizar la estadistica de derivado de cacao', 'ESTA', 'estadisticas/derivado_cacao', 'test', 'f', 6, 3),
-(52, 'Cartera', 'Módulo para visualizar la estadistica de cartera ', 'ESTA', 'estadisticas/cartera', 'test', 'f', 6, 4),
-(53, 'Comparativa Periodo', 'Módulo para visualizar la estadistica de dos periodos ', 'ESTA', 'estadisticas/comparativo_periodo', 'test', 'f', 6, 5),
-(54, 'Compras Cacao', 'Módulo para visualizar la estadistica de compras de cacao ', 'ESTA', 'estadisticas/compras_cacao', 'test', 'f', 6, 6),
-(55, 'Promedio Nacional', 'Módulo para visualizar la estadistica el promedio nacional de cacao ', 'ESTA', 'estadisticas/promedio_nacional', 'test', 'f', 6, 7),
-(56, 'Comparativo Cacao Internacional', 'Módulo para visualizar la estadistica del cacao internacional ', 'ESTA', 'estadisticas/comparativo_cacao_internacional', 'test', 'f', 6, 8),
-(57, 'Comparativo Newyork', 'Módulo para visualizar la estadistica del cacao newyork ', 'ESTA', 'estadisticas/comparativo_newyork', 'test', 'f', 6, 9),
-(58, 'Colombia', 'Módulo para visualizar la estadistica del cacao Colombia ', 'ESTA', 'estadisticas/colombia', 'test', 'f', 6, 10),
+(51, 'Exportacion Partida', 'Módulo para visualizar la estadistica de exportacion partida', 'ESTA', 'estadisticas/exportacion_partida', 'test', 'f', 6, 1 ),
+(52, 'Exportacion Mensual', 'Módulo para visualizar la estadistica de exportacion mensual', 'ESTA', 'estadisticas/exportacion_mensual', 'test', 'f',6 , 2),
+(53, 'Derivado Cacao', 'Módulo para visualizar la estadistica de derivado de cacao', 'ESTA', 'estadisticas/derivado_cacao', 'test', 'f', 6, 3),
+(54, 'Cartera', 'Módulo para visualizar la estadistica de cartera ', 'ESTA', 'estadisticas/cartera', 'test', 'f', 6, 4),
+(55, 'Comparativa Periodo', 'Módulo para visualizar la estadistica de dos periodos ', 'ESTA', 'estadisticas/comparativo_periodo', 'test', 'f', 6, 5),
+(56, 'Compras Cacao', 'Módulo para visualizar la estadistica de compras de cacao ', 'ESTA', 'estadisticas/compras_cacao', 'test', 'f', 6, 6),
+(57, 'Promedio Nacional', 'Módulo para visualizar la estadistica el promedio nacional de cacao ', 'ESTA', 'estadisticas/promedio_nacional', 'test', 'f', 6, 7),
+(58, 'Comparativo Cacao Internacional', 'Módulo para visualizar la estadistica del cacao internacional ', 'ESTA', 'estadisticas/comparativo_cacao_internacional', 'test', 'f', 6, 8),
+(59, 'Comparativo Newyork', 'Módulo para visualizar la estadistica del cacao newyork ', 'ESTA', 'estadisticas/comparativo_newyork', 'test', 'f', 6, 9),
+(60, 'Colombia', 'Módulo para visualizar la estadistica del cacao Colombia ', 'ESTA', 'estadisticas/colombia', 'test', 'f', 6, 10),
+(61, 'Escenarios de Estimación', 'Modulo que permite cargar la produccion nacional de cacao','ESTA', 'estadisticas/produccion_nacional_cacao', 'test', 'f', 6, 11),
 
 -- CONFIGURACIONES
 
-(59, 'Administración de Cargos', 'Permite administrar los cargos disponibles en el sistema', 'CONF', '/seguridad/administracion_cargos/', 'test', 'f', 7, 1),
-(60, 'Administración de Documentos de Identificación', 'Permite administrar los tipos de documentos de identificación', 'CONF', '/seguridad/dni/', 'test', 'f', 7, 2),
-(61, 'Cargar plantillas', 'Módulo para cargar plantillas', 'CONF', '/plantilla/descargar/', 'test', 'f', 7, 3),
-(62, 'Configuración de Alertas', 'Módulo para configurar las alertas del sistema', 'CONF', '/seguridad/configuracion_alertas/', 'test', 'f', 7, 4),
-(63, 'Configuración de Consecutivo', 'Módulo para configurar los consecutivos', 'CONF', '/plantilla/configuracion_consecutivo/', 'test', 'f', 7, 5),
-(64, 'Configuración de las Fechas Limite', 'Módulo para configurar las fechas limite del sistema', 'CONF', 'recaudadores/fechas_limite', 'test', 'f', 7, 6),
-(65, 'Configuración de los Porcentajes de Cobro', 'Módulo para configurar los porcentajes de cobro', 'CONF', 'recaudadores/cuota_porcentaje', 'test', 'f', 7, 7),
-(66, 'Configuración de Tipos de cacao', 'Módulo para configurar los tipos de cacao', 'CONF', '/recaudadores/tipos_cacao/', 'test', 'f', 7, 8),
-(67, 'Configuración de Tipos de Comprador', 'Módulo para configurar los tipos de comprador', 'CONF', '/seguridad/tipos_comprador/', 'test', 'f', 7, 9),
-(68, 'Generador de Documentos', 'Módulo para generar los documentos del sistema', 'CONF', '/plantilla/generacion_documento/', 'test', 'f', 7, 10),
-(69, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'CONF', '/seguridad/acciones_cobros', 'test', 'f', 7, 11),
-(70, 'Configuración TRM', 'Módulo para la configuración de la TRM', 'CONF', 'configuracion/trm_preciony', 'test', 'f', 7, 12);
+(62, 'Administración de Cargos', 'Permite administrar los cargos disponibles en el sistema', 'CONF', '/seguridad/administracion_cargos/', 'test', 'f', 7, 1),
+(63, 'Administración de Documentos de Identificación', 'Permite administrar los tipos de documentos de identificación', 'CONF', '/seguridad/dni/', 'test', 'f', 7, 2),
+(64, 'Cargar plantillas', 'Módulo para cargar plantillas', 'CONF', '/plantilla/descargar/', 'test', 'f', 7, 3),
+(65, 'Configuración de Alertas', 'Módulo para configurar las alertas del sistema', 'CONF', '/seguridad/configuracion_alertas/', 'test', 'f', 7, 4),
+(66, 'Configuración de Consecutivo', 'Módulo para configurar los consecutivos', 'CONF', '/plantilla/configuracion_consecutivo/', 'test', 'f', 7, 5),
+(67, 'Configuración de las Fechas Limite', 'Módulo para configurar las fechas limite del sistema', 'CONF', 'recaudadores/fechas_limite', 'test', 'f', 7, 6),
+(68, 'Configuración de los Porcentajes de Cobro', 'Módulo para configurar los porcentajes de cobro', 'CONF', 'recaudadores/cuota_porcentaje', 'test', 'f', 7, 7),
+(69, 'Configuración de Tipos de cacao', 'Módulo para configurar los tipos de cacao', 'CONF', '/recaudadores/tipos_cacao/', 'test', 'f', 7, 8),
+(70, 'Configuración de Tipos de Comprador', 'Módulo para configurar los tipos de comprador', 'CONF', '/seguridad/tipos_comprador/', 'test', 'f', 7, 9),
+(71, 'Generador de Documentos', 'Módulo para generar los documentos del sistema', 'CONF', '/plantilla/generacion_documento/', 'test', 'f', 7, 10),
+(72, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'CONF', '/seguridad/acciones_cobros', 'test', 'f', 7, 11),
+(73, 'Configuración TRM', 'Módulo para la configuración de la TRM', 'CONF', 'configuracion/trm_preciony', 'test', 'f', 7, 12),
+(74, 'Configuración Historico Produccion Cacao', 'Modulo que permite cargar el historico de la produccion de cacao','CONF', 'configuracion/historico_produccion_cacao', 'test', 'f', 7, 13),
+(75, 'Configuración Departamento Produccion Cacao', 'Modulo que permite configurar el departamento de la produccion de cacao','CONF', 'configuracion/departamento_produccion_cacao', 'test', 'f', 7, 14);
 
 --
 -- TOC entry 5156 (class 0 OID 18957)
@@ -2686,6 +2626,10 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (46, 21, 'CO');
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (47, 21, 'AC');
 
+-- Módulo "Consulta de Facturas Pagadas Externo".
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (48, 22, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (49, 22, 'AC');
+
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DE RECAUDO
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -2694,39 +2638,42 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 
 
 -- Módulo "Identificación de Recaudadores"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (48, 22, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (49, 22, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (50, 22, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (51, 22, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (50, 23, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (51, 23, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (52, 23, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (53, 23, 'BO');
 
 -- Módulo "Registro de Compra de Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (52, 23, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (53, 23, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (54, 23, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (55, 23, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (54, 24, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (55, 24, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (56, 24, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (57, 24, 'BO');
 
 -- Módulo "Consultar Compras de Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (56, 24, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (57, 24, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (58, 24, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (59, 24, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (58, 25, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (59, 25, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (60, 25, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (61, 25, 'BO');
 
 -- Módulo "Consulta de Liquidaciones"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (60, 25, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (61, 25, 'AC');
-
--- Módulo "Consulta de Paz y Salvo Interno" 
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (62, 26, 'CO');
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (63, 26, 'AC');
 
+-- Módulo "Consulta de Paz y Salvo Interno" 
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (64, 27, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (65, 27, 'AC');
+
 -- Módulo "Cargue de Datos SICEX"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (64, 27, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (66, 28, 'CR');
 
 -- Módulo "Consulta de Datos SICEX"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (65, 28, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (67, 29, 'CO');
 
 -- Módulo "Consulta de Documentos pagos"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (66, 29, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (68, 30, 'CO');
+
+-- Módulo "Consulta de Facturas pagadas"
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (69, 31, 'CO');
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DEUDORES
@@ -2735,50 +2682,50 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 -- Módulo "GESTOR DE DEUDORES"
 
 -- Módulo "Consulta Cartera".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (67, 30, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (68, 30, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (70, 32, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (71, 32, 'AC');
 
 -- Módulo "Consulta Acuerdos de Pago"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (69, 31, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (70, 31, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (72, 33, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (73, 33, 'AC');
 
 -- Módulo "Gestionar Acuerdos de Pago"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (71, 32, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (72, 32, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (73, 32, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (74, 32, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (74, 34, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (75, 34, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (76, 34, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (77, 34, 'BO');
 
 -- Módulo "Aprobar Acuerdos de Pago Juridica"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (75, 33, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (76, 33, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (78, 35, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (79, 35, 'AC');
 
 -- Módulo "Aprobar Acuerdos de Pago Gerencia"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (77, 34, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (78, 34, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (80, 36, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (81, 36, 'AC');
 
 -- Módulo "Notificar Acuerdos de Pago"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (79, 35, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (80, 35, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (82, 37, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (83, 37, 'AC');
 
 -- Módulo "Cobro Persuasivo"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (81, 36, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (82, 36, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (83, 36, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (84, 36, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (84, 38, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (85, 38, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (86, 38, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (87, 38, 'BO');
 
 -- Módulo "Cobro Coactivo"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (85, 37, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (86, 37, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (87, 37, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (88, 37, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (88, 39, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (89, 39, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (90, 39, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (91, 39, 'BO');
 
 -- Módulo "Liquidación Cuotas".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (89, 38, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (90, 38, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (92, 40, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (93, 40, 'CO');
 
 -- Módulo "Consultar cuotas pagadas interno".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (91, 39, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (92, 39, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (94, 41, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (95, 41, 'AC');
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- REPORTES
@@ -2787,31 +2734,31 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 -- Módulo "REPORTES"
 
 -- Módulo "Reporte Libro de Compra"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (93, 40, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (96, 42, 'CO');
 
 -- Módulo "Reporte Consolidado Libro de Compras"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (94, 41, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (97, 43, 'CO');
 
 -- Módulo "Reporte Consolidado Pago de Cuotas de Fomento"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (95, 42, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (98, 44, 'CO');
 
 -- Módulo "Reporte Consolidado Demanda Nacional de Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (96, 43, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (99, 45, 'CO');
 
 -- Módulo "Reporte Sabana Importación/Exportación de Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (97, 44, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (100, 46, 'CO');
 
 -- Módulo "Reporte Consolidado de Pago en Línea"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (98, 45, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (101, 47, 'CO');
 
 -- Módulo "Reporte Precio Nacional de Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (99, 46, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (102, 48, 'CO');
 
 -- Módulo "Reporte Consolidado Acuerdo de Pago": Módulo para generar el reporte consolidado de acuerdos de pago.
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (100, 47, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (103, 49, 'CO');
 
 -- Módulo "Reporte Consolidado Producción Nacional de Cacao": Módulo para generar el reporte consolidado de producción nacional de cacao.
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (101, 48, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (104, 50, 'CO');
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- ESTADISTICAS
@@ -2820,34 +2767,37 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 -- Módulo "ESTADISTICAS"
 
 -- Módulo "Tablero Exportacion Partida"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (102, 49, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (105, 51, 'CO');
 
 -- Módulo "Tablero Exportacion Mensual"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (103, 50, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (106, 52, 'CO');
 
 -- Módulo "Tablero Derivado Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (104, 51, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (107, 53, 'CO');
 
 -- Módulo "Tablero Cartera"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (105, 52, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (108, 54, 'CO');
 
 -- Módulo "Tablero Comparativa Periodo"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (106, 53, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (109, 55, 'CO');
 
 -- Módulo "Tablero Compras Cacao"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (107, 54, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (110, 56, 'CO');
 
 -- Módulo "Tablero Promedio Nacional"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (108, 55, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (111, 57, 'CO');
 
 -- Módulo "Tablero Comparativo Cacao Internacional"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (109, 56, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (112, 58, 'CO');
 
 -- Módulo "Tablero Comparativo Newyork"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (110, 57, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (113, 59, 'CO');
 
 -- Módulo "Tablero Comparativo Colombia"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (111, 58, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (114, 60, 'CO');
+
+-- Módulo "Tablero Produccion Nacional de Cacao"
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (115, 61, 'CO');
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- CONFIGURACIONES
@@ -2856,73 +2806,85 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 -- Módulo "CONFIGURACIONES"
 
 -- Módulo "Cargos"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (112, 59, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (113, 59, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (114, 59, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (115, 59, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (116, 62, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (117, 62, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (118, 62, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (119, 62, 'BO');
 
 -- Módulo "Tipos de Documento de ID"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (116, 60, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (117, 60, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (118, 60, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (119, 60, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (120, 63, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (121, 63, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (122, 63, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (123, 63, 'BO');
 
 -- Módulo "Cargar plantillas"
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (120, 61, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (121, 61, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (124, 64, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (125, 64, 'CO');
 
 -- Módulo "Configuración de Alertas".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (122, 62, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (123, 62, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (124, 62, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (125, 62, 'BO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (126, 62, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (126, 65, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (127, 65, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (128, 65, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (129, 65, 'BO');
 
 -- Módulo "Configuración de Consecutivo".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (127, 63, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (128, 63, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (129, 63, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (130, 63, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (130, 66, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (131, 66, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (132, 66, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (133, 66, 'BO');
 
 -- Módulo "Configuración de las Fechas Limite".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (131, 64, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (132, 64, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (133, 64, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (134, 67, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (135, 67, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (136, 67, 'CR');
 
 -- Módulo "Configuración de los porcentajes de cobro".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (134, 65, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (135, 65, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (136, 65, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (137, 68, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (138, 68, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (139, 68, 'CR');
 
 -- Módulo "Configuración de Tipos de cacao".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (137, 66, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (138, 66, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (139, 66, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (140, 66, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (140, 69, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (141, 69, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (142, 69, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (143, 69, 'BO');
 
 -- Módulo "Configuración de Tipos de Comprador".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (141, 67, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (142, 67, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (143, 67, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (144, 67, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (144, 70, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (145, 70, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (146, 70, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (147, 70, 'BO');
 
 -- Módulo "Generador de documentos".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (145, 68, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (146, 68, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (147, 68, 'BO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (148, 68, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (148, 71, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (149, 71, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (150, 71, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (151, 71, 'CR');
 
 -- Módulo "Configuración de Acciones en Cobros".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (149, 69, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (150, 69, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (151, 69, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (152, 69, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (152, 72, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (153, 72, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (154, 72, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (155, 72, 'BO');
 
 -- Módulo "Configuración de TRM".
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (153, 70, 'CR');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (154, 70, 'CO');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (155, 70, 'AC');
-INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (156, 70, 'BO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (156, 73, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (157, 73, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (158, 73, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (159, 73, 'BO');
+
+-- Módulo "Configuración de Historicos Produccion Cacao".
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (160, 74, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (161, 74, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (162, 74, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (163, 74, 'BO');
+
+-- Módulo "Configuración de Departamento de Produccion Cacao".
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (164, 75, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (165, 75, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (166, 75, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (167, 75, 'BO');
+
 
 
 -- PERMISOS POR MODULO POR ROL PARA LOS ROLES INICIALES (ROL "SUPERUSUARIO" y ROL "USUARIOS WEB").
@@ -2965,7 +2927,7 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- RECAUDADORES
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- Funcionalidades del Subsistema de Recaudadores
-.
+
 -- Módulo "Registro Compras de Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (18, 1, 18);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (19, 1, 19);
@@ -3026,7 +2988,9 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (46, 1, 46);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (47, 1, 47);
 
-
+-- Módulo "Consulta de Facturas Pagadas Externo".
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (48, 1, 48);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (49, 1, 49);
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DE RECAUDO
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -3040,40 +3004,51 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "GESTOR DE RECAUDO"
 
 -- Módulo "Identificación de Recaudadores"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (48, 1, 48);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (49, 1, 49);
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (50, 1, 50);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (51, 1, 51);
-
--- Módulo "Registro de Compra de Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (52, 1, 52);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (53, 1, 53);
+
+-- Módulo "Registro de Compra de Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (54, 1, 54);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (55, 1, 55);
-
--- Módulo "Consultar Compras de Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (56, 1, 56);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (57, 1, 57);
+
+-- Módulo "Consultar Compras de Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (58, 1, 58);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (59, 1, 59);
-
--- Módulo "Consulta de Liquidaciones"
-
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (60, 1, 60);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (61, 1, 61);
--- Módulo "Consulta de Paz y Salvo Interno" 
+
+-- Módulo "Consulta de Liquidaciones"
 
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (62, 1, 62);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (63, 1, 63);
 
--- Módulo "Cargue de Datos SICEX"
+-- Módulo "Consulta de Paz y Salvo Interno" 
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (64, 1, 64);
 
--- Módulo "Consulta de Datos SICEX"
+
+-- Módulo "Cargue de Datos SICEX"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (65, 1, 65);
 
--- Módulo "Consulta de Documentos pagos"
+-- Módulo "Consulta de Datos SICEX"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (66, 1, 66);
+
+-- Módulo "Consulta de Documentos pagos"
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (67, 1, 67);
+
+-- Módulo "Consulta de Facturas pagadas"
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (68, 1, 68);
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DEUDORES
@@ -3082,51 +3057,60 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "GESTOR DE DEUDORES"
 
 -- Módulo "Consulta Cartera".
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (67, 1, 67);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (68, 1, 68);
 
--- Módulo "Consulta Acuerdos de Pago"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (69, 1, 69);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (70, 1, 70);
 
--- Módulo "Gestionar Acuerdos de Pago"
+-- Módulo "Consulta Acuerdos de Pago"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (71, 1, 71);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (72, 1, 72);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (73, 1, 73);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (74, 1, 74);
 
--- Módulo "Aprobar Acuerdos de Pago Juridica"
+-- Módulo "Gestionar Acuerdos de Pago"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (75, 1, 75);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (76, 1, 76);
 
--- Módulo "Aprobar Acuerdos de Pago Gerencia"
+-- Módulo "Aprobar Acuerdos de Pago Juridica"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (77, 1, 77);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (78, 1, 78);
 
+-- Módulo "Aprobar Acuerdos de Pago Gerencia"
 
--- Módulo "Notificar Acuerdos de Pago"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (79, 1, 79);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (80, 1, 80);
 
--- Módulo "Cobro Persuasivo"
+-- Módulo "Notificar Acuerdos de Pago"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (81, 1, 81);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (82, 1, 82);
+
+-- Módulo "Cobro Persuasivo"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (83, 1, 83);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (84, 1, 84);
-
--- Módulo "Cobro Coactivo"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (85, 1, 85);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (86, 1, 86);
+
+-- Módulo "Cobro Coactivo"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (87, 1, 87);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (88, 1, 88);
-
--- Módulo "Liquidación Cuotas".
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (89, 1, 89);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (90, 1, 90);
 
--- Módulo "Consultar cuotas pagadas interno".
+-- Módulo "Liquidación Cuotas".
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (91, 1, 91);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (92, 1, 92);
+
+-- Módulo "Consultar cuotas pagadas interno".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (93, 1, 93);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (94, 1, 94);
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- REPORTES
@@ -3135,31 +3119,40 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "REPORTES"
 
 -- Módulo "Reporte Libro de Compra"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (93, 1, 93);
 
--- Módulo "Reporte Consolidado Libro de Compras"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (94, 1, 94);
-
--- Módulo "Reporte Consolidado Pago de Cuotas de Fomento"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (95, 1, 95);
 
--- Módulo "Reporte Consolidado Demanda Nacional de Cacao"
+-- Módulo "Reporte Consolidado Libro de Compras"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (96, 1, 96);
 
--- Módulo "Reporte Sabana Importación/Exportación de Cacao"
+-- Módulo "Reporte Consolidado Pago de Cuotas de Fomento"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (97, 1, 97);
 
--- Módulo "Reporte Consolidado de Pago en Línea"
+-- Módulo "Reporte Consolidado Demanda Nacional de Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (98, 1, 98);
 
--- Módulo "Reporte Precio Nacional de Cacao"
+-- Módulo "Reporte Sabana Importación/Exportación de Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (99, 1, 99);
 
--- Módulo "Reporte Consolidado Acuerdo de Pago": Módulo para generar el reporte consolidado de acuerdos de pago.
+-- Módulo "Reporte Consolidado de Pago en Línea"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (100, 1, 100);
 
--- Módulo "Reporte Consolidado Producción Nacional de Cacao": Módulo para generar el reporte consolidado de producción nacional de cacao.
+-- Módulo "Reporte Precio Nacional de Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (101, 1, 101);
+
+-- Módulo "Reporte Consolidado Acuerdo de Pago": Módulo para generar el reporte consolidado de acuerdos de pago.
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (102, 1, 102);
+
+-- Módulo "Reporte Consolidado Producción Nacional de Cacao": Módulo para generar el reporte consolidado de producción nacional de cacao.
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (103, 1, 103);
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- ESTADISTICAS
@@ -3168,34 +3161,48 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "ESTADISTICAS"
 
 -- Módulo "Tablero Exportacion Partida"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (102, 1, 102);
 
--- Módulo "Tablero Exportacion Mensual"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (103, 1, 103);
-
--- Módulo "Tablero Derivado Cacao"
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (104, 1, 104);
 
--- Módulo "Tablero Cartera"
+-- Módulo "Tablero Exportacion Mensual"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (105, 1, 105);
 
--- Módulo "Tablero Comparativa Periodo"
+-- Módulo "Tablero Derivado Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (106, 1, 106);
 
--- Módulo "Tablero Compras Cacao"
+-- Módulo "Tablero Cartera"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (107, 1, 107);
 
--- Módulo "Tablero Promedio Nacional"
+-- Módulo "Tablero Comparativa Periodo"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (108, 1, 108);
 
--- Módulo "Tablero Comparativo Cacao Internacional"
+-- Módulo "Tablero Compras Cacao"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (109, 1, 109);
 
--- Módulo "Tablero Comparativo Newyork"
+-- Módulo "Tablero Promedio Nacional"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (110, 1, 110);
 
--- Módulo "Tablero Comparativo Colombia"
+-- Módulo "Tablero Comparativo Cacao Internacional"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (111, 1, 111);
+
+-- Módulo "Tablero Comparativo Newyork"
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (112, 1, 112);
+
+-- Módulo "Tablero Comparativo Colombia"
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (113, 1, 113);
+
+-- Módulo "Tablero Comparativo Colombia"
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (114, 1, 114);
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- CONFIGURACIONES
@@ -3204,73 +3211,103 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 -- Módulo "CONFIGURACIONES"
 
 -- Módulo "Cargos"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (112, 1, 112);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (113, 1, 113);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (114, 1, 114);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (115, 1, 115);
 
--- Módulo "Tipos de Documento de ID"
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (115, 1, 115);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (116, 1, 116);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (117, 1, 117);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (118, 1, 118);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (119, 1, 119);
 
--- Módulo "Cargar plantillas"
+-- Módulo "Tipos de Documento de ID"
+
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (119, 1, 119);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (120, 1, 120);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (121, 1, 121);
-
--- Módulo "Configuración de Alertas".
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (122, 1, 122);
+
+-- Módulo "Cargar plantillas"
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (123, 1, 123);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (124, 1, 124);
+
+-- Módulo "Configuración de Alertas".
+
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (125, 1, 125);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (126, 1, 126);
-
--- Módulo "Configuración de Consecutivo".
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (127, 1, 127);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (128, 1, 128);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (129, 1, 129);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (130, 1, 130);
 
--- Módulo "Configuración de las Fechas Limite".
+-- Módulo "Configuración de Consecutivo".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (130, 1, 130);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (131, 1, 131);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (132, 1, 132);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (133, 1, 133);
 
--- Módulo "Configuración de los porcentajes de cobro".
+-- Módulo "Configuración de las Fechas Limite".
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (134, 1, 134);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (135, 1, 135);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (136, 1, 136);
 
--- Módulo "Configuración de Tipos de cacao".
+-- Módulo "Configuración de los porcentajes de cobro".
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (137, 1, 137);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (138, 1, 138);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (139, 1, 139);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (140, 1, 140);
 
--- Módulo "Configuración de Tipos de Comprador".
+-- Módulo "Configuración de Tipos de cacao".
+
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (140, 1, 140);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (141, 1, 141);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (142, 1, 142);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (143, 1, 143);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (144, 1, 144);
 
--- Módulo "Generador de documentos".
+-- Módulo "Configuración de Tipos de Comprador".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (144, 1, 144);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (145, 1, 145);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (146, 1, 146);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (147, 1, 147);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (148, 1, 148);
 
--- Módulo "Configuración de Acciones en Cobros".
+-- Módulo "Generador de documentos".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (148, 1, 148);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (149, 1, 149);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (150, 1, 150);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (151, 1, 151);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (152, 1, 152);
 
--- Módulo "Configuración de TRM".
+-- Módulo "Configuración de Acciones en Cobros".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (152, 1, 152);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (153, 1, 153);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (154, 1, 154);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (155, 1, 155);
+
+-- Módulo "Configuración de TRM".
+
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (156, 1, 156);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (157, 1, 157);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (158, 1, 158);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (159, 1, 159);
+
+-- Módulo "Configuración de Historico Produccion Cacao".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (162, 1, 162);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (163, 1, 163);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (160, 1, 160);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (161, 1, 161);
+
+-- Módulo "Configuración de Departamento Produccion Cacao".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (164, 1, 164);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (165, 1, 165);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (165, 1, 165);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (166, 1, 166);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (167, 1, 167);
 
 --
 -- TOC entry 5179 (class 0 OID 19056)
@@ -4939,6 +4976,71 @@ CREATE INDEX IF NOT EXISTS prod_dep_anual_ano_idx ON public."ProduccionDepartame
 CREATE INDEX IF NOT EXISTS prod_dep_anual_dep_ano_idx ON public."ProduccionDepartamentoAnual" ("CodDepartamento", ano);
 
 COMMENT ON TABLE public."ProduccionDepartamentoAnual" IS 'Producción anual por departamento (cód. DANE 2 dígitos).';
+
+-- Asegura PK en Modulos("IdModulo")
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_schema='public' AND table_name='Modulos' AND constraint_type='PRIMARY KEY'
+    ) THEN
+        ALTER TABLE public."Modulos"
+        ADD CONSTRAINT modulos_pkey PRIMARY KEY ("IdModulo");
+    END IF;
+END$$;
+
+-- FKs desde ConfiguracionClasesAlerta a Modulos
+ALTER TABLE public."ConfiguracionClasesAlerta"
+    ADD CONSTRAINT "fk_conf_alerta_mod_destino"
+    FOREIGN KEY ("Id_ModuloDestino") REFERENCES public."Modulos" ("IdModulo")
+    ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE public."ConfiguracionClasesAlerta"
+    ADD CONSTRAINT "fk_conf_alerta_mod_generador"
+    FOREIGN KEY ("Id_ModuloGenerador") REFERENCES public."Modulos" ("IdModulo")
+    ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+ALTER TABLE public."ConfiguracionClasesAlerta" OWNER TO postgres;
+
+--
+-- TOC entry 308 (class 1259 OID 20922)
+-- Name: CuotasAcuerdoPago; Type: TABLE; Schema: public; Owner: postgres
+--
+
+-- TRM (tasa representativa del mercado)
+CREATE TABLE IF NOT EXISTS public.trm (
+    idregistro SERIAL PRIMARY KEY,
+    fecha_registro DATE NOT NULL,
+    precio_trm INTEGER NOT NULL,
+    anio INTEGER NOT NULL,
+    mes INTEGER NOT NULL,
+    usuario_que_registra INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_trm_fecha ON public.trm (fecha_registro);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_trm_fecha ON public.trm (fecha_registro);
+
+-- Bolsa de Nueva York (precios)
+CREATE TABLE IF NOT EXISTS public.bolsa_ny (
+    idregistro SERIAL PRIMARY KEY,
+    idusuario_id INTEGER NOT NULL REFERENCES public."Usuarios" ("IdUsuario") ON DELETE CASCADE,
+    fecha_registro DATE NOT NULL,
+    anio INTEGER NOT NULL,
+    mes SMALLINT NOT NULL,
+    precio_cierre INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bolsany_fecha ON public.bolsa_ny (fecha_registro);
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_bolsany_fecha' AND conrelid = 'bolsa_ny'::regclass
+    ) THEN
+        ALTER TABLE public.bolsa_ny ADD CONSTRAINT uq_bolsany_fecha UNIQUE (fecha_registro);
+    END IF;
+END$$;
 
 -- Carga/actualización masiva del histórico de producción de cacao
 -- Tabla objetivo: "ProduccionCacaoHistorico" (Django Meta.db_table)

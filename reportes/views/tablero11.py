@@ -7,7 +7,7 @@ from django.db import connection
 from decimal import Decimal
 import math
 
-from reportes.models import ProduccionDepartamentoAnual
+from reportes.models import ProduccionDepartamentoAnual, RendimientoCensoDepartamento
 from seguridad.models.transversal_models import Departamento
 
 
@@ -97,9 +97,16 @@ class Tablero11ProduccionDepartamentosView(APIView):
                     "detail": "El parámetro 'estimacion' debe ser mayor que 0."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+            # Obtener todos los rendimientos censo de una vez para optimizar consultas
+            rendimientos_censo = {
+                rc.departamento.cod_departamento: float(rc.rendimiento_censo)
+                for rc in RendimientoCensoDepartamento.objects.select_related('departamento').all()
+            }
+
             data = []
-            total_area_total = 0
+            total_anio_consultado = 0
             total_area_produccion = 0
+            total_rendimiento_censo = 0
             total_produccion_censo = 0
             total_produccion_kilos = 0
             total_produccion_ton = 0
@@ -108,34 +115,36 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 # Calcular datos según las fórmulas correctas
                 produccion_ton_real = float(produccion.produccion)
                 
-                # Fórmula 1: Area de producción = Producción del año × Estimación de producción
-                area_produccion = int(produccion_ton_real * estimacion)
+                # Area total se obtiene directamente de la tabla ProduccionDepartamentoAnual
+                area_total = round(produccion_ton_real)
                 
-                # Para area_total, usamos un ratio estimado (17% más que área de producción)
-                area_total = int(area_produccion * 1.17)
+                # Fórmula 1: Area de producción = anio_consultado × Estimación de producción
+                area_produccion = round(area_total * estimacion)
                 
-                # Calcular rendimiento del censo (variación alrededor del promedio nacional)
-                import random
-                random.seed(hash(produccion.departamento.nombre))  # Seed consistente
-                variacion = random.uniform(0.85, 1.15)  # Variación del ±15%
-                rendimiento_censo = round(rendimiento_prom_nal * variacion, 2)
+                # Obtener rendimiento del censo real de la tabla
+                cod_departamento = produccion.departamento.cod_departamento
+                if cod_departamento in rendimientos_censo:
+                    rendimiento_censo = rendimientos_censo[cod_departamento]
+                else:
+                    # Si no hay datos de censo, usar el promedio nacional
+                    rendimiento_censo = rendimiento_prom_nal
                 
                 # Fórmula 2: Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
-                produccion_ton_censo = int(area_produccion * rendimiento_censo / 1000)
+                produccion_ton_censo = round(area_produccion * rendimiento_censo / 1000)
                 
                 # Fórmula 3: Producción kilos = Area de producción × Rendimiento promedio nacional
-                produccion_kilos = int(area_produccion * rendimiento_prom_nal)
+                produccion_kilos = round(area_produccion * rendimiento_prom_nal)
                 
                 # Producción en toneladas (convertir kilos a toneladas)
-                produccion_ton = int(produccion_kilos / 1000)
+                produccion_ton = round(produccion_kilos / 1000)
 
                 departamento_data = {
                     "departamento": produccion.departamento.nombre,
-                    "area_total": area_total,
+                    "anio_consultado": area_total,
                     "area_produccion": area_produccion,
-                    "rendimiento_censo": rendimiento_censo,
+                    "rendimiento_censo": float(f"{rendimiento_censo:.2f}"),
                     "produccion_ton_censo": produccion_ton_censo,
-                    "rendimiento_prom_nal": rendimiento_prom_nal,
+                    "rendimiento_prom_nal": float(f"{rendimiento_prom_nal:.2f}"),
                     "produccion_kilos": produccion_kilos,
                     "produccion_ton": int(produccion_ton)
                 }
@@ -143,18 +152,19 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 data.append(departamento_data)
 
                 # Acumular totales
-                total_area_total += area_total
+                total_anio_consultado += area_total
                 total_area_produccion += area_produccion
+                total_rendimiento_censo += rendimiento_censo
                 total_produccion_censo += produccion_ton_censo
                 total_produccion_kilos += produccion_kilos
-                total_produccion_ton += int(produccion_ton)
+                total_produccion_ton += produccion_ton
 
             # Agregar fila de totales
             totales = {
                 "departamento": "TOTALES",
-                "area_total": total_area_total,
+                "anio_consultado": total_anio_consultado,
                 "area_produccion": total_area_produccion,
-                "rendimiento_censo": 0,  # No aplica para totales
+                "rendimiento_censo": round(total_rendimiento_censo),
                 "produccion_ton_censo": total_produccion_censo,
                 "rendimiento_prom_nal": rendimiento_prom_nal,
                 "produccion_kilos": total_produccion_kilos,
@@ -165,7 +175,185 @@ class Tablero11ProduccionDepartamentosView(APIView):
 
             return Response({
                 "success": True,
-                "detail": f"Datos de producción por departamento obtenidos para el año {ano}.",
+                "detail": f"Datos de producción por departamento obtenidos para el año {ano} usando rendimientos censo reales.",
+                "ano_consultado": ano,
+                "parametros": {
+                    "estimacion": estimacion,
+                    "rendimiento_prom_nal": rendimiento_prom_nal
+                },
+                "total_departamentos": len(data) - 1,  # Excluir la fila de totales
+                "data": data
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al obtener los datos: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class Tablero11ProduccionDepartamentosConCensoView(APIView):
+    """
+    Tablero 11: Vista para obtener datos de producción por departamento
+    usando datos reales de la tabla RendimientoCensoDepartamento
+    
+    Fórmulas aplicadas:
+    1. Area de producción = Producción del año × Estimación de producción
+    2. Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo real ÷ 1000
+    3. Producción kilos = Area de producción × Rendimiento promedio nacional
+    4. Producción toneladas = Producción kilos ÷ 1000
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """
+        Obtiene los datos de producción por departamento usando rendimientos censo reales
+        Parámetros opcionales:
+        - ano: año a consultar (default: último año disponible)
+        - estimacion: porcentaje (0-1] para estimar producción. Ej: 0.85 (default: 0.85)
+        - rendimiento_prom_nal: rendimiento promedio nacional. Ej: 448.17 (default: 448.17)
+        """
+        try:
+            # Obtener el año del parámetro o usar el último año disponible
+            ano_param = request.query_params.get('ano')
+            estimacion_param = request.query_params.get('estimacion')
+            rendimiento_prom_nal_param = request.query_params.get('rendimiento_prom_nal')
+            
+            if ano_param:
+                try:
+                    ano = int(ano_param)
+                except ValueError:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'ano' debe ser un número entero válido."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                # Obtener el último año disponible
+                ultimo_registro = ProduccionDepartamentoAnual.objects.order_by('-ano').first()
+                if not ultimo_registro:
+                    return Response({
+                        "success": False,
+                        "detail": "No hay datos de producción disponibles."
+                    }, status=status.HTTP_404_NOT_FOUND)
+                ano = ultimo_registro.ano
+
+            # Consultar datos de producción por departamento para el año especificado
+            producciones = ProduccionDepartamentoAnual.objects.select_related('departamento')\
+                .filter(ano=ano)\
+                .order_by('-produccion')
+
+            if not producciones.exists():
+                return Response({
+                    "success": False,
+                    "detail": f"No se encontraron datos de producción para el año {ano}."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Parseo de estimación y rendimiento promedio nacional
+            def _parse_float_param(value: str, default: float, name: str) -> float:
+                if value is None or value == "":
+                    return default
+                try:
+                    # Permitir comas decimales (ej: 0,85)
+                    value = value.replace(',', '.')
+                    parsed = float(value)
+                except Exception:
+                    raise ValueError(f"El parámetro '{name}' debe ser un número válido.")
+                return parsed
+
+            try:
+                estimacion = _parse_float_param(estimacion_param, 0.85, 'estimacion')
+                rendimiento_prom_nal = _parse_float_param(rendimiento_prom_nal_param, 448.17, 'rendimiento_prom_nal')
+            except ValueError as ve:
+                return Response({
+                    "success": False,
+                    "detail": str(ve)
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if estimacion <= 0:
+                return Response({
+                    "success": False,
+                    "detail": "El parámetro 'estimacion' debe ser mayor que 0."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Obtener todos los rendimientos censo de una vez para optimizar consultas
+            rendimientos_censo = {
+                rc.departamento.cod_departamento: float(rc.rendimiento_censo)
+                for rc in RendimientoCensoDepartamento.objects.select_related('departamento').all()
+            }
+
+            data = []
+            total_anio_consultado = 0
+            total_area_produccion = 0
+            total_rendimiento_censo = 0
+            total_produccion_censo = 0
+            total_produccion_kilos = 0
+            total_produccion_ton = 0
+
+            for produccion in producciones:
+                # Calcular datos según las fórmulas correctas
+                produccion_ton_real = float(produccion.produccion)
+                
+                # Area total se obtiene directamente de la tabla ProduccionDepartamentoAnual
+                area_total = round(produccion_ton_real)
+                
+                # Fórmula 1: Area de producción = anio_consultado × Estimación de producción
+                area_produccion = round(area_total * estimacion)
+                
+                # Obtener rendimiento del censo real de la tabla
+                cod_departamento = produccion.departamento.cod_departamento
+                if cod_departamento in rendimientos_censo:
+                    rendimiento_censo = rendimientos_censo[cod_departamento]
+                else:
+                    # Si no hay datos de censo, usar el promedio nacional
+                    rendimiento_censo = rendimiento_prom_nal
+                
+                # Fórmula 2: Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
+                produccion_ton_censo = round(area_produccion * rendimiento_censo / 1000)
+                
+                # Fórmula 3: Producción kilos = Area de producción × Rendimiento promedio nacional
+                produccion_kilos = round(area_produccion * rendimiento_prom_nal)
+                
+                # Producción en toneladas (convertir kilos a toneladas)
+                produccion_ton = round(produccion_kilos / 1000)
+
+                departamento_data = {
+                    "departamento": produccion.departamento.nombre,
+                    "anio_consultado": area_total,
+                    "area_produccion": area_produccion,
+                    "rendimiento_censo": float(f"{rendimiento_censo:.2f}"),
+                    "produccion_ton_censo": produccion_ton_censo,
+                    "rendimiento_prom_nal": float(f"{rendimiento_prom_nal:.2f}"),
+                    "produccion_kilos": produccion_kilos,
+                    "produccion_ton": int(produccion_ton)
+                }
+
+                data.append(departamento_data)
+
+                # Acumular totales
+                total_anio_consultado += area_total
+                total_area_produccion += area_produccion
+                total_rendimiento_censo += rendimiento_censo
+                total_produccion_censo += produccion_ton_censo
+                total_produccion_kilos += produccion_kilos
+                total_produccion_ton += produccion_ton
+
+            # Agregar fila de totales
+            totales = {
+                "departamento": "TOTALES",
+                "anio_consultado": total_anio_consultado,
+                "area_produccion": total_area_produccion,
+                "rendimiento_censo": round(total_rendimiento_censo),
+                "produccion_ton_censo": total_produccion_censo,
+                "rendimiento_prom_nal": rendimiento_prom_nal,
+                "produccion_kilos": total_produccion_kilos,
+                "produccion_ton": total_produccion_ton
+            }
+
+            data.append(totales)
+
+            return Response({
+                "success": True,
+                "detail": f"Datos de producción por departamento obtenidos para el año {ano} usando rendimientos censo reales.",
                 "ano_consultado": ano,
                 "parametros": {
                     "estimacion": estimacion,
@@ -982,14 +1170,14 @@ class Tablero11DistribucionMensualView(APIView):
 class Tablero11ProduccionHistoricaView(APIView):
     """
     Tablero 11: Vista para obtener producción histórica de cacao por año
-    incluyendo datos reales, proyecciones y variaciones porcentuales
+    incluyendo datos reales, proyecciones, variaciones porcentuales y datos mensuales
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         """
         Obtiene la producción histórica de cacao con datos reales de la BD
-        incluyendo proyecciones, usando los mismos filtros que series-anuales
+        incluyendo proyecciones y datos mensuales, usando los mismos filtros que series-anuales
         Parámetros opcionales:
         - anio_actual: año de referencia para la consulta y proyección (default: máximo disponible)
         - periodos_estadisticos | periodos: número de años hacia atrás a incluir (default: 10)
@@ -1056,10 +1244,33 @@ class Tablero11ProduccionHistoricaView(APIView):
             # Convertir registros de BD a formato de series anuales
             series_ext = []
             for registro in registros_filtrados_ext:
+                # Obtener datos mensuales
+                def fmt_int(val):
+                    try:
+                        return int(float(val))
+                    except Exception:
+                        return 0
+
+                meses_data = {
+                    "ene": fmt_int(registro.enero) if registro.enero is not None else 0,
+                    "feb": fmt_int(registro.febrero) if registro.febrero is not None else 0,
+                    "mar": fmt_int(registro.marzo) if registro.marzo is not None else 0,
+                    "abr": fmt_int(registro.abril) if registro.abril is not None else 0,
+                    "may": fmt_int(registro.mayo) if registro.mayo is not None else 0,
+                    "jun": fmt_int(registro.junio) if registro.junio is not None else 0,
+                    "jul": fmt_int(registro.julio) if registro.julio is not None else 0,
+                    "ago": fmt_int(registro.agosto) if registro.agosto is not None else 0,
+                    "sep": fmt_int(registro.septiembre) if registro.septiembre is not None else 0,
+                    "oct": fmt_int(registro.octubre) if registro.octubre is not None else 0,
+                    "nov": fmt_int(registro.noviembre) if registro.noviembre is not None else 0,
+                    "dic": fmt_int(registro.diciembre) if registro.diciembre is not None else 0
+                }
+                
                 produccion_anual = float(registro.pano) if registro.pano else 0
                 
                 serie = {
                     "anio": registro.ano,
+                    "meses": meses_data,
                     "produccion_anual": int(produccion_anual),
                     "produccion_anual_raw": produccion_anual,
                     "variacion_pct": 0.0  # Se calculará después
@@ -1106,14 +1317,32 @@ class Tablero11ProduccionHistoricaView(APIView):
                 factor_crecimiento = 1 + (variacion_promedio_pct / 100)
                 produccion_proyectada = ultimo_año["produccion_anual_raw"] * factor_crecimiento
                 
+                # Proyectar distribución mensual basada en el último año + variación promedio
+                def fmt_int(val: float) -> int:
+                    return int(val)
+
+                proyeccion_mensual = {}
+                suma_proyeccion = 0.0
+                for mes in ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]:
+                    base_mes = float(ultimo_año["meses"][mes]) if mes in ultimo_año["meses"] else 0.0
+                    proyectado = base_mes * (1 + (variacion_promedio_pct / 100))
+                    proyeccion_mensual[mes] = fmt_int(proyectado)
+                    suma_proyeccion += proyectado
+                
                 proyeccion = {
                     "anio": año_proyeccion,
+                    "meses": proyeccion_mensual,
                     "produccion_anual": round(produccion_proyectada)
                 }
             else:
                 # Proyección por defecto si no hay datos
                 proyeccion = {
                     "anio": año_proyeccion,
+                    "meses": {
+                        "ene": 0, "feb": 0, "mar": 0, "abr": 0,
+                        "may": 0, "jun": 0, "jul": 0, "ago": 0,
+                        "sep": 0, "oct": 0, "nov": 0, "dic": 0
+                    },
                     "produccion_anual": 0
                 }
 

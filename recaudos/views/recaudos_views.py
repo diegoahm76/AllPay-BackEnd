@@ -1916,6 +1916,24 @@ class GetAllFacturasView(generics.ListAPIView):
         if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
             facturas = facturas.exclude(id_liq_factura_unica__cod_estado="P")
 
+        # Filtro booleano para facturas pagadas o no pagadas (paridad con GetFacturasByRecaudador)
+        pagadas = request.query_params.get('pagadas')
+        if pagadas is not None:
+            if pagadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="P"
+                )
+            elif pagadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'pagadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
         if liquidadas is not None:

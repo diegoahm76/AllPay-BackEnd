@@ -2494,7 +2494,9 @@ VALUES
 (72, 'Configuración de Acciones en Cobros', 'Módulo para la configuración de las acciones en cobros persuasivos y coactivos.', 'CONF', '/seguridad/acciones_cobros', 'test', 'f', 7, 11),
 (73, 'Configuración TRM', 'Módulo para la configuración de la TRM', 'CONF', 'configuracion/trm_preciony', 'test', 'f', 7, 12),
 (74, 'Configuración Historico Produccion Cacao', 'Modulo que permite cargar el historico de la produccion de cacao','CONF', 'configuracion/historico_produccion_cacao', 'test', 'f', 7, 13),
-(75, 'Configuración Departamento Produccion Cacao', 'Modulo que permite configurar el departamento de la produccion de cacao','CONF', 'configuracion/departamento_produccion_cacao', 'test', 'f', 7, 14);
+(75, 'Configuración Departamento Produccion Cacao', 'Modulo que permite configurar el departamento de la produccion de cacao','CONF', 'configuracion/departamento_produccion_cacao', 'test', 'f', 7, 14),
+(76, 'Rendimiento Censo', 'Modulo que permite configurar el rendimiento del censo','CONF', 'configuracion/rendimiento_censo', 'test', 'f', 7, 15);
+
 
 --
 -- TOC entry 5156 (class 0 OID 18957)
@@ -2884,6 +2886,12 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (165, 75, 'CO');
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (166, 75, 'AC');
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (167, 75, 'BO');
+
+-- Módulo "Configuración de Rendimiento Censo".
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (168, 76, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (169, 76, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (170, 76, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (171, 76, 'BO');
 
 
 
@@ -3308,6 +3316,13 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (165, 1, 165);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (166, 1, 166);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (167, 1, 167);
+
+-- Módulo "Configuración de Departamento Produccion Cacao".
+
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (168, 1, 168);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (169, 1, 169);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (170, 1, 170);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (171, 1, 171);
 
 --
 -- TOC entry 5179 (class 0 OID 19056)

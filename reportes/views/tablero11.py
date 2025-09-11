@@ -722,6 +722,31 @@ class Tablero11SeriesAnualesView(APIView):
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
 
+            # Recalcular distribucion_mensual a partir de la participación y la producción anual proyectada
+            # Regla: distribucion_mensual[mes] = ROUND(produccion_anual * participacion_pct_mes / 100)
+            # Ajuste: asegurar que la suma de meses sea exactamente igual a produccion_anual
+            if isinstance(proyeccion, dict) and "produccion_anual" in proyeccion:
+                produccion_anual_target = int(proyeccion["produccion_anual"]) or 0
+                if produccion_anual_target > 0:
+                    valores_mes = {}
+                    suma_parcial = 0
+                    for mes in meses:
+                        valor_mes = round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
+                        valores_mes[mes] = valor_mes
+                        suma_parcial += valor_mes
+
+                    # Ajuste por diferencia debido a redondeo
+                    diferencia = produccion_anual_target - suma_parcial
+                    if diferencia != 0:
+                        # Ajustar la diferencia en el mes con mayor participación para minimizar el error relativo
+                        mes_ajuste = max(meses, key=lambda m: participacion_pct.get(m, 0))
+                        valores_mes[mes_ajuste] = valores_mes.get(mes_ajuste, 0) + diferencia
+
+                    distribucion_mensual = {
+                        "meses": {mes: int(valores_mes.get(mes, 0)) for mes in meses},
+                        "total": int(produccion_anual_target)
+                    }
+
             # Limpiar campo interno crudo antes de responder
             series_salida = []
             for s in series_anuales:
@@ -1142,8 +1167,14 @@ class Tablero11DistribucionMensualView(APIView):
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
 
+            # No incluir los meses detallados dentro de 'proyeccion' en la respuesta
+            proyeccion_respuesta = {
+                "anio": proyeccion["anio"] if isinstance(proyeccion, dict) and "anio" in proyeccion else anio_actual + 1,
+                "produccion_anual": proyeccion["produccion_anual"] if isinstance(proyeccion, dict) and "produccion_anual" in proyeccion else 0
+            }
+
             response_data = {
-                "proyeccion": proyeccion,
+                "proyeccion": proyeccion_respuesta,
                 "distribucion_mensual": distribucion_mensual,
                 "participacion_pct": participacion_pct,
                 "parametros": {

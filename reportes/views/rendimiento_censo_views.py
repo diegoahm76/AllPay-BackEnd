@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 
 from ..models import RendimientoCensoDepartamento
 from ..serializers.reportes_serializers import RendimientoCensoDepartamentoSerializer
+from ..utils import CustomPagination
 from seguridad.models.transversal_models import Departamento
 
 
@@ -17,6 +18,7 @@ class RendimientoCensoDepartamentoListCreateView(generics.ListCreateAPIView):
     queryset = RendimientoCensoDepartamento.objects.select_related('departamento', 'usuario_actualizacion').all()
     serializer_class = RendimientoCensoDepartamentoSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -52,10 +54,10 @@ class RendimientoCensoDepartamentoListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def list(self, request, *args, **kwargs):
-        """Lista todos los rendimientos censo con información adicional"""
+        """Lista todos los rendimientos censo con información adicional y paginación"""
         queryset = self.get_queryset()
         
-        # Estadísticas generales
+        # Estadísticas generales (sobre todos los registros, no solo la página actual)
         total_departamentos = queryset.count()
         rendimiento_promedio = queryset.aggregate(
             promedio=Avg('rendimiento_censo')
@@ -69,8 +71,26 @@ class RendimientoCensoDepartamentoListCreateView(generics.ListCreateAPIView):
             maximo=Max('rendimiento_censo')
         )['maximo'] or 0
         
-        serializer = self.get_serializer(queryset, many=True)
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginated_response = self.get_paginated_response(serializer.data)
+            
+            # Agregar estadísticas al response paginado
+            paginated_data = paginated_response.data
+            paginated_data['estadisticas'] = {
+                'total_departamentos': total_departamentos,
+                'rendimiento_promedio': round(float(rendimiento_promedio), 2),
+                'rendimiento_minimo': float(rendimiento_min),
+                'rendimiento_maximo': float(rendimiento_max)
+            }
+            paginated_data['detail'] = f'Se encontraron {total_departamentos} departamentos con rendimiento censo'
+            
+            return Response(paginated_data)
         
+        # Si no hay paginación, devolver todos los datos
+        serializer = self.get_serializer(queryset, many=True)
         return Response({
             'success': True,
             'detail': f'Se encontraron {total_departamentos} departamentos con rendimiento censo',

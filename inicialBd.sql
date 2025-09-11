@@ -2380,7 +2380,7 @@ INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUE
 INSERT INTO public."Usuarios" 
 ("IdUsuario", "nombreUsuario", contrasegna, activo, "superUser", staff, bloqueado, "creadoPorPortal", "fechaCreacion", "fechaActivacionInicial", "tipoUsuario", "tiene2FA", "fechaUltimoLogin", "Id_UsuarioCreador", "Id_Persona", image_profile, firma_usuario)
 VALUES
-(1, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 0, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
+(0, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 0, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
 
 
 INSERT INTO public."Usuarios_Rol" ("Id_Rol","Id_Usuario")

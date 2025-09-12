@@ -4723,7 +4723,7 @@ INSERT INTO public."Personas"
 )
 VALUES 
 (
-  0, '0', false, NULL, 'N', NULL,
+  1, '0', false, NULL, 'N', NULL,
   'SUPER', 'USUARIO', 'ALL', 'PAY', 'ALLPAY', 'superuser',
   NULL, NULL, 'URB CALLE 1 A 1 b 1', NULL, 'infofedecacao@gmail.com',
   NULL, NULL, '3204030369', '3204030369', '3204030369', '3204030369',

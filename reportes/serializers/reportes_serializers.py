@@ -701,21 +701,27 @@ class FormattedDecimalField(serializers.DecimalField):
 
 class ProduccionCacaoHistoricoSerializer(serializers.ModelSerializer):
     """Serializer para el modelo ProduccionCacaoHistorico"""
-    
-    # Campos enteros para valores sin decimales
-    enero = serializers.IntegerField(required=False, allow_null=True)
-    febrero = serializers.IntegerField(required=False, allow_null=True)
-    marzo = serializers.IntegerField(required=False, allow_null=True)
-    abril = serializers.IntegerField(required=False, allow_null=True)
-    mayo = serializers.IntegerField(required=False, allow_null=True)
-    junio = serializers.IntegerField(required=False, allow_null=True)
-    julio = serializers.IntegerField(required=False, allow_null=True)
-    agosto = serializers.IntegerField(required=False, allow_null=True)
-    septiembre = serializers.IntegerField(required=False, allow_null=True)
-    octubre = serializers.IntegerField(required=False, allow_null=True)
-    noviembre = serializers.IntegerField(required=False, allow_null=True)
-    diciembre = serializers.IntegerField(required=False, allow_null=True)
-    pano = serializers.IntegerField(required=False, allow_null=True, read_only=True)
+
+    class TwoDecimalField(serializers.DecimalField):
+        def to_internal_value(self, data):
+            if isinstance(data, str):
+                data = data.replace(',', '.')
+            return super().to_internal_value(data)
+
+    # Campos decimales (2 cifras). Aceptan coma o punto como separador.
+    enero = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    febrero = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    marzo = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    abril = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    mayo = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    junio = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    julio = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    agosto = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    septiembre = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    octubre = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    noviembre = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    diciembre = TwoDecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True)
+    pano = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, allow_null=True, read_only=True)
     
     class Meta:
         model = ProduccionCacaoHistorico

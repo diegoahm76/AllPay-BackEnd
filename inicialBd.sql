@@ -2438,7 +2438,7 @@ VALUES
 (28, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 6),
 (29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
 (30, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
-(31, 'Consulta Facturas Pagadas', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/', 'test', 't', 3, 9),
+(31, 'Consulta Facturas Pagadas', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/PSE/consultar_interno', 'test', 't', 3, 9),
 
 -- GESTOR DEUDORES
 
@@ -4723,7 +4723,7 @@ INSERT INTO public."Personas"
 )
 VALUES 
 (
-  1, '0', false, NULL, 'N', NULL,
+  0, '0', false, NULL, 'N', NULL,
   'SUPER', 'USUARIO', 'ALL', 'PAY', 'ALLPAY', 'superuser',
   NULL, NULL, 'URB CALLE 1 A 1 b 1', NULL, 'infofedecacao@gmail.com',
   NULL, NULL, '3204030369', '3204030369', '3204030369', '3204030369',

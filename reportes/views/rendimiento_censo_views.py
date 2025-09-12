@@ -138,6 +138,7 @@ class RendimientoCensoDepartamentoRetrieveUpdateDestroyView(generics.RetrieveUpd
     serializer_class = RendimientoCensoDepartamentoSerializer
     permission_classes = [IsAuthenticated]
     lookup_field = 'departamento__cod_departamento'
+    lookup_url_kwarg = 'cod_departamento'
 
     def retrieve(self, request, *args, **kwargs):
         """Obtener un rendimiento censo específico"""

@@ -722,6 +722,39 @@ class Tablero11SeriesAnualesView(APIView):
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
 
+            # Recalcular distribucion_mensual a partir de la participación y la producción anual proyectada
+            # Regla: distribucion_mensual[mes] = ROUND(produccion_anual * participacion_pct_mes / 100)
+            # Ajuste: asegurar que la suma de meses sea exactamente igual a produccion_anual
+            toneladas = None
+            if isinstance(proyeccion, dict) and "produccion_anual" in proyeccion:
+                produccion_anual_target = int(proyeccion["produccion_anual"]) or 0
+                if produccion_anual_target > 0:
+                    valores_mes = {}
+                    suma_parcial = 0
+                    for mes in meses:
+                        valor_mes = round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
+                        valores_mes[mes] = valor_mes
+                        suma_parcial += valor_mes
+
+                    # Ajuste por diferencia debido a redondeo
+                    diferencia = produccion_anual_target - suma_parcial
+                    if diferencia != 0:
+                        # Ajustar la diferencia en el mes con mayor participación para minimizar el error relativo
+                        mes_ajuste = max(meses, key=lambda m: participacion_pct.get(m, 0))
+                        valores_mes[mes_ajuste] = valores_mes.get(mes_ajuste, 0) + diferencia
+
+                    meses_result = {mes: int(valores_mes.get(mes, 0)) for mes in meses}
+                    total_result = int(produccion_anual_target)
+                    distribucion_mensual = {
+                        "meses": meses_result,
+                        "total": total_result
+                    }
+                    # Nueva data 'toneladas' solicitada: igual cálculo a partir de participación * producción anual
+                    toneladas = {
+                        "meses": meses_result,
+                        "total": total_result
+                    }
+
             # Limpiar campo interno crudo antes de responder
             series_salida = []
             for s in series_anuales:
@@ -1142,9 +1175,37 @@ class Tablero11DistribucionMensualView(APIView):
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
 
+            # Calcular 'toneladas' a partir de participacion_pct y produccion_anual proyectada
+            toneladas = {"meses": {m: 0 for m in ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"]}, "total": 0}
+            if isinstance(proyeccion, dict) and "produccion_anual" in proyeccion:
+                produccion_anual_target = int(proyeccion.get("produccion_anual", 0)) or 0
+                if produccion_anual_target > 0:
+                    meses_valores = {}
+                    suma_parcial = 0
+                    for mes in meses:
+                        val_mes = round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
+                        meses_valores[mes] = int(val_mes)
+                        suma_parcial += int(val_mes)
+
+                    diferencia = produccion_anual_target - suma_parcial
+                    if diferencia != 0:
+                        mes_ajuste = max(meses, key=lambda m: participacion_pct.get(m, 0))
+                        meses_valores[mes_ajuste] = int(meses_valores.get(mes_ajuste, 0) + diferencia)
+
+                    toneladas = {
+                        "meses": {m: int(meses_valores.get(m, 0)) for m in meses},
+                        "total": int(produccion_anual_target)
+                    }
+
+            # No incluir los meses detallados dentro de 'proyeccion' en la respuesta
+            proyeccion_respuesta = {
+                "anio": proyeccion["anio"] if isinstance(proyeccion, dict) and "anio" in proyeccion else anio_actual + 1,
+                "produccion_anual": proyeccion["produccion_anual"] if isinstance(proyeccion, dict) and "produccion_anual" in proyeccion else 0
+            }
+
             response_data = {
-                "proyeccion": proyeccion,
-                "distribucion_mensual": distribucion_mensual,
+                "proyeccion": proyeccion_respuesta,
+                "toneladas": toneladas,
                 "participacion_pct": participacion_pct,
                 "parametros": {
                     "anio_actual": anio_actual,

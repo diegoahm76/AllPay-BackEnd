@@ -5123,6 +5123,38 @@ ON CONFLICT (ano) DO UPDATE SET
   diciembre  = EXCLUDED.diciembre,
   pano       = EXCLUDED.pano;
 
+-- Ajusta el sequence para que el próximo nextval() sea MAX(IdUsuario)+1
+SELECT setval(
+  pg_get_serial_sequence('"Usuarios"', 'IdUsuario'),
+  COALESCE((SELECT MAX("IdUsuario") FROM "Usuarios"), 1),
+  true
+);
+
+
+-- Bórrala si existe con DDL erróneo (solo si ya probaste antes)
+-- DROP TABLE IF EXISTS public."ProduccionDepartamentoAnual" CASCADE;
+
+CREATE TABLE IF NOT EXISTS public."ProduccionDepartamentoAnual" (
+  idregistro       SERIAL PRIMARY KEY,
+  "CodDepartamento" VARCHAR(2) NOT NULL,   -- mismo tipo que la tabla referenciada
+  ano             INTEGER     NOT NULL,
+  produccion      INTEGER     NOT NULL,
+
+  CONSTRAINT uq_prod_dep_ano UNIQUE ("CodDepartamento", ano),
+  CONSTRAINT prod_dep_anual_departamento_fk
+    FOREIGN KEY ("CodDepartamento")
+    REFERENCES public."DepartamentosPais"("CodDepartamento")
+    ON DELETE RESTRICT
+);
+-- si
+
+-- Índices útiles
+CREATE INDEX IF NOT EXISTS idx_pda_ano
+  ON public."ProduccionDepartamentoAnual"(ano);
+
+CREATE INDEX IF NOT EXISTS idx_pda_dep_ano
+  ON public."ProduccionDepartamentoAnual"("CodDepartamento", ano);
+
 
 INSERT INTO "ProduccionDepartamentoAnual" ("CodDepartamento", ano, produccion)
 SELECT v.cod, v.ano, v.prod

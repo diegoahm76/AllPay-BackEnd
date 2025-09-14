@@ -3601,25 +3601,187 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 class CargueMasivoFacturaUnicaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacao ]
 
-    # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
-    #     mapa = {
-    #         "procesador": "P",
-    #         "comerciante": "C",
-    #         "exportador": "E"
-    #     }
-    #     codigos = []
-    #     for tipo in tipo_raw.split(','):
-    #         tipo = tipo.strip().lower()
-    #         if tipo not in mapa:
-    #             raise ValueError(f"Tipo de comprador '{tipo}' no es válido.")
-    #         codigos.append(mapa[tipo])
+    def _validar_datos_completos(self, df, recaudador):
+        """
+        Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
+        Retorna una lista de errores encontrados.
+        """
+        errores = []
+        grupo_facturas = df.groupby("nro_factura_unica")
+        
+        # Obtener el porcentaje de cobro una sola vez
+        try:
+            cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+        except PorcentajesCobro.DoesNotExist:
+            errores.append({
+                "error": "No se encontró el porcentaje de cobro 'CF'."
+            })
+            return errores
 
-    #     # Validación para evitar repetidos
-    #     if len(set(codigos)) != len(codigos):
-    #         raise ValueError(f"Tipos de comprador repetidos: {tipo_raw}")
+        # Campos clave para verificar inconsistencias
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte"]
+        
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            # Validar inconsistencias en campos clave
+            campos_invalidos = {}
+            for campo in campos_clave:
+                if campo in grupo.columns:
+                    valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
+                    if len(valores_unicos) > 1:
+                        campos_invalidos[campo.upper()] = list(valores_unicos)
+            if campos_invalidos:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
+                    "campos_inconsistentes": campos_invalidos
+                })
 
-    #     return "|".join(codigos)
-    
+        # Validar tipos de cacao
+        errores_unicos = set()  
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            for _, fila in grupo.iterrows():
+                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
+                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
+                if not tipo_cacao:
+                    errores_unicos.add((
+                        int(nro_factura_plantilla),
+                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
+                    ))
+                elif not tipo_cacao.activo:
+                    errores_unicos.add((
+                        int(nro_factura_plantilla),
+                        f"El tipo de cacao '{fila['tipo_cacao']}' está inactivo."
+                    ))
+
+        # Convertir el conjunto de errores únicos en una lista de diccionarios
+        errores.extend([
+            {"nro_factura_plantilla": nro_factura, "error": error}
+            for nro_factura, error in errores_unicos
+        ])
+
+        # Validar cada factura individualmente
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            fila_referencia = grupo.iloc[0]
+            
+            try:
+                # Validar proveedor
+                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                if not proveedor:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe."
+                    })
+                    continue
+
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                if proveedor.tipo_persona == "N":
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                else:
+                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+
+                if nombre_proveedor_excel != nombre_proveedor_bd:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                    })
+                    continue
+
+                # Validar departamento y municipio
+                nombre_departamento = normalizar_texto(fila_referencia["departamento"])
+                nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+
+                departamento = next(
+                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                    None
+                )
+                if not departamento:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El departamento '{fila_referencia['departamento']}' no existe."
+                    })
+                    continue
+
+                municipio = next(
+                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                    None
+                )
+                if not municipio:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'."
+                    })
+                    continue
+                
+                if not municipio.es_cacaotero:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{municipio.nombre}' no es cacaotero."
+                    })
+                    continue
+
+                # Validar fecha de compra
+                try:
+                    fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+                    if timezone.is_naive(fecha_compra):
+                        fecha_compra = make_aware(fecha_compra)
+                    if isinstance(fecha_compra, pd.Timestamp):
+                        fecha_compra = fecha_compra.date()
+                except Exception as e:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Error en fecha de compra: {str(e)}"
+                    })
+                    continue
+
+                # Validar cada detalle de la factura
+                for index_df, fila in grupo.iterrows():
+                    try:
+                        nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                        tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
+                        if not tipo_cacao:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 2}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
+                            })
+                            continue
+
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
+
+                        # Validar cálculo de cuota de fomento
+                        valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
+                        if round(cuota_fomento, 2) != valor_esperado:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 2}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
+                            })
+
+                    except Exception as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Fila #{index_df + 2}: Error en datos numéricos - {str(e)}"
+                        })
+
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Error general en factura: {str(e)}"
+                })
+
+        return errores
+
     @transaction.atomic
     def post(self, request):
         usuario = request.user
@@ -3705,67 +3867,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
-        errores = []
-        facturas_creadas = []
-        grupo_facturas = df.groupby("nro_factura_unica")
-        total_kilos_reportados = 0
-
-        # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte",  
-                        # "tipo_comprador"
-                        ]
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            campos_invalidos = {}
-            for campo in campos_clave:
-                valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
-                if len(valores_unicos) > 1:
-                    campos_invalidos[campo.upper()] = list(valores_unicos)
-            if campos_invalidos:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
-                    "campos_inconsistentes": campos_invalidos
-                })
-
-        # Validar si el tipo de cacao existe
-        errores_unicos = set()  
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            for _, fila in grupo.iterrows():
-                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
-                if not tipo_cacao:
-                    errores_unicos.add((
-                        int(nro_factura_plantilla),
-                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
-                    ))
-                # else:
-                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                #     valor_kilo = float(fila["valor_kilo"])
-                #     valor_minimo = tipo_cacao.valor_minimo
-                #     valor_maximo = tipo_cacao.valor_maximo
-                #     if valor_minimo is not None and valor_maximo is not None:
-                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #             errores_unicos.add((
-                #                 int(nro_factura_plantilla),
-                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #             ))
-
-        # Convertir el conjunto de errores únicos en una lista de diccionarios
-        errores = [
-            {"nro_factura_plantilla": nro_factura, "error": error}
-            for nro_factura, error in errores_unicos
-        ]
-
-        # # Validación anticipada de tipo_comprador
-        # for nro_factura_plantilla, grupo in grupo_facturas:
-        #     try:
-        #         tipo_comprador_raw = str(grupo.iloc[0]["tipo_comprador"])
-        #         self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
-        #     except Exception as e:
-        #         errores.append({
-        #             "nro_factura_plantilla": int(nro_factura_plantilla),
-        #             "error": str(e)
-        #         })
+        # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
+        errores = self._validar_datos_completos(df, recaudador)
         
         if errores:
             return Response({
@@ -3783,229 +3886,138 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
+        facturas_creadas = []
+        grupo_facturas = df.groupby("nro_factura_unica")
+        total_kilos_reportados = 0
 
+        # Crear facturas (ya están validadas)
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
-            try:
+            
+            # Obtener datos ya validados
+            proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+            nombre_departamento = normalizar_texto(fila_referencia["departamento"])
+            nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+            
+            departamento = next(
+                (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
+                None
+            )
+            municipio = next(
+                (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
+                None
+            )
+            
+            fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+            if timezone.is_naive(fecha_compra):
+                fecha_compra = make_aware(fecha_compra)
+            if isinstance(fecha_compra, pd.Timestamp):
+                fecha_compra = fecha_compra.date()
 
-                # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
-                if not proveedor:
-                    raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
+            nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
+            if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                nro_documento_soporte = None
 
-               # Comparar nombre del proveedor
-                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                if proveedor.tipo_persona == "N":
-                    # Construir el nombre completo del proveedor eliminando valores vacíos
-                    nombre_proveedor_bd = normalizar_texto(
-                        " ".join(filter(None, [
-                            proveedor.primer_nombre,
-                            proveedor.segundo_nombre,
-                            proveedor.primer_apellido,
-                            proveedor.segundo_apellido
-                        ]))
-                    )
-                else:
-                    # Usar la razón social para personas jurídicas
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
+            total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
+            detalles = []
 
-                # Comparar los nombres
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    raise ValueError(
-                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    )
+            for index_df, fila in grupo.iterrows():
+                nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
 
-                nombre_departamento = normalizar_texto(fila_referencia["departamento"])
-                nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+                nro_kilos = float(fila["nro_kilos"])
+                valor_kilo = float(fila["valor_kilo"])
+                valor_bruto = float(fila["valor_bruto"])
+                cuota_fomento = float(fila["cuota_fomento"])
+                valor_neto = float(fila["valor_neto"])
 
-                # Validar si el departamento existe
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
-                if not departamento:
-                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
+                total_kilos += nro_kilos
+                total_valor_bruto += valor_bruto
+                total_cuota_fomento += cuota_fomento
+                total_valor_neto += valor_neto
 
-                # Validar si el municipio existe
-                municipio_existe = next(
-                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio_existe:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
+                detalles.append(DetallesFacturaUnica(
+                    nro_kilos=nro_kilos,
+                    valor_kilo=valor_kilo,
+                    id_tipo_cacao=tipo_cacao
+                ))
 
-                # Validar si el municipio pertenece al departamento
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
-                
-                # Validar que el municipio sea cacaotero
-                if not municipio.es_cacaotero:
-                    raise ValueError(f"El municipio '{municipio.nombre}' no es cacaotero.")
-                
-                fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
-                if timezone.is_naive(fecha_compra):
-                    fecha_compra = make_aware(fecha_compra)
+            ultimo_nro += 1
+            nuevo_nro_factura = ultimo_nro
 
-                if isinstance(fecha_compra, pd.Timestamp):
-                    fecha_compra = fecha_compra.date()
+            factura = FacturaUnica.objects.create(
+                nro_factura_unica=nuevo_nro_factura,
+                total_kilos=total_kilos,
+                valor_bruto=total_valor_bruto,
+                cuota_fomento=total_cuota_fomento,
+                valor_neto=total_valor_neto,
+                id_persona_proveedor=proveedor,
+                id_persona_recaudador=recaudador,
+                id_departamento_cacao=departamento,
+                id_municipio_cacao=municipio,
+                id_porcentaje_cobro=cuota_fomento_obj,
+                id_persona_crea=request.user.persona,
+                fecha_compra=fecha_compra,
+                nro_documento_soporte=nro_documento_soporte
+            )
 
-                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                # if dias_registro_compra is None:
-                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
+            for detalle in detalles:
+                detalle.id_factura_unica = factura
+                detalle.save()
 
-                # if fecha_compra.day <= dias_registro_compra:
-                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                # else:
-                #     mes_siguiente = fecha_compra + relativedelta(months=1)
-                #     try:
-                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                #     except ValueError:
-                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
+            # Auditoria
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
+            )
 
-                # fecha_actual = timezone.now().date()
-                # if fecha_actual > fecha_limite:
-                #     raise ValueError(
-                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                #     )
+            descripcion = {
+                "Mensaje": "Factura creada por carga masiva externa",
+                "NumeroFactura": factura.nro_factura_unica,
+                "Proveedor": str(proveedor),
+                "Recaudador": str(recaudador),
+                "Registrado por": nombre_persona
+            }
 
-                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
-                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
-
-                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
-                if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    nro_documento_soporte = None
-
-                total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
-                detalles = []
-
-                for index_df, fila in grupo.iterrows():
-                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                    tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
-                    if not tipo_cacao:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' no encontrado.")
-                    if not tipo_cacao.activo:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' está inactivo.")
-
-                    nro_kilos = float(fila["nro_kilos"])
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_bruto = float(fila["valor_bruto"])
-                    cuota_fomento = float(fila["cuota_fomento"])
-                    valor_neto = float(fila["valor_neto"])
-
-                    valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
-                    if round(cuota_fomento, 2) != valor_esperado:
-                        raise ValueError(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
-
-                    total_kilos += nro_kilos
-                    total_valor_bruto += valor_bruto
-                    total_cuota_fomento += cuota_fomento
-                    total_valor_neto += valor_neto
-
-                    detalles.append(DetallesFacturaUnica(
-                        nro_kilos=nro_kilos,
-                        valor_kilo=valor_kilo,
-                        id_tipo_cacao=tipo_cacao
-                    ))
-
-                ultimo_nro += 1
-                nuevo_nro_factura = ultimo_nro
-
-                factura = FacturaUnica.objects.create(
-                    nro_factura_unica=nuevo_nro_factura,
-                    total_kilos=total_kilos,
-                    valor_bruto=total_valor_bruto,
-                    cuota_fomento=total_cuota_fomento,
-                    valor_neto=total_valor_neto,
-                    id_persona_proveedor=proveedor,
-                    id_persona_recaudador=recaudador,
-                    id_departamento_cacao=departamento,
-                    id_municipio_cacao=municipio,
-                    id_porcentaje_cobro=cuota_fomento_obj,
-                    id_persona_crea=request.user.persona,
-                    fecha_compra=fecha_compra,
-                    nro_documento_soporte=nro_documento_soporte
-                )
-
-                for detalle in detalles:
-                    detalle.id_factura_unica = factura
-                    detalle.save()
-
-                # Auditoria
-                persona = request.user.persona
-                nombre_persona = (
-                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
-                    if persona and persona.tipo_persona == 'N'
-                    else persona.razon_social if persona and persona.tipo_persona == 'J'
-                    else "Usuario desconocido"
-                )
-
-                descripcion = {
-                    "Mensaje": "Factura creada por carga masiva externa",
-                    "NumeroFactura": factura.nro_factura_unica,
-                    "Proveedor": str(proveedor),
-                    "Recaudador": str(recaudador),
-                    "Registrado por": nombre_persona
-                }
-
-                valores_actualizados = {
-                    "create": {
-                        "Nuevo": {
-                            "NroFacturaUnica": factura.nro_factura_unica,
-                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                            "TotalKilos": factura.total_kilos,
-                            "ValorBruto": str(factura.valor_bruto),
-                            "CuotaFomento": str(factura.cuota_fomento),
-                            "ValorNeto": str(factura.valor_neto),
-                            "Proveedor": proveedor.id_persona,
-                            "Recaudador": recaudador.id_persona,
-                            "Departamento": departamento.cod_departamento,
-                            "Municipio": municipio.cod_municipio,
-                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
-                        }
+            valores_actualizados = {
+                "create": {
+                    "Nuevo": {
+                        "NroFacturaUnica": factura.nro_factura_unica,
+                        "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
+                        "TotalKilos": factura.total_kilos,
+                        "ValorBruto": str(factura.valor_bruto),
+                        "CuotaFomento": str(factura.cuota_fomento),
+                        "ValorNeto": str(factura.valor_neto),
+                        "Proveedor": proveedor.id_persona,
+                        "Recaudador": recaudador.id_persona,
+                        "Departamento": departamento.cod_departamento,
+                        "Municipio": municipio.cod_municipio,
+                        "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
                     }
                 }
+            }
 
-                auditoria_data = {
-                    "id_usuario": request.user.id_usuario,
-                    "id_modulo": 9,  
-                    "cod_permiso": "CR",
-                    "subsistema": "RECA",
-                    "dirip": Util.get_client_ip(request),
-                    "descripcion": json.dumps(descripcion),
-                    "valores_actualizados": json.dumps(valores_actualizados)
-                }
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 9,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
 
-                Util.save_auditoria(auditoria_data)
+            Util.save_auditoria(auditoria_data)
 
+            total_kilos_reportados += total_kilos
 
-                total_kilos_reportados += total_kilos
-
-                facturas_creadas.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "nro_factura_nuevo": nuevo_nro_factura
-                })
-
-            except Exception as e:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": str(e)
-                })
-                continue
-
-        # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
-        if not facturas_creadas:
-            return Response({
-                "success": False,
-                "detail": "No se creó ninguna factura.",
-                "errores": errores
-            }, status=status.HTTP_400_BAD_REQUEST)
+            facturas_creadas.append({
+                "nro_factura_plantilla": int(nro_factura_plantilla),
+                "nro_factura_nuevo": nuevo_nro_factura
+            })
                 
         # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
         recaudadores_kilos = {}

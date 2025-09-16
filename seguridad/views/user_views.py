@@ -1579,7 +1579,7 @@ class ReenviarCorreoVerificacionDeUsuario(generics.UpdateAPIView):
             absurl= 'http://'+ current_site + relativeLink + "?token="+ str(token) + '&redirect-url=' + redirect_url
 
             subject = "Verifica tu usuario"
-            template = "activación-de-usuario.html"
+            template = "activacion-de-usuario.html"
 
             Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
             

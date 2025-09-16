@@ -67,6 +67,7 @@ class PersonaSerializer(serializers.ModelSerializer):
         
 class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_persona_recaudador = serializers.SerializerMethodField()
+    nro_documento_recaudador = serializers.SerializerMethodField()
     direccion_contacto_recaudador = serializers.SerializerMethodField()
     telefono_contacto_recaudador = serializers.SerializerMethodField()
     email_contacto_recaudador = serializers.SerializerMethodField()
@@ -108,6 +109,9 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
             return f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
+    
+    def get_nro_documento_recaudador(self, obj):
+        return obj.id_persona_recaudador.numero_documento if obj.id_persona_recaudador else None
     
     def get_telefono_contacto_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador

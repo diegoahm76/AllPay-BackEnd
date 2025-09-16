@@ -585,7 +585,9 @@ class MarcarFacturasPagadasPorRangoView(APIView):
                         pago.save()
             except (ProgrammingError, OperationalError, DatabaseError) as e:
                 # Si faltan columnas en la tabla Pagos, revertimos solo el bloque de pago y continuamos
-                nota = f"Pago no registrado por esquema de BD: {str(e).split('\n')[0]}"
+                error_msg = str(e).split("\n")[0]
+                nota = f"Pago no registrado por esquema de BD: {error_msg}"
+
 
             liquidacion.cod_estado = 'P'
             liquidacion.fecha_pago = timezone.now()

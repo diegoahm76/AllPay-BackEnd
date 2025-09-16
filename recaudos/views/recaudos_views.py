@@ -4402,6 +4402,73 @@ class CreateLiquidacionExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (externo): {str(e)}")
+
     @transaction.atomic  
     def post(self, request, *args, **kwargs):
         usuario = request.user
@@ -4799,6 +4866,73 @@ class CreateLiquidacionExternoView(APIView):
 class CreateLiquidacionInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
+
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (interno): {str(e)}")
 
     @transaction.atomic  
     def post(self, request, *args, **kwargs):

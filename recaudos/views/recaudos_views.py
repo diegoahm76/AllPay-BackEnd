@@ -4589,8 +4589,6 @@ class CreateLiquidacionExternoView(APIView):
                 if recaudador.representante_legal:
                     persona_rl = recaudador.representante_legal
                     representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
-                else:
-                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,

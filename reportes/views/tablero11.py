@@ -7,6 +7,17 @@ from django.db import connection
 from decimal import Decimal
 import math
 
+def excel_round(value, decimals=0):
+    """Redondeo como Excel: siempre hacia arriba en .5"""
+    if value is None:
+        return None
+    if decimals == 0:
+        return math.floor(value + 0.5)
+    else:
+        # Para decimales, multiplicar por 10^decimals, redondear, y dividir
+        multiplier = 10 ** decimals
+        return math.floor(value * multiplier + 0.5) / multiplier
+
 from reportes.models import ProduccionDepartamentoAnual, RendimientoCensoDepartamento
 from seguridad.models.transversal_models import Departamento
 
@@ -116,10 +127,10 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 produccion_ton_real = float(produccion.produccion)
                 
                 # Area total se obtiene directamente de la tabla ProduccionDepartamentoAnual
-                area_total = round(produccion_ton_real)
+                area_total = excel_round(produccion_ton_real)
                 
                 # Fórmula 1: Area de producción = anio_consultado × Estimación de producción
-                area_produccion = round(area_total * estimacion)
+                area_produccion = excel_round(area_total * estimacion)
                 
                 # Obtener rendimiento del censo real de la tabla
                 cod_departamento = produccion.departamento.cod_departamento
@@ -130,13 +141,13 @@ class Tablero11ProduccionDepartamentosView(APIView):
                     rendimiento_censo = rendimiento_prom_nal
                 
                 # Fórmula 2: Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
-                produccion_ton_censo = round(area_produccion * rendimiento_censo / 1000)
+                produccion_ton_censo = excel_round(area_produccion * rendimiento_censo / 1000)
                 
                 # Fórmula 3: Producción kilos = Area de producción × Rendimiento promedio nacional
-                produccion_kilos = round(area_produccion * rendimiento_prom_nal)
+                produccion_kilos = excel_round(area_produccion * rendimiento_prom_nal)
                 
                 # Producción en toneladas (convertir kilos a toneladas)
-                produccion_ton = round(produccion_kilos / 1000)
+                produccion_ton = excel_round(produccion_kilos / 1000)
 
                 departamento_data = {
                     "departamento": produccion.departamento.nombre,
@@ -164,7 +175,7 @@ class Tablero11ProduccionDepartamentosView(APIView):
                 "departamento": "TOTALES",
                 "anio_consultado": total_anio_consultado,
                 "area_produccion": total_area_produccion,
-                "rendimiento_censo": round(total_rendimiento_censo),
+                "rendimiento_censo": excel_round(total_rendimiento_censo),
                 "produccion_ton_censo": total_produccion_censo,
                 "rendimiento_prom_nal": rendimiento_prom_nal,
                 "produccion_kilos": total_produccion_kilos,
@@ -294,10 +305,10 @@ class Tablero11ProduccionDepartamentosConCensoView(APIView):
                 produccion_ton_real = float(produccion.produccion)
                 
                 # Area total se obtiene directamente de la tabla ProduccionDepartamentoAnual
-                area_total = round(produccion_ton_real)
+                area_total = excel_round(produccion_ton_real)
                 
                 # Fórmula 1: Area de producción = anio_consultado × Estimación de producción
-                area_produccion = round(area_total * estimacion)
+                area_produccion = excel_round(area_total * estimacion)
                 
                 # Obtener rendimiento del censo real de la tabla
                 cod_departamento = produccion.departamento.cod_departamento
@@ -308,13 +319,13 @@ class Tablero11ProduccionDepartamentosConCensoView(APIView):
                     rendimiento_censo = rendimiento_prom_nal
                 
                 # Fórmula 2: Producción toneladas con rendimiento censo = Area de producción × Rendimiento censo ÷ 1000
-                produccion_ton_censo = round(area_produccion * rendimiento_censo / 1000)
+                produccion_ton_censo = excel_round(area_produccion * rendimiento_censo / 1000)
                 
                 # Fórmula 3: Producción kilos = Area de producción × Rendimiento promedio nacional
-                produccion_kilos = round(area_produccion * rendimiento_prom_nal)
+                produccion_kilos = excel_round(area_produccion * rendimiento_prom_nal)
                 
                 # Producción en toneladas (convertir kilos a toneladas)
-                produccion_ton = round(produccion_kilos / 1000)
+                produccion_ton = excel_round(produccion_kilos / 1000)
 
                 departamento_data = {
                     "departamento": produccion.departamento.nombre,
@@ -342,7 +353,7 @@ class Tablero11ProduccionDepartamentosConCensoView(APIView):
                 "departamento": "TOTALES",
                 "anio_consultado": total_anio_consultado,
                 "area_produccion": total_area_produccion,
-                "rendimiento_censo": round(total_rendimiento_censo),
+                "rendimiento_censo": excel_round(total_rendimiento_censo),
                 "produccion_ton_censo": total_produccion_censo,
                 "rendimiento_prom_nal": rendimiento_prom_nal,
                 "produccion_kilos": total_produccion_kilos,
@@ -621,7 +632,7 @@ class Tablero11SeriesAnualesView(APIView):
                 # Usar los totales anuales con decimales para mayor precisión
                 if anterior.get('produccion_anual_raw', 0) > 0:
                     variacion = ((actual.get('produccion_anual_raw', 0) - anterior.get('produccion_anual_raw', 0)) / anterior.get('produccion_anual_raw', 0)) * 100
-                    actual['variacion_pct'] = round(variacion, 1)
+                    actual['variacion_pct'] = excel_round(variacion, 1)
 
             # Quedarnos solo con el rango visible [anio_inicio, anio_actual]
             series_anuales = [s for s in series_ext if s["anio"] >= anio_inicio]
@@ -707,17 +718,17 @@ class Tablero11SeriesAnualesView(APIView):
                 suma_mes = sum(float(serie["meses"][mes]) for serie in series_para_promedio)
                 promedio_mes_float = (suma_mes / cantidad_series) if cantidad_series > 0 else 0.0
                 promedios_float_por_mes[mes] = promedio_mes_float
-                distribucion_mensual["meses"][mes] = round(promedio_mes_float)
+                distribucion_mensual["meses"][mes] = excel_round(promedio_mes_float)
                 total_distribucion += promedio_mes_float
             
             # Total redondeado al entero más cercano
-            distribucion_mensual["total"] = round(total_distribucion)
+            distribucion_mensual["total"] = excel_round(total_distribucion)
 
             # Calcular participación porcentual por mes
             participacion_pct = {}
             for mes in meses:
                 if total_distribucion > 0:
-                    participacion_pct[mes] = round((promedios_float_por_mes[mes] / total_distribucion) * 100)
+                    participacion_pct[mes] = excel_round((promedios_float_por_mes[mes] / total_distribucion) * 100)
                 else:
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
@@ -732,7 +743,7 @@ class Tablero11SeriesAnualesView(APIView):
                     valores_mes = {}
                     suma_parcial = 0
                     for mes in meses:
-                        valor_mes = round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
+                        valor_mes = excel_round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
                         valores_mes[mes] = valor_mes
                         suma_parcial += valor_mes
 
@@ -903,7 +914,7 @@ class Tablero11PronosticoLinealView(APIView):
                     y_conocidos = [float(s["meses"][mes]) for s in historicas]
                     # Calcular predicción para el año objetivo
                     prediccion = pronostico_lineal(anio_objetivo, x_conocidos, y_conocidos)
-                    meses_proyeccion[mes] = round(prediccion)
+                    meses_proyeccion[mes] = excel_round(prediccion)
                 return meses_proyeccion
 
             # Calcular proyecciones para anio_actual y anio_actual+1
@@ -923,7 +934,7 @@ class Tablero11PronosticoLinealView(APIView):
                 pronostico.append({
                     "anio": anio_actual, 
                     "meses": meses_pred_1, 
-                    "produccion_anual": round(total_pred_1)
+                    "produccion_anual": excel_round(total_pred_1)
                 })
             
             # Proyección para anio_actual + 1 solo si no existe en los datos históricos
@@ -932,7 +943,7 @@ class Tablero11PronosticoLinealView(APIView):
                 pronostico.append({
                     "anio": anio_actual + 1, 
                     "meses": meses_pred_2, 
-                    "produccion_anual": round(total_pred_2)
+                    "produccion_anual": excel_round(total_pred_2)
                 })
 
             return Response({
@@ -1075,7 +1086,7 @@ class Tablero11DistribucionMensualView(APIView):
                 # Usar los totales anuales con decimales para mayor precisión
                 if anterior.get('produccion_anual_raw', 0) > 0:
                     variacion = ((actual.get('produccion_anual_raw', 0) - anterior.get('produccion_anual_raw', 0)) / anterior.get('produccion_anual_raw', 0)) * 100
-                    actual['variacion_pct'] = round(variacion, 1)
+                    actual['variacion_pct'] = excel_round(variacion, 1)
 
             # Quedarnos solo con el rango visible [anio_inicio, anio_actual]
             series_anuales = [s for s in series_ext if s["anio"] >= anio_inicio]
@@ -1160,17 +1171,17 @@ class Tablero11DistribucionMensualView(APIView):
                 suma_mes = sum(float(serie["meses"][mes]) for serie in series_para_promedio)
                 promedio_mes_float = (suma_mes / cantidad_series) if cantidad_series > 0 else 0.0
                 promedios_float_por_mes[mes] = promedio_mes_float
-                distribucion_mensual["meses"][mes] = round(promedio_mes_float)
+                distribucion_mensual["meses"][mes] = excel_round(promedio_mes_float)
                 total_distribucion += promedio_mes_float
             
             # Total redondeado al entero más cercano
-            distribucion_mensual["total"] = round(total_distribucion)
+            distribucion_mensual["total"] = excel_round(total_distribucion)
 
             # Calcular participación porcentual por mes
             participacion_pct = {}
             for mes in meses:
                 if total_distribucion > 0:
-                    participacion_pct[mes] = round((promedios_float_por_mes[mes] / total_distribucion) * 100)
+                    participacion_pct[mes] = excel_round((promedios_float_por_mes[mes] / total_distribucion) * 100)
                 else:
                     participacion_pct[mes] = 0
             participacion_pct["total"] = 100
@@ -1183,7 +1194,7 @@ class Tablero11DistribucionMensualView(APIView):
                     meses_valores = {}
                     suma_parcial = 0
                     for mes in meses:
-                        val_mes = round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
+                        val_mes = excel_round(produccion_anual_target * (participacion_pct.get(mes, 0) / 100))
                         meses_valores[mes] = int(val_mes)
                         suma_parcial += int(val_mes)
 
@@ -1346,7 +1357,7 @@ class Tablero11ProduccionHistoricaView(APIView):
                 # Usar los totales anuales con decimales para mayor precisión
                 if anterior.get('produccion_anual_raw', 0) > 0:
                     variacion = ((actual.get('produccion_anual_raw', 0) - anterior.get('produccion_anual_raw', 0)) / anterior.get('produccion_anual_raw', 0)) * 100
-                    actual['variacion_pct'] = round(variacion, 1)
+                    actual['variacion_pct'] = excel_round(variacion, 1)
 
             # Quedarnos solo con el rango visible [anio_inicio, anio_actual]
             series_anuales = [s for s in series_ext if s["anio"] >= anio_inicio]
@@ -1393,7 +1404,7 @@ class Tablero11ProduccionHistoricaView(APIView):
                 proyeccion = {
                     "anio": año_proyeccion,
                     "meses": proyeccion_mensual,
-                    "produccion_anual": round(produccion_proyectada)
+                    "produccion_anual": excel_round(produccion_proyectada)
                 }
             else:
                 # Proyección por defecto si no hay datos
@@ -1556,7 +1567,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                     y_conocidos = [float(s["meses"][mes]) for s in historicas]
                     # Calcular predicción para el año objetivo
                     prediccion = pronostico_lineal(anio_objetivo, x_conocidos, y_conocidos)
-                    meses_proyeccion[mes] = round(prediccion)
+                    meses_proyeccion[mes] = excel_round(prediccion)
                 return meses_proyeccion
 
             # Calcular proyecciones para anio_actual y anio_actual+1
@@ -1576,7 +1587,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 escenario_pronostico.append({
                     "anio": anio_actual, 
                     "meses": meses_pred_1, 
-                    "produccion_anual": round(total_pred_1)
+                    "produccion_anual": excel_round(total_pred_1)
                 })
             
             # Proyección para anio_actual + 1 solo si no existe en los datos históricos
@@ -1585,7 +1596,7 @@ class Tablero11EscenarioPronosticoLinealView(APIView):
                 escenario_pronostico.append({
                     "anio": anio_actual + 1, 
                     "meses": meses_pred_2, 
-                    "produccion_anual": round(total_pred_2)
+                    "produccion_anual": excel_round(total_pred_2)
                 })
 
             return Response({

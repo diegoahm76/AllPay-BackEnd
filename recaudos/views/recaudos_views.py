@@ -1093,11 +1093,11 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
         """
         Validación individual de entidades (método de fallback)
         """
-            id_persona_proveedor = data.get('id_persona_proveedor')
-            id_persona_recaudador = data.get('id_persona_recaudador')
-            id_municipio_cacao = data.get('id_municipio_cacao')
-            id_departamento_cacao = data.get('id_departamento_cacao')
-            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+        id_persona_proveedor = data.get('id_persona_proveedor')
+        id_persona_recaudador = data.get('id_persona_recaudador')
+        id_municipio_cacao = data.get('id_municipio_cacao')
+        id_departamento_cacao = data.get('id_departamento_cacao')
+        id_porcentaje_cobro = data.get('id_porcentaje_cobro')
         
         # Validar que todos los IDs estén presentes
         if not all([id_persona_proveedor, id_persona_recaudador, id_municipio_cacao, 
@@ -1332,7 +1332,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
                 # Marcar para actualización posterior
                 if not tipo_cacao.item_ya_usado:
-                tipo_cacao.item_ya_usado = True
+                    tipo_cacao.item_ya_usado = True
                     tipos_cacao_a_actualizar.append(tipo_cacao)
               
 
@@ -1352,11 +1352,11 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             
             fecha_doc_soporte = data.get('fecha_doc_soporte')
             if fecha_doc_soporte:
-            try:
-                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
-                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
-            except Exception:
-                raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+                try:
+                    fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                    fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+                except Exception:
+                    raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
             
             # Pre-cargar todas las entidades necesarias en una sola consulta
             entidades_objetos = {
@@ -1429,27 +1429,27 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
                 template = "compra-factura-unica.html"
 
-            if recaudador and recaudador.email:
-                Util.notificacion(
-                    recaudador,
-                    subject,
-                    template,
-                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                    nro_factura=nro_factura_unica,
-                    nro_kilos=nro_kilos_formateado,
-                    valor_kilo=valor_kilo_formateado,
-                    cuota_fomento=cuota_fomento_formateado,
-                    nombre_de_usuario=request.user.nombre_de_usuario
-                )
+                if recaudador and recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        nro_factura=nro_factura_unica,
+                        nro_kilos=nro_kilos_formateado,
+                        valor_kilo=valor_kilo_formateado,
+                        cuota_fomento=cuota_fomento_formateado,
+                        nombre_de_usuario=request.user.nombre_de_usuario
+                    )
 
-            # Enviar SMS de notificación
-                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-                if telefono_recaudador:
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
-            )
-                Util.send_sms(telefono_recaudador, sms)
+                    # Enviar SMS de notificación
+                    telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                    if telefono_recaudador:
+                        sms = (
+                            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                            f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
+                        )
+                        Util.send_sms(telefono_recaudador, sms)
             except Exception as e:
                 # Log del error pero no fallar la transacción
                 print(f"Error enviando notificaciones: {str(e)}")

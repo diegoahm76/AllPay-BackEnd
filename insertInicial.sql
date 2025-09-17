@@ -1566,7 +1566,7 @@ VALUES
 (19, 'Liquidación Acuerdos de Pago', 'Módulo para realizar la liquidación de las cuotas del plan de pago por parte de un recaudador', 'RECA', '/acuerdos_pago/liquidacion', 'test', 't', 2, 13),
 (20, 'Pagar en Línea Acuerdo de Pago', 'Módulo para realizar pago de las cuotas en linea', 'RECA', '/pagar_cuota/consultar_liquidadas/', 'test', 't', 2, 14),
 (21, 'Consulta Cartera Externo', 'Modulo para consultar la cartera como usuario externo', 'RECA', 'recaudadores/cartera_externo', 'test', 't', 2, 15),
-(22, 'Consulta Facturas Pagadas eXTERNOS', 'Modulo para consultar la facturas pagadas como usuario externo', 'RECA', '/PSE/consultar/', 'test', 't', 2, 16),
+(22, 'Consulta Facturas Pagadas Externo', 'Modulo para consultar la facturas pagadas como usuario externo', 'RECA', '/PSE/consultar/', 'test', 't', 2, 16),
 
 -- GESTOR DE RECAUDO
 
@@ -1578,7 +1578,7 @@ VALUES
 (28, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 6),
 (29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
 (30, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
-(31, 'Consulta Facturas Pagadas Internos', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/PSE/consultar_interno', 'test', 't', 3, 9),
+(31, 'Consulta Facturas Pagadas Interno', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/PSE/consultar_interno', 'test', 't', 3, 9),
 
 -- GESTOR DEUDORES
 

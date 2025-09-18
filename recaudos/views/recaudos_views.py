@@ -3344,11 +3344,18 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     continue
                 
                 # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe."
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
                     })
                     continue
 
@@ -3363,16 +3370,43 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                             proveedor.segundo_apellido
                         ]))
                     )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
                 else:
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                                f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    })
-                    continue
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
 
                 # Validar departamento y municipio
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
@@ -3586,6 +3620,24 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+
+        # Validar valores NaN en campos críticos
+        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        for campo in campos_criticos:
+            if campo in df.columns:
+                filas_nan = df[df[campo].isna()]
+                if not filas_nan.empty:
+                    errores_nan = []
+                    for idx, fila in filas_nan.iterrows():
+                        errores_nan.append({
+                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
+                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
+                        })
+                    return Response({
+                        "success": False,
+                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                        "errores": errores_nan
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         errores = self._validar_datos_completos(df)
@@ -3915,11 +3967,18 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             
             try:
                 # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe."
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
                     })
                     continue
 
@@ -3934,16 +3993,43 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                             proveedor.segundo_apellido
                         ]))
                     )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
                 else:
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                                f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    })
-                    continue
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
 
                 # Validar departamento y municipio
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
@@ -4143,6 +4229,24 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+
+        # Validar valores NaN en campos críticos
+        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        for campo in campos_criticos:
+            if campo in df.columns:
+                filas_nan = df[df[campo].isna()]
+                if not filas_nan.empty:
+                    errores_nan = []
+                    for idx, fila in filas_nan.iterrows():
+                        errores_nan.append({
+                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
+                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
+                        })
+                    return Response({
+                        "success": False,
+                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                        "errores": errores_nan
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         errores = self._validar_datos_completos(df, recaudador)
@@ -4402,6 +4506,73 @@ class CreateLiquidacionExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (externo): {str(e)}")
+
     @transaction.atomic  
     def post(self, request, *args, **kwargs):
         usuario = request.user
@@ -4589,8 +4760,6 @@ class CreateLiquidacionExternoView(APIView):
                 if recaudador.representante_legal:
                     persona_rl = recaudador.representante_legal
                     representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
-                else:
-                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -4801,6 +4970,73 @@ class CreateLiquidacionExternoView(APIView):
 class CreateLiquidacionInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
+
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (interno): {str(e)}")
 
     @transaction.atomic  
     def post(self, request, *args, **kwargs):

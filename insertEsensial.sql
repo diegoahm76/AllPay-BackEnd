@@ -2409,63 +2409,6 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (171, 1, 171);
 
 --
--- TOC entry 5255 (class 0 OID 21233)
--- Dependencies: 331
--- Data for Name: PuertosExportacion; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-INSERT INTO public."PuertosExportacion" 
-("IdPuertoExportacion", nombre, descripcion, "fechaCreacion", "Id_PersonaCrea", activo, "itemYaUsado") VALUES
-(1, 'Puerto de Mamonal', 'Terminal especializado en cargas a granel y carbón, con altos estándares ambientales.', '2025-05-13 17:09:37.316218-05', 0, true, true),
-(2, 'Aeropuerto José María Córdova', 'Puerto de exportación Aeropuerto  José María Córdova', '2025-06-26 15:57:44.745512-05', 0, true, true),
-(3, 'Puerto de Barranquilla', 'Situado sobre el río Magdalena, destaca por su capacidad de almacenamiento de petróleo y productos industriales.', '2025-05-13 13:37:47.761857-05', 0, true, true),
-(4, 'Aeropuerto el Dorado', 'Puerto de exportación Aeropuerto el Dorado', '2025-06-26 15:56:59.350808-05', 0, true, true),
-(5, 'Puerto de Cartagena', 'Ubicado en el Caribe, es líder en exportaciones y turismo de cruceros, con una infraestructura moderna y conexiones internacionales.', '2025-05-17 12:05:23.796756-05', 0, true, true),
-(6, 'Puerto de Coveñas', 'Terminal petrolero clave en la Costa Caribe, utilizado para la exportación de crudo.', '2025-05-13 15:01:01.123029-05', 0, true, true),
-(7, 'Puerto de Turbo (Puerto Antioquia)', 'En desarrollo en el Urabá antioqueño, busca mejorar la competitividad internacional y reducir costos logísticos.', '2025-05-11 00:00:00-05', 0, true, true),
-(8, 'Puerto de Buenaventura', 'Principal puerto del país en el océano Pacífico, moviliza más del 60% de la carga marítima nacional.', '2025-05-13 13:38:23.636828-05', 0, true, true),
-(9, 'Puerto de Santa Marta', 'Conformado por siete muelles, maneja carga de combustibles, grano y aceite de palma, y cuenta con servicios ferroviarios exclusivos.', '2025-05-17 12:05:41.318473-05', 0, true, true),
-(10, 'Puerto de Pozos Colorados', 'Ubicado en Santa Marta, operado por Ecopetrol, maneja productos petroleros.', '2025-05-17 12:05:48.619737-05', 0, true, true),
-(11, 'Puerto de Tumaco', 'Ubicado en la costa pacífica, especializado en la exportación de crudo y banano, con infraestructura para granel líquido y seco.', '2025-05-17 12:05:13.02199-05', 0, true, true),
-(12, 'Puerto Bolívar', 'Localizado en La Guajira, es el mayor puerto de exportación de carbón de Latinoamérica, conectado directamente con las minas del Cerrejón.', '2025-05-14 10:47:13.220613-05', 0, true, true);
-
-
---
--- TOC entry 5210 (class 0 OID 19500)
--- Dependencies: 286
--- Data for Name: PorcentajesCobro; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-INSERT INTO public."PorcentajesCobro" ("IdPorcentajeCobro", "CodTipoCobro", valor) VALUES
-(1, 'PI', 0.22700),
-(2, 'PC', 0.33000),
-(3, 'CF', 0.03000);
-
---
--- TOC entry 5214 (class 0 OID 19516)
--- Dependencies: 290
--- Data for Name: TiposCacao; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-INSERT INTO public."TiposCacao" ("IdTipoCacao", nombre, activo, "itemYaUsado", "fechaCreacion", "Id_PersonaCrea", "valorMaximo", "valorMinimo", "fechaActualizacion") VALUES
-(1, 'Pasilla', true, true, '2025-03-04 00:42:37.588983-05', 0, 23000.00, 20000.00, '2025-07-01 17:02:56.581494-05'),
-(2, 'Cacao en grano - Premium', true, true, '2025-03-01 08:46:57.463456-05', 0, 34000.00, 32000.00, NULL),
-(3, 'Cacao en baba', true, true, '2025-03-01 08:43:52.37846-05', 0, 10000.00, 9000.00, NULL),
-(4, 'Nibs', true, true, '2025-03-01 08:46:49.885742-05', 0, 50000.00, 46000.00, NULL),
-(5, 'Cacao en grano - Corriente', true, true, '2025-03-02 21:13:51.981607-05', 0, 32000.00, 28000.00, NULL);
-
---
--- TOC entry 5256 (class 0 OID 21327)
--- Dependencies: 332
--- Data for Name: TiposComprador; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-INSERT INTO public."TiposComprador" ("CodTipoComprador", nombre, "registroPrecargado", activo, "itemYaUsado") VALUES
-('E', 'Exportador', true, true, true),
-('C', 'Comercializador', true, true, true),
-('T', 'Transformador', false, true, false);
-
---
 -- TOC entry 5166 (class 0 OID 19003)
 -- Dependencies: 242
 -- Data for Name: Usuarios; Type: TABLE DATA; Schema: public; Owner: postgres
@@ -2494,3 +2437,48 @@ VALUES
 ('Com_GenPS', 'Generación de Paz y Salvo', 'Alerta para comunicar que un recaudador ha generado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha generado un Paz y Salvo por parte del recaudador:', '', '', FALSE, '', NULL, NULL),
 ('Com_ValCom', 'Validar kilos de compras de cacao', 'Alerta para comunicar que se hizo una validacion de los kilos al momento de hacer una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha validado una compra de cacao:', '', '', FALSE, '', NULL, NULL),
 ('Com_NotAcP', 'Notificar acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno notifica un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha notificado un acuerdo de pago:', '', '', FALSE, '', NULL, NULL);
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+-- Despues de crear usuario y personas se ejecuta este
+
+INSERT INTO public."Usuarios_Rol" ("Id_Rol","Id_Usuario")
+SELECT 1, 1
+WHERE NOT EXISTS (
+  SELECT 1 FROM public."Usuarios_Rol"
+  WHERE "Id_Rol" = 1 AND "Id_Usuario" = 1
+);
+
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+--
+-- TOC entry 5210 (class 0 OID 19500)
+-- Dependencies: 286
+-- Data for Name: PorcentajesCobro; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public."PorcentajesCobro" ("IdPorcentajeCobro", "CodTipoCobro", valor) VALUES
+(1, 'PI', 0.22700),
+(2, 'PC', 0.33000),
+(3, 'CF', 0.03000);
+
+--
+-- TOC entry 5214 (class 0 OID 19516)
+-- Dependencies: 290
+-- Data for Name: TiposCacao; Type: TABLE DATA; Schema: public; Owner: postgres
+--
+
+INSERT INTO public."TiposCacao" ("IdTipoCacao", nombre, activo, "itemYaUsado", "fechaCreacion", "Id_PersonaCrea", "valorMaximo", "valorMinimo", "fechaActualizacion") VALUES
+(1, 'Pasilla', true, true, '2025-03-04 00:42:37.588983-05', 0, 23000.00, 20000.00, '2025-07-01 17:02:56.581494-05'),
+(2, 'Cacao en grano - Premium', true, true, '2025-03-01 08:46:57.463456-05', 0, 34000.00, 32000.00, NULL),
+(3, 'Cacao en baba', true, true, '2025-03-01 08:43:52.37846-05', 0, 10000.00, 9000.00, NULL),
+(4, 'Nibs', true, true, '2025-03-01 08:46:49.885742-05', 0, 50000.00, 46000.00, NULL),
+(5, 'Cacao en grano - Corriente', true, true, '2025-03-02 21:13:51.981607-05', 0, 32000.00, 28000.00, NULL);

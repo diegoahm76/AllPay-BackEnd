@@ -3598,12 +3598,12 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
                         if not tipo_cacao_exacto:
                             # Si no hay coincidencia exacta, verificar si existe con normalización
-                        nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                            nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                             tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
                             if tipo_cacao_normalizado:
                                 # Existe pero no coincide exactamente - dar sugerencia
-                            errores.append({
-                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
                                     "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
                                 })
                             else:
@@ -3636,11 +3636,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         
                         # Convertir y validar rangos
                         try:
-                        nro_kilos = float(fila["nro_kilos"])
-                        valor_kilo = float(fila["valor_kilo"])
-                        valor_bruto = float(fila["valor_bruto"])
-                        cuota_fomento = float(fila["cuota_fomento"])
-                        valor_neto = float(fila["valor_neto"])
+                            nro_kilos = float(fila["nro_kilos"])
+                            valor_kilo = float(fila["valor_kilo"])
+                            valor_bruto = float(fila["valor_bruto"])
+                            cuota_fomento = float(fila["cuota_fomento"])
+                            valor_neto = float(fila["valor_neto"])
                             
                             # Validaciones de rangos específicos
                             if nro_kilos <= 0:
@@ -4323,10 +4323,10 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         ))
                     else:
                         # No existe en absoluto
-                    errores_unicos.add((
-                        int(nro_factura_plantilla),
-                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
-                    ))
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
+                        ))
                 elif not tipo_cacao_exacto.activo:
                     errores_unicos.add((
                         int(nro_factura_plantilla),

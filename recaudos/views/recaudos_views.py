@@ -2044,7 +2044,16 @@ class RecaudadoresListView(generics.ListAPIView):
 
 class GetAllFacturasView(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -2054,7 +2063,7 @@ class GetAllFacturasView(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'I':
             raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
 
-        facturas = self.queryset
+        facturas = self.get_queryset()
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2205,6 +2214,17 @@ class GetAllFacturasView(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -2221,7 +2241,16 @@ class GetAllFacturasView(generics.ListAPIView):
 
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination  
 
@@ -2242,7 +2271,7 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         liquidadas = request.query_params.get('liquidadas')
 
         # Filtrar las facturas por 'id_persona_recaudador'
-        facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+        facturas = self.get_queryset().filter(id_persona_recaudador=recaudador_id)
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2307,6 +2336,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
 
         # Aplicar la paginación
         page = self.paginate_queryset(facturas)
@@ -2421,7 +2461,16 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         }, status=status.HTTP_200_OK)
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao', 
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -2432,7 +2481,7 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'E':
             raise PermissionDenied("Solo los usuarios externos pueden acceder a este recurso.")
 
-        facturas = self.queryset.filter(id_persona_recaudador=persona_logueada)
+        facturas = self.get_queryset().filter(id_persona_recaudador=persona_logueada)
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2536,6 +2585,17 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:
@@ -3246,7 +3306,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             'recaudador_principal': recaudador_principal
         }
 
-    def _validar_datos_completos(self, df):
+    def _validar_datos_completos(self, df, tiene_datos_recaudador=False):
         """
         Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
         Retorna una lista de errores encontrados.
@@ -3263,8 +3323,60 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             })
             return errores
 
-        # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nit_recaudador", "nombre_recaudador"]
+        # OPTIMIZACIÓN: Pre-cargar todos los datos necesarios para evitar consultas N+1
+        print("🚀 Optimizando consultas - precargando datos...")
+        
+        # Obtener todos los NITs únicos del DataFrame
+        nits_proveedores = set()
+        nits_recaudadores = set()
+        tipos_cacao_nombres = set()
+        departamentos_nombres = set()
+        
+        for _, fila in df.iterrows():
+            if not pd.isna(fila["nit_proveedor"]):
+                nits_proveedores.add(str(fila["nit_proveedor"]))
+            if tiene_datos_recaudador and not pd.isna(fila.get("nit_recaudador")):
+                nits_recaudadores.add(str(fila["nit_recaudador"]))
+            if not pd.isna(fila["tipo_cacao"]):
+                tipos_cacao_nombres.add(fila["tipo_cacao"].strip())
+            if not pd.isna(fila["departamento"]):
+                departamentos_nombres.add(fila["departamento"].strip())
+        
+        # Pre-cargar todos los datos en una sola consulta cada uno
+        personas_cache = {}
+        if nits_proveedores or nits_recaudadores:
+            todos_nits = nits_proveedores | nits_recaudadores
+            personas_list = Personas.objects.filter(numero_documento__in=todos_nits)
+            personas_cache = {p.numero_documento: p for p in personas_list}
+            print(f"✅ Precargadas {len(personas_cache)} personas de {len(todos_nits)} NITs únicos")
+        
+        tipos_cacao_cache = {}
+        if tipos_cacao_nombres:
+            # Obtener todos los tipos de cacao para hacer matching case-insensitive
+            tipos_cacao_list = TiposCacao.objects.all()
+            tipos_cacao_cache = {t.nombre.lower(): t for t in tipos_cacao_list}
+            print(f"✅ Precargados {len(tipos_cacao_cache)} tipos de cacao para matching case-insensitive")
+        
+        departamentos_cache = {}
+        if departamentos_nombres:
+            departamentos_list = Departamento.objects.all()
+            departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
+            print(f"✅ Precargados {len(departamentos_cache)} departamentos")
+        
+        municipios_cache = {}
+        municipios_list = Municipio.objects.all()
+        for municipio in municipios_list:
+            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
+            municipios_cache[key] = municipio
+        print(f"✅ Precargados {len(municipios_cache)} municipios")
+        
+        print("🎯 Iniciando validaciones optimizadas...")
+
+        # Campos clave para verificar inconsistencias (los de recaudador son opcionales)
+        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor"]
+        # Agregar campos de recaudador solo si están presentes en el DataFrame
+        if tiene_datos_recaudador:
+            campos_clave.extend(["nit_recaudador", "nombre_recaudador"])
         
         for nro_factura_plantilla, grupo in grupo_facturas:
             # Validar inconsistencias en campos clave
@@ -3286,7 +3398,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
                 tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
+                tipo_cacao = tipos_cacao_cache.get(tipo_cacao_nombre.lower())
                 if not tipo_cacao:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
@@ -3309,39 +3421,40 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             fila_referencia = grupo.iloc[0]
             
             try:
-                # Validar recaudador
-                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
-                if not recaudador:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe."
-                    })
-                    continue
+                # Validar recaudador solo si vienen los datos en el Excel
+                if tiene_datos_recaudador:
+                    recaudador = personas_cache.get(str(fila_referencia["nit_recaudador"]))
+                    if not recaudador:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe."
+                        })
+                        continue
 
-                # Comparar nombre del recaudador
-                nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
-                if recaudador.tipo_persona == "N":
-                    # Construir el nombre completo del recaudador eliminando valores vacíos
-                    nombre_recaudador_bd = normalizar_texto(
-                        " ".join(filter(None, [
-                            recaudador.primer_nombre,
-                            recaudador.segundo_nombre,
-                            recaudador.primer_apellido,
-                            recaudador.segundo_apellido
-                        ]))
-                    )
-                else:
-                    # Usar la razón social para personas jurídicas
-                    nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
+                    # Comparar nombre del recaudador
+                    nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
+                    if recaudador.tipo_persona == "N":
+                        # Construir el nombre completo del recaudador eliminando valores vacíos
+                        nombre_recaudador_bd = normalizar_texto(
+                            " ".join(filter(None, [
+                                recaudador.primer_nombre,
+                                recaudador.segundo_nombre,
+                                recaudador.primer_apellido,
+                                recaudador.segundo_apellido
+                            ]))
+                        )
+                    else:
+                        # Usar la razón social para personas jurídicas
+                        nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
 
-                # Comparar los nombres
-                if nombre_recaudador_excel != nombre_recaudador_bd:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
-                                f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
-                    })
-                    continue
+                    # Comparar los nombres
+                    if nombre_recaudador_excel != nombre_recaudador_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
+                                    f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
+                        })
+                        continue
                 
                 # Validar proveedor
                 nit_proveedor = fila_referencia["nit_proveedor"]
@@ -3351,7 +3464,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 else:
                     nit_proveedor_display = str(nit_proveedor)
                 
-                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
+                proveedor = personas_cache.get(str(nit_proveedor))
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -3604,12 +3717,17 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_recaudador","nombre_recaudador", "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
+            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
             "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
             "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
             # "nro_documento_soporte",
             # "tipo_comprador"
         ]
+        
+        # Para cargue interno, las columnas de recaudador son opcionales
+        # Si no vienen, se usará el usuario logueado como recaudador
+        columnas_opcionales_recaudador = ["nit_recaudador", "nombre_recaudador"]
+        tiene_datos_recaudador = all(col in df.columns for col in columnas_opcionales_recaudador)
 
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:
@@ -3622,25 +3740,28 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
         # Validar valores NaN en campos críticos
-        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        campos_criticos = ["nit_proveedor", "nombre_proveedor", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "departamento", "municipio", "fecha_compra"]
+        errores_nan = []
+        
         for campo in campos_criticos:
             if campo in df.columns:
                 filas_nan = df[df[campo].isna()]
                 if not filas_nan.empty:
-                    errores_nan = []
                     for idx, fila in filas_nan.iterrows():
                         errores_nan.append({
                             "nro_factura_plantilla": int(fila["nro_factura_unica"]),
                             "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
                         })
-                    return Response({
-                        "success": False,
-                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
-                        "errores": errores_nan
-                    }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if errores_nan:
+            return Response({
+                "success": False,
+                "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                "errores": errores_nan
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
-        errores = self._validar_datos_completos(df)
+        errores = self._validar_datos_completos(df, tiene_datos_recaudador)
         
         if errores:
             return Response({
@@ -3667,7 +3788,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             fila_referencia = grupo.iloc[0]
             try:
                 # Obtener datos ya validados
-                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
+                if tiene_datos_recaudador:
+                    recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
+                else:
+                    # Si no vienen datos del recaudador, usar el usuario logueado
+                    recaudador = usuario.persona
                 proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
@@ -3698,11 +3823,34 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
 
-                    nro_kilos = float(fila["nro_kilos"])
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_bruto = float(fila["valor_bruto"])
-                    cuota_fomento = float(fila["cuota_fomento"])
-                    valor_neto = float(fila["valor_neto"])
+                    # Validar que los campos numéricos no sean NaN
+                    campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                    for campo in campos_numericos:
+                        if pd.isna(fila[campo]):
+                            return Response({
+                                "success": False,
+                                "detail": f"Error en factura {nro_factura_plantilla}: El campo '{campo}' contiene un valor inválido (NaN)."
+                            }, status=status.HTTP_400_BAD_REQUEST)
+                    
+                    try:
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
+                        
+                        # Validar que los valores no sean infinitos o NaN después de la conversión
+                        if not all(math.isfinite(val) for val in [nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto]):
+                            return Response({
+                                "success": False,
+                                "detail": f"Error en factura {nro_factura_plantilla}: Uno o más campos numéricos contienen valores infinitos o inválidos."
+                            }, status=status.HTTP_400_BAD_REQUEST)
+                            
+                    except (ValueError, TypeError) as e:
+                        return Response({
+                            "success": False,
+                            "detail": f"Error en factura {nro_factura_plantilla}: Error al convertir valores numéricos - {str(e)}"
+                        }, status=status.HTTP_400_BAD_REQUEST)
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -3943,7 +4091,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
                 tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
+                tipo_cacao = tipos_cacao_cache.get(tipo_cacao_nombre.lower())
                 if not tipo_cacao:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
@@ -3974,7 +4122,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 else:
                     nit_proveedor_display = str(nit_proveedor)
                 
-                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
+                proveedor = personas_cache.get(str(nit_proveedor))
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -4231,22 +4379,25 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
         # Validar valores NaN en campos críticos
-        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        campos_criticos = ["nit_proveedor", "nombre_proveedor", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "departamento", "municipio", "fecha_compra"]
+        errores_nan = []
+        
         for campo in campos_criticos:
             if campo in df.columns:
                 filas_nan = df[df[campo].isna()]
                 if not filas_nan.empty:
-                    errores_nan = []
                     for idx, fila in filas_nan.iterrows():
                         errores_nan.append({
                             "nro_factura_plantilla": int(fila["nro_factura_unica"]),
                             "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
                         })
-                    return Response({
-                        "success": False,
-                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
-                        "errores": errores_nan
-                    }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if errores_nan:
+            return Response({
+                "success": False,
+                "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                "errores": errores_nan
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         errores = self._validar_datos_completos(df, recaudador)

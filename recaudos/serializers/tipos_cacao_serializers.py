@@ -179,20 +179,24 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
         return None
     
     def get_nombres_tipo_comprador(self, obj):
-
         cod_tipo_comprador = obj.id_persona_recaudador.cod_tipo_comprador if hasattr(obj.id_persona_recaudador, 'cod_tipo_comprador') else None
         if not cod_tipo_comprador:
             return None
 
-        from seguridad.models.transversal_models import TipoComprador
+        # Cache para evitar consultas repetidas
+        if not hasattr(self, '_tipos_comprador_cache'):
+            from seguridad.models.transversal_models import TipoComprador
+            self._tipos_comprador_cache = {
+                tc.cod_tipo_comprador: tc.nombre 
+                for tc in TipoComprador.objects.all()
+            }
+
         nombres_tipo_comprador = []
         codigos = cod_tipo_comprador.split('|') 
         for codigo in codigos:
-            try:
-                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
-                nombres_tipo_comprador.append(tipo_comprador.nombre)
-            except TipoComprador.DoesNotExist:
-                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+            codigo = codigo.strip()
+            nombre = self._tipos_comprador_cache.get(codigo, f"Desconocido ({codigo})")
+            nombres_tipo_comprador.append(nombre)
 
         return " | ".join(nombres_tipo_comprador)
     

@@ -3404,11 +3404,18 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     continue
                 
                 # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe."
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
                     })
                     continue
 
@@ -3423,16 +3430,43 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                             proveedor.segundo_apellido
                         ]))
                     )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
                 else:
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                                f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    })
-                    continue
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
 
                 # Validar departamento y municipio
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
@@ -3646,6 +3680,24 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+
+        # Validar valores NaN en campos críticos
+        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        for campo in campos_criticos:
+            if campo in df.columns:
+                filas_nan = df[df[campo].isna()]
+                if not filas_nan.empty:
+                    errores_nan = []
+                    for idx, fila in filas_nan.iterrows():
+                        errores_nan.append({
+                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
+                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
+                        })
+                    return Response({
+                        "success": False,
+                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                        "errores": errores_nan
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         errores = self._validar_datos_completos(df)
@@ -3975,11 +4027,18 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             
             try:
                 # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = Personas.objects.filter(numero_documento=str(nit_proveedor)).first()
                 if not proveedor:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe."
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
                     })
                     continue
 
@@ -3994,16 +4053,43 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                             proveedor.segundo_apellido
                         ]))
                     )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
                 else:
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    errores.append({
-                        "nro_factura_plantilla": int(nro_factura_plantilla),
-                        "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                                f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    })
-                    continue
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
 
                 # Validar departamento y municipio
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
@@ -4203,6 +4289,24 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+
+        # Validar valores NaN en campos críticos
+        campos_criticos = ["nit_proveedor", "nombre_proveedor"]
+        for campo in campos_criticos:
+            if campo in df.columns:
+                filas_nan = df[df[campo].isna()]
+                if not filas_nan.empty:
+                    errores_nan = []
+                    for idx, fila in filas_nan.iterrows():
+                        errores_nan.append({
+                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
+                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
+                        })
+                    return Response({
+                        "success": False,
+                        "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
+                        "errores": errores_nan
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         errores = self._validar_datos_completos(df, recaudador)

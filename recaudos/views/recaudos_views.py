@@ -3326,6 +3326,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         # Cache de tipos de cacao (se usa mucho en validación)
         tipos_cacao_list = TiposCacao.objects.all()
         tipos_cacao_cache = {normalizar_texto(t.nombre): t for t in tipos_cacao_list}
+        # Cache adicional para validación exacta (case-sensitive)
+        tipos_cacao_exactos = {t.nombre: t for t in tipos_cacao_list}
         print(f"[VALIDACION] ✅ Cache tipos de cacao: {len(tipos_cacao_cache)} items")
         
         # Cache de departamentos
@@ -3592,14 +3594,28 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 t_loop_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
                     try:
+                        # Primero validar coincidencia exacta (case-sensitive)
+                        tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                        if not tipo_cacao_exacto:
+                            # Si no hay coincidencia exacta, verificar si existe con normalización
                         nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                        tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
-                        if not tipo_cacao:
+                            tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                            if tipo_cacao_normalizado:
+                                # Existe pero no coincide exactamente - dar sugerencia
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
+                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                                })
+                            else:
+                                # No existe en absoluto
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado en la base de datos."
                             })
                             continue
+
+                        # Usar el tipo de cacao validado exactamente
+                        tipo_cacao = tipo_cacao_exacto
 
                         # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
                         campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
@@ -3620,11 +3636,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         
                         # Convertir y validar rangos
                         try:
-                            nro_kilos = float(fila["nro_kilos"])
-                            valor_kilo = float(fila["valor_kilo"])
-                            valor_bruto = float(fila["valor_bruto"])
-                            cuota_fomento = float(fila["cuota_fomento"])
-                            valor_neto = float(fila["valor_neto"])
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
                             
                             # Validaciones de rangos específicos
                             if nro_kilos <= 0:
@@ -3689,13 +3705,14 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "error": f"Error general en factura: {str(e)}"
                 })
-        
+
         print(f"[VALIDACION] Finalizado _validar_datos_completos en {time.time()-start_total:.3f}s. Errores: {len(errores)}")
         
         # Retornar errores y caches para reutilizar en creación
         return {
             'errores': errores,
             'tipos_cacao_cache': tipos_cacao_cache,
+            'tipos_cacao_exactos': tipos_cacao_exactos,
             'departamentos_cache': departamentos_cache,
             'municipios_cache': municipios_cache,
             'personas_cache': personas_cache
@@ -3813,7 +3830,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         # ELIMINADA validación duplicada de campos vacíos
         # La validación completa en _validar_datos_completos maneja esto mejor
         errores_nan = []
-
+        
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         t_valid = time.time()
         validacion_resultado = self._validar_datos_completos(df, tiene_datos_recaudador)
@@ -3822,6 +3839,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         if isinstance(validacion_resultado, dict):
             errores_validacion = validacion_resultado.get('errores', [])
             tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
+            tipos_cacao_exactos = validacion_resultado.get('tipos_cacao_exactos', {})
             departamentos_cache = validacion_resultado.get('departamentos_cache', {})
             municipios_cache = validacion_resultado.get('municipios_cache', {})
             personas_cache = validacion_resultado.get('personas_cache', {})
@@ -3900,8 +3918,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
-                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                    tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
+                    # Usar validación exacta ya validada
+                    tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
                     # Validar que los campos numéricos no sean NaN, vacíos o inválidos
                     campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
@@ -3923,7 +3941,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     try:
                         # Convertir a float y validar
                         nro_kilos = float(fila["nro_kilos"])
-                        valor_kilo = float(fila["valor_kilo"]) 
+                        valor_kilo = float(fila["valor_kilo"])
                         valor_bruto = float(fila["valor_bruto"])
                         cuota_fomento = float(fila["cuota_fomento"])
                         valor_neto = float(fila["valor_neto"])
@@ -4100,7 +4118,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "nro_factura_plantilla": temp_data['nro_factura_plantilla'],
                 "nro_factura_nuevo": temp_data['nro_factura_nuevo']
             } for temp_data in facturas_temp_data]
-        
+
         # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
         if not facturas_creadas:
             return Response({
@@ -4168,7 +4186,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 )
                 Util.send_sms(telefono_recaudador, sms_recaudador)
 
-        # Enviar SMS de resumen al usuario que hizo el cargue  
+        # Enviar SMS de resumen al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
             # Calcular rango de facturas
@@ -4227,6 +4245,38 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         errores = []
         grupo_facturas = df.groupby("nro_factura_unica")
         
+        # OPTIMIZACIÓN: Pre-cargar datos para evitar consultas N+1
+        print("[VALIDACION] Pre-cargando datos...")
+        t_cache = time.time()
+        
+        # Cache de tipos de cacao (se usa mucho en validación)
+        tipos_cacao_list = TiposCacao.objects.all()
+        tipos_cacao_cache = {normalizar_texto(t.nombre): t for t in tipos_cacao_list}
+        # Cache adicional para validación exacta (case-sensitive)
+        tipos_cacao_exactos = {t.nombre: t for t in tipos_cacao_list}
+        print(f"[VALIDACION] ✅ Cache tipos de cacao: {len(tipos_cacao_cache)} items")
+        
+        # Cache de departamentos
+        departamentos_list = Departamento.objects.all()
+        departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
+        print(f"[VALIDACION] ✅ Cache departamentos: {len(departamentos_cache)} items")
+        
+        # Cache de municipios
+        municipios_list = Municipio.objects.all()
+        municipios_cache = {}
+        for municipio in municipios_list:
+            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
+            municipios_cache[key] = municipio
+        print(f"[VALIDACION] ✅ Cache municipios: {len(municipios_cache)} items")
+        
+        # Cache de personas (por NIT)
+        nits_unicos = df["nit_proveedor"].dropna().unique()
+        personas_list = Personas.objects.filter(nit_identificacion__in=nits_unicos)
+        personas_cache = {p.nit_identificacion: p for p in personas_list}
+        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items para {len(nits_unicos)} NITs únicos")
+        
+        print(f"[VALIDACION] Cache completo en {time.time()-t_cache:.3f}s")
+        
         # Obtener el porcentaje de cobro una sola vez
         try:
             cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
@@ -4255,18 +4305,29 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     "campos_inconsistentes": campos_invalidos
                 })
 
-        # Validar tipos de cacao
+        # Validar tipos de cacao con coincidencia exacta
         errores_unicos = set()  
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
-                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = tipos_cacao_cache.get(normalizar_texto(fila["tipo_cacao"]))
-                if not tipo_cacao:
+                # Primero validar coincidencia exacta (case-sensitive)
+                tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                if not tipo_cacao_exacto:
+                    # Si no hay coincidencia exacta, verificar si existe con normalización
+                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                    tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                    if tipo_cacao_normalizado:
+                        # Existe pero no coincide exactamente - dar sugerencia
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                        ))
+                    else:
+                        # No existe en absoluto
                     errores_unicos.add((
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
                     ))
-                elif not tipo_cacao.activo:
+                elif not tipo_cacao_exacto.activo:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' está inactivo."
@@ -4420,20 +4481,96 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 # Validar cada detalle de la factura
                 for index_df, fila in grupo.iterrows():
                     try:
-                        nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                        tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
-                        if not tipo_cacao:
+                        # Primero validar coincidencia exacta (case-sensitive)
+                        tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                        if not tipo_cacao_exacto:
+                            # Si no hay coincidencia exacta, verificar si existe con normalización
+                            nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                            tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                            if tipo_cacao_normalizado:
+                                # Existe pero no coincide exactamente - dar sugerencia
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                                })
+                            else:
+                                # No existe en absoluto
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado en la base de datos."
+                                })
+                            continue
+                        
+                        # Usar el tipo de cacao validado exactamente
+                        tipo_cacao = tipo_cacao_exacto
+
+                        # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
+                        campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                        
+                        # Verificar campos vacíos o NaN
+                        for campo in campos_numericos:
+                            valor_campo = fila[campo]
+                            if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El campo '{campo}' no puede estar vacío"
+                                })
+                                continue
+                        
+                        # Si hay errores de campos vacíos en esta fila, continuar
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                        
+                        # Convertir y validar rangos
+                        try:
+                            nro_kilos = float(fila["nro_kilos"])
+                            valor_kilo = float(fila["valor_kilo"])
+                            valor_bruto = float(fila["valor_bruto"])
+                            cuota_fomento = float(fila["cuota_fomento"])
+                            valor_neto = float(fila["valor_neto"])
+                            
+                            # Validaciones de rangos específicos
+                            if nro_kilos <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Los kilos deben ser mayor a 0 (valor: {nro_kilos})"
+                                })
+                                continue
+                                
+                            if valor_kilo <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor por kilo debe ser mayor a 0 (valor: {valor_kilo})"
+                                })
+                                continue
+                                
+                            if valor_bruto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor bruto debe ser mayor a 0 (valor: {valor_bruto})"
+                                })
+                                continue
+                                
+                            if cuota_fomento < 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: La cuota de fomento debe ser mayor o igual a 0 (valor: {cuota_fomento})"
+                                })
+                                continue
+                                
+                            if valor_neto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor neto debe ser mayor a 0 (valor: {valor_neto})"
+                                })
+                                continue
+                        
+                        except (ValueError, TypeError) as e:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
+                                "error": f"Fila #{index_df + 1}: Error en conversión de datos numéricos - {str(e)}"
                             })
                             continue
-
-                        nro_kilos = float(fila["nro_kilos"])
-                        valor_kilo = float(fila["valor_kilo"])
-                        valor_bruto = float(fila["valor_bruto"])
-                        cuota_fomento = float(fila["cuota_fomento"])
-                        valor_neto = float(fila["valor_neto"])
 
                         # Validar cálculo de cuota de fomento
                         valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
@@ -4455,7 +4592,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     "error": f"Error general en factura: {str(e)}"
                 })
 
-        return errores
+        # Retornar errores y caches para reutilizar en creación
+        return {
+            'errores': errores,
+            'tipos_cacao_cache': tipos_cacao_cache,
+            'tipos_cacao_exactos': tipos_cacao_exactos,
+            'departamentos_cache': departamentos_cache,
+            'municipios_cache': municipios_cache,
+            'personas_cache': personas_cache
+        }
 
     @transaction.atomic
     def post(self, request):
@@ -4545,9 +4690,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         # ELIMINADA validación duplicada de campos vacíos
         # La validación completa en _validar_datos_completos maneja esto mejor
         errores_nan = []
-
+        
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
-        errores_validacion = self._validar_datos_completos(df, recaudador)
+        validacion_resultado = self._validar_datos_completos(df, recaudador)
+        
+        # Extraer errores y caches para reutilizar en creación
+        if isinstance(validacion_resultado, dict):
+            errores_validacion = validacion_resultado.get('errores', [])
+            tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
+            tipos_cacao_exactos = validacion_resultado.get('tipos_cacao_exactos', {})
+            departamentos_cache = validacion_resultado.get('departamentos_cache', {})
+            municipios_cache = validacion_resultado.get('municipios_cache', {})
+            personas_cache = validacion_resultado.get('personas_cache', {})
+        else:
+            # Fallback si solo retorna errores
+            errores_validacion = validacion_resultado
         
         # CONSOLIDAR todos los errores (NaN + validación completa)
         errores = errores_nan + errores_validacion
@@ -4604,8 +4761,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             detalles = []
 
             for index_df, fila in grupo.iterrows():
-                nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
+                # Usar validación exacta ya validada
+                tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
                 nro_kilos = float(fila["nro_kilos"])
                 valor_kilo = float(fila["valor_kilo"])
@@ -4759,7 +4916,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 )
                 Util.send_sms(telefono_recaudador, sms_recaudador)
 
-        # Enviar SMS de resumen al usuario que hizo el cargue  
+        # Enviar SMS de resumen al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
             # Calcular rango de facturas

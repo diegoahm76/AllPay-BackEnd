@@ -3597,28 +3597,90 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         if not tipo_cacao:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 2}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
+                                "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
                             })
                             continue
 
-                        nro_kilos = float(fila["nro_kilos"])
-                        valor_kilo = float(fila["valor_kilo"])
-                        valor_bruto = float(fila["valor_bruto"])
-                        cuota_fomento = float(fila["cuota_fomento"])
-                        valor_neto = float(fila["valor_neto"])
+                        # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
+                        campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                        
+                        # Verificar campos vacíos o NaN
+                        for campo in campos_numericos:
+                            valor_campo = fila[campo]
+                            if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El campo '{campo}' no puede estar vacío"
+                                })
+                                continue
+                        
+                        # Si hay errores de campos vacíos en esta fila, continuar
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                        
+                        # Convertir y validar rangos
+                        try:
+                            nro_kilos = float(fila["nro_kilos"])
+                            valor_kilo = float(fila["valor_kilo"])
+                            valor_bruto = float(fila["valor_bruto"])
+                            cuota_fomento = float(fila["cuota_fomento"])
+                            valor_neto = float(fila["valor_neto"])
+                            
+                            # Validaciones de rangos específicos
+                            if nro_kilos <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Los kilos deben ser mayor a 0 (valor: {nro_kilos})"
+                                })
+                                continue
+                                
+                            if valor_kilo <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor por kilo debe ser mayor a 0 (valor: {valor_kilo})"
+                                })
+                                continue
+                                
+                            if valor_bruto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor bruto debe ser mayor a 0 (valor: {valor_bruto})"
+                                })
+                                continue
+                                
+                            if cuota_fomento < 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: La cuota de fomento debe ser mayor o igual a 0 (valor: {cuota_fomento})"
+                                })
+                                continue
+                                
+                            if valor_neto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor neto debe ser mayor a 0 (valor: {valor_neto})"
+                                })
+                                continue
+                                
+                        except (ValueError, TypeError) as conversion_error:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 1}: Error al convertir valores numéricos: {str(conversion_error)}. Verifique que no contengan letras u otros caracteres inválidos"
+                            })
+                            continue
 
                         # Validar cálculo de cuota de fomento
                         valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
                         if round(cuota_fomento, 2) != valor_esperado:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 2}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
+                                "error": f"Fila #{index_df + 1}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
                             })
 
                     except Exception as e:
                         errores.append({
                             "nro_factura_plantilla": int(nro_factura_plantilla),
-                            "error": f"Fila #{index_df + 2}: Error en datos numéricos - {str(e)}"
+                            "error": f"Fila #{index_df + 1}: Error en datos numéricos - {str(e)}"
                         })
                 print(f"[VALIDACION] Grupo {int(nro_factura_plantilla)}: validación de {len(grupo)} filas en {time.time()-t_loop_inicio:.3f}s")
 
@@ -3748,27 +3810,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
-        # Validar valores NaN en campos críticos
-        campos_criticos = ["nit_proveedor", "nombre_proveedor", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "departamento", "municipio", "fecha_compra"]
+        # ELIMINADA validación duplicada de campos vacíos
+        # La validación completa en _validar_datos_completos maneja esto mejor
         errores_nan = []
-        
-        for campo in campos_criticos:
-            if campo in df.columns:
-                filas_nan = df[df[campo].isna()]
-                if not filas_nan.empty:
-                    for idx, fila in filas_nan.iterrows():
-                        errores_nan.append({
-                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
-                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
-                        })
-        
-        if errores_nan:
-            print(f"[POST] Abortado por {len(errores_nan)} errores NAN en {time.time()-post_start:.3f}s")
-            return Response({
-                "success": False,
-                "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
-                "errores": errores_nan
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
         t_valid = time.time()
@@ -3776,22 +3820,25 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         
         # Extraer errores y caches para reutilizar en creación
         if isinstance(validacion_resultado, dict):
-            errores = validacion_resultado.get('errores', [])
+            errores_validacion = validacion_resultado.get('errores', [])
             tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
             departamentos_cache = validacion_resultado.get('departamentos_cache', {})
             municipios_cache = validacion_resultado.get('municipios_cache', {})
             personas_cache = validacion_resultado.get('personas_cache', {})
         else:
             # Fallback si solo retorna errores
-            errores = validacion_resultado
-            
-        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores: {len(errores)}")
+            errores_validacion = validacion_resultado
         
-        if errores:
+        # CONSOLIDAR todos los errores (NaN + validación completa)
+        errores_consolidados = errores_nan + errores_validacion
+        
+        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
+        
+        if errores_consolidados:
             return Response({
                 "success": False,
                 "detail": "El archivo cargado presenta una estructura de columnas inválidas. Verifique los datos y el orden de los campos.",
-                "errores": errores
+                "errores": errores_consolidados
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -3856,34 +3903,73 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
                     tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
 
-                    # Validar que los campos numéricos no sean NaN
+                    # Validar que los campos numéricos no sean NaN, vacíos o inválidos
                     campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                    
                     for campo in campos_numericos:
-                        if pd.isna(fila[campo]):
-                            return Response({
-                                "success": False,
-                                "detail": f"Error en factura {nro_factura_plantilla}: El campo '{campo}' contiene un valor inválido (NaN)."
-                            }, status=status.HTTP_400_BAD_REQUEST)
+                        valor_campo = fila[campo]
+                        
+                        # Verificar si está vacío o es NaN
+                        if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"El campo '{campo}' no puede estar vacío"
+                            })
+                            continue
+                    
+                    if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                        continue  # Saltar al siguiente grupo si ya hay errores
                     
                     try:
+                        # Convertir a float y validar
                         nro_kilos = float(fila["nro_kilos"])
-                        valor_kilo = float(fila["valor_kilo"])
+                        valor_kilo = float(fila["valor_kilo"]) 
                         valor_bruto = float(fila["valor_bruto"])
                         cuota_fomento = float(fila["cuota_fomento"])
                         valor_neto = float(fila["valor_neto"])
                         
-                        # Validar que los valores no sean infinitos o NaN después de la conversión
-                        if not all(math.isfinite(val) for val in [nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto]):
-                            return Response({
-                                "success": False,
-                                "detail": f"Error en factura {nro_factura_plantilla}: Uno o más campos numéricos contienen valores infinitos o inválidos."
-                            }, status=status.HTTP_400_BAD_REQUEST)
+                        # Validaciones específicas
+                        validaciones = [
+                            (nro_kilos, "nro_kilos", "Los kilos deben ser mayor a 0"),
+                            (valor_kilo, "valor_kilo", "El valor por kilo debe ser mayor a 0"),
+                            (valor_bruto, "valor_bruto", "El valor bruto debe ser mayor a 0"),
+                            (cuota_fomento, "cuota_fomento", "La cuota de fomento debe ser mayor o igual a 0"),
+                            (valor_neto, "valor_neto", "El valor neto debe ser mayor a 0")
+                        ]
+                        
+                        for valor, nombre_campo, mensaje in validaciones:
+                            # Verificar que no sea infinito o NaN
+                            if not math.isfinite(valor):
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"El campo '{nombre_campo}' contiene un valor inválido (infinito o NaN)"
+                                })
+                                continue
+                            
+                            # Verificar rangos específicos
+                            if nombre_campo == "cuota_fomento":
+                                if valor < 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                            else:
+                                if valor <= 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                        
+                        # Si hay errores en esta factura, continuar al siguiente grupo
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
                             
                     except (ValueError, TypeError) as e:
-                        return Response({
-                            "success": False,
-                            "detail": f"Error en factura {nro_factura_plantilla}: Error al convertir valores numéricos - {str(e)}"
-                        }, status=status.HTTP_400_BAD_REQUEST)
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Error al convertir valores numéricos: {str(e)}. Verifique que no contengan letras u otros caracteres inválidos"
+                        })
+                        continue
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -4339,7 +4425,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         if not tipo_cacao:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 2}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
+                                "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado."
                             })
                             continue
 
@@ -4354,13 +4440,13 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         if round(cuota_fomento, 2) != valor_esperado:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 2}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
+                                "error": f"Fila #{index_df + 1}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
                             })
 
                     except Exception as e:
                         errores.append({
                             "nro_factura_plantilla": int(nro_factura_plantilla),
-                            "error": f"Fila #{index_df + 2}: Error en datos numéricos - {str(e)}"
+                            "error": f"Fila #{index_df + 1}: Error en datos numéricos - {str(e)}"
                         })
 
             except Exception as e:
@@ -4456,29 +4542,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
-        # Validar valores NaN en campos críticos
-        campos_criticos = ["nit_proveedor", "nombre_proveedor", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", "departamento", "municipio", "fecha_compra"]
+        # ELIMINADA validación duplicada de campos vacíos
+        # La validación completa en _validar_datos_completos maneja esto mejor
         errores_nan = []
-        
-        for campo in campos_criticos:
-            if campo in df.columns:
-                filas_nan = df[df[campo].isna()]
-                if not filas_nan.empty:
-                    for idx, fila in filas_nan.iterrows():
-                        errores_nan.append({
-                            "nro_factura_plantilla": int(fila["nro_factura_unica"]),
-                            "error": f"El campo {campo.replace('_', ' ').title()} está vacío o es inválido."
-                        })
-        
-        if errores_nan:
-            return Response({
-                "success": False,
-                "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
-                "errores": errores_nan
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
-        errores = self._validar_datos_completos(df, recaudador)
+        errores_validacion = self._validar_datos_completos(df, recaudador)
+        
+        # CONSOLIDAR todos los errores (NaN + validación completa)
+        errores = errores_nan + errores_validacion
         
         if errores:
             return Response({

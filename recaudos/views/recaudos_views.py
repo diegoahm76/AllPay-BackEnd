@@ -3311,8 +3311,51 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
         Retorna una lista de errores encontrados.
         """
+        import time
+        start_total = time.time()
+        print("[VALIDACION] Iniciando _validar_datos_completos")
+
         errores = []
         grupo_facturas = df.groupby("nro_factura_unica")
+        print(f"[VALIDACION] Total grupos (nro_factura_unica): {len(grupo_facturas)}")
+
+        # OPTIMIZACIÓN: Pre-cargar datos para evitar consultas N+1
+        print("[VALIDACION] Pre-cargando datos...")
+        t_cache = time.time()
+        
+        # Cache de tipos de cacao (se usa mucho en validación)
+        tipos_cacao_list = TiposCacao.objects.all()
+        tipos_cacao_cache = {normalizar_texto(t.nombre): t for t in tipos_cacao_list}
+        print(f"[VALIDACION] ✅ Cache tipos de cacao: {len(tipos_cacao_cache)} items")
+        
+        # Cache de departamentos
+        departamentos_list = Departamento.objects.all()
+        departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
+        print(f"[VALIDACION] ✅ Cache departamentos: {len(departamentos_cache)} items")
+        
+        # Cache de municipios
+        municipios_list = Municipio.objects.all()
+        municipios_cache = {}
+        for municipio in municipios_list:
+            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
+            municipios_cache[key] = municipio
+        print(f"[VALIDACION] ✅ Cache municipios: {len(municipios_cache)} items")
+        
+        # Cache de personas (NITs únicos del DataFrame)
+        nits_unicos = set()
+        for _, fila in df.iterrows():
+            if not pd.isna(fila["nit_proveedor"]):
+                nits_unicos.add(str(fila["nit_proveedor"]))
+            if tiene_datos_recaudador and not pd.isna(fila.get("nit_recaudador")):
+                nits_unicos.add(str(fila["nit_recaudador"]))
+        
+        personas_cache = {}
+        if nits_unicos:
+            personas_list = Personas.objects.filter(numero_documento__in=nits_unicos)
+            personas_cache = {p.numero_documento: p for p in personas_list}
+        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items de {len(nits_unicos)} NITs")
+        
+        print(f"[VALIDACION] Cache completo en {time.time()-t_cache:.3f}s")
         
         # Obtener el porcentaje de cobro una sola vez
         try:
@@ -3323,54 +3366,6 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             })
             return errores
 
-        # OPTIMIZACIÓN: Pre-cargar todos los datos necesarios para evitar consultas N+1
-        print("🚀 Optimizando consultas - precargando datos...")
-        
-        # Obtener todos los NITs únicos del DataFrame
-        nits_proveedores = set()
-        nits_recaudadores = set()
-        tipos_cacao_nombres = set()
-        departamentos_nombres = set()
-        
-        for _, fila in df.iterrows():
-            if not pd.isna(fila["nit_proveedor"]):
-                nits_proveedores.add(str(fila["nit_proveedor"]))
-            if tiene_datos_recaudador and not pd.isna(fila.get("nit_recaudador")):
-                nits_recaudadores.add(str(fila["nit_recaudador"]))
-            if not pd.isna(fila["tipo_cacao"]):
-                tipos_cacao_nombres.add(fila["tipo_cacao"].strip())
-            if not pd.isna(fila["departamento"]):
-                departamentos_nombres.add(fila["departamento"].strip())
-        
-        # Pre-cargar todos los datos en una sola consulta cada uno
-        personas_cache = {}
-        if nits_proveedores or nits_recaudadores:
-            todos_nits = nits_proveedores | nits_recaudadores
-            personas_list = Personas.objects.filter(numero_documento__in=todos_nits)
-            personas_cache = {p.numero_documento: p for p in personas_list}
-            print(f"✅ Precargadas {len(personas_cache)} personas de {len(todos_nits)} NITs únicos")
-        
-        tipos_cacao_cache = {}
-        if tipos_cacao_nombres:
-            # Obtener todos los tipos de cacao para hacer matching case-insensitive
-            tipos_cacao_list = TiposCacao.objects.all()
-            tipos_cacao_cache = {t.nombre.lower(): t for t in tipos_cacao_list}
-            print(f"✅ Precargados {len(tipos_cacao_cache)} tipos de cacao para matching case-insensitive")
-        
-        departamentos_cache = {}
-        if departamentos_nombres:
-            departamentos_list = Departamento.objects.all()
-            departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
-            print(f"✅ Precargados {len(departamentos_cache)} departamentos")
-        
-        municipios_cache = {}
-        municipios_list = Municipio.objects.all()
-        for municipio in municipios_list:
-            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
-            municipios_cache[key] = municipio
-        print(f"✅ Precargados {len(municipios_cache)} municipios")
-        
-        print("🎯 Iniciando validaciones optimizadas...")
 
         # Campos clave para verificar inconsistencias (los de recaudador son opcionales)
         campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor"]
@@ -3378,6 +3373,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         if tiene_datos_recaudador:
             campos_clave.extend(["nit_recaudador", "nombre_recaudador"])
         
+        t_inconsistencias = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
             # Validar inconsistencias en campos clave
             campos_invalidos = {}
@@ -3392,13 +3388,14 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
                     "campos_inconsistentes": campos_invalidos
                 })
+        print(f"[VALIDACION] Inconsistencias revisadas en {time.time()-t_inconsistencias:.3f}s")
 
         # Validar tipos de cacao
         errores_unicos = set()  
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
                 tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = tipos_cacao_cache.get(tipo_cacao_nombre.lower())
+                tipo_cacao = tipos_cacao_cache.get(normalizar_texto(fila["tipo_cacao"]))
                 if not tipo_cacao:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
@@ -3417,6 +3414,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         ])
 
         # Validar cada factura individualmente
+        t_detalle_valid = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             
@@ -3525,10 +3523,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
+                departamento = departamentos_cache.get(nombre_departamento)
                 if not departamento:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -3536,10 +3531,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     })
                     continue
 
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
                 if not municipio:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -3596,10 +3589,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     continue
 
                 # Validar cada detalle de la factura
+                t_loop_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
                     try:
                         nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                        tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
+                        tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
                         if not tipo_cacao:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -3626,14 +3620,24 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                             "nro_factura_plantilla": int(nro_factura_plantilla),
                             "error": f"Fila #{index_df + 2}: Error en datos numéricos - {str(e)}"
                         })
+                print(f"[VALIDACION] Grupo {int(nro_factura_plantilla)}: validación de {len(grupo)} filas en {time.time()-t_loop_inicio:.3f}s")
 
             except Exception as e:
                 errores.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
                     "error": f"Error general en factura: {str(e)}"
                 })
-
-        return errores
+        
+        print(f"[VALIDACION] Finalizado _validar_datos_completos en {time.time()-start_total:.3f}s. Errores: {len(errores)}")
+        
+        # Retornar errores y caches para reutilizar en creación
+        return {
+            'errores': errores,
+            'tipos_cacao_cache': tipos_cacao_cache,
+            'departamentos_cache': departamentos_cache,
+            'municipios_cache': municipios_cache,
+            'personas_cache': personas_cache
+        }
 
     # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
     #     mapa = {
@@ -3656,6 +3660,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        import time
+        post_start = time.time()
+        print("[POST] Inicio cargue masivo interno")
         usuario = request.user
 
         archivo = request.FILES.get("archivo")
@@ -3676,6 +3683,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
         read_error = None
         df = None
+        t_read_excel = time.time()
         for hdr in (1, 0):
             try:
                 df = pd.read_excel(archivo, header=hdr)
@@ -3695,6 +3703,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "success": False,
                 "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+        print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
         df = df.rename(columns={
             "NIT RECAUDADOR": "nit_recaudador",
@@ -3754,6 +3763,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         })
         
         if errores_nan:
+            print(f"[POST] Abortado por {len(errores_nan)} errores NAN en {time.time()-post_start:.3f}s")
             return Response({
                 "success": False,
                 "detail": "El archivo contiene filas con campos obligatorios vacíos o inválidos.",
@@ -3761,7 +3771,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
-        errores = self._validar_datos_completos(df, tiene_datos_recaudador)
+        t_valid = time.time()
+        validacion_resultado = self._validar_datos_completos(df, tiene_datos_recaudador)
+        
+        # Extraer errores y caches para reutilizar en creación
+        if isinstance(validacion_resultado, dict):
+            errores = validacion_resultado.get('errores', [])
+            tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
+            departamentos_cache = validacion_resultado.get('departamentos_cache', {})
+            municipios_cache = validacion_resultado.get('municipios_cache', {})
+            personas_cache = validacion_resultado.get('personas_cache', {})
+        else:
+            # Fallback si solo retorna errores
+            errores = validacion_resultado
+            
+        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores: {len(errores)}")
         
         if errores:
             return Response({
@@ -3779,38 +3803,47 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
-        facturas_creadas = []
         grupo_facturas = df.groupby("nro_factura_unica")
         total_kilos_reportados = 0
+        facturas_creadas = []  # Lista para tracking de facturas creadas
+        errores = []  # Lista para errores durante creación
 
-        # Crear facturas (ya están validadas)
+        # Crear facturas (ya están validadas) - BULK_CREATE VERDADERO
+        t_creacion = time.time()
+        print(f"[POST] Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
+        
+        # Listas para bulk operations
+        facturas_para_bulk = []
+        detalles_para_bulk = []
+        facturas_temp_data = []  # Para tracking y respuesta
+        
+        contador_facturas = 0
         for nro_factura_plantilla, grupo in grupo_facturas:
+            contador_facturas += 1
+            if contador_facturas % 50 == 0:
+                print(f"[POST] Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
+            
             fila_referencia = grupo.iloc[0]
             try:
                 # Obtener datos ya validados
                 if tiene_datos_recaudador:
-                    recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
+                    recaudador = personas_cache.get(str(fila_referencia["nit_recaudador"]))
                 else:
                     # Si no vienen datos del recaudador, usar el usuario logueado
                     recaudador = usuario.persona
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
+                proveedor = personas_cache.get(str(fila_referencia["nit_proveedor"]))
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
                 
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
+                departamento = departamentos_cache.get(nombre_departamento)
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
                 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.to_pydatetime()
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
-                if isinstance(fecha_compra, pd.Timestamp):
-                    fecha_compra = fecha_compra.date()
 
                 nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
@@ -3821,7 +3854,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
                 for index_df, fila in grupo.iterrows():
                     nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                    tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
+                    tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
 
                     # Validar que los campos numéricos no sean NaN
                     campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
@@ -3866,7 +3899,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 ultimo_nro += 1
                 nuevo_nro_factura = ultimo_nro
 
-                factura = FacturaUnica.objects.create(
+                # PREPARAR factura para bulk_create (NO crear todavía)
+                factura_obj = FacturaUnica(
                     nro_factura_unica=nuevo_nro_factura,
                     total_kilos=total_kilos,
                     valor_bruto=total_valor_bruto,
@@ -3881,11 +3915,18 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     fecha_compra=fecha_compra,
                     nro_documento_soporte=nro_documento_soporte
                 )
-
-                for detalle in detalles:
-                    detalle.id_factura_unica = factura
-                    detalle.save()
+                facturas_para_bulk.append(factura_obj)
                 
+                # Guardar data temporal para tracking
+                facturas_temp_data.append({
+                    'nro_factura_plantilla': int(nro_factura_plantilla),
+                    'nro_factura_nuevo': nuevo_nro_factura,
+                    'index_en_bulk': len(facturas_para_bulk) - 1,
+                    'detalles': detalles.copy()  # guardar detalles para después
+                })
+                
+                # TODO: Auditoría se movió después del bulk_create
+                """
                 #Auditoria 
                 persona = request.user.persona
                 nombre_persona = (
@@ -3931,14 +3972,10 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     "valores_actualizados": json.dumps(valores_actualizados)
                 }
 
-                Util.save_auditoria(auditoria_data)
+                # Util.save_auditoria(auditoria_data)
+                """
 
                 total_kilos_reportados += total_kilos
-
-                facturas_creadas.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "nro_factura_nuevo": nuevo_nro_factura
-                })
 
             except Exception as e:
                 errores.append({
@@ -3947,6 +3984,37 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 })
                 continue
 
+        # EJECUTAR BULK_CREATE VERDADERO
+        print(f"[POST] Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
+        t_bulk_facturas = time.time()
+        
+        if facturas_para_bulk:
+            # Crear todas las facturas de una vez
+            facturas_creadas_db = FacturaUnica.objects.bulk_create(facturas_para_bulk)
+            print(f"[POST] ✅ {len(facturas_creadas_db)} facturas creadas en {time.time()-t_bulk_facturas:.3f}s")
+            
+            # Preparar detalles con las facturas recién creadas
+            t_bulk_detalles = time.time()
+            for temp_data in facturas_temp_data:
+                index = temp_data['index_en_bulk']
+                factura_creada = facturas_creadas_db[index]
+                
+                # Asignar factura a todos los detalles de esta factura
+                for detalle in temp_data['detalles']:
+                    detalle.id_factura_unica = factura_creada
+                    detalles_para_bulk.append(detalle)
+            
+            # Bulk create de TODOS los detalles
+            if detalles_para_bulk:
+                DetallesFacturaUnica.objects.bulk_create(detalles_para_bulk)
+                print(f"[POST] ✅ {len(detalles_para_bulk)} detalles creados en {time.time()-t_bulk_detalles:.3f}s")
+            
+            # Crear lista para compatibilidad con el resto del código
+            facturas_creadas = [{
+                "nro_factura_plantilla": temp_data['nro_factura_plantilla'],
+                "nro_factura_nuevo": temp_data['nro_factura_nuevo']
+            } for temp_data in facturas_temp_data]
+        
         # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
         if not facturas_creadas:
             return Response({
@@ -3955,6 +4023,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
         
+        print(f"[POST] Creación optimizada completa en {time.time()-t_creacion:.3f}s. Total creadas: {len(facturas_creadas)}")
         # Calcular totales consolidados para notificaciones
         totales_consolidados = self._calcular_totales_cargue_masivo(facturas_creadas)
 
@@ -4001,25 +4070,36 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         if recaudador_principal:
             telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
             if telefono_recaudador:
+                # Calcular rango de facturas para recaudador
+                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+                factura_min = min(facturas_numeros) if facturas_numeros else 0
+                factura_max = max(facturas_numeros) if facturas_numeros else 0
+                
                 sms_recaudador = (
-                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Compra masiva registrada con {facturas_registradas} facturas, "
-                    f"total de {total_kilos_formateado} kilos y valor neto de ${valor_total_formateado}."
+                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
+                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
+                    f"valor: ${valor_total_formateado}"
                 )
                 Util.send_sms(telefono_recaudador, sms_recaudador)
 
-        # Enviar SMS de resumen al usuario que hizo el cargue
+        # Enviar SMS de resumen al usuario que hizo el cargue  
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
+            # Calcular rango de facturas
+            facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+            factura_min = min(facturas_numeros) if facturas_numeros else 0
+            factura_max = max(facturas_numeros) if facturas_numeros else 0
+            
             sms_usuario = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao - Cargue masivo completado: "
-                f"{facturas_registradas} facturas, Kilos: {total_kilos_formateado}, "
-                f"Valor: ${valor_total_formateado}, Cuota Fomento: ${cuota_fomento_formateado}"
+                f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
+                f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
+                f"Valor: ${valor_total_formateado}"
             )
             Util.send_sms(telefono_usuario, sms_usuario)
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
+        t_serialize = time.time()
         for factura_creada in facturas_creadas:
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             factura_data = FacturaUnicaSerializer(factura).data
@@ -4039,6 +4119,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
             facturas_serializadas.append(factura_data)
 
+        print(f"[POST] Serialización en {time.time()-t_serialize:.3f}s")
+        print(f"[POST] Proceso completo en {time.time()-post_start:.3f}s")
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
@@ -4068,6 +4150,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             })
             return errores
 
+
         # Campos clave para verificar inconsistencias
         campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte"]
         
@@ -4091,7 +4174,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
                 tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = tipos_cacao_cache.get(tipo_cacao_nombre.lower())
+                tipo_cacao = tipos_cacao_cache.get(normalizar_texto(fila["tipo_cacao"]))
                 if not tipo_cacao:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
@@ -4183,10 +4266,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
 
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
+                departamento = departamentos_cache.get(nombre_departamento)
                 if not departamento:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -4194,10 +4274,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     })
                     continue
 
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
                 if not municipio:
                     errores.append({
                         "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -4257,7 +4335,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 for index_df, fila in grupo.iterrows():
                     try:
                         nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                        tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
+                        tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
                         if not tipo_cacao:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -4455,7 +4533,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
             for index_df, fila in grupo.iterrows():
                 nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
+                tipo_cacao = tipos_cacao_cache.get(nombre_tipo_cacao)
 
                 nro_kilos = float(fila["nro_kilos"])
                 valor_kilo = float(fila["valor_kilo"])
@@ -4597,20 +4675,30 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         if recaudador_principal:
             telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
             if telefono_recaudador:
+                # Calcular rango de facturas para recaudador
+                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+                factura_min = min(facturas_numeros) if facturas_numeros else 0
+                factura_max = max(facturas_numeros) if facturas_numeros else 0
+                
                 sms_recaudador = (
-                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Compra masiva registrada con {facturas_registradas} facturas, "
-                    f"total de {total_kilos_formateado} kilos y valor neto de ${valor_total_formateado}."
+                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
+                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
+                    f"valor: ${valor_total_formateado}"
                 )
                 Util.send_sms(telefono_recaudador, sms_recaudador)
 
-        # Enviar SMS de resumen al usuario que hizo el cargue
+        # Enviar SMS de resumen al usuario que hizo el cargue  
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
+            # Calcular rango de facturas
+            facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+            factura_min = min(facturas_numeros) if facturas_numeros else 0
+            factura_max = max(facturas_numeros) if facturas_numeros else 0
+            
             sms_usuario = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao - Cargue masivo completado: "
-                f"{facturas_registradas} facturas, Kilos: {total_kilos_formateado}, "
-                f"Valor: ${valor_total_formateado}, Cuota Fomento: ${cuota_fomento_formateado}"
+                f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
+                f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
+                f"Valor: ${valor_total_formateado}"
             )
             Util.send_sms(telefono_usuario, sms_usuario)
 

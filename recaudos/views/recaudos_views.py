@@ -2044,7 +2044,16 @@ class RecaudadoresListView(generics.ListAPIView):
 
 class GetAllFacturasView(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -2054,7 +2063,7 @@ class GetAllFacturasView(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'I':
             raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
 
-        facturas = self.queryset
+        facturas = self.get_queryset()
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2205,6 +2214,17 @@ class GetAllFacturasView(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -2221,7 +2241,16 @@ class GetAllFacturasView(generics.ListAPIView):
 
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination  
 
@@ -2242,7 +2271,7 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         liquidadas = request.query_params.get('liquidadas')
 
         # Filtrar las facturas por 'id_persona_recaudador'
-        facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+        facturas = self.get_queryset().filter(id_persona_recaudador=recaudador_id)
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2307,6 +2336,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
 
         # Aplicar la paginación
         page = self.paginate_queryset(facturas)
@@ -2421,7 +2461,16 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         }, status=status.HTTP_200_OK)
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao', 
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
@@ -2432,7 +2481,7 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'E':
             raise PermissionDenied("Solo los usuarios externos pueden acceder a este recurso.")
 
-        facturas = self.queryset.filter(id_persona_recaudador=persona_logueada)
+        facturas = self.get_queryset().filter(id_persona_recaudador=persona_logueada)
 
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
@@ -2536,6 +2585,17 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:

@@ -414,3 +414,112 @@ class PersuasivoFacturas(models.Model):
         db_table = 'Persuasivo_Facturas'
         verbose_name = 'Factura Persuasiva'
         verbose_name_plural = 'Facturas Persuasivas'
+
+
+class CobroCoactivo(models.Model):
+    ESTADO_CHOICES = [
+        ('ACTIVO', 'Activo'),
+        ('FINALIZADO', 'Finalizado'),
+        ('SUSPENDIDO', 'Suspendido'),
+    ]
+    
+    id_cobro_coactivo = models.AutoField(primary_key=True, db_column='IdCobroCoactivo')
+
+    # Relación con cobro persuasivo del cual nace
+    cobro_persuasivo = models.ForeignKey(
+        CobroPersuasivo,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_CobroPersuasivo',
+        related_name='cobros_coactivos'
+    )
+    
+    # Campos básicos del cobro coactivo
+    cod_accion_registrada = models.CharField(max_length=50, null=True, blank=True, db_column='codAccionRegistrada')
+    descripcion = models.TextField(null=True, blank=True, db_column='descripcion')
+    consecutivo = models.CharField(max_length=50, null=True, blank=True, db_column='consecutivo')
+    estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='ACTIVO', db_column='estado')
+    
+    # Fechas importantes
+    fecha_registro = models.DateTimeField(null=True, blank=True, db_column='fechaRegistro')
+    fecha_inicio_coactivo = models.DateTimeField(null=True, blank=True, db_column='fechaInicioCoactivo')
+    fecha_limite_pago = models.DateTimeField(null=True, blank=True, db_column='fechaLimitePago')
+    
+    # Acción a registrar (reutiliza el modelo de acciones pero filtrando por tipo COACTIVO)
+    id_accion_cobro_persuasivo = models.ForeignKey(
+        AccionesCobroPersuasivo,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_AccionCobroPersuasivo',
+        limit_choices_to={'tipo_cobro': 'COACTIVO'}
+    )
+    
+    # Información del recaudador
+    nombre_recaudador = models.CharField(max_length=255, null=True, blank=True, db_column='nombreRecaudador')
+    email_recaudador = models.EmailField(max_length=255, null=True, blank=True, db_column='emailRecaudador')
+    celular_recaudador = models.CharField(max_length=20, null=True, blank=True, db_column='celularRecaudador')
+    
+    # Información adicional específica del cobro coactivo
+    valor_total_deuda = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, db_column='valorTotalDeuda')
+    valor_intereses = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, db_column='valorIntereses')
+    valor_costas_procesales = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, db_column='valorCostasProce')
+    
+    # Documentos
+    aplicar_plantilla = models.BooleanField(default=False, db_column='aplicarPlantilla')
+    documento_adjunto = models.FileField(upload_to='cobros_coactivos/', null=True, blank=True, db_column='documentoAdjunto')
+    doc_coactivo = models.ForeignKey(
+        'recaudos.DocumentosGenerados',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_DocGenerado'
+    )
+    
+    # Campos de auditoría
+    fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
+    id_persona_crea = models.ForeignKey(
+        Personas,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='Id_PersonaCrea'
+    )
+
+    def __str__(self):
+        return f"Cobro Coactivo {self.id_cobro_coactivo} - Estado: {self.estado}"
+
+    class Meta:
+        db_table = 'CobroCoactivo'
+        verbose_name = 'Cobro Coactivo'
+        verbose_name_plural = 'Cobros Coactivos'
+
+
+class CoactivoFacturas(models.Model):
+    id_coactivo_facturas = models.AutoField(primary_key=True, db_column='IdCoactivo_Facturas')
+    
+    factura = models.ForeignKey(
+        FacturaUnica,
+        on_delete=models.CASCADE,
+        db_column='Id_FacturaUnica'
+    )
+    cobro_coactivo = models.ForeignKey(
+        CobroCoactivo,
+        on_delete=models.CASCADE,
+        db_column='Id_CobroCoactivo'
+    )
+    # Campos adicionales específicos para cobro coactivo
+    valor_capital = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, db_column='valorCapital')
+    valor_intereses = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, db_column='valorIntereses')
+    fecha_inclusion = models.DateTimeField(auto_now_add=True, db_column='fechaInclusion')
+
+    def __str__(self):
+        return f"Coactivo {self.cobro_coactivo.id_cobro_coactivo} - Factura {self.factura.nro_factura_unica}"
+
+    class Meta:
+        db_table = 'Coactivo_Facturas'
+        verbose_name = 'Factura Coactiva'
+        verbose_name_plural = 'Facturas Coactivas'
+        unique_together = ['factura', 'cobro_coactivo']  # Una factura no puede estar en el mismo cobro coactivo más de una vez

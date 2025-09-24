@@ -25,7 +25,9 @@ from recaudos.models.recaudos_models import (
     HistoricoPazYSalvo,
     CobroPersuasivo,
     PersuasivoFacturas,
-    AccionesCobroPersuasivo
+    AccionesCobroPersuasivo,
+    CobroCoactivo,
+    CoactivoFacturas
     )
 from recaudos.serializers.tipos_cacao_serializers import (
     CargueSicexSerializer,
@@ -45,7 +47,12 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CobroPersuasivoCreateSerializer,
     CobroPersuasivoListSerializer,
     PersuasivoFacturasSerializer,
-    AccionesCobroPersuasivoSerializer
+    AccionesCobroPersuasivoSerializer,
+    CobroCoactivoSerializer,
+    CobroCoactivoCreateSerializer,
+    CobroCoactivoListSerializer,
+    CoactivoFacturasSerializer,
+    ConvertirPersuasivoACoactivoSerializer
 )
 
 from seguridad.models.seguridad_models import User
@@ -4189,6 +4196,518 @@ class AccionesCobroPersuasivoSimpleView(APIView):
             return Response({
                 "success": False,
                 "detail": f"Error al consultar acciones: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ================== VISTAS PARA COBRO COACTIVO ==================
+
+class CobroCoactivoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def asignar_consecutivo(self, cobro):
+        """Asignar consecutivo automático al cobro coactivo"""
+        try:
+            # Obtener el último consecutivo
+            ultimo_cobro = CobroCoactivo.objects.filter(
+                consecutivo__isnull=False
+            ).exclude(consecutivo='').order_by('-id_cobro_coactivo').first()
+            
+            if ultimo_cobro:
+                try:
+                    ultimo_numero = int(ultimo_cobro.consecutivo)
+                    nuevo_numero = ultimo_numero + 1
+                except ValueError:
+                    nuevo_numero = 1
+            else:
+                nuevo_numero = 1
+            
+            consecutivo = f"{nuevo_numero:06d}"
+            cobro.consecutivo = consecutivo
+            cobro.save()
+            
+            print(f"DEBUG: Consecutivo asignado al cobro {cobro.id_cobro_coactivo}: {consecutivo}")
+        except Exception as e:
+            print(f"ERROR asignando consecutivo: {str(e)}")
+
+    def get(self, request):
+        """Listar todos los cobros coactivos"""
+        try:
+            # Obtener parámetros de filtrado
+            estado = request.GET.get('estado', None)
+            cobro_persuasivo_id = request.GET.get('cobro_persuasivo', None)
+            
+            # Construir queryset base
+            cobros = CobroCoactivo.objects.select_related(
+                'cobro_persuasivo', 'id_accion_cobro_persuasivo', 'id_persona_crea'
+            ).order_by('-fecha_creacion')
+            
+            # Aplicar filtros
+            if estado:
+                cobros = cobros.filter(estado=estado)
+            
+            if cobro_persuasivo_id:
+                cobros = cobros.filter(cobro_persuasivo__id_cobro_persuasivo=cobro_persuasivo_id)
+            
+            # Paginación
+            page = request.GET.get('page', None)
+            if page:
+                try:
+                    page = int(page)
+                    limit = int(request.GET.get('limit', 10))
+                    offset = (page - 1) * limit
+                    
+                    total = cobros.count()
+                    cobros_paginados = cobros[offset:offset + limit]
+                    
+                    serializer = CobroCoactivoListSerializer(cobros_paginados, many=True, context={'request': request})
+                    
+                    return Response({
+                        'success': True,
+                        'data': {
+                            'cobros': serializer.data,
+                            'total': total,
+                            'page': page,
+                            'limit': limit,
+                            'pages': (total + limit - 1) // limit
+                        },
+                        'message': 'Cobros coactivos consultados exitosamente.'
+                    }, status=status.HTTP_200_OK)
+                except ValueError:
+                    pass
+            
+            # Sin paginación
+            serializer = CobroCoactivoListSerializer(cobros, many=True, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Cobros coactivos consultados exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar cobros coactivos: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        """Crear un nuevo cobro coactivo"""
+        try:
+            serializer = CobroCoactivoCreateSerializer(data=request.data, context={'request': request})
+            
+            if serializer.is_valid():
+                cobro = serializer.save()
+                
+                # Generar consecutivo automático
+                self.asignar_consecutivo(cobro)
+                
+                print(f"DEBUG: Cobro coactivo creado con ID: {cobro.id_cobro_coactivo}")
+                print(f"DEBUG: Estado: {cobro.estado}")
+                print(f"DEBUG: Consecutivo asignado: {cobro.consecutivo}")
+                
+                # Respuesta con datos completos
+                response_serializer = CobroCoactivoSerializer(cobro, context={'request': request})
+                
+                return Response({
+                    'success': True,
+                    'data': response_serializer.data,
+                    'message': 'Cobro coactivo creado exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear el cobro coactivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CobroCoactivoDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self, pk):
+        """Obtener objeto cobro coactivo por ID"""
+        try:
+            return CobroCoactivo.objects.select_related(
+                'cobro_persuasivo', 'id_accion_cobro_persuasivo', 'id_persona_crea'
+            ).get(id_cobro_coactivo=pk)
+        except CobroCoactivo.DoesNotExist:
+            return None
+
+    def get(self, request, pk):
+        """Obtener detalles de un cobro coactivo específico"""
+        try:
+            cobro = self.get_object(pk)
+            if not cobro:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Cobro coactivo no encontrado.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            serializer = CobroCoactivoSerializer(cobro, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Cobro coactivo consultado exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar el cobro coactivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request, pk):
+        """Actualizar un cobro coactivo"""
+        try:
+            cobro = self.get_object(pk)
+            if not cobro:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Cobro coactivo no encontrado.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # No permitir actualizar ciertos campos críticos
+            data = request.data.copy()
+            campos_protegidos = ['id_cobro_coactivo', 'fecha_creacion', 'id_persona_crea', 'cobro_persuasivo']
+            for campo in campos_protegidos:
+                if campo in data:
+                    data.pop(campo)
+            
+            serializer = CobroCoactivoSerializer(cobro, data=data, partial=True, context={'request': request})
+            
+            if serializer.is_valid():
+                cobro_actualizado = serializer.save()
+                
+                response_serializer = CobroCoactivoSerializer(cobro_actualizado, context={'request': request})
+                
+                return Response({
+                    'success': True,
+                    'data': response_serializer.data,
+                    'message': 'Cobro coactivo actualizado exitosamente.'
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al actualizar el cobro coactivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Eliminar un cobro coactivo"""
+        try:
+            cobro = self.get_object(pk)
+            if not cobro:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Cobro coactivo no encontrado.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Verificar si se puede eliminar (solo si está en estado ACTIVO y no tiene documentos generados)
+            if cobro.estado != 'ACTIVO':
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Solo se pueden eliminar cobros coactivos en estado ACTIVO.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if cobro.doc_coactivo:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'No se puede eliminar un cobro coactivo que ya tiene documentos generados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            cobro.delete()
+            
+            return Response({
+                'success': True,
+                'data': None,
+                'message': 'Cobro coactivo eliminado exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar el cobro coactivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CoactivoFacturasView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Listar relaciones cobro coactivo - facturas"""
+        try:
+            cobro_coactivo_id = request.GET.get('cobro_coactivo', None)
+            factura_id = request.GET.get('factura', None)
+            
+            coactivo_facturas = CoactivoFacturas.objects.select_related(
+                'cobro_coactivo', 'factura', 'factura__id_persona_comprador'
+            ).order_by('-fecha_inclusion')
+            
+            if cobro_coactivo_id:
+                coactivo_facturas = coactivo_facturas.filter(cobro_coactivo__id_cobro_coactivo=cobro_coactivo_id)
+            
+            if factura_id:
+                coactivo_facturas = coactivo_facturas.filter(factura__id_factura_unica=factura_id)
+            
+            serializer = CoactivoFacturasSerializer(coactivo_facturas, many=True, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'message': 'Relaciones consultadas exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar las relaciones: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        """Crear nueva relación cobro coactivo - factura"""
+        try:
+            serializer = CoactivoFacturasSerializer(data=request.data, context={'request': request})
+            
+            if serializer.is_valid():
+                relacion = serializer.save()
+                
+                response_serializer = CoactivoFacturasSerializer(relacion, context={'request': request})
+                
+                return Response({
+                    'success': True,
+                    'data': response_serializer.data,
+                    'message': 'Relación creada exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear la relación: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        """Eliminar relación cobro coactivo - factura"""
+        try:
+            try:
+                relacion = CoactivoFacturas.objects.get(id_coactivo_facturas=pk)
+            except CoactivoFacturas.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Relación no encontrada.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            relacion.delete()
+            
+            return Response({
+                'success': True,
+                'data': None,
+                'message': 'Relación eliminada exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar la relación: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ConvertirPersuasivoACoactivoView(APIView):
+    """Vista para convertir cobros persuasivos a coactivos"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        """Convertir uno o más cobros persuasivos a coactivos"""
+        try:
+            serializer = ConvertirPersuasivoACoactivoSerializer(data=request.data)
+            
+            if serializer.is_valid():
+                data = serializer.validated_data
+                cobros_persuasivos_ids = data['cobros_persuasivos']
+                
+                # Obtener los cobros persuasivos
+                cobros_persuasivos = CobroPersuasivo.objects.filter(
+                    id_cobro_persuasivo__in=cobros_persuasivos_ids
+                ).prefetch_related('persuasivofacturas_set__factura')
+                
+                cobros_coactivos_creados = []
+                
+                for cobro_persuasivo in cobros_persuasivos:
+                    # Crear el cobro coactivo
+                    cobro_coactivo_data = {
+                        'cobro_persuasivo': cobro_persuasivo,
+                        'descripcion': data.get('descripcion', f'Cobro coactivo generado desde persuasivo {cobro_persuasivo.consecutivo}'),
+                        'id_accion_cobro_persuasivo': AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=data['id_accion_cobro_persuasivo']),
+                        'fecha_limite_pago': data.get('fecha_limite_pago'),
+                        'valor_intereses': data.get('valor_intereses', 0),
+                        'valor_costas_procesales': data.get('valor_costas_procesales', 0),
+                        'estado': 'ACTIVO',
+                        'fecha_inicio_coactivo': now(),
+                        'id_persona_crea': request.user.persona,
+                        # Copiar datos del recaudador del cobro persuasivo
+                        'nombre_recaudador': cobro_persuasivo.nombre_recaudador,
+                        'email_recaudador': cobro_persuasivo.email_recaudador,
+                        'celular_recaudador': cobro_persuasivo.celular_recaudador,
+                    }
+                    
+                    # Generar código de acción automático
+                    ultimo_cobro = CobroCoactivo.objects.filter(
+                        cod_accion_registrada__isnull=False
+                    ).order_by('-id_cobro_coactivo').first()
+                    
+                    if ultimo_cobro and ultimo_cobro.cod_accion_registrada:
+                        try:
+                            ultimo_numero = int(ultimo_cobro.cod_accion_registrada.split('-')[-1])
+                            nuevo_numero = ultimo_numero + 1
+                        except (ValueError, IndexError):
+                            nuevo_numero = 1
+                    else:
+                        nuevo_numero = 1
+                    
+                    cobro_coactivo_data['cod_accion_registrada'] = f"COAC-{nuevo_numero:06d}"
+                    
+                    # Crear el cobro coactivo
+                    cobro_coactivo = CobroCoactivo.objects.create(**cobro_coactivo_data)
+                    
+                    # Asignar consecutivo
+                    ultimo_consecutivo = CobroCoactivo.objects.filter(
+                        consecutivo__isnull=False
+                    ).exclude(consecutivo='').order_by('-id_cobro_coactivo').first()
+                    
+                    if ultimo_consecutivo:
+                        try:
+                            ultimo_numero = int(ultimo_consecutivo.consecutivo)
+                            nuevo_numero = ultimo_numero + 1
+                        except ValueError:
+                            nuevo_numero = 1
+                    else:
+                        nuevo_numero = 1
+                    
+                    cobro_coactivo.consecutivo = f"{nuevo_numero:06d}"
+                    
+                    # Calcular el valor total de la deuda desde las facturas asociadas al persuasivo
+                    facturas_persuasivo = PersuasivoFacturas.objects.filter(cobro_persuasivo=cobro_persuasivo)
+                    valor_total = sum(pf.factura.valor_neto for pf in facturas_persuasivo)
+                    cobro_coactivo.valor_total_deuda = valor_total
+                    
+                    cobro_coactivo.save()
+                    
+                    # Copiar las facturas del cobro persuasivo al coactivo
+                    for persuasivo_factura in facturas_persuasivo:
+                        CoactivoFacturas.objects.create(
+                            cobro_coactivo=cobro_coactivo,
+                            factura=persuasivo_factura.factura,
+                            valor_capital=persuasivo_factura.factura.valor_neto,
+                            valor_intereses=0  # Se puede calcular después
+                        )
+                    
+                    cobros_coactivos_creados.append(cobro_coactivo)
+                
+                # Serializar los cobros coactivos creados
+                response_serializer = CobroCoactivoListSerializer(
+                    cobros_coactivos_creados, many=True, context={'request': request}
+                )
+                
+                return Response({
+                    'success': True,
+                    'data': {
+                        'cobros_coactivos_creados': response_serializer.data,
+                        'total_creados': len(cobros_coactivos_creados)
+                    },
+                    'message': f'Se crearon {len(cobros_coactivos_creados)} cobros coactivos exitosamente.'
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos proporcionados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al convertir cobros persuasivos a coactivos: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class FacturaCobroCoactivoView(APIView):
+    """Vista para consultar cobros coactivos por factura"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, factura_id):
+        """Obtener todos los cobros coactivos asociados a una factura"""
+        try:
+            # Verificar que la factura existe
+            try:
+                factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+            except FacturaUnica.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Factura no encontrada.'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Obtener cobros coactivos asociados a la factura
+            coactivo_facturas = CoactivoFacturas.objects.filter(
+                factura=factura
+            ).select_related('cobro_coactivo', 'cobro_coactivo__id_persona_crea')
+            
+            cobros_coactivos = [cf.cobro_coactivo for cf in coactivo_facturas]
+            
+            serializer = CobroCoactivoListSerializer(cobros_coactivos, many=True, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': {
+                    'factura': {
+                        'id_factura': factura.id_factura_unica,
+                        'nro_factura': factura.nro_factura_unica,
+                        'valor_neto': factura.valor_neto
+                    },
+                    'cobros_coactivos': serializer.data,
+                    'total_cobros': len(cobros_coactivos)
+                },
+                'message': 'Cobros coactivos consultados exitosamente.'
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar cobros coactivos de la factura: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

@@ -3,7 +3,7 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas, AccionesCobroPersuasivo
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas, AccionesCobroPersuasivo, CobroCoactivo, CoactivoFacturas
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
@@ -1334,3 +1334,336 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
                 'fecha_compra': factura.fecha_compra
             }
         return None
+
+
+# ================== SERIALIZERS PARA COBRO COACTIVO ==================
+
+class CobroCoactivoSerializer(serializers.ModelSerializer):
+    """Serializer completo para CobroCoactivo"""
+    
+    # Campos calculados
+    cobro_persuasivo_info = serializers.SerializerMethodField()
+    accion_cobro_info = serializers.SerializerMethodField()
+    facturas_asociadas = serializers.SerializerMethodField()
+    persona_crea_info = serializers.SerializerMethodField()
+    valor_total_calculado = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'id_cobro_coactivo', 'cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 
+            'consecutivo', 'estado', 'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago',
+            'id_accion_cobro_persuasivo', 'nombre_recaudador', 'email_recaudador', 'celular_recaudador',
+            'valor_total_deuda', 'valor_intereses', 'valor_costas_procesales', 'aplicar_plantilla',
+            'documento_adjunto', 'doc_coactivo', 'fecha_creacion', 'fecha_actualizacion', 'id_persona_crea',
+            # Campos calculados
+            'cobro_persuasivo_info', 'accion_cobro_info', 'facturas_asociadas', 'persona_crea_info', 'valor_total_calculado'
+        ]
+        read_only_fields = ['id_cobro_coactivo', 'fecha_creacion', 'fecha_actualizacion']
+
+    def get_cobro_persuasivo_info(self, obj):
+        """Obtener información del cobro persuasivo asociado"""
+        if obj.cobro_persuasivo:
+            persuasivo = obj.cobro_persuasivo
+            return {
+                'id_cobro_persuasivo': persuasivo.id_cobro_persuasivo,
+                'consecutivo': persuasivo.consecutivo,
+                'descripcion': persuasivo.descripcion,
+                'fecha_registro': persuasivo.fecha_registro
+            }
+        return None
+
+    def get_accion_cobro_info(self, obj):
+        """Obtener información de la acción de cobro"""
+        if obj.id_accion_cobro_persuasivo:
+            accion = obj.id_accion_cobro_persuasivo
+            return {
+                'id_accion': accion.id_accion_cobro_persuasivo,
+                'nombre': accion.nombre,
+                'descripcion': accion.descripcion,
+                'tipo_cobro': accion.tipo_cobro
+            }
+        return None
+
+    def get_facturas_asociadas(self, obj):
+        """Obtener las facturas asociadas a este cobro coactivo"""
+        coactivo_facturas = CoactivoFacturas.objects.filter(cobro_coactivo=obj).select_related('factura')
+        facturas = []
+        for cf in coactivo_facturas:
+            facturas.append({
+                'id_factura': cf.factura.id_factura_unica,
+                'nro_factura': cf.factura.nro_factura_unica,
+                'valor_capital': cf.valor_capital,
+                'valor_intereses': cf.valor_intereses,
+                'fecha_inclusion': cf.fecha_inclusion
+            })
+        return facturas
+
+    def get_persona_crea_info(self, obj):
+        """Obtener información de la persona que crea"""
+        if obj.id_persona_crea:
+            persona = obj.id_persona_crea
+            return {
+                'id_persona': persona.id_persona,
+                'nombre_completo': persona.nombre_completo,
+                'numero_documento': persona.numero_documento
+            }
+        return None
+
+    def get_valor_total_calculado(self, obj):
+        """Calcular el valor total incluyendo intereses y costas procesales"""
+        total = (obj.valor_total_deuda or 0) + (obj.valor_intereses or 0) + (obj.valor_costas_procesales or 0)
+        return total
+
+
+class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
+    """Serializer específico para crear cobros coactivos"""
+    
+    facturas = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        help_text="Lista de IDs de facturas a asociar con el cobro coactivo"
+    )
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 'consecutivo', 'estado',
+            'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago', 'id_accion_cobro_persuasivo',
+            'nombre_recaudador', 'email_recaudador', 'celular_recaudador', 'valor_total_deuda',
+            'valor_intereses', 'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto',
+            'facturas'
+        ]
+
+    def _generar_codigo_accion(self):
+        """Generar código de acción automático"""
+        try:
+            ultimo_cobro = CobroCoactivo.objects.filter(
+                cod_accion_registrada__isnull=False
+            ).order_by('-id_cobro_coactivo').first()
+            
+            if ultimo_cobro and ultimo_cobro.cod_accion_registrada:
+                try:
+                    ultimo_numero = int(ultimo_cobro.cod_accion_registrada.split('-')[-1])
+                    nuevo_numero = ultimo_numero + 1
+                except (ValueError, IndexError):
+                    nuevo_numero = 1
+            else:
+                nuevo_numero = 1
+            
+            return f"COAC-{nuevo_numero:06d}"
+        except Exception:
+            return f"COAC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+
+    def _generar_consecutivo(self):
+        """Generar consecutivo automático"""
+        try:
+            ultimo_cobro = CobroCoactivo.objects.filter(
+                consecutivo__isnull=False
+            ).order_by('-id_cobro_coactivo').first()
+            
+            if ultimo_cobro and ultimo_cobro.consecutivo:
+                try:
+                    ultimo_numero = int(ultimo_cobro.consecutivo)
+                    nuevo_numero = ultimo_numero + 1
+                except ValueError:
+                    nuevo_numero = 1
+            else:
+                nuevo_numero = 1
+            
+            return f"{nuevo_numero:06d}"
+        except Exception:
+            return datetime.now().strftime('%Y%m%d%H%M%S')
+
+    def _obtener_datos_factura(self, factura_id):
+        """Obtener datos del recaudador desde la factura"""
+        try:
+            factura = FacturaUnica.objects.select_related('id_persona_comprador').get(
+                id_factura_unica=factura_id
+            )
+            
+            if factura.id_persona_comprador:
+                return {
+                    'nombre_recaudador': factura.id_persona_comprador.nombre_completo,
+                    'email_recaudador': factura.id_persona_comprador.email,
+                    'celular_recaudador': factura.id_persona_comprador.telefono_movil,
+                }
+        except FacturaUnica.DoesNotExist:
+            return {}
+
+    def _copiar_datos_de_persuasivo(self, cobro_persuasivo):
+        """Copiar datos relevantes del cobro persuasivo"""
+        return {
+            'nombre_recaudador': cobro_persuasivo.nombre_recaudador,
+            'email_recaudador': cobro_persuasivo.email_recaudador,
+            'celular_recaudador': cobro_persuasivo.celular_recaudador,
+        }
+
+    def create(self, validated_data):
+        facturas_ids = validated_data.pop('facturas', [])
+        
+        # Generar códigos automáticamente si no se proporcionan
+        if not validated_data.get('cod_accion_registrada'):
+            validated_data['cod_accion_registrada'] = self._generar_codigo_accion()
+            
+        if not validated_data.get('consecutivo'):
+            validated_data['consecutivo'] = self._generar_consecutivo()
+
+        # Si hay cobro persuasivo asociado, copiar datos del recaudador
+        if validated_data.get('cobro_persuasivo') and not validated_data.get('nombre_recaudador'):
+            datos_persuasivo = self._copiar_datos_de_persuasivo(validated_data['cobro_persuasivo'])
+            for campo, valor in datos_persuasivo.items():
+                if not validated_data.get(campo) and valor:
+                    validated_data[campo] = valor
+
+        # Si no hay datos del recaudador y hay facturas, obtener de la primera factura
+        if facturas_ids and not validated_data.get('nombre_recaudador'):
+            datos_recaudador = self._obtener_datos_factura(facturas_ids[0])
+            for campo, valor in datos_recaudador.items():
+                if not validated_data.get(campo) and valor:
+                    validated_data[campo] = valor
+        
+        # Asignar persona que crea
+        validated_data['id_persona_crea'] = self.context['request'].user.persona
+        
+        # Crear el cobro coactivo
+        cobro_coactivo = CobroCoactivo.objects.create(**validated_data)
+        
+        # Asociar las facturas
+        for factura_id in facturas_ids:
+            try:
+                factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                CoactivoFacturas.objects.create(
+                    cobro_coactivo=cobro_coactivo,
+                    factura=factura,
+                    valor_capital=factura.valor_neto,  # Valor inicial como capital
+                    valor_intereses=0  # Los intereses se calcularán después
+                )
+            except FacturaUnica.DoesNotExist:
+                # Si alguna factura no existe, eliminar el cobro coactivo creado
+                cobro_coactivo.delete()
+                raise serializers.ValidationError(f"La factura con ID {factura_id} no existe.")
+        
+        return cobro_coactivo
+
+
+class CobroCoactivoListSerializer(serializers.ModelSerializer):
+    """Serializer optimizado para listado de cobros coactivos"""
+    
+    cobro_persuasivo_consecutivo = serializers.CharField(source='cobro_persuasivo.consecutivo', read_only=True)
+    accion_cobro_nombre = serializers.CharField(source='id_accion_cobro_persuasivo.nombre', read_only=True)
+    persona_crea_nombre = serializers.CharField(source='id_persona_crea.nombre_completo', read_only=True)
+    total_facturas = serializers.SerializerMethodField()
+    valor_total_calculado = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'id_cobro_coactivo', 'consecutivo', 'descripcion', 'estado', 'fecha_registro', 
+            'fecha_inicio_coactivo', 'fecha_limite_pago', 'valor_total_deuda', 'valor_intereses',
+            'valor_costas_procesales', 'fecha_creacion', 'cobro_persuasivo_consecutivo',
+            'accion_cobro_nombre', 'persona_crea_nombre', 'total_facturas', 'valor_total_calculado'
+        ]
+
+    def get_total_facturas(self, obj):
+        """Obtener el total de facturas asociadas"""
+        return CoactivoFacturas.objects.filter(cobro_coactivo=obj).count()
+
+    def get_valor_total_calculado(self, obj):
+        """Calcular el valor total"""
+        total = (obj.valor_total_deuda or 0) + (obj.valor_intereses or 0) + (obj.valor_costas_procesales or 0)
+        return total
+
+
+class CoactivoFacturasSerializer(serializers.ModelSerializer):
+    """Serializer para la relación CoactivoFacturas"""
+    
+    factura_info = serializers.SerializerMethodField()
+    cobro_coactivo_consecutivo = serializers.CharField(source='cobro_coactivo.consecutivo', read_only=True)
+    
+    class Meta:
+        model = CoactivoFacturas
+        fields = [
+            'id_coactivo_facturas', 'factura', 'cobro_coactivo', 'valor_capital',
+            'valor_intereses', 'fecha_inclusion', 'factura_info', 'cobro_coactivo_consecutivo'
+        ]
+        read_only_fields = ['id_coactivo_facturas', 'fecha_inclusion']
+
+    def get_factura_info(self, obj):
+        """Obtener información de la factura"""
+        if obj.factura:
+            factura = obj.factura
+            return {
+                'id_factura': factura.id_factura_unica,
+                'nro_factura': factura.nro_factura_unica,
+                'valor_neto': factura.valor_neto,
+                'fecha_compra': factura.fecha_compra,
+                'nombre_comprador': factura.id_persona_comprador.nombre_completo if factura.id_persona_comprador else None
+            }
+        return None
+
+
+class ConvertirPersuasivoACoactivoSerializer(serializers.Serializer):
+    """Serializer para convertir cobros persuasivos a coactivos"""
+    
+    cobros_persuasivos = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Lista de IDs de cobros persuasivos a convertir"
+    )
+    descripcion = serializers.CharField(
+        max_length=500,
+        required=False,
+        help_text="Descripción adicional para el cobro coactivo"
+    )
+    id_accion_cobro_persuasivo = serializers.IntegerField(
+        required=True,
+        help_text="ID de la acción de cobro coactivo a aplicar"
+    )
+    fecha_limite_pago = serializers.DateTimeField(
+        required=False,
+        help_text="Fecha límite para el pago"
+    )
+    valor_intereses = serializers.DecimalField(
+        max_digits=15, 
+        decimal_places=2, 
+        required=False,
+        help_text="Valor de intereses a aplicar"
+    )
+    valor_costas_procesales = serializers.DecimalField(
+        max_digits=15, 
+        decimal_places=2, 
+        required=False,
+        help_text="Valor de costas procesales"
+    )
+
+    def validate_cobros_persuasivos(self, value):
+        """Validar que los cobros persuasivos existan y no tengan ya cobros coactivos"""
+        if not value:
+            raise serializers.ValidationError("Debe proporcionar al menos un cobro persuasivo.")
+        
+        # Verificar que existan los cobros persuasivos
+        cobros_existentes = CobroPersuasivo.objects.filter(id_cobro_persuasivo__in=value)
+        if cobros_existentes.count() != len(value):
+            ids_no_encontrados = set(value) - set(cobros_existentes.values_list('id_cobro_persuasivo', flat=True))
+            raise serializers.ValidationError(f"Los siguientes IDs de cobros persuasivos no existen: {list(ids_no_encontrados)}")
+        
+        # Verificar que no tengan ya cobros coactivos activos
+        cobros_con_coactivos = CobroCoactivo.objects.filter(
+            cobro_persuasivo__id_cobro_persuasivo__in=value,
+            estado__in=['ACTIVO', 'SUSPENDIDO']
+        ).values_list('cobro_persuasivo__id_cobro_persuasivo', flat=True)
+        
+        if cobros_con_coactivos:
+            raise serializers.ValidationError(f"Los siguientes cobros persuasivos ya tienen cobros coactivos activos: {list(cobros_con_coactivos)}")
+        
+        return value
+
+    def validate_id_accion_cobro_persuasivo(self, value):
+        """Validar que la acción sea de tipo COACTIVO"""
+        try:
+            accion = AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=value)
+            if accion.tipo_cobro != 'COACTIVO':
+                raise serializers.ValidationError("La acción debe ser de tipo COACTIVO.")
+        except AccionesCobroPersuasivo.DoesNotExist:
+            raise serializers.ValidationError("La acción de cobro especificada no existe.")
+        return value

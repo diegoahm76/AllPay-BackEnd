@@ -402,16 +402,17 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
 
 
 class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
-    tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento')
-    numero_doc_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento')
+    tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento.nombre', read_only=True)
+    numero_doc_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento', read_only=True)
     nombre_recaudador = serializers.SerializerMethodField()
-    tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
-    numero_doc_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento')
-    municipio_cacao_nombre = serializers.CharField(source='id_municipio_cacao.nombre')
-    departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre')
-    kilos_comprados = serializers.FloatField(source='total_kilos')
+    tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento.nombre', read_only=True)
+    numero_doc_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento', read_only=True)
+    municipio_cacao_nombre = serializers.CharField(source='id_municipio_cacao.nombre', read_only=True)
+    departamento_cacao_nombre = serializers.CharField(source='id_departamento_cacao.nombre', read_only=True)
+    kilos_comprados = serializers.FloatField(source='total_kilos', read_only=True)
     precio_kilo = serializers.SerializerMethodField()
     nombreproveedor = serializers.SerializerMethodField()
+    estado_factura_display = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -431,6 +432,8 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
             'valor_bruto',
             'cuota_fomento',
             'valor_neto',
+            'estado_factura',
+            'estado_factura_display',
         ]
 
     def get_nombre_recaudador(self, obj):
@@ -452,6 +455,18 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
         if obj.total_kilos:
             return float(obj.valor_bruto) / float(obj.total_kilos)
         return 0
+    
+    def get_estado_factura_display(self, obj):
+        """Devuelve el nombre legible del estado de la factura"""
+        estado_choices = {
+            'CR': 'Creado',
+            'LQ': 'Liquidado', 
+            'AC': 'Acuerdo Pago',
+            'PA': 'Pagado',
+            'PC': 'Proceso Coativo',
+            'PP': 'Proceso Presuasivo'
+        }
+        return estado_choices.get(obj.estado_factura, obj.estado_factura)
     
 
 class TableroComprasSerializer(serializers.ModelSerializer):

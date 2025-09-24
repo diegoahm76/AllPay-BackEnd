@@ -311,14 +311,47 @@ class ReporteLibroCompraConsolidadoView(APIView):
                 "detail": "Formato inválido para 'fecha_inicio' o 'fecha_final'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Optimización: usar only() para traer solo los campos necesarios
+        # y prefetch_related para optimizar consultas relacionadas
         facturas = FacturaUnica.objects.filter(
             fecha_compra__date__gte=fecha_inicio,
             fecha_compra__date__lte=fecha_final
         ).select_related(
-            'id_persona_recaudador',
-            'id_persona_proveedor',
+            'id_persona_recaudador__tipo_documento',
+            'id_persona_proveedor__tipo_documento',
             'id_municipio_cacao',
             'id_departamento_cacao'
+        ).only(
+            # Campos de FacturaUnica necesarios
+            'id_factura_unica',
+            'fecha_compra',
+            'nro_factura_unica',
+            'total_kilos',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            'estado_factura',
+            # Campos de recaudador
+            'id_persona_recaudador__tipo_documento__nombre',
+            'id_persona_recaudador__numero_documento',
+            'id_persona_recaudador__tipo_persona',
+            'id_persona_recaudador__primer_nombre',
+            'id_persona_recaudador__segundo_nombre',
+            'id_persona_recaudador__primer_apellido',
+            'id_persona_recaudador__segundo_apellido',
+            'id_persona_recaudador__razon_social',
+            'id_persona_recaudador__nombre_comercial',
+            # Campos de proveedor
+            'id_persona_proveedor__tipo_documento__nombre',
+            'id_persona_proveedor__numero_documento',
+            'id_persona_proveedor__tipo_persona',
+            'id_persona_proveedor__primer_nombre',
+            'id_persona_proveedor__primer_apellido',
+            'id_persona_proveedor__razon_social',
+            'id_persona_proveedor__nombre_comercial',
+            # Campos de ubicación
+            'id_municipio_cacao__nombre',
+            'id_departamento_cacao__nombre'
         ).order_by('-fecha_compra')
 
         if not facturas.exists():
@@ -331,11 +364,22 @@ class ReporteLibroCompraConsolidadoView(APIView):
         page = paginator.paginate_queryset(facturas, request)
         serializer = LibroCompraConsolidadoSerializer(page, many=True)
 
-        valor_cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
+        # Optimización: calcular totales en una sola consulta
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto'),
+            total_valor_neto=Sum('valor_neto')
+        )
 
         return paginator.get_paginated_response({
             'facturas': serializer.data,
-            'valor_cuota_fomento_total': valor_cuota_fomento_total
+            'totales': {
+                'valor_cuota_fomento_total': totales['total_cuota_fomento'] or 0,
+                'total_kilos': totales['total_kilos'] or 0,
+                'total_valor_bruto': totales['total_valor_bruto'] or 0,
+                'total_valor_neto': totales['total_valor_neto'] or 0
+            }
         })
 
 # Descargar libro de compra consolidado

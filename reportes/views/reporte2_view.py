@@ -179,11 +179,33 @@ class ReporteConsolidadoPagoCuotaFomentoView(APIView):
         page = paginator.paginate_queryset(detalle_facturas, request)
         serializer = ReporteConsolidadoSerializer(page, many=True)
 
-        valor_cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
+        # Calcular totales tanto de facturas como de detalles
+        totales_facturas = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos_facturas=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto'),
+            total_valor_neto=Sum('valor_neto')
+        )
+        
+        # Calcular total de kilos ajustado por tipo de cacao (desde detalles)
+        total_kilos_ajustado = 0
+        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+        
+        for detalle in detalle_facturas:
+            if porcentaje_cacao and detalle.id_tipo_cacao.nombre == 'Cacao en baba':
+                total_kilos_ajustado += detalle.nro_kilos * porcentaje_cacao.valor
+            else:
+                total_kilos_ajustado += detalle.nro_kilos
 
         return paginator.get_paginated_response({
             'facturas': serializer.data,
-            'valor_cuota_fomento_total': valor_cuota_fomento_total
+            'totales': {
+                'valor_cuota_fomento_total': totales_facturas['total_cuota_fomento'] or 0,
+                'total_kilos_facturas': totales_facturas['total_kilos_facturas'] or 0,
+                'total_kilos_ajustado': total_kilos_ajustado,
+                'total_valor_bruto': totales_facturas['total_valor_bruto'] or 0,
+                'total_valor_neto': totales_facturas['total_valor_neto'] or 0
+            }
         })
     
 

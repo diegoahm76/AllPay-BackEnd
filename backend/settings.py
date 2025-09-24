@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "seguridad.apps.SeguridadConfig",
     "recaudos.apps.RecaudosConfig",
     "reportes.apps.ReportesConfig",
+    "gpt.apps.GptConfig",
     
     "django.contrib.admin",
     "django.contrib.auth",

@@ -42,6 +42,9 @@ urlpatterns = [
     #ALERTAS
     path('apii/alertas/', include('seguridad.urls.alertas_urls')),
 
+    #GPT ASSISTANT
+    path('apii/gpt/', include('gpt.urls')),
+
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

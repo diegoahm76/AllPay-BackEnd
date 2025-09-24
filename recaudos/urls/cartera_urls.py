@@ -70,4 +70,25 @@ urlpatterns = [
     path('persuasivo-facturas/cobro/<int:cobro_id>/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-by-cobro'),
     path('persuasivo-facturas/<int:pk>/delete/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-delete'),
 
+    # ================== URLs PARA COBRO COACTIVO ==================
+    
+    # Cobros Coactivos
+    path('cobros-coactivos/', views.CobroCoactivoView.as_view(), name='cobros-coactivos-list'),
+    path('cobros-coactivos/create/', views.CobroCoactivoView.as_view(), name='cobros-coactivos-create'),
+    path('cobros-coactivos/detalle/<int:pk>/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-detail'),
+    path('cobros-coactivos/<int:pk>/update/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-update'),
+    path('cobros-coactivos/<int:pk>/delete/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-delete'),
+
+    # Facturas y Cobros Coactivos
+    path('cobros-coactivos/<int:factura_id>/', views.FacturaCobroCoactivoView.as_view(), name='factura-cobros-coactivos'),
+
+    # Coactivo Facturas (relaciones)
+    path('coactivo-facturas/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-list'),
+    path('coactivo-facturas/create/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-create'),
+    path('coactivo-facturas/cobro/<int:cobro_coactivo_id>/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-by-cobro'),
+    path('coactivo-facturas/<int:pk>/delete/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-delete'),
+
+    # Conversión de cobros persuasivos a coactivos
+    path('convertir-persuasivo-a-coactivo/', views.ConvertirPersuasivoACoactivoView.as_view(), name='convertir-persuasivo-coactivo'),
+
 ]

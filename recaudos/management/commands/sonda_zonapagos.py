@@ -16,7 +16,7 @@ class Command(BaseCommand):
         qs = Pagos.objects.filter(
             cod_estado_pago__in=ESTADOS_PEND, 
             fecha_estado_pago__lte=hace_7,
-            gateway="ZONAPAGOS"
+            cod_pago_realizado__startswith="ZONAPAGOS-"
         )
         
         ID_COMERCIO = settings.ZPAGOS["ID_COMERCIO"]

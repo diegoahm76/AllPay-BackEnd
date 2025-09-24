@@ -38,7 +38,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                 cod_estado_pago="PE",  # pendiente
                 fecha_estado_pago=timezone.now(),
                 cod_medio_pago="bank_account",
-                gateway="ZONAPAGOS"
+                cod_pago_realizado=f"ZONAPAGOS-{liq.id_liq_factura_unica}"
             )
 
         body = {
@@ -122,15 +122,9 @@ class VerificarPagoRESTView(generics.CreateAPIView):
             return
         
         obj.cod_estado_pago = estado
-        obj.descripcion_gateway = p0.get("str_descripcion")
         obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))
         obj.fecha_estado_pago = timezone.now()
-        obj.medio_pago = _medio(str(p0.get("int_id_forma_pago")))
-        
-        # extras comunes
-        extras = p0.get("extras") or []
-        if extras:
-            obj.ticket_id = extras[0] if len(extras) > 0 else None
+        obj.cod_medio_pago = _medio(str(p0.get("int_id_forma_pago")))
             
         if estado in ESTADOS_FINALES:
             obj.fecha_pago = timezone.now()

@@ -23,6 +23,7 @@ class FacturasPorRecaudadorView(APIView):
         id_recaudador = request.query_params.get('id_recaudador')
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_final = request.query_params.get('fecha_final')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         if not id_recaudador:
             return Response({
@@ -90,16 +91,40 @@ class FacturasPorRecaudadorView(APIView):
                 'detail': 'No se encontraron facturas para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(facturas, request)
-        serializer = FacturaUnicaRecaudadorSerializer(page, many=True)
+        # Calcular totales usando agregación optimizada
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos')
+        )
+        
+        valor_cuota_fomento_total = totales['total_cuota_fomento'] or 0
+        total_kilos = totales['total_kilos'] or 0
 
-        valor_cuota_fomento_total = facturas.aggregate(total=Sum('cuota_fomento'))['total'] or 0
+        # Lógica condicional para paginación
+        if sin_paginacion:
+            # Sin paginación: retornar todos los datos
+            serializer = FacturaUnicaRecaudadorSerializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'data': {
+                    'facturas': serializer.data,
+                    'Valor_cuota_fomento_total': valor_cuota_fomento_total,
+                    'total_kilos': total_kilos,
+                    'total_registros': facturas.count()
+                },
+                'message': 'Facturas consultadas exitosamente (sin paginación).'
+            }, status=status.HTTP_200_OK)
+        else:
+            # Con paginación: usar el paginador
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(facturas, request)
+            serializer = FacturaUnicaRecaudadorSerializer(page, many=True)
 
-        return paginator.get_paginated_response({
-            'facturas': serializer.data,
-            'Valor_cuota_fomento_total': valor_cuota_fomento_total
-        })
+            return paginator.get_paginated_response({
+                'facturas': serializer.data,
+                'Valor_cuota_fomento_total': valor_cuota_fomento_total,
+                'total_kilos': total_kilos
+            })
 
 
 class DescargarLibroCompraRecaudadorView(APIView):
@@ -287,6 +312,7 @@ class ReporteLibroCompraConsolidadoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_final = request.query_params.get('fecha_final')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         # Validar fechas obligatorias
         if not fecha_inicio or not fecha_final:
@@ -360,10 +386,6 @@ class ReporteLibroCompraConsolidadoView(APIView):
                 "detail": "No se encontraron facturas para los parámetros dados."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(facturas, request)
-        serializer = LibroCompraConsolidadoSerializer(page, many=True)
-
         # Optimización: calcular totales en una sola consulta
         totales = facturas.aggregate(
             total_cuota_fomento=Sum('cuota_fomento'),
@@ -372,15 +394,36 @@ class ReporteLibroCompraConsolidadoView(APIView):
             total_valor_neto=Sum('valor_neto')
         )
 
-        return paginator.get_paginated_response({
-            'facturas': serializer.data,
-            'totales': {
-                'valor_cuota_fomento_total': totales['total_cuota_fomento'] or 0,
-                'total_kilos': totales['total_kilos'] or 0,
-                'total_valor_bruto': totales['total_valor_bruto'] or 0,
-                'total_valor_neto': totales['total_valor_neto'] or 0
-            }
-        })
+        totales_data = {
+            'valor_cuota_fomento_total': totales['total_cuota_fomento'] or 0,
+            'total_kilos': totales['total_kilos'] or 0,
+            'total_valor_bruto': totales['total_valor_bruto'] or 0,
+            'total_valor_neto': totales['total_valor_neto'] or 0
+        }
+
+        # Lógica condicional para paginación
+        if sin_paginacion:
+            # Sin paginación: retornar todos los datos
+            serializer = LibroCompraConsolidadoSerializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'data': {
+                    'facturas': serializer.data,
+                    'totales': totales_data,
+                    'total_registros': facturas.count()
+                },
+                'message': 'Reporte consolidado consultado exitosamente (sin paginación).'
+            }, status=status.HTTP_200_OK)
+        else:
+            # Con paginación: usar el paginador
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(facturas, request)
+            serializer = LibroCompraConsolidadoSerializer(page, many=True)
+
+            return paginator.get_paginated_response({
+                'facturas': serializer.data,
+                'totales': totales_data
+            })
 
 # Descargar libro de compra consolidado
 class DescargarReporteLibroCompraConsolidadoView(APIView):

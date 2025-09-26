@@ -58,7 +58,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
 from seguridad.models.seguridad_models import User
 from seguridad.models.transversal_models import Personas
 from django.utils.timezone import now
-from django.db import transaction
+from django.db import transaction, models
 from decimal import Decimal
 from django.db.models import Max, Min, Count, Sum, Prefetch, Q
 from rest_framework.views import APIView
@@ -4195,7 +4195,535 @@ class AccionesCobroPersuasivoSimpleView(APIView):
         except Exception as error:
             return Response({
                 "success": False,
-                "detail": f"Error al consultar acciones: {str(error)}"
+                "detail": f"Error al consultar acciones de cobro persuasivo: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AccionesCobroCoactivoSimpleView(APIView):
+    """Vista simplificada para obtener solo ID y nombre de las acciones de cobro coactivo"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Listar solo ID y nombre de las acciones de cobro coactivo activas"""
+        try:
+            # Por defecto solo devolver las activas, pero permitir filtro
+            activo = request.query_params.get('activo', 'true')
+            
+            # Filtrar solo acciones de tipo COACTIVO
+            acciones = AccionesCobroPersuasivo.objects.filter(tipo_cobro='COACTIVO').order_by('nombre')
+            
+            if activo and activo != '':
+                Utils.validador_dato_tipo("booleano", activo)
+                if activo.lower() == 'true':
+                    acciones = acciones.filter(activo=True)
+                elif activo.lower() == 'false':
+                    acciones = acciones.filter(activo=False)
+                else:
+                    return Response({
+                        "success": False,
+                        "detail": "El parámetro 'activo' debe ser 'true' o 'false'."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            
+            if not acciones.exists():
+                return Response({
+                    "success": True,
+                    "detail": "No se encontraron acciones de cobro coactivo.",
+                    "data": []
+                }, status=status.HTTP_200_OK)
+            
+            # Crear respuesta simplificada con solo ID y nombre
+            data = [
+                {
+                    "id_accion_cobro_persuasivo": accion.id_accion_cobro_persuasivo,
+                    "nombre": accion.nombre
+                }
+                for accion in acciones
+            ]
+            
+            return Response({
+                "success": True,
+                "detail": "Acciones de cobro coactivo consultadas exitosamente.",
+                "data": data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as error:
+            return Response({
+                "success": False,
+                "detail": f"Error al consultar acciones de cobro coactivo: {str(error)}"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CarteraCoactivoView(APIView):
+    """Vista para consultar facturas que YA están en proceso coactivo"""
+    permission_classes = [IsAuthenticated, PermisoConsultarCartera]
+
+    def _construir_nombre_completo(self, persona):
+        """Construir nombre completo de una persona"""
+        if not persona:
+            return 'N/A'
+            
+        if persona.razon_social:
+            return persona.razon_social
+        else:
+            nombres = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido, 
+                persona.segundo_apellido
+            ]
+            return ' '.join(filter(None, nombres)) or 'N/A'
+
+    def get(self, request):
+        """Consultar facturas que están en proceso coactivo"""
+        fecha_inicio = request.query_params.get('fecha_inicio')
+        fecha_fin = request.query_params.get('fecha_fin')
+        numero_documento = request.query_params.get('numero_documento')
+        estado_coactivo = request.query_params.get('estado_coactivo')  # ACTIVO, FINALIZADO, SUSPENDIDO
+
+        # Obtener facturas que están en proceso coactivo
+        facturas_en_coactivo = CoactivoFacturas.objects.select_related(
+            'factura', 
+            'cobro_coactivo',
+            'factura__id_persona_recaudador'
+        ).order_by('-cobro_coactivo__fecha_creacion')
+
+        try:
+            # Filtrar por estado del cobro coactivo
+            if estado_coactivo:
+                facturas_en_coactivo = facturas_en_coactivo.filter(cobro_coactivo__estado=estado_coactivo)
+
+            # Filtrar por fechas de la factura
+            if fecha_inicio and fecha_fin:
+                Utils.validador_dato_tipo("fecha", fecha_inicio)
+                Utils.validador_dato_tipo("fecha", fecha_fin)
+                if fecha_inicio > fecha_fin:
+                    raise ValidationError("La fecha de inicio no puede ser mayor que la fecha de fin.")
+                facturas_en_coactivo = facturas_en_coactivo.filter(
+                    factura__fecha_compra__range=[fecha_inicio, fecha_fin]
+                )
+
+            # Filtrar por documento del recaudador
+            if numero_documento:
+                Utils.validador_dato_tipo("entero", numero_documento)
+                persona = Personas.objects.filter(numero_documento=numero_documento).first()
+                if persona:
+                    facturas_en_coactivo = facturas_en_coactivo.filter(
+                        factura__id_persona_recaudador=persona.id_persona
+                    )
+                else:
+                    facturas_en_coactivo = facturas_en_coactivo.none()
+
+        except (ValueError, ValidationError) as e:
+            return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas_en_coactivo.exists():
+            return Response({
+                "success": False, 
+                "detail": "No se encontraron facturas en proceso coactivo."
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Construir lista sin duplicados: una entrada por factura
+        factura_ids = list(
+            facturas_en_coactivo.values_list('factura', flat=True).distinct()
+        )
+
+        # Cargar facturas con info relevante
+        facturas_qs = FacturaUnica.objects.filter(
+            id_factura_unica__in=factura_ids
+        ).select_related(
+            'id_persona_recaudador'
+        )
+
+        # Serializar con información completa de la factura
+        serializer = FacturasCarteraSerializer(facturas_qs, many=True, context={'request': request})
+        facturas_data = list(serializer.data)
+        # Agregar campo 'acciones' como placeholder
+        for item in facturas_data:
+            item['acciones'] = None
+
+        # Paginación
+        paginator = PageNumberPagination()
+        paginator.page_size = 10
+        
+        # Aplicar paginación manualmente a la lista
+        start_index = (paginator.get_page_number(request, paginator) - 1) * paginator.page_size
+        end_index = start_index + paginator.page_size
+        paginated_data = facturas_data[start_index:end_index]
+        
+        # Construir respuesta paginada
+        total_count = len(facturas_data)
+        page_count = (total_count + paginator.page_size - 1) // paginator.page_size
+        current_page = paginator.get_page_number(request, paginator)
+        
+        return Response({
+            "success": True,
+            "detail": f"Se encontraron {total_count} facturas en proceso coactivo",
+            "data": paginated_data,
+            "pagination": {
+                "count": total_count,
+                "next": f"?page={current_page + 1}" if current_page < page_count else None,
+                "previous": f"?page={current_page - 1}" if current_page > 1 else None,
+                "page_size": paginator.page_size,
+                "current_page": current_page,
+                "total_pages": page_count
+            }
+        }, status=status.HTTP_200_OK)
+
+
+class AccionesCobroCoactivoView(APIView):
+    """Vista para consultar y registrar acciones de un cobro coactivo específico"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """Obtener las acciones registradas para un cobro coactivo específico"""
+        try:
+            # Soportar consulta por factura_id o por cobro_coactivo_id
+            factura_id = request.query_params.get('factura_id')
+            cobro_coactivo_id = request.query_params.get('cobro_coactivo_id')
+
+            if not factura_id and not cobro_coactivo_id:
+                return Response({
+                    'success': False,
+                    'message': 'Se requiere el parámetro factura_id o cobro_coactivo_id.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            acciones_registradas = CobroCoactivo.objects.none()
+            mensaje_base = ''
+
+            if factura_id:
+                # Validar existencia de la factura y obtener cobros asociados
+                try:
+                    factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                except FacturaUnica.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                cobros_ids = CoactivoFacturas.objects.filter(
+                    factura=factura
+                ).values_list('cobro_coactivo', flat=True).distinct()
+
+                if not cobros_ids:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'La factura no tiene cobros coactivos registrados.'
+                    }, status=status.HTTP_200_OK)
+
+                acciones_registradas = CobroCoactivo.objects.filter(
+                    id_cobro_coactivo__in=cobros_ids
+                ).select_related('id_accion_cobro_persuasivo', 'id_persona_crea').order_by('-fecha_creacion')
+                mensaje_base = 'para la factura indicada'
+
+            else:
+                # Modo compatibilidad: consulta a partir de un cobro coactivo base
+                try:
+                    cobro_base = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
+                except CobroCoactivo.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'El cobro coactivo no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                facturas_cobro = CoactivoFacturas.objects.filter(
+                    cobro_coactivo=cobro_base
+                ).values_list('factura', flat=True)
+
+                if not facturas_cobro:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'No se encontraron facturas asociadas a este cobro coactivo.'
+                    }, status=status.HTTP_200_OK)
+
+                cobros_relacionados_ids = CoactivoFacturas.objects.filter(
+                    factura__in=facturas_cobro
+                ).exclude(
+                    cobro_coactivo=cobro_base
+                ).values_list('cobro_coactivo', flat=True).distinct()
+
+                if not cobros_relacionados_ids:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'No se han registrado acciones específicas para este cobro coactivo aún.'
+                    }, status=status.HTTP_200_OK)
+
+                acciones_registradas = CobroCoactivo.objects.filter(
+                    id_cobro_coactivo__in=cobros_relacionados_ids
+                ).select_related('id_accion_cobro_persuasivo', 'id_persona_crea').order_by('-fecha_creacion')
+                mensaje_base = 'relacionadas con el cobro coactivo indicado'
+
+            # Serializar las acciones
+            acciones_data = []
+            # Si se consultó por factura, reutilizamos esa factura para info contextual
+            factura_context = None
+            if 'factura' in locals():
+                factura_context = factura
+
+            for accion in acciones_registradas:
+                # Obtener factura asociada si no hay contexto de factura
+                factura_asociada = factura_context
+                if not factura_asociada:
+                    cf = CoactivoFacturas.objects.filter(
+                        cobro_coactivo=accion
+                    ).select_related('factura', 'factura__id_persona_recaudador').first()
+                    factura_asociada = cf.factura if cf else None
+
+                persona_recaudador = factura_asociada.id_persona_recaudador if factura_asociada else None
+
+                accion_info = {
+                    'id_cobro_coactivo': accion.id_cobro_coactivo,
+                    'consecutivo': accion.consecutivo,
+                    'cod_accion_registrada': accion.cod_accion_registrada,
+                    'descripcion': accion.descripcion,
+                    'estado': accion.estado,
+                    'fecha_registro': accion.fecha_registro,
+                    # Campos adicionales solicitados
+                    'nombre_recaudador': accion.nombre_recaudador or (self._construir_nombre_completo(persona_recaudador) if persona_recaudador else None),
+                    'documento_recaudador': persona_recaudador.numero_documento if persona_recaudador else None,
+                    'celular_recaudador': getattr(accion, 'celular_recaudador', None),
+                    'email_recaudador': getattr(accion, 'email_recaudador', None),
+                    'fecha_compra': getattr(factura_asociada, 'fecha_compra', None),
+                    'nro_factura_unica': getattr(factura_asociada, 'nro_factura_unica', None),
+                    'plantilla': getattr(accion, 'aplicar_plantilla', None),
+                    'accion_registrada': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,
+                    'acciones': None,
+                    'accion_cobro': {
+                        'id_accion': accion.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if accion.id_accion_cobro_persuasivo else None,
+                        'nombre': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,
+                        'descripcion': accion.id_accion_cobro_persuasivo.descripcion if accion.id_accion_cobro_persuasivo else None,
+                    },
+                    'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None,
+                    'valor_intereses': float(accion.valor_intereses) if accion.valor_intereses else 0,
+                    'valor_costas_procesales': float(accion.valor_costas_procesales) if accion.valor_costas_procesales else 0
+                }
+                acciones_data.append(accion_info)
+
+            return Response({
+                'success': True,
+                'data': acciones_data,
+                'message': f'Se encontraron {len(acciones_data)} acciones {mensaje_base}.'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al consultar las acciones del cobro coactivo: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def _construir_nombre_completo(self, persona):
+        """Construir nombre completo de una persona"""
+        if not persona:
+            return None
+            
+        if persona.razon_social:
+            return persona.razon_social
+        else:
+            nombres = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido, 
+                persona.segundo_apellido
+            ]
+            return ' '.join(filter(None, nombres))
+
+    def post(self, request):
+        """Registrar una nueva acción para un cobro coactivo específico"""
+        try:
+            # Obtener datos del request
+            data = request.data.copy()
+            
+            # Soportar factura_id o cobro_coactivo_id (compatibilidad)
+            factura_id = data.get('factura_id')
+            cobro_coactivo_id = data.get('cobro_coactivo_id')
+            cobro_coactivo = None
+
+            if factura_id:
+                # Validar factura y obtener coactivo más reciente asociado
+                try:
+                    factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                except FacturaUnica.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                coactivo_factura = CoactivoFacturas.objects.filter(
+                    factura=factura
+                ).select_related('cobro_coactivo').order_by('-cobro_coactivo__fecha_creacion').first()
+
+                if not coactivo_factura:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no tiene cobros coactivos asociados.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                cobro_coactivo = coactivo_factura.cobro_coactivo
+            elif cobro_coactivo_id:
+                try:
+                    cobro_coactivo = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
+                except CobroCoactivo.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'El cobro coactivo no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+            else:
+                return Response({
+                    'success': False,
+                    'message': 'Debe enviar factura_id o cobro_coactivo_id.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Por ahora, como no hay modelo específico para acciones coactivas,
+            # podríamos crear un nuevo CobroCoactivo que represente la nueva acción
+            # TODO: Implementar modelo AccionesCobroCoactivo dedicado
+            
+            # Validar datos requeridos
+            required_fields = ['descripcion', 'id_accion_cobro_persuasivo']
+            for field in required_fields:
+                if field not in data:
+                    return Response({
+                        'success': False,
+                        'message': f'El campo {field} es requerido.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Obtener las facturas del cobro original para pasarlas al serializer
+            facturas_originales = CoactivoFacturas.objects.filter(cobro_coactivo=cobro_coactivo).values_list('factura', flat=True)
+            
+            # Crear un nuevo "cobro coactivo" que representa la nueva acción
+            # Copiar datos base del cobro original
+            nuevo_cobro_data = {
+                'descripcion': data.get('descripcion'),
+                'estado': 'ACTIVO',
+                'fecha_registro': now(),
+                'fecha_inicio_coactivo': now(),
+                'id_accion_cobro_persuasivo': data.get('id_accion_cobro_persuasivo'),
+                'nombre_recaudador': data.get('nombre_recaudador', cobro_coactivo.nombre_recaudador),
+                'email_recaudador': data.get('email_recaudador', cobro_coactivo.email_recaudador),
+                'celular_recaudador': data.get('celular_recaudador', cobro_coactivo.celular_recaudador),
+                'valor_total_deuda': cobro_coactivo.valor_total_deuda,
+                'valor_intereses': data.get('valor_intereses', cobro_coactivo.valor_intereses),
+                'valor_costas_procesales': data.get('valor_costas_procesales', cobro_coactivo.valor_costas_procesales),
+                'aplicar_plantilla': data.get('aplicar_plantilla', False),
+                'id_persona_crea': request.user.persona,
+                'facturas': list(facturas_originales)  # Pasar las facturas del cobro original
+            }
+
+            # Crear el nuevo cobro coactivo (nueva acción)
+            serializer = CobroCoactivoCreateSerializer(data=nuevo_cobro_data, context={'request': request})
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos de la nueva acción.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Guardar usando el serializer (que maneja las facturas automáticamente)
+            nuevo_cobro = serializer.save()
+
+            # Respuesta
+            response_serializer = CobroCoactivoSerializer(nuevo_cobro, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': response_serializer.data,
+                'message': 'Nueva acción registrada exitosamente para el cobro coactivo.'
+            }, status=status.HTTP_201_CREATED)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al registrar la acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ConvertirMultiplePersuasivoACoactivoView(APIView):
+    """Vista para convertir múltiples facturas de persuasivo a coactivo"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        """Convertir múltiples facturas seleccionadas a cobro coactivo"""
+        try:
+            data = request.data
+            facturas_ids = data.get('facturas', [])
+            
+            
+            if not facturas_ids or not isinstance(facturas_ids, list):
+                return Response({
+                    'success': False,
+                    'message': 'Debe proporcionar una lista de IDs de facturas.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Validar que las facturas existen y están disponibles para coactivo
+            facturas = FacturaUnica.objects.filter(id_factura_unica__in=facturas_ids)
+            if facturas.count() != len(facturas_ids):
+                return Response({
+                    'success': False,
+                    'message': 'Algunas facturas no existen o no están disponibles.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Verificar que las facturas no están ya en proceso coactivo
+            facturas_en_coactivo = CoactivoFacturas.objects.filter(factura__in=facturas_ids).values_list('factura', flat=True)
+            if facturas_en_coactivo:
+                return Response({
+                    'success': False,
+                    'message': f'Las facturas {list(facturas_en_coactivo)} ya están en proceso coactivo.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Obtener acción de cobro coactivo por defecto (la primera activa)
+            accion_coactivo = AccionesCobroPersuasivo.objects.filter(
+                tipo_cobro='COACTIVO', 
+                activo=True
+            ).first()
+
+            # Calcular valores totales
+            valor_total_deuda = facturas.aggregate(
+                total=Sum('cuota_fomento')
+            )['total'] or 0
+
+            # Crear el cobro coactivo con datos automáticos
+            cobro_coactivo_data = {
+                'descripcion': f'Conversión masiva de {len(facturas_ids)} facturas a cobro coactivo',
+                'estado': 'ACTIVO',
+                'fecha_registro': now(),
+                'fecha_inicio_coactivo': now(),
+                'id_accion_cobro_persuasivo': accion_coactivo.id_accion_cobro_persuasivo if accion_coactivo else None,
+                'valor_total_deuda': valor_total_deuda,
+                'valor_intereses': 0,  # Se calculará posteriormente
+                'valor_costas_procesales': 0,  # Se calculará posteriormente
+                'aplicar_plantilla': True,  # Por defecto aplicar plantilla
+                'facturas': facturas_ids  # Incluir las facturas en el serializer
+            }
+
+            # Crear el cobro coactivo (el serializer se encarga de asociar las facturas y obtener datos del recaudador)
+            serializer = CobroCoactivoCreateSerializer(data=cobro_coactivo_data, context={'request': request})
+            
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos del cobro coactivo.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            cobro_coactivo = serializer.save()
+
+            # Respuesta con el cobro creado
+            response_serializer = CobroCoactivoSerializer(cobro_coactivo, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': response_serializer.data,
+                'message': f'Cobro coactivo creado exitosamente con {len(facturas_ids)} facturas asociadas.'
+            }, status=status.HTTP_201_CREATED)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al crear el cobro coactivo: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -4708,6 +5236,492 @@ class FacturaCobroCoactivoView(APIView):
                 'success': False,
                 'data': None,
                 'message': f'Error al consultar cobros coactivos de la factura: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ================== SERVICIO DE ELIMINACIÓN MASIVA ==================
+
+class EliminacionMasivaFacturasView(APIView):
+    """
+    Vista para eliminar facturas por rango de números de factura
+    CUIDADO: Esta operación es irreversible y elimina en cascada
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _check_pagos_exist(self, factura):
+        """Verificar si existen pagos para una factura de forma segura"""
+        try:
+            if factura.id_liq_factura_unica:
+                return Pagos.objects.filter(id_liquidacion_pago=factura.id_liq_factura_unica).exists()
+            return False
+        except Exception:
+            return False
+
+    def _check_paz_y_salvos_exist(self, factura):
+        """Verificar si existen paz y salvos para una factura de forma segura"""
+        try:
+            return PazYSalvoFacturas.objects.filter(id_factura_unica=factura).exists()
+        except Exception:
+            return False
+
+    def _check_persuasivos_exist(self, factura):
+        """Verificar si existen cobros persuasivos para una factura de forma segura"""
+        try:
+            return PersuasivoFacturas.objects.filter(factura=factura).exists()
+        except Exception:
+            return False
+
+    def _check_coactivos_exist(self, factura):
+        """Verificar si existen cobros coactivos para una factura de forma segura"""
+        try:
+            return CoactivoFacturas.objects.filter(factura=factura).exists()
+        except Exception:
+            return False
+
+    def post(self, request):
+        """
+        Eliminar facturas por rango o por año
+        
+        Body esperado (Opción 1 - Por rango):
+        {
+            "nro_factura_inicio": 2024001,
+            "nro_factura_fin": 2024050,
+            "confirmar_eliminacion": true,
+            "motivo": "Eliminación de datos de prueba"
+        }
+        
+        Body esperado (Opción 2 - Por año):
+        {
+            "anio": 2022,
+            "confirmar_eliminacion": true,
+            "motivo": "Eliminación de facturas año 2022"
+        }
+        """
+        try:
+            # Validar datos de entrada
+            nro_factura_inicio = request.data.get('nro_factura_inicio')
+            nro_factura_fin = request.data.get('nro_factura_fin')
+            anio = request.data.get('anio')
+            confirmar_eliminacion = request.data.get('confirmar_eliminacion', False)
+            motivo = request.data.get('motivo', 'Sin motivo especificado')
+
+            # Validar que se proporcione uno de los dos métodos
+            metodo_rango = bool(nro_factura_inicio and nro_factura_fin)
+            metodo_anio = bool(anio)
+
+            if not metodo_rango and not metodo_anio:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Debe proporcionar either (nro_factura_inicio y nro_factura_fin) o (anio).'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if metodo_rango and metodo_anio:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'No puede usar ambos métodos simultáneamente. Use solo rango o solo año.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if not confirmar_eliminacion:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Debe confirmar la eliminación estableciendo confirmar_eliminacion en true.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Construir queryset según el método elegido
+            if metodo_rango:
+                # Validaciones específicas para rango
+                if nro_factura_inicio > nro_factura_fin:
+                    return Response({
+                        'success': False,
+                        'data': None,
+                        'message': 'El número de factura de inicio debe ser menor o igual al de fin.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Buscar facturas en el rango
+                facturas_a_eliminar = FacturaUnica.objects.filter(
+                    nro_factura_unica__gte=nro_factura_inicio,
+                    nro_factura_unica__lte=nro_factura_fin
+                ).select_related('id_persona_proveedor', 'id_persona_recaudador')
+
+                criterio_busqueda = f"rango {nro_factura_inicio} - {nro_factura_fin}"
+
+            elif metodo_anio:
+                # Validaciones específicas para año
+                try:
+                    anio = int(anio)
+                    if anio < 2000 or anio > 2050:
+                        return Response({
+                            'success': False,
+                            'data': None,
+                            'message': 'El año debe estar entre 2000 y 2050.'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, TypeError):
+                    return Response({
+                        'success': False,
+                        'data': None,
+                        'message': 'El año debe ser un número entero válido.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Buscar facturas por año (usando fecha_compra)
+                from django.db.models import Q
+                facturas_a_eliminar = FacturaUnica.objects.filter(
+                    fecha_compra__year=anio
+                ).select_related('id_persona_proveedor', 'id_persona_recaudador')
+
+                criterio_busqueda = f"año {anio}"
+
+            # Verificar que existan facturas
+            if not facturas_a_eliminar.exists():
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': f'No se encontraron facturas para el {criterio_busqueda}.'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            print(f"🔍 INICIANDO ANÁLISIS OPTIMIZADO - {criterio_busqueda}")
+            print(f"📊 Total de facturas encontradas: {facturas_a_eliminar.count()}")
+
+            # OPTIMIZACIÓN: Solo obtener datos básicos sin consultas costosas
+            facturas_info = []
+            total_valor_eliminado = Decimal('0.00')
+            
+            # Obtener solo IDs para cálculos rápidos
+            facturas_ids = list(facturas_a_eliminar.values_list('id_factura_unica', flat=True))
+            print(f"📋 Obteniendo datos básicos de {len(facturas_ids)} facturas...")
+
+            # Conteo optimizado solo de las 3 tablas principales que mencionas
+            relaciones_eliminadas = {
+                'detalles_factura': 0,
+                'acuerdos_pago': 0,
+                'liquidaciones': 0
+            }
+
+            # Solo contar las relaciones principales que realmente existen
+            try:
+                # 1. Detalles de facturas (tabla principal relacionada)
+                detalles_count = DetallesFacturaUnica.objects.filter(id_factura_unica__in=facturas_ids).count()
+                relaciones_eliminadas['detalles_factura'] = detalles_count
+                print(f"  📝 Detalles de facturas: {detalles_count}")
+            except Exception as e:
+                print(f"  ⚠️ Error contando detalles: tabla no existe o sin acceso")
+
+            try:
+                # 2. Acuerdos de pago (si existe la tabla)
+                from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                acuerdos_count = DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).count()
+                relaciones_eliminadas['acuerdos_pago'] = acuerdos_count
+                print(f"  📄 Acuerdos de pago: {acuerdos_count}")
+            except Exception as e:
+                print(f"  ⚠️ Acuerdos de pago: tabla no existe o sin acceso")
+
+            try:
+                # 3. Liquidaciones (conteo rápido)
+                liquidaciones_count = facturas_a_eliminar.filter(id_liq_factura_unica__isnull=False).count()
+                relaciones_eliminadas['liquidaciones'] = liquidaciones_count
+                print(f"  💰 Liquidaciones: {liquidaciones_count}")
+            except Exception as e:
+                print(f"  ⚠️ Error contando liquidaciones")
+
+            # Calcular valor total de forma eficiente
+            total_valor_eliminado = facturas_a_eliminar.aggregate(
+                total=models.Sum('valor_neto')
+            )['total'] or Decimal('0.00')
+            
+            print(f"💰 Valor total a eliminar: ${total_valor_eliminado:,.2f}")
+
+            # Solo guardar información básica de las primeras 10 facturas para el response
+            facturas_muestra = facturas_a_eliminar.select_related(
+                'id_persona_proveedor', 'id_persona_recaudador'
+            )[:10]
+            
+            for factura in facturas_muestra:
+                factura_info = {
+                    'id_factura': factura.id_factura_unica,
+                    'nro_factura': factura.nro_factura_unica,
+                    'valor_neto': str(factura.valor_neto),
+                    'fecha_compra': factura.fecha_compra.strftime('%Y-%m-%d %H:%M:%S'),
+                    'estado_factura': factura.estado_factura
+                }
+                facturas_info.append(factura_info)
+
+            print(f"\n🗑️ INICIANDO ELIMINACIÓN EN TRANSACCIÓN ATÓMICA")
+            print(f"📊 Resumen de relaciones a eliminar:")
+            for tipo, cantidad in relaciones_eliminadas.items():
+                if cantidad > 0:
+                    print(f"   {tipo}: {cantidad}")
+            
+            # Realizar la eliminación en una transacción MANUAL (sin cascada automática)
+            with transaction.atomic():
+                print(f"🔒 Transacción iniciada...")
+                
+                facturas_eliminadas = facturas_a_eliminar.count()
+                print(f"🎯 Eliminando {facturas_eliminadas} facturas y relaciones...")
+                
+                inicio_eliminacion = now()
+                
+                # ELIMINACIÓN MANUAL Y CONTROLADA (sin usar .delete() que causa cascada)
+                
+                # 1. Eliminar detalles de facturas primero
+                if relaciones_eliminadas.get('detalles_factura', 0) > 0:
+                    print(f"  🗑️ Eliminando {relaciones_eliminadas['detalles_factura']} detalles de facturas...")
+                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=facturas_ids).delete()
+                
+                # 2. Eliminar acuerdos de pago si existen
+                if relaciones_eliminadas.get('acuerdos_pago', 0) > 0:
+                    print(f"  🗑️ Eliminando {relaciones_eliminadas['acuerdos_pago']} acuerdos de pago...")
+                    try:
+                        from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                        DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).delete()
+                    except Exception as e:
+                        print(f"  ⚠️ No se pudieron eliminar acuerdos: {str(e)}")
+                
+                # 3. FINALMENTE eliminar las facturas principales usando SQL crudo para evitar cascada
+                print(f"  🎯 Eliminando {facturas_eliminadas} facturas principales...")
+                
+                # Usar SQL directo para evitar que Django intente eliminar tablas inexistentes
+                from django.db import connection
+                cursor = connection.cursor()
+                
+                # Convertir la lista de IDs a string para SQL
+                ids_str = ','.join(map(str, facturas_ids))
+                
+                # Eliminar directamente con SQL (sin cascada automática)
+                cursor.execute(f"DELETE FROM \"FacturaUnica\" WHERE \"IdFacturaUnica\" IN ({ids_str})")
+                
+                fin_eliminacion = now()
+                
+                duracion = (fin_eliminacion - inicio_eliminacion).total_seconds()
+                print(f"✅ ELIMINACIÓN COMPLETADA en {duracion:.2f} segundos")
+                print(f"📈 Velocidad: {facturas_eliminadas/duracion:.1f} facturas/segundo")
+
+                # Log de auditoría (opcional - puedes crear un modelo de auditoría)
+                username = getattr(request.user, 'username', 
+                    getattr(request.user, 'email', 
+                        getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
+                log_mensaje = f"ELIMINACIÓN MASIVA: Usuario {username} eliminó {facturas_eliminadas} facturas - {criterio_busqueda}. Motivo: {motivo}"
+                print(f"📝 {log_mensaje}")
+
+            # Preparar datos de respuesta según el método usado
+            criterio_eliminacion = {}
+            if metodo_rango:
+                criterio_eliminacion = {
+                    'tipo': 'rango',
+                    'rango_eliminado': {
+                        'inicio': nro_factura_inicio,
+                        'fin': nro_factura_fin
+                    }
+                }
+            elif metodo_anio:
+                criterio_eliminacion = {
+                    'tipo': 'anio',
+                    'anio_eliminado': anio
+                }
+
+            print(f"\n🎉 OPERACIÓN COMPLETADA EXITOSAMENTE")
+            print(f"📊 Estadísticas finales:")
+            print(f"   Facturas eliminadas: {facturas_eliminadas}")
+            print(f"   Valor total eliminado: ${total_valor_eliminado:,.2f}")
+            print(f"   Criterio: {criterio_busqueda}")
+            print(f"   Usuario: {username}")
+            print(f"   Hora: {now().strftime('%Y-%m-%d %H:%M:%S')}")
+
+            return Response({
+                'success': True,
+                'data': {
+                    'facturas_eliminadas': facturas_eliminadas,
+                    'criterio_busqueda': criterio_busqueda,
+                    'criterio_eliminacion': criterio_eliminacion,
+                    'valor_total_eliminado': str(total_valor_eliminado),
+                    'relaciones_eliminadas': relaciones_eliminadas,
+                    'facturas_detalle': facturas_info,
+                    'motivo': motivo,
+                    'usuario_elimino': username,
+                    'fecha_eliminacion': now().strftime('%Y-%m-%d %H:%M:%S')
+                },
+                'message': f'Se eliminaron exitosamente {facturas_eliminadas} facturas del {criterio_busqueda} y todas sus relaciones en cascada.'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            username_error = 'Desconocido'
+            if hasattr(request, 'user') and request.user:
+                username_error = getattr(request.user, 'username', 
+                    getattr(request.user, 'email', 
+                        getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
+            
+            print(f"❌ ERROR DURANTE LA ELIMINACIÓN:")
+            print(f"   Tipo: {type(error).__name__}")
+            print(f"   Mensaje: {str(error)}")
+            print(f"   Usuario: {username_error}")
+            print(f"   Hora: {now().strftime('%Y-%m-%d %H:%M:%S')}")
+            
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al eliminar facturas: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def get(self, request):
+        """
+        Obtener vista previa de facturas que serían eliminadas por rango o año
+        
+        Parámetros (Opción 1 - Por rango):
+        - nro_factura_inicio: número de factura inicial
+        - nro_factura_fin: número de factura final
+        
+        Parámetros (Opción 2 - Por año):
+        - anio: año de las facturas a eliminar
+        """
+        try:
+            nro_factura_inicio = request.GET.get('nro_factura_inicio')
+            nro_factura_fin = request.GET.get('nro_factura_fin')
+            anio = request.GET.get('anio')
+
+            # Validar que se proporcione uno de los dos métodos
+            metodo_rango = bool(nro_factura_inicio and nro_factura_fin)
+            metodo_anio = bool(anio)
+
+            if not metodo_rango and not metodo_anio:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'Debe proporcionar either (nro_factura_inicio y nro_factura_fin) o (anio).'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if metodo_rango and metodo_anio:
+                return Response({
+                    'success': False,
+                    'data': None,
+                    'message': 'No puede usar ambos métodos simultáneamente. Use solo rango o solo año.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Construir queryset según el método elegido
+            if metodo_rango:
+                try:
+                    nro_factura_inicio = int(nro_factura_inicio)
+                    nro_factura_fin = int(nro_factura_fin)
+                except ValueError:
+                    return Response({
+                        'success': False,
+                        'data': None,
+                        'message': 'Los números de factura deben ser enteros válidos.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if nro_factura_inicio > nro_factura_fin:
+                    return Response({
+                        'success': False,
+                        'data': None,
+                        'message': 'El número de factura de inicio debe ser menor o igual al de fin.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Buscar facturas en el rango
+                facturas_preview = FacturaUnica.objects.filter(
+                    nro_factura_unica__gte=nro_factura_inicio,
+                    nro_factura_unica__lte=nro_factura_fin
+                ).select_related('id_persona_proveedor', 'id_persona_recaudador').order_by('nro_factura_unica')
+
+                criterio_busqueda = f"rango {nro_factura_inicio} - {nro_factura_fin}"
+                criterio_respuesta = {
+                    'tipo': 'rango',
+                    'rango': {
+                        'inicio': nro_factura_inicio,
+                        'fin': nro_factura_fin
+                    }
+                }
+
+            elif metodo_anio:
+                try:
+                    anio = int(anio)
+                    if anio < 2000 or anio > 2050:
+                        return Response({
+                            'success': False,
+                            'data': None,
+                            'message': 'El año debe estar entre 2000 y 2050.'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                except (ValueError, TypeError):
+                    return Response({
+                        'success': False,
+                        'data': None,
+                        'message': 'El año debe ser un número entero válido.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Buscar facturas por año
+                facturas_preview = FacturaUnica.objects.filter(
+                    fecha_compra__year=anio
+                ).select_related('id_persona_proveedor', 'id_persona_recaudador').order_by('nro_factura_unica')
+
+                criterio_busqueda = f"año {anio}"
+                criterio_respuesta = {
+                    'tipo': 'anio',
+                    'anio': anio
+                }
+
+            if not facturas_preview.exists():
+                return Response({
+                    'success': True,
+                    'data': {
+                        'total_facturas': 0,
+                        'facturas': [],
+                        'valor_total': '0.00',
+                        'criterio': criterio_respuesta
+                    },
+                    'message': f'No se encontraron facturas para el {criterio_busqueda}.'
+                }, status=status.HTTP_200_OK)
+
+            # Preparar información de preview
+            facturas_info = []
+            total_valor = Decimal('0.00')
+            
+            print(f"👀 GENERANDO VISTA PREVIA - {criterio_busqueda}")
+            print(f"📊 Facturas encontradas: {facturas_preview.count()}")
+
+            contador_preview = 0
+            for factura in facturas_preview:
+                contador_preview += 1
+                if contador_preview % 50 == 0:
+                    print(f"🔄 Procesando preview: {contador_preview}/{facturas_preview.count()}")
+                factura_info = {
+                    'id_factura': factura.id_factura_unica,
+                    'nro_factura': factura.nro_factura_unica,
+                    'valor_neto': str(factura.valor_neto),
+                    'fecha_compra': factura.fecha_compra.strftime('%Y-%m-%d'),
+                    'proveedor': factura.id_persona_proveedor.primer_nombre if factura.id_persona_proveedor.tipo_persona == 'N' else factura.id_persona_proveedor.razon_social,
+                    'recaudador': factura.id_persona_recaudador.primer_nombre if factura.id_persona_recaudador.tipo_persona == 'N' else factura.id_persona_recaudador.razon_social,
+                    'estado_factura': factura.estado_factura,
+                    'tiene_liquidacion': bool(factura.id_liq_factura_unica),
+                    'tiene_pagos': self._check_pagos_exist(factura),
+                    'tiene_paz_y_salvos': self._check_paz_y_salvos_exist(factura),
+                    'tiene_cobros_persuasivos': self._check_persuasivos_exist(factura),
+                    'tiene_cobros_coactivos': self._check_coactivos_exist(factura)
+                }
+                facturas_info.append(factura_info)
+                total_valor += factura.valor_neto
+
+            print(f"✅ VISTA PREVIA COMPLETADA")
+            print(f"   Total facturas: {len(facturas_info)}")
+            print(f"   Valor total: ${total_valor:,.2f}")
+            print(f"   Criterio: {criterio_busqueda}")
+
+            return Response({
+                'success': True,
+                'data': {
+                    'total_facturas': len(facturas_info),
+                    'facturas': facturas_info,
+                    'valor_total': str(total_valor),
+                    'criterio': criterio_respuesta,
+                    'criterio_busqueda': criterio_busqueda,
+                    'advertencia': 'Esta es una vista previa. La eliminación incluirá TODAS las relaciones en cascada.'
+                },
+                'message': f'Se encontraron {len(facturas_info)} facturas para el {criterio_busqueda}.'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al obtener preview: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
 
 

@@ -90,5 +90,17 @@ urlpatterns = [
 
     # Conversión de cobros persuasivos a coactivos
     path('convertir-persuasivo-a-coactivo/', views.ConvertirPersuasivoACoactivoView.as_view(), name='convertir-persuasivo-coactivo'),
+    
+    # ================== GESTIÓN AVANZADA DE COBRO COACTIVO ==================
+    path('cartera-consulta-coactivo/', views.CarteraCoactivoView.as_view(), name='cartera-consulta-coactivo'),
+    path('acciones-cobro-coactivo/simple/', views.AccionesCobroCoactivoSimpleView.as_view(), name='acciones-cobro-coactivo-simple'),
+    path('acciones-cobro-coactivo/', views.AccionesCobroCoactivoView.as_view(), name='acciones-cobro-coactivo'),
+    path('convertir-multiple-persuasivo-coactivo/', views.ConvertirMultiplePersuasivoACoactivoView.as_view(), name='convertir-multiple-persuasivo-coactivo'),
+
+    # ================== ELIMINACIÓN MASIVA ==================
+    
+    # Eliminación masiva de facturas por rango
+    path('eliminacion-masiva-facturas/', views.EliminacionMasivaFacturasView.as_view(), name='eliminacion-masiva-facturas'),
+    path('eliminacion-masiva-facturas/preview/', views.EliminacionMasivaFacturasView.as_view(), name='eliminacion-masiva-preview'),
 
 ]

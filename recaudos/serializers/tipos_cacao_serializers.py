@@ -1403,9 +1403,22 @@ class CobroCoactivoSerializer(serializers.ModelSerializer):
         """Obtener información de la persona que crea"""
         if obj.id_persona_crea:
             persona = obj.id_persona_crea
+            
+            # Construir nombre completo manualmente
+            if persona.razon_social:
+                nombre_completo = persona.razon_social
+            else:
+                nombres = [
+                    persona.primer_nombre,
+                    persona.segundo_nombre,
+                    persona.primer_apellido, 
+                    persona.segundo_apellido
+                ]
+                nombre_completo = ' '.join(filter(None, nombres))
+            
             return {
                 'id_persona': persona.id_persona,
-                'nombre_completo': persona.nombre_completo,
+                'nombre_completo': nombre_completo,
                 'numero_documento': persona.numero_documento
             }
         return None
@@ -1475,20 +1488,38 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         except Exception:
             return datetime.now().strftime('%Y%m%d%H%M%S')
 
+    def _construir_nombre_completo(self, persona):
+        """Construir nombre completo de una persona"""
+        if not persona:
+            return None
+            
+        if persona.razon_social:
+            return persona.razon_social
+        else:
+            nombres = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido, 
+                persona.segundo_apellido
+            ]
+            return ' '.join(filter(None, nombres))
+
     def _obtener_datos_factura(self, factura_id):
         """Obtener datos del recaudador desde la factura"""
         try:
-            factura = FacturaUnica.objects.select_related('id_persona_comprador').get(
+            factura = FacturaUnica.objects.select_related('id_persona_recaudador').get(
                 id_factura_unica=factura_id
             )
             
-            if factura.id_persona_comprador:
+            if factura.id_persona_recaudador:
                 return {
-                    'nombre_recaudador': factura.id_persona_comprador.nombre_completo,
-                    'email_recaudador': factura.id_persona_comprador.email,
-                    'celular_recaudador': factura.id_persona_comprador.telefono_movil,
+                    'nombre_recaudador': self._construir_nombre_completo(factura.id_persona_recaudador),
+                    'email_recaudador': getattr(factura.id_persona_recaudador, 'email', None),
+                    'celular_recaudador': getattr(factura.id_persona_recaudador, 'telefono_movil', None),
                 }
         except FacturaUnica.DoesNotExist:
+            return {}
+        except Exception:
             return {}
 
     def _copiar_datos_de_persuasivo(self, cobro_persuasivo):

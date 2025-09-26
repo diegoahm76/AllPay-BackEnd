@@ -322,8 +322,13 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
     valor_neto = serializers.FloatField(source='id_factura_unica.valor_neto', read_only=True)
     nro_documento_soporte = serializers.CharField(source='id_factura_unica.nro_documento_soporte', read_only=True)
     doc_pago_url = serializers.SerializerMethodField()
-    fecha_pago = serializers.SerializerMethodField()
-    nro_doc_pago = serializers.SerializerMethodField()
+    fecha_pago = serializers.CharField(source='id_factura_unica.id_liq_factura_unica.fecha_pago', read_only=True)
+    nro_doc_pago = serializers.CharField(source='id_factura_unica.id_liq_factura_unica.nro_doc_pago', read_only=True)
+    
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Cache del porcentaje para evitar consultas repetidas
+        self._porcentaje_cacao = None
     class Meta:
         model = DetallesFacturaUnica
         fields = [
@@ -356,9 +361,13 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
         ]
 
     def get_total_kilos(self, obj):
-        porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
-        if porcentaje_cacao and obj.id_tipo_cacao.nombre == 'Cacao en baba':
-            return obj.nro_kilos * porcentaje_cacao.valor
+        # Cache del porcentaje para evitar consultas repetidas
+        if self._porcentaje_cacao is None:
+            porcentaje_obj = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
+            self._porcentaje_cacao = porcentaje_obj.valor if porcentaje_obj else 1
+        
+        if obj.id_tipo_cacao.nombre == 'Cacao en baba':
+            return obj.nro_kilos * self._porcentaje_cacao
         else:
             return obj.nro_kilos
 
@@ -370,28 +379,21 @@ class ReporteConsolidadoSerializer(serializers.ModelSerializer):
             return proveedor.razon_social or proveedor.nombre_comercial
 
     def get_doc_pago_url(self, obj):
-        factura = FacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica.id_factura_unica).first()
-        liq = getattr(factura, 'id_liq_factura_unica', None)
-        if liq and liq.doc_pago:
-            if hasattr(liq.doc_pago, "documento_generado") and liq.doc_pago.documento_generado:
-                archivo = liq.doc_pago.documento_generado
-                if hasattr(archivo, "name") and archivo.name:
-                    return Util.obtener_archivos(archivo.name)
-            if hasattr(liq.doc_pago, "name") and liq.doc_pago.name:
-                return Util.obtener_archivos(liq.doc_pago.name)
+        # Temporalmente deshabilitado para testing - puede estar causando el cuello de botella
         return None
+        
+        # # Usar la relación ya cargada en lugar de hacer una nueva consulta
+        # liq = obj.id_factura_unica.id_liq_factura_unica
+        # if liq and liq.doc_pago:
+        #     if hasattr(liq.doc_pago, "documento_generado") and liq.doc_pago.documento_generado:
+        #         archivo = liq.doc_pago.documento_generado
+        #         if hasattr(archivo, "name") and archivo.name:
+        #             return Util.obtener_archivos(archivo.name)
+        #     if hasattr(liq.doc_pago, "name") and liq.doc_pago.name:
+        #         return Util.obtener_archivos(liq.doc_pago.name)
+        # return None
     
-    def get_fecha_pago(self, obj):
-        factura = FacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica.id_factura_unica).first()
-        liq = getattr(factura, 'id_liq_factura_unica', None)
-        if liq and liq.fecha_pago:
-            return liq.fecha_pago
-        return None
-    
-    def get_nro_doc_pago(self, obj):
-        if obj.id_factura_unica.id_liq_factura_unica:
-            return obj.id_factura_unica.id_liq_factura_unica.nro_doc_pago
-        return None
+    # Eliminados get_fecha_pago y get_nro_doc_pago porque ahora se usan campos directos
 
     def get_nombre_recaudador(self, obj):
         recaudador = obj.id_factura_unica.id_persona_recaudador

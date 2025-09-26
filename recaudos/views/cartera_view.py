@@ -4334,18 +4334,12 @@ class CarteraCoactivoView(APIView):
             'id_persona_recaudador'
         )
 
-        facturas_data = []
-        for factura in facturas_qs:
-            facturas_data.append({
-                'id_factura_unica': factura.id_factura_unica,
-                'nro_factura_unica': factura.nro_factura_unica,
-                'fecha_compra': factura.fecha_compra,
-                'valor_bruto': factura.valor_bruto,
-                'cuota_fomento': factura.cuota_fomento,
-                'valor_neto': factura.valor_neto,
-                'recaudador_nombre': self._construir_nombre_completo(factura.id_persona_recaudador),
-                'recaudador_documento': factura.id_persona_recaudador.numero_documento if factura.id_persona_recaudador else 'N/A'
-            })
+        # Serializar con información completa de la factura
+        serializer = FacturasCarteraSerializer(facturas_qs, many=True, context={'request': request})
+        facturas_data = list(serializer.data)
+        # Agregar campo 'acciones' como placeholder
+        for item in facturas_data:
+            item['acciones'] = None
 
         # Paginación
         paginator = PageNumberPagination()
@@ -4463,7 +4457,22 @@ class AccionesCobroCoactivoView(APIView):
 
             # Serializar las acciones
             acciones_data = []
+            # Si se consultó por factura, reutilizamos esa factura para info contextual
+            factura_context = None
+            if 'factura' in locals():
+                factura_context = factura
+
             for accion in acciones_registradas:
+                # Obtener factura asociada si no hay contexto de factura
+                factura_asociada = factura_context
+                if not factura_asociada:
+                    cf = CoactivoFacturas.objects.filter(
+                        cobro_coactivo=accion
+                    ).select_related('factura', 'factura__id_persona_recaudador').first()
+                    factura_asociada = cf.factura if cf else None
+
+                persona_recaudador = factura_asociada.id_persona_recaudador if factura_asociada else None
+
                 accion_info = {
                     'id_cobro_coactivo': accion.id_cobro_coactivo,
                     'consecutivo': accion.consecutivo,
@@ -4471,6 +4480,16 @@ class AccionesCobroCoactivoView(APIView):
                     'descripcion': accion.descripcion,
                     'estado': accion.estado,
                     'fecha_registro': accion.fecha_registro,
+                    # Campos adicionales solicitados
+                    'nombre_recaudador': accion.nombre_recaudador or (self._construir_nombre_completo(persona_recaudador) if persona_recaudador else None),
+                    'documento_recaudador': persona_recaudador.numero_documento if persona_recaudador else None,
+                    'celular_recaudador': getattr(accion, 'celular_recaudador', None),
+                    'email_recaudador': getattr(accion, 'email_recaudador', None),
+                    'fecha_compra': getattr(factura_asociada, 'fecha_compra', None),
+                    'nro_factura_unica': getattr(factura_asociada, 'nro_factura_unica', None),
+                    'plantilla': getattr(accion, 'aplicar_plantilla', None),
+                    'accion_registrada': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,
+                    'acciones': None,
                     'accion_cobro': {
                         'id_accion': accion.id_accion_cobro_persuasivo.id_accion_cobro_persuasivo if accion.id_accion_cobro_persuasivo else None,
                         'nombre': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,

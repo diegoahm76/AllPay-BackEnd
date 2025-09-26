@@ -51,6 +51,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CobroCoactivoSerializer,
     CobroCoactivoCreateSerializer,
     CobroCoactivoListSerializer,
+    CobroCoactivoUpdateSerializer,
     CoactivoFacturasSerializer,
     ConvertirPersuasivoACoactivoSerializer
 )
@@ -4639,6 +4640,78 @@ class AccionesCobroCoactivoView(APIView):
                 'data': None,
                 'message': f'Error al registrar la acción: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request, pk):
+        """Actualizar una acción de cobro coactivo específica"""
+        try:
+            # Obtener la acción de cobro coactivo por ID
+            try:
+                accion = CobroCoactivo.objects.get(id_cobro_coactivo=pk)
+            except CobroCoactivo.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'message': 'La acción de cobro coactivo no existe.'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Obtener datos del request
+            data = request.data.copy()
+            archivo = request.FILES.get('documento')
+
+            # Validación opcional del archivo adjunto
+            if archivo:
+                nombre_archivo = getattr(archivo, 'name', '')
+                tamaño_archivo = getattr(archivo, 'size', 0)
+                extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+                extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+                tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+                if extension not in extensiones_permitidas:
+                    return Response({
+                        'success': False,
+                        'message': 'Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if tamaño_archivo > tamaño_maximo:
+                    return Response({
+                        'success': False,
+                        'message': 'El archivo supera el tamaño máximo permitido de 10MB.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Agregar el archivo a los datos
+                data['documento_adjunto'] = archivo
+
+            # Usar el serializer para actualizar
+            serializer = CobroCoactivoUpdateSerializer(accion, data=data, partial=True, context={'request': request})
+            
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos de la acción.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Actualizar la acción
+            accion_actualizada = serializer.save()
+
+            # Respuesta con la acción actualizada
+            response_serializer = CobroCoactivoSerializer(accion_actualizada, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': response_serializer.data,
+                'message': 'Acción de cobro coactivo actualizada exitosamente.'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al actualizar la acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        """Actualizar parcialmente una acción de cobro coactivo específica"""
+        return self.put(request, pk)
 
 
 class ConvertirMultiplePersuasivoACoactivoView(APIView):

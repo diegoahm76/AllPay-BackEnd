@@ -1634,6 +1634,69 @@ class CoactivoFacturasSerializer(serializers.ModelSerializer):
         return None
 
 
+class CobroCoactivoUpdateSerializer(serializers.ModelSerializer):
+    """Serializer específico para actualizar cobros coactivos (acciones)"""
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'cod_accion_registrada', 'descripcion', 'consecutivo', 'estado',
+            'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago',
+            'id_accion_cobro_persuasivo', 'nombre_recaudador', 'email_recaudador',
+            'celular_recaudador', 'valor_total_deuda', 'valor_intereses',
+            'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto'
+        ]
+        read_only_fields = ['id_cobro_coactivo', 'fecha_creacion', 'fecha_actualizacion', 'id_persona_crea']
+
+    def validate_id_accion_cobro_persuasivo(self, value):
+        """Validar que la acción sea de tipo COACTIVO"""
+        if value:
+            # Si el valor es un objeto AccionesCobroPersuasivo, obtener su ID
+            if hasattr(value, 'id_accion_cobro_persuasivo'):
+                value = value.id_accion_cobro_persuasivo
+            
+            try:
+                accion = AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=value)
+                if accion.tipo_cobro != 'COACTIVO':
+                    raise serializers.ValidationError("La acción debe ser de tipo COACTIVO.")
+                if not accion.activo:
+                    raise serializers.ValidationError("La acción debe estar activa.")
+                # Retornar la instancia del modelo, no el ID
+                return accion
+            except AccionesCobroPersuasivo.DoesNotExist:
+                raise serializers.ValidationError("La acción de cobro no existe.")
+        return value
+
+    def validate_estado(self, value):
+        """Validar el estado del cobro coactivo"""
+        estados_validos = ['ACTIVO', 'FINALIZADO', 'SUSPENDIDO']
+        if value not in estados_validos:
+            raise serializers.ValidationError(f"El estado debe ser uno de: {', '.join(estados_validos)}")
+        return value
+
+    def validate_documento_adjunto(self, value):
+        """Validar el archivo adjunto"""
+        if value:
+            nombre_archivo = getattr(value, 'name', '')
+            tamaño_archivo = getattr(value, 'size', 0)
+            extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+            extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+            tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+            if extension not in extensiones_permitidas:
+                raise serializers.ValidationError("Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.")
+
+            if tamaño_archivo > tamaño_maximo:
+                raise serializers.ValidationError("El archivo supera el tamaño máximo permitido de 10MB.")
+        
+        return value
+
+    def update(self, instance, validated_data):
+        """Actualizar la instancia del cobro coactivo"""
+        # Usar el método update por defecto de ModelSerializer
+        return super().update(instance, validated_data)
+
+
 class ConvertirPersuasivoACoactivoSerializer(serializers.Serializer):
     """Serializer para convertir cobros persuasivos a coactivos"""
     

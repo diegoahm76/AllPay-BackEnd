@@ -4242,9 +4242,14 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
         Retorna una lista de errores encontrados.
         """
+        import time
+        start_total = time.time()
+        print("[VALIDACION] Iniciando _validar_datos_completos")
+
         errores = []
         grupo_facturas = df.groupby("nro_factura_unica")
-        
+        print(f"[VALIDACION] Total grupos (nro_factura_unica): {len(grupo_facturas)}")
+
         # OPTIMIZACIÓN: Pre-cargar datos para evitar consultas N+1
         print("[VALIDACION] Pre-cargando datos...")
         t_cache = time.time()
@@ -4269,11 +4274,17 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             municipios_cache[key] = municipio
         print(f"[VALIDACION] ✅ Cache municipios: {len(municipios_cache)} items")
         
-        # Cache de personas (por NIT)
-        nits_unicos = df["nit_proveedor"].dropna().unique()
-        personas_list = Personas.objects.filter(nit_identificacion__in=nits_unicos)
-        personas_cache = {p.nit_identificacion: p for p in personas_list}
-        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items para {len(nits_unicos)} NITs únicos")
+        # Cache de personas (NITs únicos del DataFrame)
+        nits_unicos = set()
+        for _, fila in df.iterrows():
+            if not pd.isna(fila["nit_proveedor"]):
+                nits_unicos.add(str(fila["nit_proveedor"]))
+        
+        personas_cache = {}
+        if nits_unicos:
+            personas_list = Personas.objects.filter(numero_documento__in=nits_unicos)
+            personas_cache = {p.numero_documento: p for p in personas_list}
+        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items de {len(nits_unicos)} NITs")
         
         print(f"[VALIDACION] Cache completo en {time.time()-t_cache:.3f}s")
         
@@ -4290,6 +4301,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         # Campos clave para verificar inconsistencias
         campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte"]
         
+        t_inconsistencias = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
             # Validar inconsistencias en campos clave
             campos_invalidos = {}
@@ -4304,6 +4316,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
                     "campos_inconsistentes": campos_invalidos
                 })
+        print(f"[VALIDACION] Inconsistencias revisadas en {time.time()-t_inconsistencias:.3f}s")
 
         # Validar tipos de cacao con coincidencia exacta
         errores_unicos = set()  
@@ -4340,6 +4353,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         ])
 
         # Validar cada factura individualmente
+        t_detalle_valid = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
             fila_referencia = grupo.iloc[0]
             
@@ -4564,11 +4578,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                                     "error": f"Fila #{index_df + 1}: El valor neto debe ser mayor a 0 (valor: {valor_neto})"
                                 })
                                 continue
-                        
-                        except (ValueError, TypeError) as e:
+                                
+                        except (ValueError, TypeError) as conversion_error:
                             errores.append({
                                 "nro_factura_plantilla": int(nro_factura_plantilla),
-                                "error": f"Fila #{index_df + 1}: Error en conversión de datos numéricos - {str(e)}"
+                                "error": f"Fila #{index_df + 1}: Error al convertir valores numéricos: {str(conversion_error)}. Verifique que no contengan letras u otros caracteres inválidos"
                             })
                             continue
 
@@ -4592,6 +4606,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     "error": f"Error general en factura: {str(e)}"
                 })
 
+        print(f"[VALIDACION] Finalizado _validar_datos_completos en {time.time()-start_total:.3f}s. Errores: {len(errores)}")
+        
         # Retornar errores y caches para reutilizar en creación
         return {
             'errores': errores,
@@ -4604,6 +4620,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        import time
+        post_start = time.time()
+        print("[POST] Inicio cargue masivo externo")
         usuario = request.user
 
         if not hasattr(usuario, 'persona') or not usuario.persona:
@@ -4632,6 +4651,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
         read_error = None
         df = None
+        t_read_excel = time.time()
         for hdr in (1, 0):
             try:
                 df = pd.read_excel(archivo, header=hdr)
@@ -4639,6 +4659,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     encabezado = df.iloc[0]
                     df.columns = encabezado
                     df = df.drop(index=0).reset_index(drop=True)
+                # Normalizar encabezados a UPPER y sin espacios extras
                 df.columns = df.columns.astype(str).str.strip().str.upper()
                 break
             except Exception as e:
@@ -4650,6 +4671,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "success": False,
                 "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+        print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
         df = df.rename(columns={
             "NIT PROVEEDOR": "nit_proveedor",
@@ -4692,6 +4714,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         errores_nan = []
         
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
+        t_valid = time.time()
         validacion_resultado = self._validar_datos_completos(df, recaudador)
         
         # Extraer errores y caches para reutilizar en creación
@@ -4707,13 +4730,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             errores_validacion = validacion_resultado
         
         # CONSOLIDAR todos los errores (NaN + validación completa)
-        errores = errores_nan + errores_validacion
+        errores_consolidados = errores_nan + errores_validacion
         
-        if errores:
+        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
+        
+        if errores_consolidados:
             return Response({
                 "success": False,
                 "detail": "El archivo cargado presenta una estructura de columnas inválidas. Verifique los datos y el orden de los campos.",
-                "errores": errores
+                "errores": errores_consolidados
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -4725,84 +4750,204 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
-        facturas_creadas = []
         grupo_facturas = df.groupby("nro_factura_unica")
         total_kilos_reportados = 0
+        facturas_creadas = []  # Lista para tracking de facturas creadas
+        errores = []  # Lista para errores durante creación
 
-        # Crear facturas (ya están validadas)
+        # Crear facturas (ya están validadas) - BULK_CREATE VERDADERO
+        t_creacion = time.time()
+        print(f"[POST] Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
+        
+        # Listas para bulk operations
+        facturas_para_bulk = []
+        detalles_para_bulk = []
+        facturas_temp_data = []  # Para tracking y respuesta
+        
+        contador_facturas = 0
         for nro_factura_plantilla, grupo in grupo_facturas:
+            contador_facturas += 1
+            if contador_facturas % 50 == 0:
+                print(f"[POST] Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
+            
             fila_referencia = grupo.iloc[0]
+            try:
+                # Obtener datos ya validados usando cache
+                proveedor = personas_cache.get(str(fila_referencia["nit_proveedor"]))
+                nombre_departamento = normalizar_texto(fila_referencia["departamento"])
+                nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+                
+                departamento = departamentos_cache.get(nombre_departamento)
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
             
-            # Obtener datos ya validados
-            proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
-            nombre_departamento = normalizar_texto(fila_referencia["departamento"])
-            nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+                fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.to_pydatetime()
+                if timezone.is_naive(fecha_compra):
+                    fecha_compra = make_aware(fecha_compra)
+
+                nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
+                if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
+                    nro_documento_soporte = None  
+
+                total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
+                detalles = []
+
+                for index_df, fila in grupo.iterrows():
+                    # Usar validación exacta ya validada
+                    tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
+
+                    # Validar que los campos numéricos no sean NaN, vacíos o inválidos
+                    campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                    
+                    for campo in campos_numericos:
+                        valor_campo = fila[campo]
+                        
+                        # Verificar si está vacío o es NaN
+                        if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"El campo '{campo}' no puede estar vacío"
+                            })
+                            continue
+                    
+                    if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                        continue  # Saltar al siguiente grupo si ya hay errores
+                    
+                    try:
+                        # Convertir a float y validar
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
+                        
+                        # Validaciones específicas
+                        validaciones = [
+                            (nro_kilos, "nro_kilos", "Los kilos deben ser mayor a 0"),
+                            (valor_kilo, "valor_kilo", "El valor por kilo debe ser mayor a 0"),
+                            (valor_bruto, "valor_bruto", "El valor bruto debe ser mayor a 0"),
+                            (cuota_fomento, "cuota_fomento", "La cuota de fomento debe ser mayor o igual a 0"),
+                            (valor_neto, "valor_neto", "El valor neto debe ser mayor a 0")
+                        ]
+                        
+                        for valor, nombre_campo, mensaje in validaciones:
+                            # Verificar que no sea infinito o NaN
+                            if not math.isfinite(valor):
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"El campo '{nombre_campo}' contiene un valor inválido (infinito o NaN)"
+                                })
+                                continue
+                            
+                            # Verificar rangos específicos
+                            if nombre_campo == "cuota_fomento":
+                                if valor < 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                            else:
+                                if valor <= 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                        
+                        # Si hay errores en esta factura, continuar al siguiente grupo
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                            
+                    except (ValueError, TypeError) as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Error al convertir valores numéricos: {str(e)}. Verifique que no contengan letras u otros caracteres inválidos"
+                        })
+                        continue
+
+                    total_kilos += nro_kilos
+                    total_valor_bruto += valor_bruto
+                    total_cuota_fomento += cuota_fomento
+                    total_valor_neto += valor_neto
+
+                    detalles.append(DetallesFacturaUnica(
+                        nro_kilos=nro_kilos,
+                        valor_kilo=valor_kilo,
+                        id_tipo_cacao=tipo_cacao
+                    ))
+
+                ultimo_nro += 1
+                nuevo_nro_factura = ultimo_nro
+
+                # PREPARAR factura para bulk_create (NO crear todavía)
+                factura_obj = FacturaUnica(
+                    nro_factura_unica=nuevo_nro_factura,
+                    total_kilos=total_kilos,
+                    valor_bruto=total_valor_bruto,
+                    cuota_fomento=total_cuota_fomento,
+                    valor_neto=total_valor_neto,
+                    id_persona_proveedor=proveedor,
+                    id_persona_recaudador=recaudador,
+                    id_departamento_cacao=departamento,
+                    id_municipio_cacao=municipio,
+                    id_porcentaje_cobro=cuota_fomento_obj,
+                    id_persona_crea=request.user.persona,
+                    fecha_compra=fecha_compra,
+                    nro_documento_soporte=nro_documento_soporte
+                )
+                facturas_para_bulk.append(factura_obj)
+                
+                # Guardar data temporal para tracking
+                facturas_temp_data.append({
+                    'nro_factura_plantilla': int(nro_factura_plantilla),
+                    'nro_factura_nuevo': nuevo_nro_factura,
+                    'index_en_bulk': len(facturas_para_bulk) - 1,
+                    'detalles': detalles.copy()  # guardar detalles para después
+                })
+
+                total_kilos_reportados += total_kilos
+
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": str(e)
+                })
+                continue
+
+        # EJECUTAR BULK_CREATE VERDADERO
+        print(f"[POST] Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
+        t_bulk_facturas = time.time()
+        
+        if facturas_para_bulk:
+            # Crear todas las facturas de una vez
+            facturas_creadas_db = FacturaUnica.objects.bulk_create(facturas_para_bulk)
+            print(f"[POST] ✅ {len(facturas_creadas_db)} facturas creadas en {time.time()-t_bulk_facturas:.3f}s")
             
-            departamento = next(
-                (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                None
-            )
-            municipio = next(
-                (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                None
-            )
+            # Crear detalles usando las facturas creadas
+            t_bulk_detalles = time.time()
+            detalles_para_bulk = []
+            for factura_data in facturas_temp_data:
+                factura_creada = facturas_creadas_db[factura_data['index_en_bulk']]
+                for detalle in factura_data['detalles']:
+                    detalle.id_factura_unica = factura_creada
+                    detalles_para_bulk.append(detalle)
             
-            fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
-            if timezone.is_naive(fecha_compra):
-                fecha_compra = make_aware(fecha_compra)
-            if isinstance(fecha_compra, pd.Timestamp):
-                fecha_compra = fecha_compra.date()
-
-            nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
-            if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                nro_documento_soporte = None
-
-            total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
-            detalles = []
-
-            for index_df, fila in grupo.iterrows():
-                # Usar validación exacta ya validada
-                tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
-
-                nro_kilos = float(fila["nro_kilos"])
-                valor_kilo = float(fila["valor_kilo"])
-                valor_bruto = float(fila["valor_bruto"])
-                cuota_fomento = float(fila["cuota_fomento"])
-                valor_neto = float(fila["valor_neto"])
-
-                total_kilos += nro_kilos
-                total_valor_bruto += valor_bruto
-                total_cuota_fomento += cuota_fomento
-                total_valor_neto += valor_neto
-
-                detalles.append(DetallesFacturaUnica(
-                    nro_kilos=nro_kilos,
-                    valor_kilo=valor_kilo,
-                    id_tipo_cacao=tipo_cacao
-                ))
-
-            ultimo_nro += 1
-            nuevo_nro_factura = ultimo_nro
-
-            factura = FacturaUnica.objects.create(
-                nro_factura_unica=nuevo_nro_factura,
-                total_kilos=total_kilos,
-                valor_bruto=total_valor_bruto,
-                cuota_fomento=total_cuota_fomento,
-                valor_neto=total_valor_neto,
-                id_persona_proveedor=proveedor,
-                id_persona_recaudador=recaudador,
-                id_departamento_cacao=departamento,
-                id_municipio_cacao=municipio,
-                id_porcentaje_cobro=cuota_fomento_obj,
-                id_persona_crea=request.user.persona,
-                fecha_compra=fecha_compra,
-                nro_documento_soporte=nro_documento_soporte
-            )
-
-            for detalle in detalles:
-                detalle.id_factura_unica = factura
-                detalle.save()
+            if detalles_para_bulk:
+                DetallesFacturaUnica.objects.bulk_create(detalles_para_bulk)
+                print(f"[POST] ✅ {len(detalles_para_bulk)} detalles creados en {time.time()-t_bulk_detalles:.3f}s")
+            
+            # Preparar respuesta con facturas creadas
+            for i, factura_data in enumerate(facturas_temp_data):
+                factura_creada = facturas_creadas_db[factura_data['index_en_bulk']]
+                facturas_creadas.append({
+                    'nro_factura_plantilla': factura_data['nro_factura_plantilla'],
+                    'nro_factura_nuevo': factura_creada.nro_factura_unica,
+                    'total_kilos': factura_creada.total_kilos,
+                    'valor_bruto': factura_creada.valor_bruto,
+                    'cuota_fomento': factura_creada.cuota_fomento,
+                    'valor_neto': factura_creada.valor_neto
+                })
 
             # Auditoria
             persona = request.user.persona
@@ -4961,6 +5106,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+        print(f"[POST] Cargue masivo externo completado en {time.time()-post_start:.3f}s")
 
         return Response({
             "success": True,

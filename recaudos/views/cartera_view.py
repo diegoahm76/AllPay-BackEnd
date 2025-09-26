@@ -4322,15 +4322,20 @@ class CarteraCoactivoView(APIView):
                 "detail": "No se encontraron facturas en proceso coactivo."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Crear datos personalizados para mostrar información del coactivo
+        # Construir lista sin duplicados: una entrada por factura
+        factura_ids = list(
+            facturas_en_coactivo.values_list('factura', flat=True).distinct()
+        )
+
+        # Cargar facturas con info relevante
+        facturas_qs = FacturaUnica.objects.filter(
+            id_factura_unica__in=factura_ids
+        ).select_related(
+            'id_persona_recaudador'
+        )
+
         facturas_data = []
-        for coactivo_factura in facturas_en_coactivo:
-            factura = coactivo_factura.factura
-            cobro_coactivo = coactivo_factura.cobro_coactivo
-            
-            # Calcular días en coactivo
-            dias_en_coactivo = (now().date() - cobro_coactivo.fecha_inicio_coactivo.date()).days if cobro_coactivo.fecha_inicio_coactivo else 0
-            
+        for factura in facturas_qs:
             facturas_data.append({
                 'id_factura_unica': factura.id_factura_unica,
                 'nro_factura_unica': factura.nro_factura_unica,
@@ -4338,22 +4343,8 @@ class CarteraCoactivoView(APIView):
                 'valor_bruto': factura.valor_bruto,
                 'cuota_fomento': factura.cuota_fomento,
                 'valor_neto': factura.valor_neto,
-                
-                # Información del recaudador
                 'recaudador_nombre': self._construir_nombre_completo(factura.id_persona_recaudador),
-                'recaudador_documento': factura.id_persona_recaudador.numero_documento if factura.id_persona_recaudador else 'N/A',
-                
-                # Información del cobro coactivo
-                'cobro_coactivo': {
-                    'id_cobro_coactivo': cobro_coactivo.id_cobro_coactivo,
-                    'consecutivo': cobro_coactivo.consecutivo,
-                    'estado': cobro_coactivo.estado,
-                    'fecha_inicio_coactivo': cobro_coactivo.fecha_inicio_coactivo,
-                    'dias_en_coactivo': dias_en_coactivo,
-                    'valor_capital': coactivo_factura.valor_capital,
-                    'valor_intereses': coactivo_factura.valor_intereses,
-                    'descripcion': cobro_coactivo.descripcion
-                }
+                'recaudador_documento': factura.id_persona_recaudador.numero_documento if factura.id_persona_recaudador else 'N/A'
             })
 
         # Paginación
@@ -4392,52 +4383,83 @@ class AccionesCobroCoactivoView(APIView):
     def get(self, request):
         """Obtener las acciones registradas para un cobro coactivo específico"""
         try:
-            # Obtener el ID del cobro coactivo desde los query parameters
+            # Soportar consulta por factura_id o por cobro_coactivo_id
+            factura_id = request.query_params.get('factura_id')
             cobro_coactivo_id = request.query_params.get('cobro_coactivo_id')
-            if not cobro_coactivo_id:
+
+            if not factura_id and not cobro_coactivo_id:
                 return Response({
                     'success': False,
-                    'message': 'El parámetro cobro_coactivo_id es requerido.'
+                    'message': 'Se requiere el parámetro factura_id o cobro_coactivo_id.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Verificar que el cobro coactivo existe
-            try:
-                cobro_base = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
-            except CobroCoactivo.DoesNotExist:
-                return Response({
-                    'success': False,
-                    'message': 'El cobro coactivo no existe.'
-                }, status=status.HTTP_404_NOT_FOUND)
+            acciones_registradas = CobroCoactivo.objects.none()
+            mensaje_base = ''
 
-            # Obtener las facturas del cobro base
-            facturas_cobro = CoactivoFacturas.objects.filter(cobro_coactivo=cobro_base).values_list('factura', flat=True)
-            
-            if not facturas_cobro:
-                return Response({
-                    'success': True,
-                    'data': [],
-                    'message': 'No se encontraron facturas asociadas a este cobro coactivo.'
-                }, status=status.HTTP_200_OK)
+            if factura_id:
+                # Validar existencia de la factura y obtener cobros asociados
+                try:
+                    factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                except FacturaUnica.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
 
-            # Buscar otros cobros coactivos que tengan las mismas facturas
-            # (estos serían las "acciones registradas" posteriores)
-            cobros_relacionados_ids = CoactivoFacturas.objects.filter(
-                factura__in=facturas_cobro
-            ).exclude(
-                cobro_coactivo=cobro_base  # Excluir el cobro base
-            ).values_list('cobro_coactivo', flat=True).distinct()
+                cobros_ids = CoactivoFacturas.objects.filter(
+                    factura=factura
+                ).values_list('cobro_coactivo', flat=True).distinct()
 
-            if not cobros_relacionados_ids:
-                return Response({
-                    'success': True,
-                    'data': [],
-                    'message': 'No se han registrado acciones específicas para este cobro coactivo aún.'
-                }, status=status.HTTP_200_OK)
+                if not cobros_ids:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'La factura no tiene cobros coactivos registrados.'
+                    }, status=status.HTTP_200_OK)
 
-            # Obtener las acciones registradas (cobros coactivos posteriores)
-            acciones_registradas = CobroCoactivo.objects.filter(
-                id_cobro_coactivo__in=cobros_relacionados_ids
-            ).select_related('id_accion_cobro_persuasivo', 'id_persona_crea').order_by('-fecha_creacion')
+                acciones_registradas = CobroCoactivo.objects.filter(
+                    id_cobro_coactivo__in=cobros_ids
+                ).select_related('id_accion_cobro_persuasivo', 'id_persona_crea').order_by('-fecha_creacion')
+                mensaje_base = 'para la factura indicada'
+
+            else:
+                # Modo compatibilidad: consulta a partir de un cobro coactivo base
+                try:
+                    cobro_base = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
+                except CobroCoactivo.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'El cobro coactivo no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                facturas_cobro = CoactivoFacturas.objects.filter(
+                    cobro_coactivo=cobro_base
+                ).values_list('factura', flat=True)
+
+                if not facturas_cobro:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'No se encontraron facturas asociadas a este cobro coactivo.'
+                    }, status=status.HTTP_200_OK)
+
+                cobros_relacionados_ids = CoactivoFacturas.objects.filter(
+                    factura__in=facturas_cobro
+                ).exclude(
+                    cobro_coactivo=cobro_base
+                ).values_list('cobro_coactivo', flat=True).distinct()
+
+                if not cobros_relacionados_ids:
+                    return Response({
+                        'success': True,
+                        'data': [],
+                        'message': 'No se han registrado acciones específicas para este cobro coactivo aún.'
+                    }, status=status.HTTP_200_OK)
+
+                acciones_registradas = CobroCoactivo.objects.filter(
+                    id_cobro_coactivo__in=cobros_relacionados_ids
+                ).select_related('id_accion_cobro_persuasivo', 'id_persona_crea').order_by('-fecha_creacion')
+                mensaje_base = 'relacionadas con el cobro coactivo indicado'
 
             # Serializar las acciones
             acciones_data = []
@@ -4459,11 +4481,11 @@ class AccionesCobroCoactivoView(APIView):
                     'valor_costas_procesales': float(accion.valor_costas_procesales) if accion.valor_costas_procesales else 0
                 }
                 acciones_data.append(accion_info)
-            
+
             return Response({
                 'success': True,
                 'data': acciones_data,
-                'message': f'Se encontraron {len(acciones_data)} acciones registradas para este cobro coactivo.'
+                'message': f'Se encontraron {len(acciones_data)} acciones {mensaje_base}.'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:
@@ -4495,22 +4517,45 @@ class AccionesCobroCoactivoView(APIView):
             # Obtener datos del request
             data = request.data.copy()
             
-            # Obtener el ID del cobro coactivo desde el payload
+            # Soportar factura_id o cobro_coactivo_id (compatibilidad)
+            factura_id = data.get('factura_id')
             cobro_coactivo_id = data.get('cobro_coactivo_id')
-            if not cobro_coactivo_id:
-                return Response({
-                    'success': False,
-                    'message': 'El campo cobro_coactivo_id es requerido.'
-                }, status=status.HTTP_400_BAD_REQUEST)
+            cobro_coactivo = None
 
-            # Verificar que el cobro coactivo existe
-            try:
-                cobro_coactivo = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
-            except CobroCoactivo.DoesNotExist:
+            if factura_id:
+                # Validar factura y obtener coactivo más reciente asociado
+                try:
+                    factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                except FacturaUnica.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                coactivo_factura = CoactivoFacturas.objects.filter(
+                    factura=factura
+                ).select_related('cobro_coactivo').order_by('-cobro_coactivo__fecha_creacion').first()
+
+                if not coactivo_factura:
+                    return Response({
+                        'success': False,
+                        'message': 'La factura no tiene cobros coactivos asociados.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                cobro_coactivo = coactivo_factura.cobro_coactivo
+            elif cobro_coactivo_id:
+                try:
+                    cobro_coactivo = CobroCoactivo.objects.get(id_cobro_coactivo=cobro_coactivo_id)
+                except CobroCoactivo.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'message': 'El cobro coactivo no existe.'
+                    }, status=status.HTTP_404_NOT_FOUND)
+            else:
                 return Response({
                     'success': False,
-                    'message': 'El cobro coactivo no existe.'
-                }, status=status.HTTP_404_NOT_FOUND)
+                    'message': 'Debe enviar factura_id o cobro_coactivo_id.'
+                }, status=status.HTTP_400_BAD_REQUEST)
 
             # Por ahora, como no hay modelo específico para acciones coactivas,
             # podríamos crear un nuevo CobroCoactivo que represente la nueva acción

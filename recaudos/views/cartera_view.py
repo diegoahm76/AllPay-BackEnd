@@ -71,6 +71,8 @@ from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from recaudos.models.documento_models import PlantillasDoc
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from seguridad.views.personas_views import CustomPagination
 from rest_framework import generics
 from django.db import transaction
 from seguridad.views.personas_views import CustomPagination
@@ -4341,38 +4343,16 @@ class CarteraCoactivoView(APIView):
         for item in facturas_data:
             item['acciones'] = None
 
-        # Paginación
-        paginator = PageNumberPagination()
-        paginator.page_size = 10
-        
-        # Aplicar paginación manualmente a la lista
-        start_index = (paginator.get_page_number(request, paginator) - 1) * paginator.page_size
-        end_index = start_index + paginator.page_size
-        paginated_data = facturas_data[start_index:end_index]
-        
-        # Construir respuesta paginada
-        total_count = len(facturas_data)
-        page_count = (total_count + paginator.page_size - 1) // paginator.page_size
-        current_page = paginator.get_page_number(request, paginator)
-        
-        return Response({
-            "success": True,
-            "detail": f"Se encontraron {total_count} facturas en proceso coactivo",
-            "data": paginated_data,
-            "pagination": {
-                "count": total_count,
-                "next": f"?page={current_page + 1}" if current_page < page_count else None,
-                "previous": f"?page={current_page - 1}" if current_page > 1 else None,
-                "page_size": paginator.page_size,
-                "current_page": current_page,
-                "total_pages": page_count
-            }
-        }, status=status.HTTP_200_OK)
+        # Paginación estándar del proyecto
+        paginator = CustomPagination()
+        page = paginator.paginate_queryset(facturas_data, request, view=self)
+        return paginator.get_paginated_response(page)
 
 
 class AccionesCobroCoactivoView(APIView):
     """Vista para consultar y registrar acciones de un cobro coactivo específico"""
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get(self, request):
         """Obtener las acciones registradas para un cobro coactivo específico"""
@@ -4429,7 +4409,7 @@ class AccionesCobroCoactivoView(APIView):
                 facturas_cobro = CoactivoFacturas.objects.filter(
                     cobro_coactivo=cobro_base
                 ).values_list('factura', flat=True)
-
+                
                 if not facturas_cobro:
                     return Response({
                         'success': True,
@@ -4495,17 +4475,14 @@ class AccionesCobroCoactivoView(APIView):
                         'nombre': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,
                         'descripcion': accion.id_accion_cobro_persuasivo.descripcion if accion.id_accion_cobro_persuasivo else None,
                     },
-                    'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None,
-                    'valor_intereses': float(accion.valor_intereses) if accion.valor_intereses else 0,
-                    'valor_costas_procesales': float(accion.valor_costas_procesales) if accion.valor_costas_procesales else 0
+                    'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None
                 }
                 acciones_data.append(accion_info)
-
-            return Response({
-                'success': True,
-                'data': acciones_data,
-                'message': f'Se encontraron {len(acciones_data)} acciones {mensaje_base}.'
-            }, status=status.HTTP_200_OK)
+            
+            # Paginación estándar del proyecto
+            paginator = CustomPagination()
+            page = paginator.paginate_queryset(acciones_data, request, view=self)
+            return paginator.get_paginated_response(page)
 
         except Exception as error:
             return Response({
@@ -4535,6 +4512,7 @@ class AccionesCobroCoactivoView(APIView):
         try:
             # Obtener datos del request
             data = request.data.copy()
+            archivo = request.FILES.get('documento')
             
             # Soportar factura_id o cobro_coactivo_id (compatibilidad)
             factura_id = data.get('factura_id')
@@ -4559,7 +4537,7 @@ class AccionesCobroCoactivoView(APIView):
                     return Response({
                         'success': False,
                         'message': 'La factura no tiene cobros coactivos asociados.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
+                }, status=status.HTTP_400_BAD_REQUEST)
 
                 cobro_coactivo = coactivo_factura.cobro_coactivo
             elif cobro_coactivo_id:
@@ -4589,6 +4567,26 @@ class AccionesCobroCoactivoView(APIView):
                         'message': f'El campo {field} es requerido.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
+            # Validación opcional del archivo adjunto
+            if archivo:
+                nombre_archivo = getattr(archivo, 'name', '')
+                tamaño_archivo = getattr(archivo, 'size', 0)
+                extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+                extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+                tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+                if extension not in extensiones_permitidas:
+                    return Response({
+                        'success': False,
+                        'message': 'Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if tamaño_archivo > tamaño_maximo:
+                    return Response({
+                        'success': False,
+                        'message': 'El archivo supera el tamaño máximo permitido de 10MB.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
             # Obtener las facturas del cobro original para pasarlas al serializer
             facturas_originales = CoactivoFacturas.objects.filter(cobro_coactivo=cobro_coactivo).values_list('factura', flat=True)
             
@@ -4610,6 +4608,9 @@ class AccionesCobroCoactivoView(APIView):
                 'id_persona_crea': request.user.persona,
                 'facturas': list(facturas_originales)  # Pasar las facturas del cobro original
             }
+
+            if archivo:
+                nuevo_cobro_data['documento_adjunto'] = archivo
 
             # Crear el nuevo cobro coactivo (nueva acción)
             serializer = CobroCoactivoCreateSerializer(data=nuevo_cobro_data, context={'request': request})

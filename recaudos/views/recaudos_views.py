@@ -3392,18 +3392,29 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 })
         print(f"[VALIDACION] Inconsistencias revisadas en {time.time()-t_inconsistencias:.3f}s")
 
-        # Validar tipos de cacao
+        # Validar tipos de cacao con coincidencia exacta
         errores_unicos = set()  
         for nro_factura_plantilla, grupo in grupo_facturas:
             for _, fila in grupo.iterrows():
-                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = tipos_cacao_cache.get(normalizar_texto(fila["tipo_cacao"]))
-                if not tipo_cacao:
-                    errores_unicos.add((
-                        int(nro_factura_plantilla),
-                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
-                    ))
-                elif not tipo_cacao.activo:
+                # Primero validar coincidencia exacta (case-sensitive)
+                tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                if not tipo_cacao_exacto:
+                    # Si no hay coincidencia exacta, verificar si existe con normalización
+                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                    tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                    if tipo_cacao_normalizado:
+                        # Existe pero no coincide exactamente - dar sugerencia
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                        ))
+                    else:
+                        # No existe en absoluto
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
+                        ))
+                elif not tipo_cacao_exacto.activo:
                     errores_unicos.add((
                         int(nro_factura_plantilla),
                         f"El tipo de cacao '{fila['tipo_cacao']}' está inactivo."
@@ -3594,28 +3605,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 t_loop_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
                     try:
-                        # Primero validar coincidencia exacta (case-sensitive)
-                        tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
-                        if not tipo_cacao_exacto:
-                            # Si no hay coincidencia exacta, verificar si existe con normalización
-                            nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                            tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
-                            if tipo_cacao_normalizado:
-                                # Existe pero no coincide exactamente - dar sugerencia
-                                errores.append({
-                                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
-                                })
-                            else:
-                                # No existe en absoluto
-                                errores.append({
-                                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado en la base de datos."
-                            })
-                            continue
-
-                        # Usar el tipo de cacao validado exactamente
-                        tipo_cacao = tipo_cacao_exacto
+                        # Usar el tipo de cacao ya validado en la sección general
+                        tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
                         # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
                         campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
@@ -4493,30 +4484,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     continue
 
                 # Validar cada detalle de la factura
+                t_loop_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
                     try:
-                        # Primero validar coincidencia exacta (case-sensitive)
-                        tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
-                        if not tipo_cacao_exacto:
-                            # Si no hay coincidencia exacta, verificar si existe con normalización
-                            nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                            tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
-                            if tipo_cacao_normalizado:
-                                # Existe pero no coincide exactamente - dar sugerencia
-                                errores.append({
-                                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
-                                })
-                            else:
-                                # No existe en absoluto
-                                errores.append({
-                                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                                    "error": f"Fila #{index_df + 1}: Tipo de cacao '{fila['tipo_cacao']}' no encontrado en la base de datos."
-                                })
-                            continue
-                        
-                        # Usar el tipo de cacao validado exactamente
-                        tipo_cacao = tipo_cacao_exacto
+                        # Usar el tipo de cacao ya validado en la sección general
+                        tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
                         # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
                         campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
@@ -4599,6 +4571,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                             "nro_factura_plantilla": int(nro_factura_plantilla),
                             "error": f"Fila #{index_df + 1}: Error en datos numéricos - {str(e)}"
                         })
+                print(f"[VALIDACION] Grupo {int(nro_factura_plantilla)}: validación de {len(grupo)} filas en {time.time()-t_loop_inicio:.3f}s")
 
             except Exception as e:
                 errores.append({

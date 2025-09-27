@@ -1531,7 +1531,17 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         }
 
     def create(self, validated_data):
+        print("[SERIALIZER] Iniciando creación de cobro coactivo")
+        print(f"[SERIALIZER] Datos validados recibidos: {validated_data}")
+        
         facturas_ids = validated_data.pop('facturas', [])
+        print(f"[SERIALIZER] IDs de facturas a asociar: {facturas_ids}")
+        
+        # Verificar si hay archivo en los datos validados
+        if 'documento_adjunto' in validated_data:
+            print(f"[SERIALIZER] Archivo encontrado en datos validados: {validated_data['documento_adjunto']}")
+        else:
+            print("[SERIALIZER] No se encontró archivo en datos validados")
         
         # Generar códigos automáticamente si no se proporcionan
         if not validated_data.get('cod_accion_registrada'):
@@ -1557,8 +1567,12 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         # Asignar persona que crea
         validated_data['id_persona_crea'] = self.context['request'].user.persona
         
+        print(f"[SERIALIZER] Datos finales para crear cobro: {validated_data}")
+        
         # Crear el cobro coactivo
         cobro_coactivo = CobroCoactivo.objects.create(**validated_data)
+        print(f"[SERIALIZER] Cobro coactivo creado con ID: {cobro_coactivo.id_cobro_coactivo}")
+        print(f"[SERIALIZER] Archivo en cobro creado: {cobro_coactivo.documento_adjunto}")
         
         # Asociar las facturas
         for factura_id in facturas_ids:

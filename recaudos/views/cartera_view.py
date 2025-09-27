@@ -1331,9 +1331,14 @@ class CarteraInternoView(generics.ListAPIView):
                 Utils.validador_dato_tipo("booleano", solo_mora_sin_acuerdo)
                 if solo_mora_sin_acuerdo.lower() == 'true':
                     from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                    # Excluir facturas con acuerdos de pago
                     facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
                     facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
                     
+                    # Excluir facturas en cobro coactivo
+                    from recaudos.models.recaudos_models import CoactivoFacturas
+                    facturas_en_cobro_coactivo = CoactivoFacturas.objects.values_list('factura', flat=True)
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_en_cobro_coactivo)
                     
                     facturas_filtradas = []
                     for factura in facturas:
@@ -4522,9 +4527,17 @@ class AccionesCobroCoactivoView(APIView):
     def post(self, request):
         """Registrar una nueva acción para un cobro coactivo específico"""
         try:
+            print("[COACTIVO POST] Iniciando registro de nueva acción")
+            
             # Obtener datos del request
             data = request.data.copy()
-            archivo = request.FILES.get('documento')
+            print(f"[COACTIVO POST] Datos recibidos: {data}")
+            
+            # Buscar archivo con diferentes nombres posibles
+            archivo = request.FILES.get('documento') or request.FILES.get('documento_adjunto')
+            print(f"[COACTIVO POST] Archivo encontrado: {archivo}")
+            if archivo:
+                print(f"[COACTIVO POST] Detalles del archivo - Nombre: {archivo.name}, Tamaño: {archivo.size} bytes")
             
             # Soportar factura_id o cobro_coactivo_id (compatibilidad)
             factura_id = data.get('factura_id')
@@ -4581,23 +4594,30 @@ class AccionesCobroCoactivoView(APIView):
 
             # Validación opcional del archivo adjunto
             if archivo:
+                print("[COACTIVO POST] Validando archivo adjunto")
                 nombre_archivo = getattr(archivo, 'name', '')
                 tamaño_archivo = getattr(archivo, 'size', 0)
                 extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
                 extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
                 tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+                
+                print(f"[COACTIVO POST] Validación archivo - Nombre: {nombre_archivo}, Extensión: {extension}, Tamaño: {tamaño_archivo}")
 
                 if extension not in extensiones_permitidas:
+                    print(f"[COACTIVO POST] ERROR: Extensión no permitida: {extension}")
                     return Response({
                         'success': False,
                         'message': 'Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
                 if tamaño_archivo > tamaño_maximo:
+                    print(f"[COACTIVO POST] ERROR: Archivo muy grande: {tamaño_archivo} bytes")
                     return Response({
                         'success': False,
                         'message': 'El archivo supera el tamaño máximo permitido de 10MB.'
                     }, status=status.HTTP_400_BAD_REQUEST)
+                
+                print("[COACTIVO POST] Archivo validado correctamente")
 
             # Obtener las facturas del cobro original para pasarlas al serializer
             facturas_originales = CoactivoFacturas.objects.filter(cobro_coactivo=cobro_coactivo).values_list('factura', flat=True)
@@ -4622,19 +4642,34 @@ class AccionesCobroCoactivoView(APIView):
             }
 
             if archivo:
+                print("[COACTIVO POST] Agregando archivo a datos del nuevo cobro")
                 nuevo_cobro_data['documento_adjunto'] = archivo
+            else:
+                print("[COACTIVO POST] No se proporcionó archivo adjunto")
 
+            print(f"[COACTIVO POST] Datos para nuevo cobro: {nuevo_cobro_data}")
+            
             # Crear el nuevo cobro coactivo (nueva acción)
             serializer = CobroCoactivoCreateSerializer(data=nuevo_cobro_data, context={'request': request})
             if not serializer.is_valid():
+                print(f"[COACTIVO POST] ERROR en validación del serializer: {serializer.errors}")
                 return Response({
                     'success': False,
                     'data': serializer.errors,
                     'message': 'Error en los datos de la nueva acción.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+            print("[COACTIVO POST] Serializer validado correctamente, guardando...")
+            
             # Guardar usando el serializer (que maneja las facturas automáticamente)
             nuevo_cobro = serializer.save()
+            print(f"[COACTIVO POST] Nuevo cobro creado con ID: {nuevo_cobro.id_cobro_coactivo}")
+            
+            # Verificar si el archivo se guardó correctamente
+            if archivo and nuevo_cobro.documento_adjunto:
+                print(f"[COACTIVO POST] Archivo guardado correctamente: {nuevo_cobro.documento_adjunto.name}")
+            elif archivo and not nuevo_cobro.documento_adjunto:
+                print("[COACTIVO POST] ERROR: Archivo no se guardó en el modelo")
 
             # Respuesta
             response_serializer = CobroCoactivoSerializer(nuevo_cobro, context={'request': request})

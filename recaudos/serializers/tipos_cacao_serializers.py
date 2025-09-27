@@ -1667,6 +1667,22 @@ class CobroCoactivoUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("La acción de cobro no existe.")
         return value
 
+    def validate_fecha_registro(self, value):
+        """Validar la fecha de registro"""
+        if value:
+            from datetime import datetime
+            # Permitir fechas pasadas y futuras para flexibilidad en edición
+            if isinstance(value, str):
+                try:
+                    # Intentar parsear la fecha si viene como string
+                    from django.utils.dateparse import parse_datetime
+                    parsed_date = parse_datetime(value)
+                    if parsed_date:
+                        return parsed_date
+                except:
+                    pass
+        return value
+
     def validate_estado(self, value):
         """Validar el estado del cobro coactivo"""
         estados_validos = ['ACTIVO', 'FINALIZADO', 'SUSPENDIDO']

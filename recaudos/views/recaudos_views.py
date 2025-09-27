@@ -4922,7 +4922,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     'valor_neto': factura_creada.valor_neto
                 })
 
-            # Auditoria
+            # Auditoria - usar datos de las facturas creadas
             persona = request.user.persona
             nombre_persona = (
                 f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
@@ -4931,50 +4931,45 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 else "Usuario desconocido"
             )
 
-            descripcion = {
-                "Mensaje": "Factura creada por carga masiva externa",
-                "NumeroFactura": factura.nro_factura_unica,
-                "Proveedor": str(proveedor),
-                "Recaudador": str(recaudador),
-                "Registrado por": nombre_persona
-            }
+            # Crear auditoría para cada factura creada
+            for factura_creada in facturas_creadas_db:
+                descripcion = {
+                    "Mensaje": "Factura creada por carga masiva externa",
+                    "NumeroFactura": factura_creada.nro_factura_unica,
+                    "Proveedor": str(factura_creada.id_persona_proveedor),
+                    "Recaudador": str(factura_creada.id_persona_recaudador),
+                    "Registrado por": nombre_persona
+                }
 
-            valores_actualizados = {
-                "create": {
-                    "Nuevo": {
-                        "NroFacturaUnica": factura.nro_factura_unica,
-                        "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                        "TotalKilos": factura.total_kilos,
-                        "ValorBruto": str(factura.valor_bruto),
-                        "CuotaFomento": str(factura.cuota_fomento),
-                        "ValorNeto": str(factura.valor_neto),
-                        "Proveedor": proveedor.id_persona,
-                        "Recaudador": recaudador.id_persona,
-                        "Departamento": departamento.cod_departamento,
-                        "Municipio": municipio.cod_municipio,
-                        "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
+                valores_actualizados = {
+                    "create": {
+                        "Nuevo": {
+                            "NroFacturaUnica": factura_creada.nro_factura_unica,
+                            "FechaCompra": factura_creada.fecha_compra.strftime('%Y-%m-%d') if factura_creada.fecha_compra else None,
+                            "TotalKilos": factura_creada.total_kilos,
+                            "ValorBruto": str(factura_creada.valor_bruto),
+                            "CuotaFomento": str(factura_creada.cuota_fomento),
+                            "ValorNeto": str(factura_creada.valor_neto),
+                            "Proveedor": factura_creada.id_persona_proveedor.id_persona,
+                            "Recaudador": factura_creada.id_persona_recaudador.id_persona,
+                            "Departamento": factura_creada.id_departamento_cacao.cod_departamento,
+                            "Municipio": factura_creada.id_municipio_cacao.cod_municipio,
+                            "PorcentajeCobro": factura_creada.id_porcentaje_cobro.cod_tipo_cobro
+                        }
                     }
                 }
-            }
 
-            auditoria_data = {
-                "id_usuario": request.user.id_usuario,
-                "id_modulo": 9,  
-                "cod_permiso": "CR",
-                "subsistema": "RECA",
-                "dirip": Util.get_client_ip(request),
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
-            }
+                auditoria_data = {
+                    "id_usuario": request.user.id_usuario,
+                    "id_modulo": 9,  
+                    "cod_permiso": "CR",
+                    "subsistema": "RECA",
+                    "dirip": Util.get_client_ip(request),
+                    "descripcion": json.dumps(descripcion),
+                    "valores_actualizados": json.dumps(valores_actualizados)
+                }
 
-            Util.save_auditoria(auditoria_data)
-
-            total_kilos_reportados += total_kilos
-
-            facturas_creadas.append({
-                "nro_factura_plantilla": int(nro_factura_plantilla),
-                "nro_factura_nuevo": nuevo_nro_factura
-            })
+                Util.save_auditoria(auditoria_data)
                 
         # Calcular totales consolidados para notificaciones
         totales_consolidados = self._calcular_totales_cargue_masivo(facturas_creadas)

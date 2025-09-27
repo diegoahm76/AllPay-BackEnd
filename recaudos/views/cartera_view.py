@@ -4454,6 +4454,11 @@ class AccionesCobroCoactivoView(APIView):
 
                 persona_recaudador = factura_asociada.id_persona_recaudador if factura_asociada else None
 
+                # Construir URL del documento adjunto si existe
+                documento_url = None
+                if accion.documento_adjunto:
+                    documento_url = request.build_absolute_uri(accion.documento_adjunto.url)
+
                 accion_info = {
                     'id_cobro_coactivo': accion.id_cobro_coactivo,
                     'consecutivo': accion.consecutivo,
@@ -4476,7 +4481,13 @@ class AccionesCobroCoactivoView(APIView):
                         'nombre': accion.id_accion_cobro_persuasivo.nombre if accion.id_accion_cobro_persuasivo else None,
                         'descripcion': accion.id_accion_cobro_persuasivo.descripcion if accion.id_accion_cobro_persuasivo else None,
                     },
-                    'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None
+                    'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None,
+                    # Documento adjunto para descarga
+                    'documento_adjunto': {
+                        'nombre_archivo': accion.documento_adjunto.name.split('/')[-1] if accion.documento_adjunto else None,
+                        'url_descarga': documento_url,
+                        'tiene_documento': bool(accion.documento_adjunto)
+                    }
                 }
                 acciones_data.append(accion_info)
             

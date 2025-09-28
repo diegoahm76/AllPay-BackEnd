@@ -24,6 +24,7 @@ class TableroControlComprasCacaoTabla(APIView):
         id_departamento = request.query_params.get('id_departamento', None)
         id_municipio = request.query_params.get('id_municipio', None)
         id_recaudador = request.query_params.get('id_recaudador', None)
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         if not fecha_inicio_str or not fecha_fin_str:
             return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
@@ -75,20 +76,35 @@ class TableroControlComprasCacaoTabla(APIView):
             total_valor_neto=Sum('valor_neto')
         )
 
-        # Aplicar paginación
-        paginator = self.pagination_class()
-        paginated_facturas = paginator.paginate_queryset(facturas, request)
+        totales_data = {
+            'total_kilos': totales['total_kilos'] or 0,
+            'total_cuota_fomento': totales['total_cuota_fomento'] or 0,
+            'total_valor_bruto': totales['total_valor_bruto'] or 0,
+            'total_valor_neto': totales['total_valor_neto'] or 0
+        }
 
-        serializer = self.serializer_class(paginated_facturas, many=True)
-        return paginator.get_paginated_response({
-            'facturas': serializer.data,
-            'totales': {
-                'total_kilos': totales['total_kilos'] or 0,
-                'total_cuota_fomento': totales['total_cuota_fomento'] or 0,
-                'total_valor_bruto': totales['total_valor_bruto'] or 0,
-                'total_valor_neto': totales['total_valor_neto'] or 0
-            }
-        })
+        # Lógica condicional para paginación
+        if sin_paginacion:
+            # Sin paginación: retornar todos los datos
+            serializer = self.serializer_class(facturas, many=True)
+            return Response({
+                'success': True,
+                'data': {
+                    'facturas': serializer.data,
+                    'totales': totales_data,
+                    'total_registros': facturas.count()
+                },
+                'message': 'Tablero de control consultado exitosamente (sin paginación).'
+            }, status=status.HTTP_200_OK)
+        else:
+            # Con paginación: usar el paginador
+            paginator = self.pagination_class()
+            paginated_facturas = paginator.paginate_queryset(facturas, request)
+            serializer = self.serializer_class(paginated_facturas, many=True)
+            return paginator.get_paginated_response({
+                'facturas': serializer.data,
+                'totales': totales_data
+            })
     
 class TableroControlComprasCacao(APIView):
     permission_classes = [IsAuthenticated]

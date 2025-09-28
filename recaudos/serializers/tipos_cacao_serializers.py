@@ -1069,6 +1069,7 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     factura_asociada = serializers.SerializerMethodField()
     doc_persuasivo_url = serializers.SerializerMethodField()
     accion_cobro_persuasivo_info = serializers.SerializerMethodField()
+    fecha_registro = serializers.DateTimeField(format='%Y-%m-%dT%H:%M:%SZ', input_formats=['%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%dT%H:%M:%S.%fZ'])
     
     class Meta:
         model = CobroPersuasivo
@@ -1103,6 +1104,38 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
                 'activo': accion.activo
             }
         return None
+    
+    def to_representation(self, instance):
+        """Personalizar la representación para manejar fechas sin conversión de zona horaria"""
+        data = super().to_representation(instance)
+        
+        # Convertir fecha_registro a UTC para evitar conversión de zona horaria
+        if instance.fecha_registro:
+            # Convertir a UTC y formatear sin conversión de zona horaria
+            if instance.fecha_registro.tzinfo is None:
+                # Si no tiene zona horaria, asumir que es UTC
+                data['fecha_registro'] = instance.fecha_registro.strftime('%Y-%m-%dT%H:%M:%SZ')
+            else:
+                # Convertir a UTC y formatear
+                utc_date = instance.fecha_registro.astimezone(timezone.utc)
+                data['fecha_registro'] = utc_date.strftime('%Y-%m-%dT%H:%M:%SZ')
+        
+        return data
+    
+    def to_internal_value(self, data):
+        """Personalizar la conversión de datos de entrada para manejar fechas UTC"""
+        if 'fecha_registro' in data and data['fecha_registro']:
+            # Si viene con Z al final, es UTC, mantenerla como está
+            if data['fecha_registro'].endswith('Z'):
+                # Remover la Z y parsear como UTC
+                fecha_str = data['fecha_registro'].rstrip('Z')
+                try:
+                    fecha_utc = datetime.fromisoformat(fecha_str).replace(tzinfo=timezone.utc)
+                    data['fecha_registro'] = fecha_utc
+                except ValueError:
+                    pass  # Dejar que Django maneje el error
+        
+        return super().to_internal_value(data)
     
     def get_factura_asociada(self, obj):
         """Obtener la factura asociada a este cobro persuasivo"""

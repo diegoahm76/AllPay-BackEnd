@@ -4462,7 +4462,7 @@ class AccionesCobroCoactivoView(APIView):
                 # Construir URL del documento adjunto si existe
                 documento_url = None
                 if accion.documento_adjunto:
-                    documento_url = request.build_absolute_uri(accion.documento_adjunto.url)
+                    documento_url = Util.obtener_archivos(accion.documento_adjunto.name)
 
                 accion_info = {
                     'id_cobro_coactivo': accion.id_cobro_coactivo,

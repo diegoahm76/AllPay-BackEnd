@@ -37,8 +37,8 @@ class TableroControlComprasCacaoTabla(APIView):
         if fecha_inicio > fecha_fin:
             return Response({"success": False, "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Filtrar las facturas por fecha
-        facturas = FacturaUnica.objects.filter(fecha_compra__range=(fecha_inicio, fecha_fin))
+        # Filtrar las facturas por fecha y ordenar por fecha descendente
+        facturas = FacturaUnica.objects.filter(fecha_compra__range=(fecha_inicio, fecha_fin)).order_by('-fecha_compra')
 
         if estado:
             facturas = facturas.filter(estado_factura=estado)
@@ -67,13 +67,27 @@ class TableroControlComprasCacaoTabla(APIView):
                 'detail': 'No se encontraron facturas para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Calcular totales antes de la paginación
+        totales = facturas.aggregate(
+            total_kilos=Sum('total_kilos'),
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_valor_bruto=Sum('valor_bruto'),
+            total_valor_neto=Sum('valor_neto')
+        )
+
         # Aplicar paginación
         paginator = self.pagination_class()
         paginated_facturas = paginator.paginate_queryset(facturas, request)
 
         serializer = self.serializer_class(paginated_facturas, many=True)
         return paginator.get_paginated_response({
-            'facturas': serializer.data
+            'facturas': serializer.data,
+            'totales': {
+                'total_kilos': totales['total_kilos'] or 0,
+                'total_cuota_fomento': totales['total_cuota_fomento'] or 0,
+                'total_valor_bruto': totales['total_valor_bruto'] or 0,
+                'total_valor_neto': totales['total_valor_neto'] or 0
+            }
         })
     
 class TableroControlComprasCacao(APIView):

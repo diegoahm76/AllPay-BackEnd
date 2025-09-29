@@ -149,13 +149,43 @@ class TableroControlComprasCacaoTabla(APIView):
             # Optimización ULTRA: serialización manual para máximo rendimiento
             facturas_data = []
             for factura in facturas_list:
+                # nombre proveedor natural o jurídico
+                if factura.id_persona_proveedor:
+                    if getattr(factura.id_persona_proveedor, 'tipo_persona', None) == 'N':
+                        proveedor_nombre = " ".join(filter(None, [
+                            getattr(factura.id_persona_proveedor, 'primer_nombre', ''),
+                            getattr(factura.id_persona_proveedor, 'segundo_nombre', ''),
+                            getattr(factura.id_persona_proveedor, 'primer_apellido', ''),
+                            getattr(factura.id_persona_proveedor, 'segundo_apellido', '')
+                        ])).strip()
+                        proveedor_nombre = " ".join(proveedor_nombre.split())
+                    else:
+                        proveedor_nombre = (
+                            factura.id_persona_proveedor.razon_social
+                            or factura.id_persona_proveedor.nombre_comercial
+                            or ''
+                        )
+                else:
+                    proveedor_nombre = ''
+
+                # estado legible
+                estado_map = {
+                    'CR': 'Creado',
+                    'LQ': 'Liquidado',
+                    'AC': 'Acuerdo Pago',
+                    'PA': 'Pagado',
+                    'PC': 'Proceso Coativo',
+                    'PP': 'Proceso Presuasivo'
+                }
+                estado_legible = estado_map.get(factura.estado_factura, factura.estado_factura)
+
                 facturas_data.append({
                     'id_factura_unica': factura.id_factura_unica,
                     'fecha_compra': factura.fecha_compra,
                     'nro_factura_unica': factura.nro_factura_unica,
                     'id_persona_proveedor': factura.id_persona_proveedor_id,
                     'nit_proveedor': factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else '',
-                    'nombre_proveedor': factura.id_persona_proveedor.razon_social if factura.id_persona_proveedor else '',
+                    'nombre_proveedor': proveedor_nombre,
                     'id_municipio_cacao': factura.id_municipio_cacao_id,
                     'nombre_municipio': factura.id_municipio_cacao.nombre if factura.id_municipio_cacao else '',
                     'id_departamento_cacao': factura.id_departamento_cacao_id,
@@ -164,7 +194,7 @@ class TableroControlComprasCacaoTabla(APIView):
                     'valor_bruto': float(factura.valor_bruto),
                     'cuota_fomento': float(factura.cuota_fomento),
                     'valor_neto': float(factura.valor_neto),
-                    'estado_factura': factura.estado_factura
+                    'estado_factura': estado_legible
                 })
             
             serialize_time = time.time() - serialize_start

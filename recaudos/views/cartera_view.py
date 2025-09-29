@@ -5574,56 +5574,39 @@ class EliminacionMasivaFacturasView(APIView):
                 if cantidad > 0:
                     print(f"   {tipo}: {cantidad}")
             
-            # Realizar la eliminación en una transacción MANUAL (sin cascada automática)
-            with transaction.atomic():
-                print(f"🔒 Transacción iniciada...")
-                
-                facturas_eliminadas = facturas_a_eliminar.count()
-                print(f"🎯 Eliminando {facturas_eliminadas} facturas y relaciones...")
-                
-                inicio_eliminacion = now()
-                
-                # ELIMINACIÓN MANUAL Y CONTROLADA (sin usar .delete() que causa cascada)
-                
-                # 1. Eliminar detalles de facturas primero
-                if relaciones_eliminadas.get('detalles_factura', 0) > 0:
-                    print(f"  🗑️ Eliminando {relaciones_eliminadas['detalles_factura']} detalles de facturas...")
-                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=facturas_ids).delete()
-                
-                # 2. Eliminar acuerdos de pago si existen
-                if relaciones_eliminadas.get('acuerdos_pago', 0) > 0:
-                    print(f"  🗑️ Eliminando {relaciones_eliminadas['acuerdos_pago']} acuerdos de pago...")
-                    try:
-                        from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
-                        DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).delete()
-                    except Exception as e:
-                        print(f"  ⚠️ No se pudieron eliminar acuerdos: {str(e)}")
-                
-                # 3. FINALMENTE eliminar las facturas principales usando SQL crudo para evitar cascada
-                print(f"  🎯 Eliminando {facturas_eliminadas} facturas principales...")
-                
-                # Usar SQL directo para evitar que Django intente eliminar tablas inexistentes
-                from django.db import connection
-                cursor = connection.cursor()
-                
-                # Convertir la lista de IDs a string para SQL
-                ids_str = ','.join(map(str, facturas_ids))
-                
-                # Eliminar directamente con SQL (sin cascada automática)
-                cursor.execute(f"DELETE FROM \"FacturaUnica\" WHERE \"IdFacturaUnica\" IN ({ids_str})")
+            # FASE 1 y verificaciones ya ejecutadas arriba
+            # FASE 2 modificada: excluir IDs con referencias Coactivo antes de intentar borrar
+            coactivos_persistentes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+            ids_seguro_borrar = [fid for fid in ids_facturas if fid not in set(coactivos_persistentes)]
+            ids_pendientes_fk = [fid for fid in ids_facturas if fid in set(coactivos_persistentes)]
+
+            print(f"🔎 Verificación previa a borrado: {len(ids_seguro_borrar)} sin coactivo, {len(ids_pendientes_fk)} con coactivo")
+
+            # Borrar solo las facturas sin referencias en una transacción
+            from django.db import connection
+            inicio_eliminacion = now()
+            if ids_seguro_borrar:
+                with transaction.atomic():
+                    # 1) eliminar detalles/persuasivos/pazysalvo de este subconjunto por seguridad
+                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
+                    PersuasivoFacturas.objects.filter(factura_id__in=ids_seguro_borrar).delete()
+                    PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
+                    # 2) borrar facturas seguras
+                    ids_str_seguro = ','.join(map(str, ids_seguro_borrar))
+                    with connection.cursor() as cursor:
+                        cursor.execute(f'DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" IN ({ids_str_seguro})')
                 
                 fin_eliminacion = now()
-                
-                duracion = (fin_eliminacion - inicio_eliminacion).total_seconds()
+            duracion = (fin_eliminacion - inicio_eliminacion).total_seconds() if ids_seguro_borrar else 0
+            if ids_seguro_borrar and duracion > 0:
                 print(f"✅ ELIMINACIÓN COMPLETADA en {duracion:.2f} segundos")
-                print(f"📈 Velocidad: {facturas_eliminadas/duracion:.1f} facturas/segundo")
+                print(f"📈 Velocidad: {len(ids_seguro_borrar)/duracion:.1f} facturas/segundo")
 
-                # Log de auditoría (opcional - puedes crear un modelo de auditoría)
                 username = getattr(request.user, 'username', 
                     getattr(request.user, 'email', 
                         getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
-                log_mensaje = f"ELIMINACIÓN MASIVA: Usuario {username} eliminó {facturas_eliminadas} facturas - {criterio_busqueda}. Motivo: {motivo}"
-                print(f"📝 {log_mensaje}")
+            if ids_seguro_borrar:
+                print(f"📝 ELIMINACIÓN MASIVA: Usuario {username} eliminó {len(ids_seguro_borrar)} facturas - {criterio_busqueda}. Motivo: {motivo}")
 
             # Preparar datos de respuesta según el método usado
             criterio_eliminacion = {}
@@ -5641,9 +5624,23 @@ class EliminacionMasivaFacturasView(APIView):
                     'anio_eliminado': anio
                 }
 
+            # Si quedaron pendientes por FK, reportar 409
+            if ids_pendientes_fk:
+                print(f"🚫 Facturas pendientes por FK en Coactivo_Facturas: {ids_pendientes_fk[:10]} (total {len(ids_pendientes_fk)})")
+                return Response({
+                    'success': False,
+                    'data': {
+                        'eliminadas': len(ids_seguro_borrar),
+                        'pendientes_por_fk': ids_pendientes_fk,
+                        'criterio_eliminacion': criterio_eliminacion
+                    },
+                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
+            # Caso éxito total
             print(f"\n🎉 OPERACIÓN COMPLETADA EXITOSAMENTE")
             print(f"📊 Estadísticas finales:")
-            print(f"   Facturas eliminadas: {facturas_eliminadas}")
+            print(f"   Facturas eliminadas: {len(ids_seguro_borrar)}")
             print(f"   Valor total eliminado: ${total_valor_eliminado:,.2f}")
             print(f"   Criterio: {criterio_busqueda}")
             print(f"   Usuario: {username}")
@@ -5652,7 +5649,7 @@ class EliminacionMasivaFacturasView(APIView):
             return Response({
                 'success': True,
                 'data': {
-                    'facturas_eliminadas': facturas_eliminadas,
+                    'facturas_eliminadas': len(ids_seguro_borrar),
                     'criterio_busqueda': criterio_busqueda,
                     'criterio_eliminacion': criterio_eliminacion,
                     'valor_total_eliminado': str(total_valor_eliminado),
@@ -5662,7 +5659,7 @@ class EliminacionMasivaFacturasView(APIView):
                     'usuario_elimino': username,
                     'fecha_eliminacion': now().strftime('%Y-%m-%d %H:%M:%S')
                 },
-                'message': f'Se eliminaron exitosamente {facturas_eliminadas} facturas del {criterio_busqueda} y todas sus relaciones en cascada.'
+                'message': f'Se eliminaron exitosamente {len(ids_seguro_borrar)} facturas del {criterio_busqueda}.'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:

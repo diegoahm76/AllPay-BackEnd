@@ -3369,11 +3369,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             return errores
 
 
-        # Campos clave para verificar inconsistencias (incluyendo recaudador como obligatorio)
+        # Campos clave para verificar inconsistencias (solo campos que deben ser consistentes en toda la factura)
         campos_clave = [
             "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor",
-            "nit_recaudador", "nombre_recaudador", "tipo_cacao", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto"
+            "nit_recaudador", "nombre_recaudador"
+            # NOTA: nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto pueden ser diferentes entre detalles
         ]
         
         t_inconsistencias = time.time()
@@ -4330,10 +4330,10 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             return errores
 
 
-        # Campos clave para verificar inconsistencias (cargue externo)
+        # Campos clave para verificar inconsistencias (solo campos que deben ser consistentes en toda la factura)
         campos_clave = [
-            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor",
-            "tipo_cacao", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"
+            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor"
+            # NOTA: nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto pueden ser diferentes entre detalles
         ]
         
         t_inconsistencias = time.time()

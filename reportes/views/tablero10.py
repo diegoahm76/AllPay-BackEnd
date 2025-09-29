@@ -176,6 +176,7 @@ class TableroAcuerdosPago(APIView):
                 "no_documento_recaudador": recaudador.numero_documento,
                 "razon_social": recaudador_nombre,
                 "no_factura_unica": factura.nro_factura_unica,
+                "fecha_compra": factura.fecha_compra.strftime('%Y-%m-%d') if hasattr(factura.fecha_compra, 'strftime') else str(factura.fecha_compra),
                 "nit_proveedor": proveedor.numero_documento,
                 "nombre_proveedor": proveedor_nombre,
                 "municipio_procedencia_cacao": factura.id_municipio_cacao.nombre if factura.id_municipio_cacao else "",

@@ -577,7 +577,7 @@ class MarcarFacturasPagadasPorRangoView(APIView):
                         id_pago=next_id,
                         id_liquidacion_pago=liquidacion,
                         cod_pago_realizado=codigo_pago,
-                        cod_estado_pago='PA',
+                        cod_estado_pago='AP',
                         fecha_estado_pago=timezone.now(),
                         cod_medio_pago=medio_pago,
                         valor_pagado=valor_pagado or liquidacion.valor_pagar,

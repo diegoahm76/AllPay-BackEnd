@@ -5424,6 +5424,7 @@ class EliminacionMasivaFacturasView(APIView):
             anio = request.data.get('anio')
             confirmar_eliminacion = request.data.get('confirmar_eliminacion', False)
             motivo = request.data.get('motivo', 'Sin motivo especificado')
+            ejecutar = request.data.get('ejecutar', False)
 
             # Validar que se proporcione uno de los dos métodos
             metodo_rango = bool(nro_factura_inicio and nro_factura_fin)
@@ -5824,17 +5825,138 @@ class EliminacionMasivaFacturasView(APIView):
             print(f"   Valor total: ${total_valor:,.2f}")
             print(f"   Criterio: {criterio_busqueda}")
 
+            # Si no se solicitó ejecutar, devolver solo la vista previa
+            if not ejecutar:
+                return Response({
+                    'success': True,
+                    'data': {
+                        'total_facturas': len(facturas_info),
+                        'facturas': facturas_info,
+                        'valor_total': str(total_valor),
+                        'criterio': criterio_respuesta,
+                        'criterio_busqueda': criterio_busqueda,
+                        'advertencia': 'Esta es una vista previa. Para ejecutar el borrado envíe ejecutar=true.'
+                    },
+                    'message': f'Se encontraron {len(facturas_info)} facturas para el {criterio_busqueda}.'
+                }, status=status.HTTP_200_OK)
+
+            # Validaciones antes de ejecutar: no permitir si existen pagos
+            facturas_con_pagos = []
+            for factura in facturas_a_eliminar:
+                if self._check_pagos_exist(factura):
+                    facturas_con_pagos.append(factura.nro_factura_unica)
+
+            if facturas_con_pagos:
+                return Response({
+                    'success': False,
+                    'data': {
+                        'nro_facturas_con_pagos': facturas_con_pagos,
+                        'total_afectadas': len(facturas_con_pagos)
+                    },
+                    'message': 'No se puede eliminar porque hay facturas con pagos asociados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Ejecutar eliminación ordenada en transacción
+            ids_facturas = list(facturas_a_eliminar.values_list('id_factura_unica', flat=True))
+            total_eliminadas = 0
+
+            # FASE 1: eliminar relaciones hijas y confirmar en una transacción independiente
+            with transaction.atomic():
+                # Eliminar relaciones hijo primero
+                # Conteos informativos y eliminación ORM
+                coactivos_qs = CoactivoFacturas.objects.filter(factura_id__in=ids_facturas)
+                persuasivos_qs = PersuasivoFacturas.objects.filter(factura_id__in=ids_facturas)
+                pazysalvo_qs = PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas)
+                detalles_qs = DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+
+                coactivos_count = coactivos_qs.count()
+                persuasivos_count = persuasivos_qs.count()
+                pazysalvo_count = pazysalvo_qs.count()
+                detalles_count = detalles_qs.count()
+
+                if coactivos_count:
+                    print(f"  🗑️ Eliminando {coactivos_count} coactivos-facturas...")
+                if persuasivos_count:
+                    print(f"  🗑️ Eliminando {persuasivos_count} persuasivos-facturas...")
+                if pazysalvo_count:
+                    print(f"  🗑️ Eliminando {pazysalvo_count} paz y salvo-facturas...")
+                if detalles_count:
+                    print(f"  🗑️ Eliminando {detalles_count} detalles de facturas...")
+
+                coactivos_qs.delete()
+                persuasivos_qs.delete()
+                PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas).delete()
+                DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas).delete()
+
+                # Fallback defensivo: si quedaran coactivos por mapeos/constraints, borrar vía SQL crudo en trozos
+                coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+                if coactivos_restantes:
+                    from django.db import connection
+                    CHUNK = 500
+                    print(f"  ⚠️ Aún hay coactivos vinculados a {len(coactivos_restantes)} facturas. Eliminando por trozos...")
+                    with connection.cursor() as cursor:
+                        for i in range(0, len(ids_facturas), CHUNK):
+                            chunk = ids_facturas[i:i+CHUNK]
+                            ids_str = ','.join(map(str, chunk))
+                            cursor.execute(f'DELETE FROM "Coactivo_Facturas" WHERE "Id_FacturaUnica" IN ({ids_str})')
+
+            # Verificación final (fuera de la transacción anterior ya confirmada): abortar si aún quedan referencias
+            coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+            if coactivos_restantes:
+                ejemplos = coactivos_restantes[:10]
+                return Response({
+                    'success': False,
+                    'data': {
+                        'facturas_persistentes_en_coactivo': ejemplos,
+                        'total_persistentes': len(coactivos_restantes)
+                    },
+                    'message': 'No se pueden eliminar facturas: persisten referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
+            # FASE 2: eliminar facturas individualmente para aislar problemáticas
+            from django.db import IntegrityError, connection
+            eliminadas_ok = []
+            saltadas_fk = []
+            for fid in ids_facturas:
+                try:
+                    with transaction.atomic():
+                        # limpiar hijos por si reaparecieron
+                        CoactivoFacturas.objects.filter(factura_id=fid).delete()
+                        PersuasivoFacturas.objects.filter(factura_id=fid).delete()
+                        PazYSalvoFacturas.objects.filter(id_factura_unica=fid).delete()
+                        DetallesFacturaUnica.objects.filter(id_factura_unica=fid).delete()
+                        # verificación
+                        if CoactivoFacturas.objects.filter(factura_id=fid).exists():
+                            saltadas_fk.append(fid)
+                            continue
+                        # borrar factura (SQL directo para evitar cascadas inesperadas)
+                        with connection.cursor() as cursor:
+                            cursor.execute('DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" = %s', [fid])
+                        eliminadas_ok.append(fid)
+                except IntegrityError:
+                    saltadas_fk.append(fid)
+
+            total_eliminadas = len(eliminadas_ok)
+            if saltadas_fk:
+                return Response({
+                    'success': False,
+                    'data': {
+                        'eliminadas': eliminadas_ok[:50],
+                        'pendientes_por_fk': saltadas_fk[:50],
+                        'total_eliminadas': total_eliminadas,
+                        'total_pendientes': len(saltadas_fk)
+                    },
+                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
             return Response({
                 'success': True,
                 'data': {
-                    'total_facturas': len(facturas_info),
-                    'facturas': facturas_info,
-                    'valor_total': str(total_valor),
+                    'total_facturas_eliminadas': total_eliminadas,
                     'criterio': criterio_respuesta,
-                    'criterio_busqueda': criterio_busqueda,
-                    'advertencia': 'Esta es una vista previa. La eliminación incluirá TODAS las relaciones en cascada.'
+                    'ids_facturas': ids_facturas
                 },
-                'message': f'Se encontraron {len(facturas_info)} facturas para el {criterio_busqueda}.'
+                'message': f'Eliminación completada para el {criterio_busqueda}. Motivo: {motivo}'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:

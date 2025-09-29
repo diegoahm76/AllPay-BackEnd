@@ -141,17 +141,22 @@ def obtener_facturas_pagadas_por_fecha_pago(fecha_inicio, fecha_final, municipio
     
     # Obtener todas las facturas que cumplan con los filtros de ubicación
     facturas_base = FacturaUnica.objects.filter(**filtros)
+    print(f"🧮 [DEBUG] Facturas base (ubicación): {facturas_base.count()} | filtros={filtros}")
     
     # Obtener IDs de facturas que tienen pagos en el rango de fechas especificado
     facturas_con_pagos = set()
     
-    # Buscar en liquidaciones de factura única (relación directa)
+    # Buscar liquidaciones pagadas por fecha de pago (no fecha de liquidación)
     liquidaciones_en_rango = LiquidacionesFacturaUnica.objects.filter(
-        fecha_liquidacion__date__gte=fecha_inicio,
-        fecha_liquidacion__date__lte=fecha_final
+        fecha_pago__date__gte=fecha_inicio,
+        fecha_pago__date__lte=fecha_final,
+        cod_estado__in=['P', 'L']  # Pagado / Liquidado
     )
     
-    print(f"💳 [DEBUG] Encontradas {liquidaciones_en_rango.count()} liquidaciones en el rango de fechas")
+    print(f"💳 [DEBUG] Liquidaciones en rango (por fecha_liquidacion): {liquidaciones_en_rango.count()}")
+    sample_liq = list(liquidaciones_en_rango.values_list('id_liq_factura_unica', flat=True)[:10])
+    if sample_liq:
+        print(f"   Ejemplos liquidaciones: {sample_liq}")
     
     # Obtener IDs de facturas que tienen estas liquidaciones
     facturas_con_liquidaciones = facturas_base.filter(
@@ -165,10 +170,24 @@ def obtener_facturas_pagadas_por_fecha_pago(fecha_inicio, fecha_final, municipio
     pagos_en_rango = Pagos.objects.filter(
         id_liquidacion_pago__in=liquidacion_ids,
         fecha_pago__date__gte=fecha_inicio,
-        fecha_pago__date__lte=fecha_final
+        fecha_pago__date__lte=fecha_final,
+        cod_estado_pago='AP'  # Solo pagos aprobados
     )
     
-    print(f"💰 [DEBUG] Encontrados {pagos_en_rango.count()} pagos en el rango de fechas")
+    print(f"💰 [DEBUG] Pagos en rango (por fecha_pago): {pagos_en_rango.count()}")
+    # Breakdown por estado
+    estados_breakdown = (
+        pagos_en_rango.values('cod_estado_pago')
+        .order_by('cod_estado_pago')
+        .annotate(total=Sum(1))
+    )
+    try:
+        print(f"   Estados de pago en rango: {[{e['cod_estado_pago']: e['total']} for e in estados_breakdown]}")
+    except Exception:
+        pass
+    sample_pagos = list(pagos_en_rango.values_list('id_pago', 'cod_estado_pago', 'id_liquidacion_pago')[:10])
+    if sample_pagos:
+        print(f"   Ejemplos pagos: {sample_pagos}")
     
     # Obtener IDs de facturas que tienen estos pagos
     liquidaciones_con_pagos = LiquidacionesFacturaUnica.objects.filter(
@@ -181,11 +200,16 @@ def obtener_facturas_pagadas_por_fecha_pago(fecha_inicio, fecha_final, municipio
     
     facturas_con_pagos.update(facturas_con_pagos_pagos.values_list('id_factura_unica', flat=True))
     
-    print(f"💳 [DEBUG] Se encontraron {len(facturas_con_pagos)} facturas con pagos en el rango de fechas")
+    print(f"💳 [DEBUG] Facturas con pagos (IDs) tras unir: {len(facturas_con_pagos)}")
+    if facturas_con_pagos:
+        sample_fact_ids = list(facturas_con_pagos)[:10]
+        print(f"   Ejemplos facturas ID: {sample_fact_ids}")
     
     # Filtrar facturas base por las que tienen pagos
     facturas_pagadas = facturas_base.filter(id_factura_unica__in=facturas_con_pagos)
-    
-    print(f"✅ [DEBUG] Total de facturas pagadas filtradas: {facturas_pagadas.count()}")
+    print(f"✅ [DEBUG] Facturas pagadas resultantes: {facturas_pagadas.count()}")
+    sample_fact = list(facturas_pagadas.values_list('id_factura_unica', 'nro_factura_unica')[:10])
+    if sample_fact:
+        print(f"   Ejemplos facturas (id, nro): {sample_fact}")
     
     return facturas_pagadas 

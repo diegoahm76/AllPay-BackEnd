@@ -95,6 +95,7 @@ urlpatterns = [
     path('cartera-consulta-coactivo/', views.CarteraCoactivoView.as_view(), name='cartera-consulta-coactivo'),
     path('acciones-cobro-coactivo/simple/', views.AccionesCobroCoactivoSimpleView.as_view(), name='acciones-cobro-coactivo-simple'),
     path('acciones-cobro-coactivo/', views.AccionesCobroCoactivoView.as_view(), name='acciones-cobro-coactivo'),
+    path('acciones-cobro-coactivo/<int:pk>/', views.AccionesCobroCoactivoView.as_view(), name='acciones-cobro-coactivo-detail'),
     path('convertir-multiple-persuasivo-coactivo/', views.ConvertirMultiplePersuasivoACoactivoView.as_view(), name='convertir-multiple-persuasivo-coactivo'),
 
     # ================== ELIMINACIÓN MASIVA ==================

@@ -8,8 +8,8 @@ from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleA
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
-from datetime import timedelta, datetime
-from django.utils import timezone
+from datetime import timedelta, datetime, timezone
+from django.utils import timezone as django_timezone
 from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum
@@ -1069,6 +1069,7 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     factura_asociada = serializers.SerializerMethodField()
     doc_persuasivo_url = serializers.SerializerMethodField()
     accion_cobro_persuasivo_info = serializers.SerializerMethodField()
+    fecha_registro = serializers.DateTimeField(format='%Y-%m-%dT%H:%M:%SZ', input_formats=['%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%dT%H:%M:%S.%fZ'])
     
     class Meta:
         model = CobroPersuasivo
@@ -1103,6 +1104,38 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
                 'activo': accion.activo
             }
         return None
+    
+    def to_representation(self, instance):
+        """Personalizar la representación para manejar fechas sin conversión de zona horaria"""
+        data = super().to_representation(instance)
+        
+        # Convertir fecha_registro a UTC para evitar conversión de zona horaria
+        if instance.fecha_registro:
+            # Convertir a UTC y formatear sin conversión de zona horaria
+            if instance.fecha_registro.tzinfo is None:
+                # Si no tiene zona horaria, asumir que es UTC
+                data['fecha_registro'] = instance.fecha_registro.strftime('%Y-%m-%dT%H:%M:%SZ')
+            else:
+                # Convertir a UTC y formatear
+                utc_date = instance.fecha_registro.astimezone(timezone.utc)
+                data['fecha_registro'] = utc_date.strftime('%Y-%m-%dT%H:%M:%SZ')
+        
+        return data
+    
+    def to_internal_value(self, data):
+        """Personalizar la conversión de datos de entrada para manejar fechas UTC"""
+        if 'fecha_registro' in data and data['fecha_registro']:
+            # Si viene con Z al final, es UTC, mantenerla como está
+            if data['fecha_registro'].endswith('Z'):
+                # Remover la Z y parsear como UTC
+                fecha_str = data['fecha_registro'].rstrip('Z')
+                try:
+                    fecha_utc = datetime.fromisoformat(fecha_str).replace(tzinfo=timezone.utc)
+                    data['fecha_registro'] = fecha_utc
+                except ValueError:
+                    pass  # Dejar que Django maneje el error
+        
+        return super().to_internal_value(data)
     
     def get_factura_asociada(self, obj):
         """Obtener la factura asociada a este cobro persuasivo"""
@@ -1531,7 +1564,17 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         }
 
     def create(self, validated_data):
+        print("[SERIALIZER] Iniciando creación de cobro coactivo")
+        print(f"[SERIALIZER] Datos validados recibidos: {validated_data}")
+        
         facturas_ids = validated_data.pop('facturas', [])
+        print(f"[SERIALIZER] IDs de facturas a asociar: {facturas_ids}")
+        
+        # Verificar si hay archivo en los datos validados
+        if 'documento_adjunto' in validated_data:
+            print(f"[SERIALIZER] Archivo encontrado en datos validados: {validated_data['documento_adjunto']}")
+        else:
+            print("[SERIALIZER] No se encontró archivo en datos validados")
         
         # Generar códigos automáticamente si no se proporcionan
         if not validated_data.get('cod_accion_registrada'):
@@ -1557,8 +1600,12 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         # Asignar persona que crea
         validated_data['id_persona_crea'] = self.context['request'].user.persona
         
+        print(f"[SERIALIZER] Datos finales para crear cobro: {validated_data}")
+        
         # Crear el cobro coactivo
         cobro_coactivo = CobroCoactivo.objects.create(**validated_data)
+        print(f"[SERIALIZER] Cobro coactivo creado con ID: {cobro_coactivo.id_cobro_coactivo}")
+        print(f"[SERIALIZER] Archivo en cobro creado: {cobro_coactivo.documento_adjunto}")
         
         # Asociar las facturas
         for factura_id in facturas_ids:
@@ -1632,6 +1679,85 @@ class CoactivoFacturasSerializer(serializers.ModelSerializer):
                 'nombre_comprador': factura.id_persona_comprador.nombre_completo if factura.id_persona_comprador else None
             }
         return None
+
+
+class CobroCoactivoUpdateSerializer(serializers.ModelSerializer):
+    """Serializer específico para actualizar cobros coactivos (acciones)"""
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'cod_accion_registrada', 'descripcion', 'consecutivo', 'estado',
+            'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago',
+            'id_accion_cobro_persuasivo', 'nombre_recaudador', 'email_recaudador',
+            'celular_recaudador', 'valor_total_deuda', 'valor_intereses',
+            'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto'
+        ]
+        read_only_fields = ['id_cobro_coactivo', 'fecha_creacion', 'fecha_actualizacion', 'id_persona_crea']
+
+    def validate_id_accion_cobro_persuasivo(self, value):
+        """Validar que la acción sea de tipo COACTIVO"""
+        if value:
+            # Si el valor es un objeto AccionesCobroPersuasivo, obtener su ID
+            if hasattr(value, 'id_accion_cobro_persuasivo'):
+                value = value.id_accion_cobro_persuasivo
+            
+            try:
+                accion = AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=value)
+                if accion.tipo_cobro != 'COACTIVO':
+                    raise serializers.ValidationError("La acción debe ser de tipo COACTIVO.")
+                if not accion.activo:
+                    raise serializers.ValidationError("La acción debe estar activa.")
+                # Retornar la instancia del modelo, no el ID
+                return accion
+            except AccionesCobroPersuasivo.DoesNotExist:
+                raise serializers.ValidationError("La acción de cobro no existe.")
+        return value
+
+    def validate_fecha_registro(self, value):
+        """Validar la fecha de registro"""
+        if value:
+            from datetime import datetime
+            # Permitir fechas pasadas y futuras para flexibilidad en edición
+            if isinstance(value, str):
+                try:
+                    # Intentar parsear la fecha si viene como string
+                    from django.utils.dateparse import parse_datetime
+                    parsed_date = parse_datetime(value)
+                    if parsed_date:
+                        return parsed_date
+                except:
+                    pass
+        return value
+
+    def validate_estado(self, value):
+        """Validar el estado del cobro coactivo"""
+        estados_validos = ['ACTIVO', 'FINALIZADO', 'SUSPENDIDO']
+        if value not in estados_validos:
+            raise serializers.ValidationError(f"El estado debe ser uno de: {', '.join(estados_validos)}")
+        return value
+
+    def validate_documento_adjunto(self, value):
+        """Validar el archivo adjunto"""
+        if value:
+            nombre_archivo = getattr(value, 'name', '')
+            tamaño_archivo = getattr(value, 'size', 0)
+            extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+            extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+            tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+            if extension not in extensiones_permitidas:
+                raise serializers.ValidationError("Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.")
+
+            if tamaño_archivo > tamaño_maximo:
+                raise serializers.ValidationError("El archivo supera el tamaño máximo permitido de 10MB.")
+        
+        return value
+
+    def update(self, instance, validated_data):
+        """Actualizar la instancia del cobro coactivo"""
+        # Usar el método update por defecto de ModelSerializer
+        return super().update(instance, validated_data)
 
 
 class ConvertirPersuasivoACoactivoSerializer(serializers.Serializer):

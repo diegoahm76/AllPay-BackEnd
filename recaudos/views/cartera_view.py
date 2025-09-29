@@ -51,6 +51,7 @@ from recaudos.serializers.tipos_cacao_serializers import (
     CobroCoactivoSerializer,
     CobroCoactivoCreateSerializer,
     CobroCoactivoListSerializer,
+    CobroCoactivoUpdateSerializer,
     CoactivoFacturasSerializer,
     ConvertirPersuasivoACoactivoSerializer
 )
@@ -71,6 +72,8 @@ from rest_framework.test import APIRequestFactory
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from recaudos.models.documento_models import PlantillasDoc
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from seguridad.views.personas_views import CustomPagination
 from rest_framework import generics
 from django.db import transaction
 from seguridad.views.personas_views import CustomPagination
@@ -1328,9 +1331,14 @@ class CarteraInternoView(generics.ListAPIView):
                 Utils.validador_dato_tipo("booleano", solo_mora_sin_acuerdo)
                 if solo_mora_sin_acuerdo.lower() == 'true':
                     from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                    # Excluir facturas con acuerdos de pago
                     facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
                     facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
                     
+                    # Excluir facturas en cobro coactivo
+                    from recaudos.models.recaudos_models import CoactivoFacturas
+                    facturas_en_cobro_coactivo = CoactivoFacturas.objects.values_list('factura', flat=True)
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_en_cobro_coactivo)
                     
                     facturas_filtradas = []
                     for factura in facturas:
@@ -4341,38 +4349,16 @@ class CarteraCoactivoView(APIView):
         for item in facturas_data:
             item['acciones'] = None
 
-        # Paginación
-        paginator = PageNumberPagination()
-        paginator.page_size = 10
-        
-        # Aplicar paginación manualmente a la lista
-        start_index = (paginator.get_page_number(request, paginator) - 1) * paginator.page_size
-        end_index = start_index + paginator.page_size
-        paginated_data = facturas_data[start_index:end_index]
-        
-        # Construir respuesta paginada
-        total_count = len(facturas_data)
-        page_count = (total_count + paginator.page_size - 1) // paginator.page_size
-        current_page = paginator.get_page_number(request, paginator)
-        
-        return Response({
-            "success": True,
-            "detail": f"Se encontraron {total_count} facturas en proceso coactivo",
-            "data": paginated_data,
-            "pagination": {
-                "count": total_count,
-                "next": f"?page={current_page + 1}" if current_page < page_count else None,
-                "previous": f"?page={current_page - 1}" if current_page > 1 else None,
-                "page_size": paginator.page_size,
-                "current_page": current_page,
-                "total_pages": page_count
-            }
-        }, status=status.HTTP_200_OK)
+        # Paginación estándar del proyecto
+        paginator = CustomPagination()
+        page = paginator.paginate_queryset(facturas_data, request, view=self)
+        return paginator.get_paginated_response(page)
 
 
 class AccionesCobroCoactivoView(APIView):
     """Vista para consultar y registrar acciones de un cobro coactivo específico"""
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get(self, request):
         """Obtener las acciones registradas para un cobro coactivo específico"""
@@ -4429,7 +4415,7 @@ class AccionesCobroCoactivoView(APIView):
                 facturas_cobro = CoactivoFacturas.objects.filter(
                     cobro_coactivo=cobro_base
                 ).values_list('factura', flat=True)
-
+                
                 if not facturas_cobro:
                     return Response({
                         'success': True,
@@ -4473,6 +4459,11 @@ class AccionesCobroCoactivoView(APIView):
 
                 persona_recaudador = factura_asociada.id_persona_recaudador if factura_asociada else None
 
+                # Construir URL del documento adjunto si existe
+                documento_url = None
+                if accion.documento_adjunto:
+                    documento_url = Util.obtener_archivos(accion.documento_adjunto.name)
+
                 accion_info = {
                     'id_cobro_coactivo': accion.id_cobro_coactivo,
                     'consecutivo': accion.consecutivo,
@@ -4496,16 +4487,19 @@ class AccionesCobroCoactivoView(APIView):
                         'descripcion': accion.id_accion_cobro_persuasivo.descripcion if accion.id_accion_cobro_persuasivo else None,
                     },
                     'persona_crea': self._construir_nombre_completo(accion.id_persona_crea) if accion.id_persona_crea else None,
-                    'valor_intereses': float(accion.valor_intereses) if accion.valor_intereses else 0,
-                    'valor_costas_procesales': float(accion.valor_costas_procesales) if accion.valor_costas_procesales else 0
+                    # Documento adjunto para descarga
+                    'documento_adjunto': {
+                        'nombre_archivo': accion.documento_adjunto.name.split('/')[-1] if accion.documento_adjunto else None,
+                        'url_descarga': documento_url,
+                        'tiene_documento': bool(accion.documento_adjunto)
+                    }
                 }
                 acciones_data.append(accion_info)
-
-            return Response({
-                'success': True,
-                'data': acciones_data,
-                'message': f'Se encontraron {len(acciones_data)} acciones {mensaje_base}.'
-            }, status=status.HTTP_200_OK)
+            
+            # Paginación estándar del proyecto
+            paginator = CustomPagination()
+            page = paginator.paginate_queryset(acciones_data, request, view=self)
+            return paginator.get_paginated_response(page)
 
         except Exception as error:
             return Response({
@@ -4533,8 +4527,17 @@ class AccionesCobroCoactivoView(APIView):
     def post(self, request):
         """Registrar una nueva acción para un cobro coactivo específico"""
         try:
+            print("[COACTIVO POST] Iniciando registro de nueva acción")
+            
             # Obtener datos del request
             data = request.data.copy()
+            print(f"[COACTIVO POST] Datos recibidos: {data}")
+            
+            # Buscar archivo con diferentes nombres posibles
+            archivo = request.FILES.get('documento') or request.FILES.get('documento_adjunto')
+            print(f"[COACTIVO POST] Archivo encontrado: {archivo}")
+            if archivo:
+                print(f"[COACTIVO POST] Detalles del archivo - Nombre: {archivo.name}, Tamaño: {archivo.size} bytes")
             
             # Soportar factura_id o cobro_coactivo_id (compatibilidad)
             factura_id = data.get('factura_id')
@@ -4559,7 +4562,7 @@ class AccionesCobroCoactivoView(APIView):
                     return Response({
                         'success': False,
                         'message': 'La factura no tiene cobros coactivos asociados.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
+                }, status=status.HTTP_400_BAD_REQUEST)
 
                 cobro_coactivo = coactivo_factura.cobro_coactivo
             elif cobro_coactivo_id:
@@ -4589,6 +4592,33 @@ class AccionesCobroCoactivoView(APIView):
                         'message': f'El campo {field} es requerido.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
+            # Validación opcional del archivo adjunto
+            if archivo:
+                print("[COACTIVO POST] Validando archivo adjunto")
+                nombre_archivo = getattr(archivo, 'name', '')
+                tamaño_archivo = getattr(archivo, 'size', 0)
+                extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+                extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+                tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+                
+                print(f"[COACTIVO POST] Validación archivo - Nombre: {nombre_archivo}, Extensión: {extension}, Tamaño: {tamaño_archivo}")
+
+                if extension not in extensiones_permitidas:
+                    print(f"[COACTIVO POST] ERROR: Extensión no permitida: {extension}")
+                    return Response({
+                        'success': False,
+                        'message': 'Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if tamaño_archivo > tamaño_maximo:
+                    print(f"[COACTIVO POST] ERROR: Archivo muy grande: {tamaño_archivo} bytes")
+                    return Response({
+                        'success': False,
+                        'message': 'El archivo supera el tamaño máximo permitido de 10MB.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                
+                print("[COACTIVO POST] Archivo validado correctamente")
+
             # Obtener las facturas del cobro original para pasarlas al serializer
             facturas_originales = CoactivoFacturas.objects.filter(cobro_coactivo=cobro_coactivo).values_list('factura', flat=True)
             
@@ -4611,17 +4641,35 @@ class AccionesCobroCoactivoView(APIView):
                 'facturas': list(facturas_originales)  # Pasar las facturas del cobro original
             }
 
+            if archivo:
+                print("[COACTIVO POST] Agregando archivo a datos del nuevo cobro")
+                nuevo_cobro_data['documento_adjunto'] = archivo
+            else:
+                print("[COACTIVO POST] No se proporcionó archivo adjunto")
+
+            print(f"[COACTIVO POST] Datos para nuevo cobro: {nuevo_cobro_data}")
+            
             # Crear el nuevo cobro coactivo (nueva acción)
             serializer = CobroCoactivoCreateSerializer(data=nuevo_cobro_data, context={'request': request})
             if not serializer.is_valid():
+                print(f"[COACTIVO POST] ERROR en validación del serializer: {serializer.errors}")
                 return Response({
                     'success': False,
                     'data': serializer.errors,
                     'message': 'Error en los datos de la nueva acción.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
+            print("[COACTIVO POST] Serializer validado correctamente, guardando...")
+            
             # Guardar usando el serializer (que maneja las facturas automáticamente)
             nuevo_cobro = serializer.save()
+            print(f"[COACTIVO POST] Nuevo cobro creado con ID: {nuevo_cobro.id_cobro_coactivo}")
+            
+            # Verificar si el archivo se guardó correctamente
+            if archivo and nuevo_cobro.documento_adjunto:
+                print(f"[COACTIVO POST] Archivo guardado correctamente: {nuevo_cobro.documento_adjunto.name}")
+            elif archivo and not nuevo_cobro.documento_adjunto:
+                print("[COACTIVO POST] ERROR: Archivo no se guardó en el modelo")
 
             # Respuesta
             response_serializer = CobroCoactivoSerializer(nuevo_cobro, context={'request': request})
@@ -4638,6 +4686,78 @@ class AccionesCobroCoactivoView(APIView):
                 'data': None,
                 'message': f'Error al registrar la acción: {str(error)}'
             }, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request, pk):
+        """Actualizar una acción de cobro coactivo específica"""
+        try:
+            # Obtener la acción de cobro coactivo por ID
+            try:
+                accion = CobroCoactivo.objects.get(id_cobro_coactivo=pk)
+            except CobroCoactivo.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'message': 'La acción de cobro coactivo no existe.'
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Obtener datos del request
+            data = request.data.copy()
+            archivo = request.FILES.get('documento')
+
+            # Validación opcional del archivo adjunto
+            if archivo:
+                nombre_archivo = getattr(archivo, 'name', '')
+                tamaño_archivo = getattr(archivo, 'size', 0)
+                extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+                extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+                tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+                if extension not in extensiones_permitidas:
+                    return Response({
+                        'success': False,
+                        'message': 'Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if tamaño_archivo > tamaño_maximo:
+                    return Response({
+                        'success': False,
+                        'message': 'El archivo supera el tamaño máximo permitido de 10MB.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Agregar el archivo a los datos
+                data['documento_adjunto'] = archivo
+
+            # Usar el serializer para actualizar
+            serializer = CobroCoactivoUpdateSerializer(accion, data=data, partial=True, context={'request': request})
+            
+            if not serializer.is_valid():
+                return Response({
+                    'success': False,
+                    'data': serializer.errors,
+                    'message': 'Error en los datos de la acción.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Actualizar la acción
+            accion_actualizada = serializer.save()
+
+            # Respuesta con la acción actualizada
+            response_serializer = CobroCoactivoSerializer(accion_actualizada, context={'request': request})
+            
+            return Response({
+                'success': True,
+                'data': response_serializer.data,
+                'message': 'Acción de cobro coactivo actualizada exitosamente.'
+            }, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            return Response({
+                'success': False,
+                'data': None,
+                'message': f'Error al actualizar la acción: {str(error)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        """Actualizar parcialmente una acción de cobro coactivo específica"""
+        return self.put(request, pk)
 
 
 class ConvertirMultiplePersuasivoACoactivoView(APIView):
@@ -5304,6 +5424,7 @@ class EliminacionMasivaFacturasView(APIView):
             anio = request.data.get('anio')
             confirmar_eliminacion = request.data.get('confirmar_eliminacion', False)
             motivo = request.data.get('motivo', 'Sin motivo especificado')
+            ejecutar = request.data.get('ejecutar', False)
 
             # Validar que se proporcione uno de los dos métodos
             metodo_rango = bool(nro_factura_inicio and nro_factura_fin)
@@ -5453,56 +5574,39 @@ class EliminacionMasivaFacturasView(APIView):
                 if cantidad > 0:
                     print(f"   {tipo}: {cantidad}")
             
-            # Realizar la eliminación en una transacción MANUAL (sin cascada automática)
-            with transaction.atomic():
-                print(f"🔒 Transacción iniciada...")
-                
-                facturas_eliminadas = facturas_a_eliminar.count()
-                print(f"🎯 Eliminando {facturas_eliminadas} facturas y relaciones...")
-                
-                inicio_eliminacion = now()
-                
-                # ELIMINACIÓN MANUAL Y CONTROLADA (sin usar .delete() que causa cascada)
-                
-                # 1. Eliminar detalles de facturas primero
-                if relaciones_eliminadas.get('detalles_factura', 0) > 0:
-                    print(f"  🗑️ Eliminando {relaciones_eliminadas['detalles_factura']} detalles de facturas...")
-                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=facturas_ids).delete()
-                
-                # 2. Eliminar acuerdos de pago si existen
-                if relaciones_eliminadas.get('acuerdos_pago', 0) > 0:
-                    print(f"  🗑️ Eliminando {relaciones_eliminadas['acuerdos_pago']} acuerdos de pago...")
-                    try:
-                        from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
-                        DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).delete()
-                    except Exception as e:
-                        print(f"  ⚠️ No se pudieron eliminar acuerdos: {str(e)}")
-                
-                # 3. FINALMENTE eliminar las facturas principales usando SQL crudo para evitar cascada
-                print(f"  🎯 Eliminando {facturas_eliminadas} facturas principales...")
-                
-                # Usar SQL directo para evitar que Django intente eliminar tablas inexistentes
-                from django.db import connection
-                cursor = connection.cursor()
-                
-                # Convertir la lista de IDs a string para SQL
-                ids_str = ','.join(map(str, facturas_ids))
-                
-                # Eliminar directamente con SQL (sin cascada automática)
-                cursor.execute(f"DELETE FROM \"FacturaUnica\" WHERE \"IdFacturaUnica\" IN ({ids_str})")
+            # FASE 1 y verificaciones ya ejecutadas arriba
+            # FASE 2 modificada: excluir IDs con referencias Coactivo antes de intentar borrar
+            coactivos_persistentes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+            ids_seguro_borrar = [fid for fid in ids_facturas if fid not in set(coactivos_persistentes)]
+            ids_pendientes_fk = [fid for fid in ids_facturas if fid in set(coactivos_persistentes)]
+
+            print(f"🔎 Verificación previa a borrado: {len(ids_seguro_borrar)} sin coactivo, {len(ids_pendientes_fk)} con coactivo")
+
+            # Borrar solo las facturas sin referencias en una transacción
+            from django.db import connection
+            inicio_eliminacion = now()
+            if ids_seguro_borrar:
+                with transaction.atomic():
+                    # 1) eliminar detalles/persuasivos/pazysalvo de este subconjunto por seguridad
+                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
+                    PersuasivoFacturas.objects.filter(factura_id__in=ids_seguro_borrar).delete()
+                    PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
+                    # 2) borrar facturas seguras
+                    ids_str_seguro = ','.join(map(str, ids_seguro_borrar))
+                    with connection.cursor() as cursor:
+                        cursor.execute(f'DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" IN ({ids_str_seguro})')
                 
                 fin_eliminacion = now()
-                
-                duracion = (fin_eliminacion - inicio_eliminacion).total_seconds()
+            duracion = (fin_eliminacion - inicio_eliminacion).total_seconds() if ids_seguro_borrar else 0
+            if ids_seguro_borrar and duracion > 0:
                 print(f"✅ ELIMINACIÓN COMPLETADA en {duracion:.2f} segundos")
-                print(f"📈 Velocidad: {facturas_eliminadas/duracion:.1f} facturas/segundo")
+                print(f"📈 Velocidad: {len(ids_seguro_borrar)/duracion:.1f} facturas/segundo")
 
-                # Log de auditoría (opcional - puedes crear un modelo de auditoría)
                 username = getattr(request.user, 'username', 
                     getattr(request.user, 'email', 
                         getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
-                log_mensaje = f"ELIMINACIÓN MASIVA: Usuario {username} eliminó {facturas_eliminadas} facturas - {criterio_busqueda}. Motivo: {motivo}"
-                print(f"📝 {log_mensaje}")
+            if ids_seguro_borrar:
+                print(f"📝 ELIMINACIÓN MASIVA: Usuario {username} eliminó {len(ids_seguro_borrar)} facturas - {criterio_busqueda}. Motivo: {motivo}")
 
             # Preparar datos de respuesta según el método usado
             criterio_eliminacion = {}
@@ -5520,9 +5624,23 @@ class EliminacionMasivaFacturasView(APIView):
                     'anio_eliminado': anio
                 }
 
+            # Si quedaron pendientes por FK, reportar 409
+            if ids_pendientes_fk:
+                print(f"🚫 Facturas pendientes por FK en Coactivo_Facturas: {ids_pendientes_fk[:10]} (total {len(ids_pendientes_fk)})")
+                return Response({
+                    'success': False,
+                    'data': {
+                        'eliminadas': len(ids_seguro_borrar),
+                        'pendientes_por_fk': ids_pendientes_fk,
+                        'criterio_eliminacion': criterio_eliminacion
+                    },
+                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
+            # Caso éxito total
             print(f"\n🎉 OPERACIÓN COMPLETADA EXITOSAMENTE")
             print(f"📊 Estadísticas finales:")
-            print(f"   Facturas eliminadas: {facturas_eliminadas}")
+            print(f"   Facturas eliminadas: {len(ids_seguro_borrar)}")
             print(f"   Valor total eliminado: ${total_valor_eliminado:,.2f}")
             print(f"   Criterio: {criterio_busqueda}")
             print(f"   Usuario: {username}")
@@ -5531,7 +5649,7 @@ class EliminacionMasivaFacturasView(APIView):
             return Response({
                 'success': True,
                 'data': {
-                    'facturas_eliminadas': facturas_eliminadas,
+                    'facturas_eliminadas': len(ids_seguro_borrar),
                     'criterio_busqueda': criterio_busqueda,
                     'criterio_eliminacion': criterio_eliminacion,
                     'valor_total_eliminado': str(total_valor_eliminado),
@@ -5541,7 +5659,7 @@ class EliminacionMasivaFacturasView(APIView):
                     'usuario_elimino': username,
                     'fecha_eliminacion': now().strftime('%Y-%m-%d %H:%M:%S')
                 },
-                'message': f'Se eliminaron exitosamente {facturas_eliminadas} facturas del {criterio_busqueda} y todas sus relaciones en cascada.'
+                'message': f'Se eliminaron exitosamente {len(ids_seguro_borrar)} facturas del {criterio_busqueda}.'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:
@@ -5704,17 +5822,138 @@ class EliminacionMasivaFacturasView(APIView):
             print(f"   Valor total: ${total_valor:,.2f}")
             print(f"   Criterio: {criterio_busqueda}")
 
+            # Si no se solicitó ejecutar, devolver solo la vista previa
+            if not ejecutar:
+                return Response({
+                    'success': True,
+                    'data': {
+                        'total_facturas': len(facturas_info),
+                        'facturas': facturas_info,
+                        'valor_total': str(total_valor),
+                        'criterio': criterio_respuesta,
+                        'criterio_busqueda': criterio_busqueda,
+                        'advertencia': 'Esta es una vista previa. Para ejecutar el borrado envíe ejecutar=true.'
+                    },
+                    'message': f'Se encontraron {len(facturas_info)} facturas para el {criterio_busqueda}.'
+                }, status=status.HTTP_200_OK)
+
+            # Validaciones antes de ejecutar: no permitir si existen pagos
+            facturas_con_pagos = []
+            for factura in facturas_a_eliminar:
+                if self._check_pagos_exist(factura):
+                    facturas_con_pagos.append(factura.nro_factura_unica)
+
+            if facturas_con_pagos:
+                return Response({
+                    'success': False,
+                    'data': {
+                        'nro_facturas_con_pagos': facturas_con_pagos,
+                        'total_afectadas': len(facturas_con_pagos)
+                    },
+                    'message': 'No se puede eliminar porque hay facturas con pagos asociados.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Ejecutar eliminación ordenada en transacción
+            ids_facturas = list(facturas_a_eliminar.values_list('id_factura_unica', flat=True))
+            total_eliminadas = 0
+
+            # FASE 1: eliminar relaciones hijas y confirmar en una transacción independiente
+            with transaction.atomic():
+                # Eliminar relaciones hijo primero
+                # Conteos informativos y eliminación ORM
+                coactivos_qs = CoactivoFacturas.objects.filter(factura_id__in=ids_facturas)
+                persuasivos_qs = PersuasivoFacturas.objects.filter(factura_id__in=ids_facturas)
+                pazysalvo_qs = PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas)
+                detalles_qs = DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+
+                coactivos_count = coactivos_qs.count()
+                persuasivos_count = persuasivos_qs.count()
+                pazysalvo_count = pazysalvo_qs.count()
+                detalles_count = detalles_qs.count()
+
+                if coactivos_count:
+                    print(f"  🗑️ Eliminando {coactivos_count} coactivos-facturas...")
+                if persuasivos_count:
+                    print(f"  🗑️ Eliminando {persuasivos_count} persuasivos-facturas...")
+                if pazysalvo_count:
+                    print(f"  🗑️ Eliminando {pazysalvo_count} paz y salvo-facturas...")
+                if detalles_count:
+                    print(f"  🗑️ Eliminando {detalles_count} detalles de facturas...")
+
+                coactivos_qs.delete()
+                persuasivos_qs.delete()
+                PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas).delete()
+                DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas).delete()
+
+                # Fallback defensivo: si quedaran coactivos por mapeos/constraints, borrar vía SQL crudo en trozos
+                coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+                if coactivos_restantes:
+                    from django.db import connection
+                    CHUNK = 500
+                    print(f"  ⚠️ Aún hay coactivos vinculados a {len(coactivos_restantes)} facturas. Eliminando por trozos...")
+                    with connection.cursor() as cursor:
+                        for i in range(0, len(ids_facturas), CHUNK):
+                            chunk = ids_facturas[i:i+CHUNK]
+                            ids_str = ','.join(map(str, chunk))
+                            cursor.execute(f'DELETE FROM "Coactivo_Facturas" WHERE "Id_FacturaUnica" IN ({ids_str})')
+
+            # Verificación final (fuera de la transacción anterior ya confirmada): abortar si aún quedan referencias
+            coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
+            if coactivos_restantes:
+                ejemplos = coactivos_restantes[:10]
+                return Response({
+                    'success': False,
+                    'data': {
+                        'facturas_persistentes_en_coactivo': ejemplos,
+                        'total_persistentes': len(coactivos_restantes)
+                    },
+                    'message': 'No se pueden eliminar facturas: persisten referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
+            # FASE 2: eliminar facturas individualmente para aislar problemáticas
+            from django.db import IntegrityError, connection
+            eliminadas_ok = []
+            saltadas_fk = []
+            for fid in ids_facturas:
+                try:
+                    with transaction.atomic():
+                        # limpiar hijos por si reaparecieron
+                        CoactivoFacturas.objects.filter(factura_id=fid).delete()
+                        PersuasivoFacturas.objects.filter(factura_id=fid).delete()
+                        PazYSalvoFacturas.objects.filter(id_factura_unica=fid).delete()
+                        DetallesFacturaUnica.objects.filter(id_factura_unica=fid).delete()
+                        # verificación
+                        if CoactivoFacturas.objects.filter(factura_id=fid).exists():
+                            saltadas_fk.append(fid)
+                            continue
+                        # borrar factura (SQL directo para evitar cascadas inesperadas)
+                        with connection.cursor() as cursor:
+                            cursor.execute('DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" = %s', [fid])
+                        eliminadas_ok.append(fid)
+                except IntegrityError:
+                    saltadas_fk.append(fid)
+
+            total_eliminadas = len(eliminadas_ok)
+            if saltadas_fk:
+                return Response({
+                    'success': False,
+                    'data': {
+                        'eliminadas': eliminadas_ok[:50],
+                        'pendientes_por_fk': saltadas_fk[:50],
+                        'total_eliminadas': total_eliminadas,
+                        'total_pendientes': len(saltadas_fk)
+                    },
+                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
+                }, status=status.HTTP_409_CONFLICT)
+
             return Response({
                 'success': True,
                 'data': {
-                    'total_facturas': len(facturas_info),
-                    'facturas': facturas_info,
-                    'valor_total': str(total_valor),
+                    'total_facturas_eliminadas': total_eliminadas,
                     'criterio': criterio_respuesta,
-                    'criterio_busqueda': criterio_busqueda,
-                    'advertencia': 'Esta es una vista previa. La eliminación incluirá TODAS las relaciones en cascada.'
+                    'ids_facturas': ids_facturas
                 },
-                'message': f'Se encontraron {len(facturas_info)} facturas para el {criterio_busqueda}.'
+                'message': f'Eliminación completada para el {criterio_busqueda}. Motivo: {motivo}'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:

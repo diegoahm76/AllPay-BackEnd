@@ -472,10 +472,14 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
     
 
 class TableroComprasSerializer(serializers.ModelSerializer):
+    # Optimización ULTRA: usar solo campos directos sin cálculos complejos
     nit_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento', read_only=True)
-    nombre_proveedor = serializers.SerializerMethodField()
     nombre_municipio = serializers.CharField(source='id_municipio_cacao.nombre', read_only=True)
     nombre_departamento = serializers.CharField(source='id_departamento_cacao.nombre', read_only=True)
+    # Nombre de proveedor legible para naturales y jurídicas
+    nombre_proveedor = serializers.SerializerMethodField()
+    # Estado legible
+    estado_factura = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -497,22 +501,6 @@ class TableroComprasSerializer(serializers.ModelSerializer):
             'estado_factura'
         ]
 
-    def get_nombre_proveedor(self, obj):
-        proveedor = obj.id_persona_proveedor
-        if proveedor:
-            if proveedor.tipo_persona == 'N':
-            
-                nombre_completo = " ".join(filter(None, [
-                    proveedor.primer_nombre,
-                    proveedor.segundo_nombre,
-                    proveedor.primer_apellido,
-                    proveedor.segundo_apellido
-                ]))
-                return nombre_completo.strip()
-            else:
-                return proveedor.razon_social or proveedor.nombre_comercial or ""
-        return ''
-
     def get_nombre_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
         if recaudador:
@@ -527,6 +515,31 @@ class TableroComprasSerializer(serializers.ModelSerializer):
             else:
                 return recaudador.razon_social or recaudador.nombre_comercial or ""
         return ''
+
+    def get_nombre_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            if getattr(proveedor, 'tipo_persona', None) == 'N':
+                nombre_completo = " ".join(filter(None, [
+                    getattr(proveedor, 'primer_nombre', ''),
+                    getattr(proveedor, 'segundo_nombre', ''),
+                    getattr(proveedor, 'primer_apellido', ''),
+                    getattr(proveedor, 'segundo_apellido', '')
+                ]))
+                return " ".join(nombre_completo.split()).strip()
+            return proveedor.razon_social or proveedor.nombre_comercial or ''
+        return ''
+
+    def get_estado_factura(self, obj):
+        estado_choices = {
+            'CR': 'Creado',
+            'LQ': 'Liquidado',
+            'AC': 'Acuerdo Pago',
+            'PA': 'Pagado',
+            'PC': 'Proceso Coativo',
+            'PP': 'Proceso Presuasivo'
+        }
+        return estado_choices.get(obj.estado_factura, obj.estado_factura)
     
 
 class TRMSerializer(serializers.ModelSerializer):

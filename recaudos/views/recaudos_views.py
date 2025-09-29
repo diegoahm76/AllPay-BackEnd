@@ -3369,11 +3369,12 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             return errores
 
 
-        # Campos clave para verificar inconsistencias (los de recaudador son opcionales)
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor"]
-        # Agregar campos de recaudador solo si están presentes en el DataFrame
-        if tiene_datos_recaudador:
-            campos_clave.extend(["nit_recaudador", "nombre_recaudador"])
+        # Campos clave para verificar inconsistencias (incluyendo recaudador como obligatorio)
+        campos_clave = [
+            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor",
+            "nit_recaudador", "nombre_recaudador", "tipo_cacao", "nro_kilos", "valor_kilo",
+            "valor_bruto", "cuota_fomento", "valor_neto"
+        ]
         
         t_inconsistencias = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -3775,9 +3776,20 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
+        # Validar que NO vengan columnas de recaudador (formato interno en endpoint externo)
+        columnas_recaudador_internas = ["NIT RECAUDADOR", "NOMBRE RECAUDADOR", "nit_recaudador", "nombre_recaudador"]
+        print(f"[POST] Verificando columnas de recaudador: {columnas_recaudador_internas}")
+        print(f"[POST] Columnas actuales en DataFrame: {list(df.columns)}")
+        columnas_recaudador_encontradas = [col for col in columnas_recaudador_internas if col in df.columns]
+        print(f"[POST] Columnas de recaudador encontradas: {columnas_recaudador_encontradas}")
+        
+        if columnas_recaudador_encontradas:
+            return Response({
+                "success": False,
+                "detail": f"Error: Se está subiendo el formato interno en lugar del externo. Las columnas de recaudador no son válidas para el cargue externo: {', '.join(columnas_recaudador_encontradas)}. Use el endpoint de cargue interno o elimine las columnas de recaudador del archivo."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         df = df.rename(columns={
-            "NIT RECAUDADOR": "nit_recaudador",
-            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
             "NO FACTURA UNICA": "nro_factura_unica",
@@ -3797,16 +3809,24 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
             "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
-            "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
-            # "nro_documento_soporte",
-            # "tipo_comprador"
+            "municipio", "fecha_compra", "nro_kilos", "valor_kilo",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao"
         ]
         
-        # Para cargue interno, las columnas de recaudador son opcionales
-        # Si no vienen, se usará el usuario logueado como recaudador
-        columnas_opcionales_recaudador = ["nit_recaudador", "nombre_recaudador"]
-        tiene_datos_recaudador = all(col in df.columns for col in columnas_opcionales_recaudador)
+        # Campo opcional (puede estar vacío)
+        columnas_opcionales = ["nro_documento_soporte"]
+        
+        # Para cargue interno, las columnas de recaudador son OBLIGATORIAS
+        columnas_requeridas_recaudador = ["nit_recaudador", "nombre_recaudador"]
+        tiene_datos_recaudador = all(col in df.columns for col in columnas_requeridas_recaudador)
+        
+        # Validar que las columnas de recaudador estén presentes
+        if not tiene_datos_recaudador:
+            columnas_faltantes_recaudador = [col for col in columnas_requeridas_recaudador if col not in df.columns]
+            return Response({
+                "success": False,
+                "detail": f"Error: Se está subiendo el formato externo en lugar del interno. Las columnas de recaudador son obligatorias para el cargue interno: {', '.join(columnas_faltantes_recaudador)}. Use el endpoint de cargue externo o incluya las columnas de recaudador en el archivo."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:
@@ -4228,6 +4248,38 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 class CargueMasivoFacturaUnicaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacao ]
 
+    def _calcular_totales_cargue_masivo(self, facturas_creadas):
+        """
+        Calcula los totales consolidados para el cargue masivo
+        """
+        total_kilos = 0
+        valor_total = 0
+        total_cuota_fomento = 0
+        recaudadores_count = {}
+        
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            recaudador = factura.id_persona_recaudador
+            
+            total_kilos += factura.total_kilos
+            valor_total += factura.valor_neto
+            total_cuota_fomento += factura.cuota_fomento
+            
+            # Contar facturas por recaudador
+            if recaudador not in recaudadores_count:
+                recaudadores_count[recaudador] = 0
+            recaudadores_count[recaudador] += 1
+        
+        # Obtener el recaudador con más facturas
+        recaudador_principal = max(recaudadores_count.items(), key=lambda x: x[1])[0] if recaudadores_count else None
+        
+        return {
+            'total_kilos': total_kilos,
+            'valor_total': valor_total,
+            'total_cuota_fomento': total_cuota_fomento,
+            'recaudador_principal': recaudador_principal
+        }
+
     def _validar_datos_completos(self, df, recaudador):
         """
         Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
@@ -4289,8 +4341,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             return errores
 
 
-        # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte"]
+        # Campos clave para verificar inconsistencias (cargue externo)
+        campos_clave = [
+            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor",
+            "tipo_cacao", "nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"
+        ]
         
         t_inconsistencias = time.time()
         for nro_factura_plantilla, grupo in grupo_facturas:
@@ -4634,6 +4689,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     df = df.drop(index=0).reset_index(drop=True)
                 # Normalizar encabezados a UPPER y sin espacios extras
                 df.columns = df.columns.astype(str).str.strip().str.upper()
+                print(f"[POST] Columnas detectadas en Excel: {list(df.columns)}")
                 break
             except Exception as e:
                 read_error = e
@@ -4645,6 +4701,19 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
         print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
+
+        # Validar que NO vengan columnas de recaudador (formato interno en endpoint externo)
+        columnas_recaudador_internas = ["NIT RECAUDADOR", "NOMBRE RECAUDADOR", "nit_recaudador", "nombre_recaudador"]
+        print(f"[POST] Verificando columnas de recaudador: {columnas_recaudador_internas}")
+        print(f"[POST] Columnas actuales en DataFrame: {list(df.columns)}")
+        columnas_recaudador_encontradas = [col for col in columnas_recaudador_internas if col in df.columns]
+        print(f"[POST] Columnas de recaudador encontradas: {columnas_recaudador_encontradas}")
+        
+        if columnas_recaudador_encontradas:
+            return Response({
+                "success": False,
+                "detail": f"Error: Se está subiendo el formato interno en lugar del externo. Las columnas de recaudador no son válidas para el cargue externo: {', '.join(columnas_recaudador_encontradas)}. Use el endpoint de cargue interno o elimine las columnas de recaudador del archivo."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         df = df.rename(columns={
             "NIT PROVEEDOR": "nit_proveedor",
@@ -4665,12 +4734,13 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
-            "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
-            # "nro_documento_soporte",
-            # "tipo_comprador"
+            "nit_proveedor", "nombre_proveedor", "fecha_compra", "nro_factura_unica",
+            "departamento", "municipio", "tipo_cacao", "nro_kilos", "valor_kilo",
+            "valor_bruto", "cuota_fomento", "valor_neto"
         ]
+        
+        # Campo opcional (puede estar vacío)
+        columnas_opcionales = ["nro_documento_soporte"]
         
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:

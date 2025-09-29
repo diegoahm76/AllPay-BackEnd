@@ -8,8 +8,8 @@ from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleA
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
-from datetime import timedelta, datetime
-from django.utils import timezone
+from datetime import timedelta, datetime, timezone
+from django.utils import timezone as django_timezone
 from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum

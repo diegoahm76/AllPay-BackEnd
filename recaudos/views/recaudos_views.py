@@ -3776,20 +3776,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
-        # Validar que NO vengan columnas de recaudador (formato interno en endpoint externo)
-        columnas_recaudador_internas = ["NIT RECAUDADOR", "NOMBRE RECAUDADOR", "nit_recaudador", "nombre_recaudador"]
-        print(f"[POST] Verificando columnas de recaudador: {columnas_recaudador_internas}")
-        print(f"[POST] Columnas actuales en DataFrame: {list(df.columns)}")
-        columnas_recaudador_encontradas = [col for col in columnas_recaudador_internas if col in df.columns]
-        print(f"[POST] Columnas de recaudador encontradas: {columnas_recaudador_encontradas}")
-        
-        if columnas_recaudador_encontradas:
-            return Response({
-                "success": False,
-                "detail": f"Error: Se está subiendo el formato interno en lugar del externo. Las columnas de recaudador no son válidas para el cargue externo: {', '.join(columnas_recaudador_encontradas)}. Use el endpoint de cargue interno o elimine las columnas de recaudador del archivo."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
         df = df.rename(columns={
+            "NIT RECAUDADOR": "nit_recaudador",
+            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
             "NO FACTURA UNICA": "nro_factura_unica",
@@ -4702,20 +4691,9 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
         print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
-        # Validar que NO vengan columnas de recaudador (formato interno en endpoint externo)
-        columnas_recaudador_internas = ["NIT RECAUDADOR", "NOMBRE RECAUDADOR", "nit_recaudador", "nombre_recaudador"]
-        print(f"[POST] Verificando columnas de recaudador: {columnas_recaudador_internas}")
-        print(f"[POST] Columnas actuales en DataFrame: {list(df.columns)}")
-        columnas_recaudador_encontradas = [col for col in columnas_recaudador_internas if col in df.columns]
-        print(f"[POST] Columnas de recaudador encontradas: {columnas_recaudador_encontradas}")
-        
-        if columnas_recaudador_encontradas:
-            return Response({
-                "success": False,
-                "detail": f"Error: Se está subiendo el formato interno en lugar del externo. Las columnas de recaudador no son válidas para el cargue externo: {', '.join(columnas_recaudador_encontradas)}. Use el endpoint de cargue interno o elimine las columnas de recaudador del archivo."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
         df = df.rename(columns={
+            "NIT RECAUDADOR": "nit_recaudador",
+            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
             "NO FACTURA UNICA": "nro_factura_unica",

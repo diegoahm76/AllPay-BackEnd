@@ -90,6 +90,11 @@ class DepartamentosAgregacionView(APIView):
                     Value(0),
                     output_field=DecimalField(max_digits=30, decimal_places=2)
                 ),
+                valor_bruto=Coalesce(
+                    Sum('facturaunica__valor_bruto', filter=condiciones_dep),
+                    Value(0),
+                    output_field=DecimalField(max_digits=30, decimal_places=2)
+                ),
             )
 
             # Preparar resultado con todos los departamentos (incluyendo totales en 0)
@@ -100,7 +105,8 @@ class DepartamentosAgregacionView(APIView):
                     'nombre': dep.nombre,
                     'total_kilos': int(dep.kilos or 0),
                     'total_cuota_fomento': int(dep.cuota_fomento or 0),
-                    'total_valor_neto': int(dep.valor_neto or 0)
+                    'total_valor_neto': int(dep.valor_neto or 0),
+                    'total_valor_bruto': int(dep.valor_bruto or 0)
                 })
             
             # Ordenar por nombre o código según parámetro
@@ -233,6 +239,11 @@ class MunicipiosPorDepartamentoView(APIView):
                     Value(0),
                     output_field=DecimalField(max_digits=30, decimal_places=2)
                 ),
+                valor_bruto=Coalesce(
+                    Sum('facturaunica__valor_bruto', filter=condiciones_mun),
+                    Value(0),
+                    output_field=DecimalField(max_digits=30, decimal_places=2)
+                ),
             )
 
             # Preparar resultado con todos los municipios (incluyendo totales en 0)
@@ -245,7 +256,8 @@ class MunicipiosPorDepartamentoView(APIView):
                     'department_name': departamento_nombre,
                     'total_kilos': int(mun.kilos or 0),
                     'total_cuota_fomento': int(mun.cuota_fomento or 0),
-                    'total_valor_neto': int(mun.valor_neto or 0)
+                    'total_valor_neto': int(mun.valor_neto or 0),
+                    'total_valor_bruto': int(mun.valor_bruto or 0)
                 })
             
             # Siempre devolvemos todos los municipios del catálogo (aunque los totales sean 0)

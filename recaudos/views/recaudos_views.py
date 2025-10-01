@@ -6091,15 +6091,20 @@ class GetLiquidacionDocumentoView(APIView):
             5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
-        # Paso 1: Verificar si alguna factura genera intereses
+        # Paso 1: Verificar si alguna factura genera intereses o ya está liquidada
 
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
         dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
         now_date = timezone.now().date()
         fecha_actual = now_date
         alguna_tiene_intereses = False
+        alguna_ya_liquidada = False
 
         for factura in facturas:
+            # Marcar si la factura ya tiene una liquidación asociada
+            if getattr(factura, 'id_liq_factura_unica', None):
+                alguna_ya_liquidada = True
+
             mes_siguiente = factura.fecha_compra + relativedelta(months=1)
             try:
                 fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
@@ -6109,10 +6114,9 @@ class GetLiquidacionDocumentoView(APIView):
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             if fecha_actual > fecha_limite_pago_date:
                 alguna_tiene_intereses = True
-                break
 
-        # Solo si alguna factura tiene intereses, validar PI actualizado
-        if alguna_tiene_intereses:
+        # Validar PI actualizado si alguna factura tiene intereses o ya está liquidada
+        if alguna_tiene_intereses or alguna_ya_liquidada:
             now_date = timezone.now().date()
             historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
             mes_actual = MESES_ES[now_date.month]

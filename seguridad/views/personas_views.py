@@ -1757,6 +1757,14 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             archivo.name = f"{uuid.uuid4()}.{extension}"  # Renombrar archivo con UUID
             archivos["image_profile"] = archivo
 
+        # Validación para la firma del usuario
+        if 'firma_usuario' in request.FILES:
+            firma_usuario = request.FILES['firma_usuario']
+            validate_file(firma_usuario, ALLOWED_IMAGE_EXTENSIONS)
+            extension = firma_usuario.name.split('.')[-1]
+            firma_usuario.name = f"{uuid.uuid4()}.{extension}"
+            archivos["firma_usuario"] = firma_usuario
+
         historico_direcciones_validacion(request.data, persona, False)         
 
         # Serialización y validación de datos**
@@ -1785,6 +1793,13 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             usuario.image_profile = archivos["image_profile"]
             usuario.save(update_fields=["image_profile"])
 
+        # Manejo especial de la firma del usuario (`firma_usuario`) en `User`**
+        if "firma_usuario" in archivos:
+            if usuario.firma_usuario:
+                usuario.firma_usuario.delete(save=False)  # Eliminar firma anterior
+            usuario.firma_usuario = archivos["firma_usuario"]
+            usuario.save(update_fields=["firma_usuario"])
+
         # Construcción de respuesta con URLs de los archivos y otros datos modificados**
         respuesta_data = {
             "id_persona": persona_actualizada.id_persona,
@@ -1795,7 +1810,8 @@ class UpdatePersonaJuridicaBySelf(generics.UpdateAPIView):
             "archivo_rut": request.build_absolute_uri(persona_actualizada.archivo_rut.url) if persona_actualizada.archivo_rut else None,
             "camaraComercio": request.build_absolute_uri(persona_actualizada.camaraComercio.url) if persona_actualizada.camaraComercio else None,
             "documentoRepresentante": request.build_absolute_uri(persona_actualizada.documentoRepresentante.url) if persona_actualizada.documentoRepresentante else None,
-            "image_profile": request.build_absolute_uri(usuario.image_profile.url) if usuario.image_profile else None
+            "image_profile": request.build_absolute_uri(usuario.image_profile.url) if usuario.image_profile else None,
+            "firma_usuario": request.build_absolute_uri(usuario.firma_usuario.url) if usuario.firma_usuario else None
         }
 
         return Response({

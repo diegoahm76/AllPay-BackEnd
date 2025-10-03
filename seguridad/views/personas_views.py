@@ -79,6 +79,8 @@ from seguridad.serializers.transversal_serializers import (
     TipoCompradorSerializer,
     TipoCompradorPostSerializer,
     TipoCompradorPutSerializer,
+    UsuarioTipoCompradorSerializer,
+    UsuarioUbicacionSerializer,
     PersonasSerializer,
     PersonaNaturalPostSerializer,
     PersonaJuridicaPostSerializer,
@@ -91,6 +93,9 @@ from seguridad.serializers.transversal_serializers import (
     HistoricoRepresentLegalSerializer,
     DepartamentosSerializer,
     MunicipiosSerializer,
+    MunicipioSerializer,
+    MunicipioCreateSerializer,
+    MunicipioUpdateSerializer,
     PaisesSerializer,
     SexoSerializer,
     IdentificacionTemporalSerializer
@@ -3431,5 +3436,310 @@ class ObtenerDatosPersonaPagoView(generics.ListAPIView):
         return Response({
             "success": True,
             "detail": "Datos de la persona obtenidos correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+class ObtenerTipoCompradorUsuarioView(generics.RetrieveAPIView):
+    """
+    Vista para obtener el tipo de comprador del usuario actual
+    """
+    serializer_class = UsuarioTipoCompradorSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """
+        Obtiene la información del tipo de comprador del usuario autenticado
+        """
+        try:
+            usuario = request.user
+            serializer = self.serializer_class(usuario)
+            
+            return Response({
+                "success": True,
+                "detail": "Tipo de comprador obtenido correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al obtener el tipo de comprador: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class ActualizarTipoCompradorUsuarioView(generics.UpdateAPIView):
+    """
+    Vista para actualizar el tipo de comprador del usuario actual
+    """
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['patch']
+
+    def patch(self, request):
+        """
+        Actualiza el tipo de comprador del usuario autenticado
+        """
+        try:
+            persona = request.user.persona
+            cod_tipo_comprador = request.data.get('cod_tipo_comprador')
+            
+            if not cod_tipo_comprador:
+                return Response({
+                    "success": False,
+                    "detail": "El campo 'cod_tipo_comprador' es requerido."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Validar que el tipo de comprador existe
+            try:
+                # Si es múltiple, validar cada uno
+                if '|' in cod_tipo_comprador:
+                    codigos = cod_tipo_comprador.split('|')
+                    for codigo in codigos:
+                        TipoComprador.objects.get(cod_tipo_comprador=codigo.strip(), activo=True)
+                else:
+                    TipoComprador.objects.get(cod_tipo_comprador=cod_tipo_comprador, activo=True)
+            except TipoComprador.DoesNotExist:
+                return Response({
+                    "success": False,
+                    "detail": "El tipo de comprador especificado no existe o no está activo."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Actualizar el tipo de comprador
+            persona.cod_tipo_comprador = cod_tipo_comprador
+            persona.save(update_fields=['cod_tipo_comprador'])
+            
+            # Auditoría de actualización
+            usuario_id = request.user.id_usuario
+            direccion = Util.get_client_ip(request)
+            descripcion = {
+                "Mensaje": f"Usuario {request.user.nombre_de_usuario} actualizó su tipo de comprador a: {cod_tipo_comprador}",
+                "Usuario": request.user.nombre_de_usuario,
+                "Persona": f"{persona.primer_nombre} {persona.primer_apellido}",
+                "Tipo de comprador anterior": persona.cod_tipo_comprador,
+                "Tipo de comprador nuevo": cod_tipo_comprador
+            }
+            
+            # Registrar auditoría
+            try:
+                modulo = Modulos.objects.get(nombre_modulo="Actualización de Perfil")
+                permiso = Permisos.objects.get(cod_permiso="AC")
+                
+                Auditorias.objects.create(
+                    id_usuario_id=usuario_id,
+                    id_modulo=modulo,
+                    subsistema="SEG",
+                    id_cod_permiso_accion=permiso,
+                    dirip=direccion,
+                    descripcion=str(descripcion),
+                    valores_actualizados=f"cod_tipo_comprador: {cod_tipo_comprador}"
+                )
+            except (Modulos.DoesNotExist, Permisos.DoesNotExist):
+                pass  # Si no existe el módulo o permiso, continuar sin auditoría
+            
+            return Response({
+                "success": True,
+                "detail": "Tipo de comprador actualizado correctamente.",
+                "data": {
+                    "cod_tipo_comprador": persona.cod_tipo_comprador
+                }
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al actualizar el tipo de comprador: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class ObtenerUbicacionUsuarioView(generics.RetrieveAPIView):
+    """
+    Vista para obtener la información de ubicación del usuario actual
+    """
+    serializer_class = UsuarioUbicacionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        """
+        Obtiene la información de ubicación del usuario autenticado
+        """
+        try:
+            usuario = request.user
+            serializer = self.serializer_class(usuario)
+            
+            return Response({
+                "success": True,
+                "detail": "Información de ubicación obtenida correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al obtener la información de ubicación: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# CRUD Views para Municipios
+class MunicipioListCreateView(generics.ListCreateAPIView):
+    """
+    Vista para listar y crear municipios
+    """
+    permission_classes = [IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return MunicipioCreateSerializer
+        return MunicipioSerializer
+    
+    def get_queryset(self):
+        """
+        Obtiene la lista de municipios con filtros opcionales
+        """
+        queryset = Municipio.objects.select_related('cod_departamento').all()
+        
+        # Filtros opcionales
+        cod_departamento = self.request.query_params.get('cod_departamento')
+        es_cacaotero = self.request.query_params.get('es_cacaotero')
+        nombre = self.request.query_params.get('nombre')
+        
+        if cod_departamento:
+            queryset = queryset.filter(cod_departamento=cod_departamento)
+        
+        if es_cacaotero is not None:
+            es_cacaotero_bool = es_cacaotero.lower() == 'true'
+            queryset = queryset.filter(es_cacaotero=es_cacaotero_bool)
+        
+        if nombre:
+            queryset = queryset.filter(nombre__icontains=nombre)
+        
+        return queryset.order_by('cod_departamento__nombre', 'nombre')
+    
+    def list(self, request, *args, **kwargs):
+        """
+        Lista todos los municipios
+        """
+        queryset = self.get_queryset()
+        serializer = self.get_serializer(queryset, many=True)
+        
+        return Response({
+            "success": True,
+            "detail": "Municipios obtenidos correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+    def create(self, request, *args, **kwargs):
+        """
+        Crea un nuevo municipio
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        municipio = serializer.save()
+        
+        # Serializar la respuesta con información completa
+        response_serializer = MunicipioSerializer(municipio)
+        
+        return Response({
+            "success": True,
+            "detail": "Municipio creado correctamente.",
+            "data": response_serializer.data
+        }, status=status.HTTP_201_CREATED)
+
+
+class MunicipioRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    Vista para obtener, actualizar y eliminar un municipio específico
+    """
+    queryset = Municipio.objects.select_related('cod_departamento').all()
+    lookup_field = 'cod_municipio'
+    permission_classes = [IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return MunicipioUpdateSerializer
+        return MunicipioSerializer
+    
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Obtiene un municipio específico
+        """
+        municipio = self.get_object()
+        serializer = self.get_serializer(municipio)
+        
+        return Response({
+            "success": True,
+            "detail": "Municipio obtenido correctamente.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+    
+    def update(self, request, *args, **kwargs):
+        """
+        Actualiza un municipio
+        """
+        municipio = self.get_object()
+        serializer = self.get_serializer(municipio, data=request.data, partial=kwargs.get('partial', False))
+        serializer.is_valid(raise_exception=True)
+        municipio_actualizado = serializer.save()
+        
+        # Serializar la respuesta con información completa
+        response_serializer = MunicipioSerializer(municipio_actualizado)
+        
+        return Response({
+            "success": True,
+            "detail": "Municipio actualizado correctamente.",
+            "data": response_serializer.data
+        }, status=status.HTTP_200_OK)
+    
+    def destroy(self, request, *args, **kwargs):
+        """
+        Elimina un municipio
+        """
+        municipio = self.get_object()
+        
+        # Verificar si el municipio está siendo usado
+        from django.db import models as django_models
+        from seguridad.models.transversal_models import Personas
+        if Personas.objects.filter(
+            django_models.Q(municipio_residencia=municipio) |
+            django_models.Q(cod_municipio_expedicion_id=municipio) |
+            django_models.Q(cod_municipio_laboral_nal=municipio) |
+            django_models.Q(cod_municipio_notificacion_nal=municipio)
+        ).exists():
+            return Response({
+                "success": False,
+                "detail": "No se puede eliminar el municipio porque está siendo utilizado por personas registradas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        municipio.delete()
+        
+        return Response({
+            "success": True,
+            "detail": "Municipio eliminado correctamente."
+        }, status=status.HTTP_200_OK)
+
+
+class MunicipioByDepartamentoView(generics.ListAPIView):
+    """
+    Vista para obtener municipios por departamento
+    """
+    serializer_class = MunicipioSerializer
+    permission_classes = [IsAuthenticated]
+    
+    def get_queryset(self):
+        """
+        Obtiene municipios filtrados por departamento
+        """
+        cod_departamento = self.kwargs.get('cod_departamento')
+        return Municipio.objects.filter(cod_departamento=cod_departamento).select_related('cod_departamento').order_by('nombre')
+    
+    def list(self, request, *args, **kwargs):
+        """
+        Lista municipios por departamento
+        """
+        queryset = self.get_queryset()
+        serializer = self.get_serializer(queryset, many=True)
+        
+        return Response({
+            "success": True,
+            "detail": f"Municipios del departamento obtenidos correctamente.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)

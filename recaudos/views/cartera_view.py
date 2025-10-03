@@ -1766,47 +1766,40 @@ class LiquidacionesPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_queryset(self, persona):
-        return LiquidacionesFacturaUnica.objects.filter(
-            cod_estado='P',
-            facturaunica__id_persona_recaudador=persona
-        ).select_related(
-            'doc_pago'
-        ).order_by('-nro_doc_pago').distinct()
-
-    # def get_facturas_pagadas(self, liquidacion_id):
-    #     """Reutiliza la lógica de FacturasPagadasView para obtener facturas pagadas."""
-    #     facturas_view = FacturasPagadasView()
-    #     return facturas_view.obtener_facturas_pagadas([liquidacion_id])
+    def get_queryset(self, persona, es_usuario_interno=False):
+        if es_usuario_interno:
+            # Si es usuario interno, traer todas las liquidaciones pagadas
+            return LiquidacionesFacturaUnica.objects.filter(
+                cod_estado='P'
+            ).select_related(
+                'doc_pago'
+            ).order_by('-nro_doc_pago').distinct()
+        else:
+            # Si es usuario externo, traer solo las liquidaciones del recaudador
+            return LiquidacionesFacturaUnica.objects.filter(
+                cod_estado='P',
+                facturaunica__id_persona_recaudador=persona
+            ).select_related(
+                'doc_pago'
+            ).order_by('-nro_doc_pago').distinct()
 
     def get(self, request):
         persona = getattr(request.user, 'persona', None)
+        es_usuario_interno = request.user.tipo_usuario == 'I'
 
-        if not persona:
+        if not persona and not es_usuario_interno:
             return Response({
                 "success": False,
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        liquidaciones = self.get_queryset(persona)
+        liquidaciones = self.get_queryset(persona, es_usuario_interno)
 
         if not liquidaciones.exists():
             return Response({
                 "success": False,
                 "detail": "No se encontraron liquidaciones pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
-
-        # Filtrado: solo incluir las liquidaciones que tengan facturas pagadas
-        # liquidaciones_filtradas = [
-        #     liq for liq in liquidaciones
-        #     if self.get_facturas_pagadas(liq.id_liq_factura_unica)
-        # ]
-
-        # if not liquidaciones_filtradas:
-        #     return Response({
-        #         "success": False,
-        #         "detail": "No se encontraron liquidaciones con facturas pagadas."
-        #     }, status=status.HTTP_404_NOT_FOUND)
 
         # Paginación y serialización
         paginator = self.pagination_class()

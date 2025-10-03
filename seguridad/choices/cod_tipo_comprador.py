@@ -1,5 +1,5 @@
 cod_tipo_comprador_CHOICES = (
-    ('P', 'Procesador'),
-    ('C', 'Comerciante'),
-    ('E', 'Exportador')
+    ('C', 'Comercializador'),
+    ('E', 'Exportador'),
+    ('T', 'Procesador')
 )

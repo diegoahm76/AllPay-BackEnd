@@ -360,7 +360,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(recaudador),
             'telefono': recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_celular_empresa if recaudador.telefono_celular_empresa else None,
             'email': recaudador.email if recaudador.email else None,
-            'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
+            'direccion_notificaciones': recaudador.direccion_residencia if recaudador.direccion_residencia else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
@@ -396,6 +396,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
     tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+    direccion_notificaciones = serializers.SerializerMethodField()
 
     class Meta:
         model = Personas
@@ -464,6 +465,12 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
         if obj.municipio_residencia and obj.municipio_residencia.cod_departamento:
             return obj.municipio_residencia.cod_departamento.nombre
         return None
+    
+    def get_direccion_notificaciones(self, obj):
+        """
+        Devuelve la dirección de residencia en el campo direccion_notificaciones
+        """
+        return obj.direccion_residencia if obj.direccion_residencia else None
     
 
 class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):

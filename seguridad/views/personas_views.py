@@ -3585,6 +3585,7 @@ class MunicipioListCreateView(generics.ListCreateAPIView):
     Vista para listar y crear municipios
     """
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
     
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -3616,11 +3617,15 @@ class MunicipioListCreateView(generics.ListCreateAPIView):
     
     def list(self, request, *args, **kwargs):
         """
-        Lista todos los municipios
+        Lista todos los municipios con paginación
         """
         queryset = self.get_queryset()
-        serializer = self.get_serializer(queryset, many=True)
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
         
+        serializer = self.get_serializer(queryset, many=True)
         return Response({
             "success": True,
             "detail": "Municipios obtenidos correctamente.",

@@ -523,3 +523,21 @@ class CoactivoFacturas(models.Model):
         verbose_name = 'Factura Coactiva'
         verbose_name_plural = 'Facturas Coactivas'
         unique_together = ['factura', 'cobro_coactivo']  # Una factura no puede estar en el mismo cobro coactivo más de una vez
+
+
+class Siesa(models.Model):
+    id = models.AutoField(primary_key=True)
+    descripcion = models.CharField(max_length=100)
+    auxiliar = models.CharField(max_length=20)
+    compania = models.CharField(max_length=10)
+    centro = models.CharField(max_length=10)
+    unidad = models.CharField(max_length=10, blank=True, null=True)
+    sucursal = models.CharField(max_length=10)
+
+    class Meta:
+        db_table = "siesa"   # nombre de la tabla en la base de datos
+        verbose_name = "Siesa"
+        verbose_name_plural = "Siesa"
+
+    def __str__(self):
+        return f"{self.descripcion} ({self.auxiliar})"

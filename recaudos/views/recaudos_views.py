@@ -1382,6 +1382,8 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
                 valor_neto=total_valor_neto,
+                nombre_vereda=data.get('nombre_vereda'),
+                nombre_finca=data.get('nombre_finca'),
                 nro_documento_soporte=data.get('nro_documento_soporte'),
             )
 
@@ -1757,6 +1759,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
                 valor_neto=total_valor_neto,
+                nombre_vereda=data.get('nombre_vereda'),
+                nombre_finca=data.get('nombre_finca'),
                 nro_documento_soporte=nro_documento_soporte,
             )
 
@@ -2781,6 +2785,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 factura.fecha_compra = data.get('fecha_compra')
             if data.get('fecha_doc_soporte'):
                 factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
+            if data.get('nombre_vereda'):
+                factura.nombre_vereda = data.get('nombre_vereda')
+            if data.get('nombre_finca'):
+                factura.nombre_finca = data.get('nombre_finca')
 
             # Si se sube un nuevo archivo de soporte, eliminar el anterior
             doc_soporte = request.FILES.get('doc_soporte')
@@ -3100,6 +3108,10 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 factura.fecha_compra = data.get('fecha_compra')
             if data.get('fecha_doc_soporte'):
                 factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
+            if data.get('nombre_vereda'):
+                factura.nombre_vereda = data.get('nombre_vereda')
+            if data.get('nombre_finca'):
+                factura.nombre_finca = data.get('nombre_finca')
 
             # Archivo soporte
             doc_soporte = request.FILES.get('doc_soporte')

@@ -77,6 +77,8 @@ class FacturaUnica(models.Model):
     id_municipio_cacao = models.ForeignKey(Municipio, on_delete=models.CASCADE, db_column='Id_MunicipioCacao')
     id_departamento_cacao = models.ForeignKey(Departamento, on_delete=models.CASCADE, db_column='Id_DepartamentoCacao')
     id_porcentaje_cobro = models.ForeignKey(PorcentajesCobro, on_delete=models.CASCADE, db_column='Id_PorcentajeCobro')
+    nombre_vereda = models.CharField(max_length=255, null=True, blank=True, db_column='nombreVereda')
+    nombre_finca = models.CharField(max_length=255, null=True, blank=True, db_column='nombreFinca')
     nro_documento_soporte = models.CharField(max_length=50, null=True, blank=True, db_column='nroDocumentoSoporte')
     doc_soporte = models.FileField( upload_to='doc_soporte/', null=True, blank=True, db_column='docSoporte')
     fecha_doc_soporte = models.DateTimeField(auto_now_add=False, null=True, blank=True, db_column='fechaDocSoporte')

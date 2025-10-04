@@ -676,6 +676,7 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
     nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
     nombre_municipio_expedicion = serializers.SerializerMethodField()
     nombre_municipio_laboral = serializers.SerializerMethodField()
+    nombre_municipio_residencia = serializers.SerializerMethodField()
     nombre_pais_nacionalidad_empresa = serializers.SerializerMethodField()
     nombre_naturaleza_empresa = serializers.CharField(source='get_cod_naturaleza_empresa_display', read_only=True)
 
@@ -690,6 +691,9 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'razon_social',
             'email',
             'email_empresarial',
+            'direccion_residencia',
+            'municipio_residencia',
+            'nombre_municipio_residencia',
             'direccion_notificaciones',
             'direccion_notificacion_referencia',
             'cod_municipio_notificacion_nal',
@@ -730,6 +734,8 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'cod_municipio_expedicion_id': {'required':False,'allow_null':True},
             'cod_municipio_laboral_nal': {'required':False,'allow_null':True},
             'cod_pais_nacionalidad_empresa': {'required':False,'allow_null':True},
+            'direccion_residencia': {'required':False,'allow_null':True, 'allow_blank':True},
+            'municipio_residencia': {'required':False,'allow_null':True},
             'proveedor': {'required':False,'allow_null': True},
             'archivo_rut': {'required':False,'allow_null':True},
             'camaraComercio': {'required':False,'allow_null':True},
@@ -755,6 +761,11 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
     def get_nombre_pais_nacionalidad_empresa(self, obj):
         if obj.cod_pais_nacionalidad_empresa:
             return obj.cod_pais_nacionalidad_empresa.nombre
+        return None
+
+    def get_nombre_municipio_residencia(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.nombre
         return None
 
 

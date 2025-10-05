@@ -2474,9 +2474,23 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         'id_liq_factura_unica',
         'id_liq_factura_unica__doc_pago',
         'id_porcentaje_cobro'
+    ).prefetch_related(
+        'detallesfacturaunica_set__id_tipo_cacao'
     ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        """
+        Serializa las facturas incluyendo sus detalles
+        """
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
 
     def get(self, request, *args, **kwargs):
         usuario = request.user
@@ -2593,24 +2607,25 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
-            # Retornar todos los datos sin paginar
-            serializer = self.get_serializer(facturas, many=True)
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': serializer.data
+                'data': facturas_serializadas
             }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            paginated_response = self.get_paginated_response(facturas_serializadas)
+            return paginated_response
 
-        serializer = self.get_serializer(facturas, many=True)
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': facturas_serializadas
         }, status=status.HTTP_200_OK)
 
 
@@ -7198,15 +7213,6 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas = facturas_existentes
-
-        facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-
-        if facturas_liquidadas.exists():
-            nro_facturas_liquidadas = list(facturas_liquidadas.values_list('nro_factura_unica', flat=True))
-            return Response({
-                "success": False,
-                "detail": f"Las siguientes facturas ya están liquidadas y no pueden asociarse a un acuerdo de pago: {nro_facturas_liquidadas}"
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         facturas_con_acuerdo = DetalleAcuerdoPago.objects.filter(
             id_factura_unica__in=id_facturas

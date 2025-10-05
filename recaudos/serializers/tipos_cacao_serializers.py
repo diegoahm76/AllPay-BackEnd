@@ -213,6 +213,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_factura_unica.id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nombre_vereda = serializers.ReadOnlyField(source='id_factura_unica.nombre_vereda')
+    nombre_finca = serializers.ReadOnlyField(source='id_factura_unica.nombre_finca')
     nro_documento_soporte = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
     estado_factura = serializers.ReadOnlyField(source='id_factura_unica.estado_factura')
     doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
@@ -240,6 +242,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'nombre_tipo_cacao',
             'nombre_municipio_cacao',
             'nombre_departamento_cacao',
+            'nombre_vereda',
+            'nombre_finca',
             'valor_kilo',
             'valor_bruto',
             'cuota_fomento',

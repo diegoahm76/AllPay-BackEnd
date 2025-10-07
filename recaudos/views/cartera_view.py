@@ -1225,8 +1225,13 @@ class CarteraTotalesView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        usuario = request.user
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
+        
+        # Si es usuario externo, filtrar solo sus facturas
+        if not usuario.is_superuser and usuario.tipo_usuario == 'E':
+            facturas = facturas.filter(id_persona_recaudador=usuario.persona)
 
         # Excluir pagadas
         liquidaciones_pagadas = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)

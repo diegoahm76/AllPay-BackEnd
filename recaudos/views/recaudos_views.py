@@ -2057,9 +2057,23 @@ class GetAllFacturasView(generics.ListAPIView):
         'id_liq_factura_unica',
         'id_liq_factura_unica__doc_pago',
         'id_porcentaje_cobro'
+    ).prefetch_related(
+        'detallesfacturaunica_set__id_tipo_cacao'
     ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        """
+        Serializa las facturas incluyendo sus detalles
+        """
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
 
     def get(self, request, *args, **kwargs):
         usuario = request.user
@@ -2221,25 +2235,26 @@ class GetAllFacturasView(generics.ListAPIView):
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
-            # Retornar todos los datos sin paginar
-            serializer = self.get_serializer(facturas, many=True)
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': serializer.data
+                'data': facturas_serializadas
             }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            paginated_response = self.get_paginated_response(facturas_serializadas)
+            return paginated_response
         
 
-        serializer = self.get_serializer(facturas, many=True)
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': facturas_serializadas
         }, status=status.HTTP_200_OK)
 
 
@@ -5408,7 +5423,7 @@ class CreateLiquidacionExternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -5873,7 +5888,7 @@ class CreateLiquidacionInternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -6274,7 +6289,7 @@ class GetLiquidacionDocumentoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -6607,7 +6622,7 @@ class GetLiquidacionDocumentoInternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -13133,7 +13148,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -13569,7 +13584,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -13811,7 +13826,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
 #             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
 #             recaudador = factura.id_persona_recaudador
 #             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
 #             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
 #             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
 #             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -15067,7 +15082,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -15487,7 +15502,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -15729,7 +15744,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
 #             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
 #             recaudador = factura.id_persona_recaudador
 #             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
 #             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
 #             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
 #             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None

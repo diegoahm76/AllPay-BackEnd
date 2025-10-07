@@ -658,19 +658,10 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        # Envío de notificación por correo según la acción realizada
         if is_active:
-            # Verificar si es primera activación o reactivación
-            if usuario.activated_at is None:
-                # Primera activación por administrador
-                usuario.activated_at = datetime.now()
-                usuario.save()
-                subject = "Activación de usuario"
-                template = "activacion-de-usuario.html"
-            else:
-                # Usuario reactivado por administrador
-                subject = "Reactivación de usuario"
-                template = "reactivacion-usuario-admin.html"
+            # Usuario reactivado por administrador
+            subject = "Reactivación de usuario"
+            template = "reactivacion-usuario-admin.html"
         else:
             # Usuario desactivado/bloqueado
             subject = "Bloqueo de Usuario"

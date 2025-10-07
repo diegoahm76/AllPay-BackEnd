@@ -213,6 +213,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_factura_unica.id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nombre_vereda = serializers.ReadOnlyField(source='id_factura_unica.nombre_vereda')
+    nombre_finca = serializers.ReadOnlyField(source='id_factura_unica.nombre_finca')
     nro_documento_soporte = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
     estado_factura = serializers.ReadOnlyField(source='id_factura_unica.estado_factura')
     doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
@@ -240,6 +242,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'nombre_tipo_cacao',
             'nombre_municipio_cacao',
             'nombre_departamento_cacao',
+            'nombre_vereda',
+            'nombre_finca',
             'valor_kilo',
             'valor_bruto',
             'cuota_fomento',
@@ -561,9 +565,15 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             return proveedor.razon_social or proveedor.nombre_comercial
     
     def get_dias_mora(self, obj):
+        # Usar datos pre-cargados del contexto si están disponibles
+        context = self.context
+        if context.get('optimize_for_bulk') and context.get('fecha_cierre'):
+            fecha_cierre = context.get('fecha_cierre')
+        else:
+            fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+            
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
         dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
         fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
@@ -572,6 +582,25 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         return dias_mora
     
     def get_nro_acuerdo_pago(self, obj):
+        # Usar prefetch_related si está disponible
+        if hasattr(obj, 'detalleacuerdopago_set'):
+            try:
+                # Usar los datos pre-cargados con prefetch_related
+                detalle = obj.detalleacuerdopago_set.all()
+                if detalle:
+                    # Buscar la solicitud más reciente
+                    solicitudes_ids = [d.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago for d in detalle if d.id_Solicitud_acuerdo_pago]
+                    if solicitudes_ids:
+                        solicitud = SolicitudAcuerdosPago.objects.filter(
+                            id_solicitud_acuerdo_pago__in=solicitudes_ids
+                        ).order_by('-fecha_solicitud').first()
+                        if solicitud:
+                            return solicitud.nro_solicitud
+            except:
+                # Fallback al método original si falla
+                pass
+        
+        # Método original como fallback
         id_factura = obj.id_factura_unica
         acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
 
@@ -579,12 +608,18 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
             if solicitudes:
                 return solicitudes.nro_solicitud
-        else:
-            return None
+        return None
 
     def get_valor_intereses(self, obj):
-        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-        tasa_dian = tasa_dian.valor if tasa_dian else 0
+        # Usar datos pre-cargados del contexto si están disponibles
+        context = self.context
+        if context.get('optimize_for_bulk') and context.get('tasa_dian'):
+            tasa_dian = context.get('tasa_dian')
+            tasa_dian_valor = tasa_dian.valor if tasa_dian else 0
+        else:
+            tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+            tasa_dian_valor = tasa_dian.valor if tasa_dian else 0
+            
         dias_mora = self.get_dias_mora(obj)
         valor_intereses = 0.00
         if dias_mora is None:
@@ -592,12 +627,31 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         else:
             cuota_fomento = obj.cuota_fomento
             if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
+                valor_intereses = (cuota_fomento * Decimal(tasa_dian_valor) * dias_mora) / Decimal('365')
                 return round(valor_intereses, 2)
             else:
                 return valor_intereses
     
     def get_estado_acuerdo_pago(self, obj):
+        # Usar prefetch_related si está disponible
+        if hasattr(obj, 'detalleacuerdopago_set'):
+            try:
+                # Usar los datos pre-cargados con prefetch_related
+                detalle = obj.detalleacuerdopago_set.all()
+                if detalle:
+                    # Buscar la solicitud más reciente
+                    solicitudes_ids = [d.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago for d in detalle if d.id_Solicitud_acuerdo_pago]
+                    if solicitudes_ids:
+                        solicitud = SolicitudAcuerdosPago.objects.filter(
+                            id_solicitud_acuerdo_pago__in=solicitudes_ids
+                        ).order_by('-fecha_solicitud').first()
+                        if solicitud:
+                            return solicitud.estado
+            except:
+                # Fallback al método original si falla
+                pass
+        
+        # Método original como fallback
         id_factura = obj.id_factura_unica
         acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
 
@@ -605,8 +659,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
             if solicitudes:
                 return solicitudes.estado
-        else:
-            return None
+        return None
         
     def get_archivo(self, obj):
         request = self.context.get('request')

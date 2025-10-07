@@ -1225,8 +1225,13 @@ class CarteraTotalesView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        usuario = request.user
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
+        
+        # Si es usuario externo, filtrar solo sus facturas
+        if not usuario.is_superuser and usuario.tipo_usuario == 'E':
+            facturas = facturas.filter(id_persona_recaudador=usuario.persona)
 
         # Excluir pagadas
         liquidaciones_pagadas = LiquidacionesFacturaUnica.objects.filter(cod_estado="P").values_list('id_liq_factura_unica', flat=True)
@@ -1306,8 +1311,16 @@ class CarteraInternoView(generics.ListAPIView):
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
         solo_mora_sin_acuerdo = request.query_params.get('solo_mora_sin_acuerdo')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
-        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).order_by('-fecha_creacion')
+        facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).prefetch_related(
+            'detalleacuerdopago_set__id_Solicitud_acuerdo_pago'
+        ).order_by('-fecha_creacion')
         facturas_pagadas = self.get_facturas_pagadas()
 
         if facturas_pagadas:
@@ -1362,21 +1375,48 @@ class CarteraInternoView(generics.ListAPIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
         
-        paginator = PageNumberPagination()
-        paginator.page_size = 10  # Número de elementos por página
+        # Lógica condicional para paginación
+        if sin_paginacion:
+            # Sin paginación: optimizar para grandes volúmenes de datos
+            # Pre-cargar datos para optimizar consultas en el serializer
+            from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
+            from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
+            
+            # Pre-cargar datos que se usan en los métodos del serializer
+            fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+            tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+            
+            # Añadir estos datos al contexto del serializer para evitar consultas repetidas
+            context = {
+                'request': request,
+                'fecha_cierre': fecha_cierre,
+                'tasa_dian': tasa_dian,
+                'optimize_for_bulk': True
+            }
+            
+            serializer = self.serializer_class(facturas, many=True, context=context)
+            return Response({
+                "success": True,
+                "detail": "Se encontraron las siguientes facturas",
+                "data": serializer.data
+            })
+        else:
+            # Con paginación: usar PageNumberPagination
+            paginator = PageNumberPagination()
+            paginator.page_size = 10  # Número de elementos por página
 
-        # Paginar el queryset primero
-        paginated_facturas = paginator.paginate_queryset(facturas, request)
+            # Paginar el queryset primero
+            paginated_facturas = paginator.paginate_queryset(facturas, request)
 
-        # Serializar solo los resultados paginados
-        serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
-        data = serializer.data
+            # Serializar solo los resultados paginados
+            serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
+            data = serializer.data
 
-        return paginator.get_paginated_response({
-            "success": True,
-            "detail": "Se encontraron las siguientes facturas",
-            "data": data
-        })
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": "Se encontraron las siguientes facturas",
+                "data": data
+            })
 
 
 class CarteraExternoView(APIView):
@@ -1390,11 +1430,19 @@ class CarteraExternoView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         persona_id = request.user.persona.id_persona
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona_id,
             id_porcentaje_cobro=2
+        ).select_related(
+            'id_persona_recaudador',
+            'id_persona_proveedor', 
+            'id_municipio_cacao',
+            'id_departamento_cacao'
+        ).prefetch_related(
+            'detalleacuerdopago_set__id_Solicitud_acuerdo_pago'
         ).order_by('fecha_creacion')
 
         if not facturas.exists():
@@ -1420,21 +1468,48 @@ class CarteraExternoView(APIView):
 
         # serializer_totales = self.serializer_class_totales(facturas, many=True)
 
-        paginator = PageNumberPagination()
-        paginator.page_size = 10  # Número de elementos por página
+        # Lógica condicional para paginación
+        if sin_paginacion:
+            # Sin paginación: optimizar para grandes volúmenes de datos
+            # Pre-cargar datos para optimizar consultas en el serializer
+            from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
+            from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
+            
+            # Pre-cargar datos que se usan en los métodos del serializer
+            fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+            tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+            
+            # Añadir estos datos al contexto del serializer para evitar consultas repetidas
+            context = {
+                'request': request,
+                'fecha_cierre': fecha_cierre,
+                'tasa_dian': tasa_dian,
+                'optimize_for_bulk': True
+            }
+            
+            serializer = self.serializer_class(facturas, many=True, context=context)
+            return Response({
+                "success": True,
+                "detail": "Se encontraron las siguientes facturas", 
+                "data": serializer.data
+            })
+        else:
+            # Con paginación: usar PageNumberPagination
+            paginator = PageNumberPagination()
+            paginator.page_size = 10  # Número de elementos por página
 
-        # Paginar el queryset primero
-        paginated_facturas = paginator.paginate_queryset(facturas, request)
+            # Paginar el queryset primero
+            paginated_facturas = paginator.paginate_queryset(facturas, request)
 
-        # Serializar solo los resultados paginados
-        serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
-        data = serializer.data
+            # Serializar solo los resultados paginados
+            serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
+            data = serializer.data
 
-        return paginator.get_paginated_response({
-            "success": True,
-            "detail": "Se encontraron las siguientes facturas", 
-            "data": data
-        })
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": "Se encontraron las siguientes facturas", 
+                "data": data
+            })
     
 
 class PuertosExportacionView(APIView):

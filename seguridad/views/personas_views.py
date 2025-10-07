@@ -3700,9 +3700,12 @@ class MunicipioRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
         """
         municipio = self.get_object()
         
-        # Verificar si el municipio está siendo usado
+        # Verificar si el municipio está siendo usado en diferentes tablas
         from django.db import models as django_models
-        from seguridad.models.transversal_models import Personas
+        from seguridad.models.transversal_models import Personas, HistoricoDireccion
+        from recaudos.models.recaudos_models import FacturaUnica
+        
+        # Verificar en tabla Personas
         if Personas.objects.filter(
             django_models.Q(municipio_residencia=municipio) |
             django_models.Q(cod_municipio_expedicion_id=municipio) |
@@ -3712,6 +3715,20 @@ class MunicipioRetrieveUpdateDestroyView(generics.RetrieveUpdateDestroyAPIView):
             return Response({
                 "success": False,
                 "detail": "No se puede eliminar el municipio porque está siendo utilizado por personas registradas."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Verificar en tabla HistoricoDireccion
+        if HistoricoDireccion.objects.filter(cod_municipio=municipio).exists():
+            return Response({
+                "success": False,
+                "detail": "No se puede eliminar el municipio porque está siendo utilizado en el histórico de direcciones."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Verificar en tabla FacturaUnica (recaudos)
+        if FacturaUnica.objects.filter(id_municipio_cacao=municipio).exists():
+            return Response({
+                "success": False,
+                "detail": "No se puede eliminar el municipio porque está siendo utilizado en facturas de recaudos."
             }, status=status.HTTP_400_BAD_REQUEST)
         
         municipio.delete()

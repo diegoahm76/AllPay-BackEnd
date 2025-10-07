@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
+from django.db import IntegrityError
 
 from recaudos.models.recaudos_models import Siesa
 from recaudos.serializers.siesa_serializers import (
@@ -14,15 +15,15 @@ from recaudos.serializers.siesa_serializers import (
 )
 
 
-class SiesaListCreateView(generics.ListCreateAPIView):
+class SiesaListView(generics.ListAPIView):
     """
-    Vista para listar y crear registros de Siesa
+    Vista para listar registros de Siesa
     
     GET: Lista todos los registros de Siesa con paginación y filtros
-    POST: Crea un nuevo registro de Siesa
     """
     queryset = Siesa.objects.all().order_by('id')
     permission_classes = [IsAuthenticated]
+    serializer_class = SiesaListSerializer
     
     def get_queryset(self):
         """
@@ -71,14 +72,6 @@ class SiesaListCreateView(generics.ListCreateAPIView):
         
         return queryset
     
-    def get_serializer_class(self):
-        """
-        Retorna el serializer apropiado según el método HTTP
-        """
-        if self.request.method == 'POST':
-            return SiesaCreateSerializer
-        return SiesaListSerializer
-    
     def list(self, request, *args, **kwargs):
         """
         Lista registros de Siesa con información adicional
@@ -102,6 +95,17 @@ class SiesaListCreateView(generics.ListCreateAPIView):
             'data': serializer.data,
             'total': queryset.count()
         }, status=status.HTTP_200_OK)
+
+
+class SiesaCreateView(generics.CreateAPIView):
+    """
+    Vista para crear registros de Siesa
+    
+    POST: Crea un nuevo registro de Siesa
+    """
+    queryset = Siesa.objects.all()
+    permission_classes = [IsAuthenticated]
+    serializer_class = SiesaCreateSerializer
     
     def create(self, request, *args, **kwargs):
         """
@@ -124,6 +128,20 @@ class SiesaListCreateView(generics.ListCreateAPIView):
                 'errors': serializer.errors
             }, status=status.HTTP_400_BAD_REQUEST)
             
+        except IntegrityError as e:
+            # Manejar errores de integridad específicamente
+            if 'duplicate key' in str(e).lower():
+                return Response({
+                    'success': False,
+                    'detail': 'Ya existe un registro con esos datos. Por favor, verifica la información.',
+                    'error_type': 'duplicate_key'
+                }, status=status.HTTP_409_CONFLICT)
+            else:
+                return Response({
+                    'success': False,
+                    'detail': f'Error de integridad en la base de datos: {str(e)}'
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
         except Exception as e:
             return Response({
                 'success': False,
@@ -131,25 +149,17 @@ class SiesaListCreateView(generics.ListCreateAPIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class SiesaDetailView(generics.RetrieveUpdateDestroyAPIView):
+class SiesaDetailView(generics.RetrieveDestroyAPIView):
     """
-    Vista para obtener, actualizar y eliminar un registro específico de Siesa
+    Vista para obtener y eliminar un registro específico de Siesa
     
     GET: Obtiene un registro específico por ID
-    PUT/PATCH: Actualiza un registro específico
     DELETE: Elimina un registro específico
     """
     queryset = Siesa.objects.all()
     permission_classes = [IsAuthenticated]
     lookup_field = 'id'
-    
-    def get_serializer_class(self):
-        """
-        Retorna el serializer apropiado según el método HTTP
-        """
-        if self.request.method in ['PUT', 'PATCH']:
-            return SiesaUpdateSerializer
-        return SiesaSerializer
+    serializer_class = SiesaSerializer
     
     def retrieve(self, request, *args, **kwargs):
         """
@@ -171,43 +181,12 @@ class SiesaDetailView(generics.RetrieveUpdateDestroyAPIView):
                 'detail': f'Error al obtener el registro: {str(e)}'
             }, status=status.HTTP_404_NOT_FOUND)
     
-    def update(self, request, *args, **kwargs):
-        """
-        Actualiza un registro de Siesa
-        """
-        try:
-            partial = kwargs.pop('partial', False)
-            instance = self.get_object()
-            serializer = self.get_serializer(instance, data=request.data, partial=partial)
-            
-            if serializer.is_valid():
-                siesa = serializer.save()
-                
-                return Response({
-                    'success': True,
-                    'detail': 'Registro de Siesa actualizado correctamente',
-                    'data': SiesaSerializer(siesa).data
-                }, status=status.HTTP_200_OK)
-            
-            return Response({
-                'success': False,
-                'detail': 'Error en los datos proporcionados',
-                'errors': serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-            
-        except Exception as e:
-            return Response({
-                'success': False,
-                'detail': f'Error al actualizar el registro: {str(e)}'
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    
     def destroy(self, request, *args, **kwargs):
         """
         Elimina un registro de Siesa
         """
         try:
             instance = self.get_object()
-            descripcion = instance.descripcion
             
             # Verificar si el registro está siendo usado en otras tablas
             # Aquí puedes agregar validaciones adicionales si es necesario
@@ -216,7 +195,7 @@ class SiesaDetailView(generics.RetrieveUpdateDestroyAPIView):
             
             return Response({
                 'success': True,
-                'detail': f'Registro de Siesa "{descripcion}" eliminado correctamente'
+                'detail': 'Eliminado correctamente'
             }, status=status.HTTP_200_OK)
             
         except Exception as e:
@@ -224,6 +203,18 @@ class SiesaDetailView(generics.RetrieveUpdateDestroyAPIView):
                 'success': False,
                 'detail': f'Error al eliminar el registro: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiesaUpdateView(generics.UpdateAPIView):
+    """
+    Vista para actualizar un registro específico de Siesa
+    
+    PUT/PATCH: Actualiza un registro específico
+    """
+    queryset = Siesa.objects.all()
+    permission_classes = [IsAuthenticated]
+    lookup_field = 'id'
+    serializer_class = SiesaUpdateSerializer
 
 
 class SiesaBulkCreateView(APIView):

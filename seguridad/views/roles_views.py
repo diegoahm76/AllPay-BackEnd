@@ -659,8 +659,8 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
         Util.save_auditoria(auditoria_data)
 
         if is_active:
-            # Usuario reactivado por administrador
-            subject = "Reactivación de usuario"
+            # Usuario activado por administrador
+            subject = "Activación de usuario"
             template = "reactivacion-usuario-admin.html"
         else:
             # Usuario desactivado/bloqueado

@@ -2516,6 +2516,27 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         facturas = self.get_queryset().filter(id_persona_recaudador=persona_logueada)
 
+        # Permitir filtrar por otros recaudadores si se proporciona ids_recaudador
+        ids_recaudador = request.query_params.get('ids_recaudador')
+        if ids_recaudador:
+            try:
+                # Convertir string de IDs separados por coma a lista de enteros
+                ids_list = [int(id_rec.strip()) for id_rec in ids_recaudador.split(',') if id_rec.strip()]
+                if ids_list:
+                    # Solo permitir si el usuario actual está en la lista o es superusuario
+                    if usuario.is_superuser or persona_logueada.id_persona in ids_list:
+                        facturas = self.get_queryset().filter(id_persona_recaudador__id_persona__in=ids_list)
+                    else:
+                        return Response({
+                            'success': False,
+                            'detail': 'No tiene permisos para ver facturas de otros recaudadores.'
+                        }, status=status.HTTP_403_FORBIDDEN)
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': 'Formato inválido para ids_recaudador. Use IDs separados por coma.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
         # Filtro para retornar solo facturas no pagadas si se solicita
         solo_no_pagadas = request.query_params.get('solo_no_pagadas')
         if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
@@ -2559,8 +2580,16 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         # Filtros del proveedor
         nombre_proveedor = request.query_params.get('nombre_proveedor')
+        numero_documento_proveedor = request.query_params.get('numero_documento_proveedor')
+        tipo_documento_proveedor = request.query_params.get('tipo_documento_proveedor')
+        
+        # Mantener compatibilidad con nombres anteriores
         numero_documento = request.query_params.get('numero_documento')
         tipo_documento = request.query_params.get('tipo_documento')
+        
+        # Usar los nuevos nombres si están presentes, sino usar los antiguos
+        numero_documento_final = numero_documento_proveedor or numero_documento
+        tipo_documento_final = tipo_documento_proveedor or tipo_documento
 
         if nombre_proveedor:
             facturas = facturas.filter(
@@ -2572,11 +2601,40 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 Q(id_persona_proveedor__nombre_comercial__icontains=nombre_proveedor)
             )
 
-        if numero_documento:
-            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento)
+        if numero_documento_final:
+            facturas = facturas.filter(id_persona_proveedor__numero_documento=numero_documento_final)
 
-        if tipo_documento:
-            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento)
+        if tipo_documento_final:
+            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento_final)
+
+        # Filtros del recaudador (solo disponibles para superusuarios)
+        if usuario.is_superuser:
+            recaudador_nombre = request.query_params.get('recaudador_nombre')
+            recaudador_apellido = request.query_params.get('recaudador_apellido')
+            recaudador_tipo_documento = request.query_params.get('recaudador_tipo_documento')
+            recaudador_numero_documento = request.query_params.get('recaudador_numero_documento')
+            recaudador_razon_social = request.query_params.get('recaudador_razon_social')
+
+            if recaudador_nombre:
+                facturas = facturas.filter(
+                    Q(id_persona_recaudador__primer_nombre__icontains=recaudador_nombre) |
+                    Q(id_persona_recaudador__segundo_nombre__icontains=recaudador_nombre)
+                )
+
+            if recaudador_apellido:
+                facturas = facturas.filter(
+                    Q(id_persona_recaudador__primer_apellido__icontains=recaudador_apellido) |
+                    Q(id_persona_recaudador__segundo_apellido__icontains=recaudador_apellido)
+                )
+
+            if recaudador_tipo_documento:
+                facturas = facturas.filter(id_persona_recaudador__tipo_documento=recaudador_tipo_documento)
+
+            if recaudador_numero_documento:
+                facturas = facturas.filter(id_persona_recaudador__numero_documento=recaudador_numero_documento)
+
+            if recaudador_razon_social:
+                facturas = facturas.filter(id_persona_recaudador__razon_social__icontains=recaudador_razon_social)
 
         # Filtros adicionales
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')

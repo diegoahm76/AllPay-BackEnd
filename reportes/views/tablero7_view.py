@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
 from recaudos.models.recaudos_models import FacturaUnica
 from django.db.models import Sum
-from reportes.serializers.reportes_serializers import TableroComprasSerializer
+from reportes.serializers.reportes_serializers import TableroComprasSerializer, TableroComprasDetalladoSerializer
 from reportes.utils import CustomPagination
 from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
 from seguridad.models.transversal_models import Departamento, Municipio
@@ -16,9 +16,20 @@ import time
 class TableroControlComprasCacaoTabla(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TableroComprasSerializer
+    serializer_detallado_class = TableroComprasDetalladoSerializer
     pagination_class = CustomPagination
 
+    def _serializar_facturas_con_detalles(self, facturas, usar_detallado=False):
+        """
+        Serializa las facturas con información detallada
+        """
+        if usar_detallado:
+            return TableroComprasDetalladoSerializer(facturas, many=True, context={'request': self.request}).data
+        else:
+            return TableroComprasSerializer(facturas, many=True, context={'request': self.request}).data
+
     def get(self, request, *args, **kwargs):
+        self.request = request  # Guardamos el request para el contexto
         start_time = time.time()
         print(f"🚀 [TABLERO] Iniciando consulta - {datetime.now()}")
         
@@ -29,8 +40,9 @@ class TableroControlComprasCacaoTabla(APIView):
         id_municipio = request.query_params.get('id_municipio', None)
         id_recaudador = request.query_params.get('id_recaudador', None)
         sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
+        con_detalles = request.query_params.get('con_detalles', 'false').lower() in ['true', '1', 'si', 'yes']
         
-        print(f"📋 [TABLERO] Parámetros: fecha_inicio={fecha_inicio_str}, fecha_fin={fecha_fin_str}, sin_paginacion={sin_paginacion}")
+        print(f"📋 [TABLERO] Parámetros: fecha_inicio={fecha_inicio_str}, fecha_fin={fecha_fin_str}, sin_paginacion={sin_paginacion}, con_detalles={con_detalles}")
 
         if not fecha_inicio_str or not fecha_fin_str:
             return Response({"success": False, "detail": "Las fechas de inicio y fin son requeridas."}, status=status.HTTP_400_BAD_REQUEST)
@@ -77,21 +89,62 @@ class TableroControlComprasCacaoTabla(APIView):
 
         # Optimización máxima: select_related + only + prefetch_related
         query_optimize_start = time.time()
-        facturas = facturas_query.select_related(
-            'id_persona_proveedor__tipo_documento',
-            'id_municipio_cacao',
-            'id_departamento_cacao'
-        ).only(
-            # Campos de FacturaUnica necesarios
-            'id_factura_unica',
-            'fecha_compra',
-            'nro_factura_unica',
-            'total_kilos',
-            'valor_bruto',
-            'cuota_fomento',
-            'valor_neto',
-            'estado_factura',
-            # Campos de proveedor
+        
+        # Campos base para ambos serializers
+        base_fields = [
+            'id_factura_unica', 'fecha_compra', 'nro_factura_unica', 'nro_documento_soporte',
+            'total_kilos', 'valor_bruto', 'cuota_fomento', 'valor_neto', 'estado_factura',
+            'nombre_vereda', 'nombre_finca', 'observaciones'
+        ]
+        
+        # Campos adicionales para el serializer detallado
+        detailed_fields = [
+            'id_persona_proveedor__tipo_documento__nombre',
+            'id_persona_proveedor__numero_documento',
+            'id_persona_proveedor__tipo_persona',
+            'id_persona_proveedor__primer_nombre',
+            'id_persona_proveedor__segundo_nombre',
+            'id_persona_proveedor__primer_apellido',
+            'id_persona_proveedor__segundo_apellido',
+            'id_persona_proveedor__razon_social',
+            'id_persona_proveedor__nombre_comercial',
+            'id_persona_proveedor__telefono_celular',
+            'id_persona_proveedor__telefono_empresa',
+            'id_persona_proveedor__email',
+            'id_persona_proveedor__email_empresarial',
+            'id_persona_proveedor__direccion_residencia',
+            'id_persona_proveedor__direccion_laboral',
+            'id_persona_proveedor__direccion_notificaciones',
+            'id_persona_recaudador__tipo_documento__nombre',
+            'id_persona_recaudador__numero_documento',
+            'id_persona_recaudador__tipo_persona',
+            'id_persona_recaudador__primer_nombre',
+            'id_persona_recaudador__segundo_nombre',
+            'id_persona_recaudador__primer_apellido',
+            'id_persona_recaudador__segundo_apellido',
+            'id_persona_recaudador__razon_social',
+            'id_persona_recaudador__nombre_comercial',
+            'id_persona_recaudador__telefono_celular',
+            'id_persona_recaudador__telefono_empresa',
+            'id_persona_recaudador__email',
+            'id_persona_recaudador__email_empresarial',
+            'id_persona_recaudador__direccion_residencia',
+            'id_persona_recaudador__direccion_laboral',
+            'id_persona_recaudador__direccion_notificaciones',
+            'id_municipio_cacao__nombre',
+            'id_departamento_cacao__nombre',
+            'id_liq_factura_unica__cod_estado',
+            'id_liq_factura_unica__doc_pago__fecha_pago',
+            'id_liq_factura_unica__doc_pago__numero_documento',
+            'id_liq_factura_unica__doc_pago__banco',
+            'id_liq_factura_unica__doc_pago__valor_pago',
+            'id_porcentaje_cobro__valor_porcentaje',
+            'id_porcentaje_cobro__cod_tipo_cobro',
+            'doc_soporte'
+        ]
+
+        # Seleccionar campos según el tipo de serializer
+        fields_to_select = base_fields + (detailed_fields if con_detalles else [
             'id_persona_proveedor__tipo_documento__nombre',
             'id_persona_proveedor__numero_documento',
             'id_persona_proveedor__tipo_persona',
@@ -99,14 +152,28 @@ class TableroControlComprasCacaoTabla(APIView):
             'id_persona_proveedor__primer_apellido',
             'id_persona_proveedor__razon_social',
             'id_persona_proveedor__nombre_comercial',
-            # Campos de ubicación
             'id_municipio_cacao__nombre',
             'id_departamento_cacao__nombre'
-        ).order_by('-fecha_compra')
-        print(f"⚙️ [TABLERO] Query optimizada creada en {time.time() - query_optimize_start:.3f}s")
+        ])
 
-        # Optimización: verificar existencia solo si es necesario
-        # Primero intentamos obtener los totales, si no hay datos, el aggregate retornará None
+        # Configurar select_related y prefetch_related según el nivel de detalle
+        if con_detalles:
+            facturas = facturas_query.select_related(
+                'id_persona_proveedor__tipo_documento',
+                'id_persona_recaudador__tipo_documento', 
+                'id_municipio_cacao',
+                'id_departamento_cacao',
+                'id_liq_factura_unica__doc_pago',
+                'id_porcentaje_cobro'
+            ).only(*fields_to_select).order_by('-fecha_compra')
+        else:
+            facturas = facturas_query.select_related(
+                'id_persona_proveedor__tipo_documento',
+                'id_municipio_cacao',
+                'id_departamento_cacao'
+            ).only(*fields_to_select).order_by('-fecha_compra')
+            
+        print(f"⚙️ [TABLERO] Query optimizada creada en {time.time() - query_optimize_start:.3f}s")
 
         # Optimización: calcular totales en una sola consulta
         aggregate_start = time.time()
@@ -135,7 +202,6 @@ class TableroControlComprasCacaoTabla(APIView):
         # Lógica condicional para paginación
         if sin_paginacion:
             # Sin paginación: retornar todos los datos
-            # Optimización máxima: serializar directamente sin count() adicional
             serialize_start = time.time()
             
             # Medir la consulta real a la base de datos
@@ -146,56 +212,8 @@ class TableroControlComprasCacaoTabla(APIView):
             
             print(f"📊 [TABLERO] Iniciando serialización de {len(facturas_list)} registros...")
             
-            # Optimización ULTRA: serialización manual para máximo rendimiento
-            facturas_data = []
-            for factura in facturas_list:
-                # nombre proveedor natural o jurídico
-                if factura.id_persona_proveedor:
-                    if getattr(factura.id_persona_proveedor, 'tipo_persona', None) == 'N':
-                        proveedor_nombre = " ".join(filter(None, [
-                            getattr(factura.id_persona_proveedor, 'primer_nombre', ''),
-                            getattr(factura.id_persona_proveedor, 'segundo_nombre', ''),
-                            getattr(factura.id_persona_proveedor, 'primer_apellido', ''),
-                            getattr(factura.id_persona_proveedor, 'segundo_apellido', '')
-                        ])).strip()
-                        proveedor_nombre = " ".join(proveedor_nombre.split())
-                    else:
-                        proveedor_nombre = (
-                            factura.id_persona_proveedor.razon_social
-                            or factura.id_persona_proveedor.nombre_comercial
-                            or ''
-                        )
-                else:
-                    proveedor_nombre = ''
-
-                # estado legible
-                estado_map = {
-                    'CR': 'Creado',
-                    'LQ': 'Liquidado',
-                    'AC': 'Acuerdo Pago',
-                    'PA': 'Pagado',
-                    'PC': 'Proceso Coativo',
-                    'PP': 'Proceso Presuasivo'
-                }
-                estado_legible = estado_map.get(factura.estado_factura, factura.estado_factura)
-
-                facturas_data.append({
-                    'id_factura_unica': factura.id_factura_unica,
-                    'fecha_compra': factura.fecha_compra,
-                    'nro_factura_unica': factura.nro_factura_unica,
-                    'id_persona_proveedor': factura.id_persona_proveedor_id,
-                    'nit_proveedor': factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else '',
-                    'nombre_proveedor': proveedor_nombre,
-                    'id_municipio_cacao': factura.id_municipio_cacao_id,
-                    'nombre_municipio': factura.id_municipio_cacao.nombre if factura.id_municipio_cacao else '',
-                    'id_departamento_cacao': factura.id_departamento_cacao_id,
-                    'nombre_departamento': factura.id_departamento_cacao.nombre if factura.id_departamento_cacao else '',
-                    'total_kilos': factura.total_kilos,
-                    'valor_bruto': float(factura.valor_bruto),
-                    'cuota_fomento': float(factura.cuota_fomento),
-                    'valor_neto': float(factura.valor_neto),
-                    'estado_factura': estado_legible
-                })
+            # Usar el serializer apropiado
+            facturas_data = self._serializar_facturas_con_detalles(facturas_list, usar_detallado=con_detalles)
             
             serialize_time = time.time() - serialize_start
             print(f"📊 [TABLERO] Serialización completada en {serialize_time:.3f}s - {len(facturas_data)} registros")
@@ -208,18 +226,26 @@ class TableroControlComprasCacaoTabla(APIView):
                 'data': {
                     'facturas': facturas_data,
                     'totales': totales_data,
-                    'total_registros': len(facturas_data)  # Usar len() en lugar de count()
+                    'total_registros': len(facturas_data),
+                    'con_detalles': con_detalles
                 },
-                'message': 'Tablero de control consultado exitosamente (sin paginación).'
+                'message': f'Tablero de control consultado exitosamente (sin paginación){" con detalles completos" if con_detalles else ""}.'
             }, status=status.HTTP_200_OK)
         else:
             # Con paginación: usar el paginador
             paginator = self.pagination_class()
             paginated_facturas = paginator.paginate_queryset(facturas, request)
-            serializer = self.serializer_class(paginated_facturas, many=True)
+            
+            # Usar el serializer apropiado
+            if con_detalles:
+                serializer = self.serializer_detallado_class(paginated_facturas, many=True, context={'request': request})
+            else:
+                serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
+                
             return paginator.get_paginated_response({
                 'facturas': serializer.data,
-                'totales': totales_data
+                'totales': totales_data,
+                'con_detalles': con_detalles
             })
     
 class TableroControlComprasCacao(APIView):

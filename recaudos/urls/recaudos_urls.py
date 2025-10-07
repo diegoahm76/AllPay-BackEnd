@@ -159,5 +159,8 @@ urlpatterns = [
     # Incluir URLs de ZonaPagos
     path('pagos/', include('recaudos.urls.pagos_zonapagos_urls')),
 
+    # Incluir URLs de Siesa
+    path('', include('recaudos.urls.siesa_urls')),
+
     
 ]

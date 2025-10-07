@@ -471,6 +471,228 @@ class LibroCompraConsolidadoSerializer(serializers.ModelSerializer):
         return estado_choices.get(obj.estado_factura, obj.estado_factura)
     
 
+class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
+    """Serializer detallado para tablero de compras con información completa de la factura"""
+    
+    # Información del proveedor
+    nit_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento', read_only=True)
+    tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento.nombre', read_only=True)
+    nombre_proveedor = serializers.SerializerMethodField()
+    telefono_proveedor = serializers.SerializerMethodField()
+    email_proveedor = serializers.SerializerMethodField()
+    direccion_proveedor = serializers.SerializerMethodField()
+    
+    # Información del recaudador
+    nombre_recaudador = serializers.SerializerMethodField()
+    nro_documento_recaudador = serializers.CharField(source='id_persona_recaudador.numero_documento', read_only=True)
+    tipo_documento_recaudador = serializers.CharField(source='id_persona_recaudador.tipo_documento.nombre', read_only=True)
+    telefono_recaudador = serializers.SerializerMethodField()
+    email_recaudador = serializers.SerializerMethodField()
+    direccion_recaudador = serializers.SerializerMethodField()
+    
+    # Información de ubicación
+    nombre_municipio = serializers.CharField(source='id_municipio_cacao.nombre', read_only=True)
+    nombre_departamento = serializers.CharField(source='id_departamento_cacao.nombre', read_only=True)
+    
+    # Información de liquidación
+    cod_estado_liquidacion = serializers.SerializerMethodField()
+    cod_estado_liquidacion_display = serializers.SerializerMethodField()
+    fecha_pago_liquidacion = serializers.SerializerMethodField()
+    doc_pago_liquidacion = serializers.SerializerMethodField()
+    
+    # Estado legible
+    estado_factura = serializers.SerializerMethodField()
+    
+    # Información de porcentaje de cobro
+    porcentaje_cobro = serializers.SerializerMethodField()
+    tipo_cobro = serializers.SerializerMethodField()
+    
+    # URL del documento soporte
+    doc_soporte_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FacturaUnica
+        fields = [
+            'id_factura_unica',
+            'fecha_compra',
+            'nro_factura_unica',
+            'nro_documento_soporte',
+            
+            # Proveedor
+            'id_persona_proveedor',
+            'nit_proveedor',
+            'tipo_documento_proveedor',
+            'nombre_proveedor',
+            'telefono_proveedor',
+            'email_proveedor',
+            'direccion_proveedor',
+            
+            # Recaudador
+            'id_persona_recaudador',
+            'nombre_recaudador',
+            'nro_documento_recaudador',
+            'tipo_documento_recaudador',
+            'telefono_recaudador',
+            'email_recaudador',
+            'direccion_recaudador',
+            
+            # Ubicación
+            'id_municipio_cacao',
+            'nombre_municipio',
+            'id_departamento_cacao',
+            'nombre_departamento',
+            'nombre_vereda',
+            'nombre_finca',
+            
+            # Valores
+            'total_kilos',
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            
+            # Estado y liquidación
+            'estado_factura',
+            'cod_estado_liquidacion',
+            'cod_estado_liquidacion_display',
+            'fecha_pago_liquidacion',
+            'doc_pago_liquidacion',
+            
+            # Información adicional
+            'porcentaje_cobro',
+            'tipo_cobro',
+            'doc_soporte_url',
+            'observaciones'
+        ]
+
+    def get_nombre_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            if getattr(proveedor, 'tipo_persona', None) == 'N':
+                nombre_completo = " ".join(filter(None, [
+                    getattr(proveedor, 'primer_nombre', ''),
+                    getattr(proveedor, 'segundo_nombre', ''),
+                    getattr(proveedor, 'primer_apellido', ''),
+                    getattr(proveedor, 'segundo_apellido', '')
+                ]))
+                return " ".join(nombre_completo.split()).strip()
+            return proveedor.razon_social or proveedor.nombre_comercial or ''
+        return ''
+
+    def get_telefono_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            return proveedor.telefono_celular or proveedor.telefono_empresa or ''
+        return ''
+
+    def get_email_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            return proveedor.email or proveedor.email_empresarial or ''
+        return ''
+
+    def get_direccion_proveedor(self, obj):
+        proveedor = obj.id_persona_proveedor
+        if proveedor:
+            return (proveedor.direccion_residencia or 
+                   proveedor.direccion_laboral or 
+                   proveedor.direccion_notificaciones or '')
+        return ''
+
+    def get_nombre_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            if getattr(recaudador, 'tipo_persona', None) == 'N':
+                nombre_completo = " ".join(filter(None, [
+                    getattr(recaudador, 'primer_nombre', ''),
+                    getattr(recaudador, 'segundo_nombre', ''),
+                    getattr(recaudador, 'primer_apellido', ''),
+                    getattr(recaudador, 'segundo_apellido', '')
+                ]))
+                return " ".join(nombre_completo.split()).strip()
+            return recaudador.razon_social or recaudador.nombre_comercial or ''
+        return ''
+
+    def get_telefono_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.telefono_celular or recaudador.telefono_empresa or ''
+        return ''
+
+    def get_email_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return recaudador.email or recaudador.email_empresarial or ''
+        return ''
+
+    def get_direccion_recaudador(self, obj):
+        recaudador = obj.id_persona_recaudador
+        if recaudador:
+            return (recaudador.direccion_residencia or 
+                   recaudador.direccion_laboral or 
+                   recaudador.direccion_notificaciones or '')
+        return ''
+
+    def get_estado_factura(self, obj):
+        estado_choices = {
+            'CR': 'Creado',
+            'LQ': 'Liquidado',
+            'AC': 'Acuerdo Pago',
+            'PA': 'Pagado',
+            'PC': 'Proceso Coativo',
+            'PP': 'Proceso Presuasivo'
+        }
+        return estado_choices.get(obj.estado_factura, obj.estado_factura)
+
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.cod_estado
+        return None
+
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_liq_factura_unica:
+            estados = {
+                'CR': 'Creado',
+                'LQ': 'Liquidado', 
+                'P': 'Pagado'
+            }
+            return estados.get(obj.id_liq_factura_unica.cod_estado, obj.id_liq_factura_unica.cod_estado)
+        return 'No liquidado'
+
+    def get_fecha_pago_liquidacion(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
+            return obj.id_liq_factura_unica.doc_pago.fecha_pago
+        return None
+
+    def get_doc_pago_liquidacion(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
+            return {
+                'numero_documento': obj.id_liq_factura_unica.doc_pago.numero_documento,
+                'banco': obj.id_liq_factura_unica.doc_pago.banco,
+                'valor_pago': obj.id_liq_factura_unica.doc_pago.valor_pago
+            }
+        return None
+
+    def get_porcentaje_cobro(self, obj):
+        if obj.id_porcentaje_cobro:
+            return obj.id_porcentaje_cobro.valor_porcentaje
+        return None
+
+    def get_tipo_cobro(self, obj):
+        if obj.id_porcentaje_cobro:
+            return {
+                'codigo': obj.id_porcentaje_cobro.cod_tipo_cobro,
+                'nombre': obj.id_porcentaje_cobro.get_cod_tipo_cobro_display()
+            }
+        return None
+
+    def get_doc_soporte_url(self, obj):
+        if obj.doc_soporte:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.doc_soporte.url)
+        return None
+
+
 class TableroComprasSerializer(serializers.ModelSerializer):
     # Optimización ULTRA: usar solo campos directos sin cálculos complejos
     nit_proveedor = serializers.CharField(source='id_persona_proveedor.numero_documento', read_only=True)

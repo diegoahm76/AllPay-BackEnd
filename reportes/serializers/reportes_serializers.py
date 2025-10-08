@@ -6,8 +6,28 @@ from recaudos.utils import Utils
 import os
 from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
-from recaudos.models.recaudos_models import DetallesFacturaUnica
+from recaudos.models.recaudos_models import DetallesFacturaUnica, TiposCacao
 from django.db.models import Sum
+
+
+class DetalleFacturaSimpleSerializer(serializers.ModelSerializer):
+    """Serializer optimizado para los detalles de factura en el tablero"""
+    nombre_tipo_cacao = serializers.CharField(source='id_tipo_cacao.nombre', read_only=True)
+    valor_bruto_detalle = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = DetallesFacturaUnica
+        fields = [
+            'id_detalle_factura_unica',
+            'id_tipo_cacao',
+            'nombre_tipo_cacao',
+            'nro_kilos',
+            'valor_kilo',
+            'valor_bruto_detalle'
+        ]
+    
+    def get_valor_bruto_detalle(self, obj):
+        return obj.nro_kilos * obj.valor_kilo
 from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual, RendimientoCensoDepartamento
 from seguridad.models.transversal_models import Departamento
 
@@ -509,6 +529,9 @@ class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
     
     # URL del documento soporte
     doc_soporte_url = serializers.SerializerMethodField()
+    
+    # Detalles de la factura
+    detalles = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -560,7 +583,8 @@ class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
             # Información adicional
             'porcentaje_cobro',
             'tipo_cobro',
-            'doc_soporte_url'
+            'doc_soporte_url',
+            'detalles'
         ]
 
     def get_nombre_proveedor(self, obj):
@@ -691,6 +715,11 @@ class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
                 return request.build_absolute_uri(obj.doc_soporte.url)
         return None
 
+    def get_detalles(self, obj):
+        # Usar los detalles ya pre-cargados con prefetch_related para evitar consultas N+1
+        detalles = obj.detallesfacturaunica_set.all()
+        return DetalleFacturaSimpleSerializer(detalles, many=True).data
+
 
 class TableroComprasSerializer(serializers.ModelSerializer):
     # Optimización ULTRA: usar solo campos directos sin cálculos complejos
@@ -709,6 +738,8 @@ class TableroComprasSerializer(serializers.ModelSerializer):
     nombre_proveedor = serializers.SerializerMethodField()
     # Estado legible - usando método optimizado
     estado_factura_display = serializers.SerializerMethodField()
+    # Detalles de la factura
+    detalles = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -735,7 +766,8 @@ class TableroComprasSerializer(serializers.ModelSerializer):
             'cuota_fomento',
             'valor_neto',
             'estado_factura',
-            'estado_factura_display'
+            'estado_factura_display',
+            'detalles'
         ]
 
     def get_nombre_recaudador(self, obj):
@@ -777,6 +809,11 @@ class TableroComprasSerializer(serializers.ModelSerializer):
             'PP': 'Proceso Presuasivo'
         }
         return estados.get(obj.estado_factura, obj.estado_factura)
+
+    def get_detalles(self, obj):
+        # Usar los detalles ya pre-cargados con prefetch_related para evitar consultas N+1
+        detalles = obj.detallesfacturaunica_set.all()
+        return DetalleFacturaSimpleSerializer(detalles, many=True).data
     
 
 class TRMSerializer(serializers.ModelSerializer):

@@ -167,12 +167,16 @@ class TableroControlComprasCacaoTabla(APIView):
                 'id_departamento_cacao',
                 'id_liq_factura_unica__doc_pago',
                 'id_porcentaje_cobro'
+            ).prefetch_related(
+                'detallesfacturaunica_set__id_tipo_cacao'
             ).only(*fields_to_select).order_by('-fecha_compra')
         else:
             facturas = facturas_query.select_related(
                 'id_persona_proveedor__tipo_documento',
                 'id_municipio_cacao',
                 'id_departamento_cacao'
+            ).prefetch_related(
+                'detallesfacturaunica_set__id_tipo_cacao'
             ).only(*fields_to_select).order_by('-fecha_compra')
             
         print(f"⚙️ [TABLERO] Query optimizada creada en {time.time() - query_optimize_start:.3f}s")

@@ -13,6 +13,7 @@ from recaudos.serializers.siesa_serializers import (
     SiesaUpdateSerializer,
     SiesaListSerializer
 )
+from reportes.utils import CustomPagination
 
 
 class SiesaListView(generics.ListAPIView):
@@ -24,6 +25,7 @@ class SiesaListView(generics.ListAPIView):
     queryset = Siesa.objects.all().order_by('id')
     permission_classes = [IsAuthenticated]
     serializer_class = SiesaListSerializer
+    pagination_class = CustomPagination
     
     def get_queryset(self):
         """

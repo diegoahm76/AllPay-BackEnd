@@ -1,5 +1,6 @@
 from django.urls import path, include
 from recaudos.views import recaudos_views as views
+from recaudos.views.consulta_facturas_views import ConsultaFacturasUnicasView
 from recaudos.views import pagos_views as views_pagos
 
 
@@ -40,6 +41,7 @@ urlpatterns = [
     path('facturas-recaudador/<int:pk>/', views.GetFacturasByRecaudador.as_view(), name='get-facturas-recaudador'),#interno
     path('facturas-recaudador-externo/', views.GetFacturasByRecaudadorExterno.as_view(), name='get-facturas-externo-recaudador'),#externo
     path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
+    path('consulta/facturas-unicas/', ConsultaFacturasUnicasView.as_view(), name='consulta-facturas-unicas'),
 
     #Registro masivo de compras
     path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),

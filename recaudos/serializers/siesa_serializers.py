@@ -101,4 +101,4 @@ class SiesaListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Siesa
-        fields = ['id', 'descripcion', 'auxiliar', 'compania', 'centro', 'unidad', 'sucursal']
+        fields = ['id', 'descripcion', 'auxiliar', 'compania', 'centro', 'unidad', 'sucursal', 'tipo_documento']

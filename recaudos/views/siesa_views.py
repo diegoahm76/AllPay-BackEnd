@@ -32,7 +32,7 @@ class SiesaListView(generics.ListAPIView):
         Filtrar registros según parámetros de búsqueda
         """
         queryset = super().get_queryset()
-        
+
         # Filtros
         descripcion = self.request.query_params.get('descripcion', None)
         auxiliar = self.request.query_params.get('auxiliar', None)
@@ -40,38 +40,43 @@ class SiesaListView(generics.ListAPIView):
         centro = self.request.query_params.get('centro', None)
         unidad = self.request.query_params.get('unidad', None)
         sucursal = self.request.query_params.get('sucursal', None)
-        
+        tipo_documento = self.request.query_params.get('tipo_documento', None)
+
         # Búsqueda general
         search = self.request.query_params.get('search', None)
-        
+
         if descripcion:
             queryset = queryset.filter(descripcion__icontains=descripcion)
-        
+
         if auxiliar:
             queryset = queryset.filter(auxiliar__icontains=auxiliar)
-            
+
         if compania:
             queryset = queryset.filter(compania__icontains=compania)
-            
+
         if centro:
             queryset = queryset.filter(centro__icontains=centro)
-            
+
         if unidad:
             queryset = queryset.filter(unidad__icontains=unidad)
-            
+
         if sucursal:
             queryset = queryset.filter(sucursal__icontains=sucursal)
-        
+
+        if tipo_documento:
+            queryset = queryset.filter(tipo_documento__icontains=tipo_documento)
+
         if search:
             queryset = queryset.filter(
-                Q(descripcion__icontains=search) |
-                Q(auxiliar__icontains=search) |
-                Q(compania__icontains=search) |
-                Q(centro__icontains=search) |
-                Q(unidad__icontains=search) |
-                Q(sucursal__icontains=search)
+                Q(descripcion__icontains=search)
+                | Q(auxiliar__icontains=search)
+                | Q(compania__icontains=search)
+                | Q(centro__icontains=search)
+                | Q(unidad__icontains=search)
+                | Q(sucursal__icontains=search)
+                | Q(tipo_documento__icontains=search)
             )
-        
+
         return queryset
     
     def list(self, request, *args, **kwargs):
@@ -308,6 +313,7 @@ class SiesaOptionsView(APIView):
             centros = Siesa.objects.values_list('centro', flat=True).distinct().order_by('centro')
             unidades = Siesa.objects.values_list('unidad', flat=True).distinct().exclude(unidad__isnull=True).order_by('unidad')
             sucursales = Siesa.objects.values_list('sucursal', flat=True).distinct().order_by('sucursal')
+            tipos_documento = Siesa.objects.values_list('tipo_documento', flat=True).distinct().order_by('tipo_documento')
             
             return Response({
                 'success': True,
@@ -317,6 +323,7 @@ class SiesaOptionsView(APIView):
                     'centros': list(centros),
                     'unidades': list(unidades),
                     'sucursales': list(sucursales),
+                    'tipos_documento': list(tipos_documento),
                     'total_registros': Siesa.objects.count()
                 }
             }, status=status.HTTP_200_OK)
@@ -325,4 +332,99 @@ class SiesaOptionsView(APIView):
             return Response({
                 'success': False,
                 'detail': f'Error al obtener opciones: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiesaCompaniaDefaultView(APIView):
+    """
+    Devuelve la COMPAÑIA del registro Siesa con id=1.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            siesa = Siesa.objects.filter(id=1).first()
+            if not siesa:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró el registro Siesa con id=1',
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Respuesta mínima solicitada
+            return Response({
+                'success': True,
+                'COMPAÑIA': siesa.compania
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'detail': f'Error al obtener la compañía: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiesaComprobanteView(APIView):
+    """
+    Devuelve la estructura requerida para el comprobante:
+    {
+      "success": true,
+      "COMPAÑIA": "02",
+      "CONSECUTIVO": "4355",
+      "FECHA_DOCUMENTO": "20200131",
+      "TERCERO": "8999999175",
+      "OBSERVACIONES": "CUOTA DE FOMENTO JULIO 2025 2DO CORTE"
+    }
+
+    Los campos CONSECUTIVO, FECHA_DOCUMENTO y OBSERVACIONES se reciben por query params.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            siesa = Siesa.objects.filter(id=1).first()
+            if not siesa:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró el registro Siesa con id=1',
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            consecutivo = request.query_params.get('consecutivo')
+            fecha_documento = request.query_params.get('fecha_documento')  # admite YYYYMMDD o YYYY-MM-DD
+            observaciones = request.query_params.get('observaciones')
+
+            # Validación de requeridos
+            faltantes = []
+            if not consecutivo:
+                faltantes.append('consecutivo')
+            if not fecha_documento:
+                faltantes.append('fecha_documento')
+            if not observaciones:
+                faltantes.append('observaciones')
+            if faltantes:
+                return Response({
+                    'success': False,
+                    'detail': f'Faltan parámetros requeridos: {", ".join(faltantes)}'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Normalizar fecha_documento a YYYYMMDD
+            fecha_doc_norm = fecha_documento.replace('-', '') if '-' in fecha_documento else fecha_documento
+            if len(fecha_doc_norm) != 8 or not fecha_doc_norm.isdigit():
+                return Response({
+                    'success': False,
+                    'detail': 'fecha_documento debe estar en formato YYYYMMDD o YYYY-MM-DD'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            return Response({
+                'success': True,
+                'COMPAÑIA': str(siesa.compania).lstrip('0') if siesa.compania is not None else None,
+                'CONSECUTIVO': str(consecutivo),
+                'FECHA_DOCUMENTO': fecha_doc_norm,
+                'TERCERO': '8999999175',
+                'OBSERVACIONES': observaciones
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'detail': f'Error al generar comprobante: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

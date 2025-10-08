@@ -535,6 +535,8 @@ class Siesa(models.Model):
     centro = models.CharField(max_length=10)
     unidad = models.CharField(max_length=10, blank=True, null=True)
     sucursal = models.CharField(max_length=10)
+    # Nuevo campo para indicar el tipo de documento asociado al registro Siesa
+    tipo_documento = models.CharField(max_length=10, default='FUN')
 
     class Meta:
         db_table = "siesa"   # nombre de la tabla en la base de datos

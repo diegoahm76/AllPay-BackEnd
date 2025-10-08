@@ -94,7 +94,7 @@ class TableroControlComprasCacaoTabla(APIView):
         base_fields = [
             'id_factura_unica', 'fecha_compra', 'nro_factura_unica', 'nro_documento_soporte',
             'total_kilos', 'valor_bruto', 'cuota_fomento', 'valor_neto', 'estado_factura',
-            'nombre_vereda', 'nombre_finca', 'observaciones'
+            'nombre_vereda', 'nombre_finca'
         ]
         
         # Campos adicionales para el serializer detallado
@@ -149,7 +149,9 @@ class TableroControlComprasCacaoTabla(APIView):
             'id_persona_proveedor__numero_documento',
             'id_persona_proveedor__tipo_persona',
             'id_persona_proveedor__primer_nombre',
+            'id_persona_proveedor__segundo_nombre',
             'id_persona_proveedor__primer_apellido',
+            'id_persona_proveedor__segundo_apellido',
             'id_persona_proveedor__razon_social',
             'id_persona_proveedor__nombre_comercial',
             'id_municipio_cacao__nombre',

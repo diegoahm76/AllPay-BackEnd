@@ -6,10 +6,11 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
 from recaudos.models.recaudos_models import FacturaUnica
-from django.db.models import Sum
+from django.db.models import Sum, Prefetch
 from reportes.serializers.reportes_serializers import TableroComprasSerializer, TableroComprasDetalladoSerializer
 from reportes.utils import CustomPagination
 from recaudos.choices.cod_estado_factura_choices import cod_estado_factura_CHOICES
+from recaudos.models.recaudos_models import DetallesFacturaUnica
 from seguridad.models.transversal_models import Departamento, Municipio
 import time 
 
@@ -92,9 +93,9 @@ class TableroControlComprasCacaoTabla(APIView):
         
         # Campos base para ambos serializers
         base_fields = [
-            'id_factura_unica', 'fecha_compra', 'nro_factura_unica', 'nro_documento_soporte',
+            'id_factura_unica', 'fecha_compra', 'fecha_creacion', 'nro_factura_unica', 'nro_documento_soporte',
             'total_kilos', 'valor_bruto', 'cuota_fomento', 'valor_neto', 'estado_factura',
-            'nombre_vereda', 'nombre_finca'
+            'nombre_vereda', 'nombre_finca', 'doc_soporte'
         ]
         
         # Campos adicionales para el serializer detallado
@@ -134,17 +135,17 @@ class TableroControlComprasCacaoTabla(APIView):
             'id_municipio_cacao__nombre',
             'id_departamento_cacao__nombre',
             'id_liq_factura_unica__cod_estado',
-            'id_liq_factura_unica__doc_pago__fecha_pago',
-            'id_liq_factura_unica__doc_pago__numero_documento',
-            'id_liq_factura_unica__doc_pago__banco',
-            'id_liq_factura_unica__doc_pago__valor_pago',
-            'id_porcentaje_cobro__valor_porcentaje',
+            'id_liq_factura_unica__fecha_pago',
+            'id_liq_factura_unica__nro_doc_pago',
+            'id_liq_factura_unica__valor_pagar',
+            'id_porcentaje_cobro__valor',
             'id_porcentaje_cobro__cod_tipo_cobro',
             'doc_soporte'
         ]
 
         # Seleccionar campos según el tipo de serializer
         fields_to_select = base_fields + (detailed_fields if con_detalles else [
+            # Proveedor
             'id_persona_proveedor__tipo_documento__nombre',
             'id_persona_proveedor__numero_documento',
             'id_persona_proveedor__tipo_persona',
@@ -154,29 +155,75 @@ class TableroControlComprasCacaoTabla(APIView):
             'id_persona_proveedor__segundo_apellido',
             'id_persona_proveedor__razon_social',
             'id_persona_proveedor__nombre_comercial',
+            'id_persona_proveedor__cod_municipio_expedicion_id__nombre',
+            'id_persona_proveedor__cod_municipio_expedicion_id__cod_departamento__nombre',
+            # Recaudador (necesario para detalles)
+            'id_persona_recaudador__tipo_documento__nombre',
+            'id_persona_recaudador__numero_documento',
+            'id_persona_recaudador__tipo_persona',
+            'id_persona_recaudador__primer_nombre',
+            'id_persona_recaudador__segundo_nombre',
+            'id_persona_recaudador__primer_apellido',
+            'id_persona_recaudador__segundo_apellido',
+            'id_persona_recaudador__razon_social',
+            'id_persona_recaudador__nombre_comercial',
+            'id_persona_recaudador__telefono_celular',
+            'id_persona_recaudador__telefono_empresa',
+            'id_persona_recaudador__email',
+            'id_persona_recaudador__email_empresarial',
+            'id_persona_recaudador__direccion_notificaciones',
+            'id_persona_recaudador__cod_municipio_expedicion_id__nombre',
+            'id_persona_recaudador__cod_municipio_expedicion_id__cod_departamento__nombre',
+            # Ubicación compra
             'id_municipio_cacao__nombre',
-            'id_departamento_cacao__nombre'
+            'id_departamento_cacao__nombre',
+            # Liquidación y porcentaje (usados en construcción de detalles)
+            'id_liq_factura_unica__cod_estado',
+            'id_liq_factura_unica__nro_doc_pago',
+            'id_liq_factura_unica__valor_pagar',
+            'id_porcentaje_cobro__valor',
+            'id_porcentaje_cobro__cod_tipo_cobro'
         ])
 
         # Configurar select_related y prefetch_related según el nivel de detalle
+        # Prefetch optimizado para detalles: solo campos necesarios y tipo de cacao
+        detalles_prefetch = Prefetch(
+            'detallesfacturaunica_set',
+            queryset=DetallesFacturaUnica.objects.select_related('id_tipo_cacao').only(
+                'id_detalle_factura_unica', 'id_factura_unica', 'id_tipo_cacao', 'nro_kilos', 'valor_kilo',
+                'id_tipo_cacao__nombre'
+            )
+        )
+
         if con_detalles:
             facturas = facturas_query.select_related(
                 'id_persona_proveedor__tipo_documento',
+                'id_persona_proveedor__cod_municipio_expedicion_id',
+                'id_persona_proveedor__cod_municipio_expedicion_id__cod_departamento',
                 'id_persona_recaudador__tipo_documento', 
+                'id_persona_recaudador__cod_municipio_expedicion_id',
+                'id_persona_recaudador__cod_municipio_expedicion_id__cod_departamento',
                 'id_municipio_cacao',
                 'id_departamento_cacao',
-                'id_liq_factura_unica__doc_pago',
+                'id_liq_factura_unica',
                 'id_porcentaje_cobro'
             ).prefetch_related(
-                'detallesfacturaunica_set__id_tipo_cacao'
+                detalles_prefetch
             ).only(*fields_to_select).order_by('-fecha_compra')
         else:
             facturas = facturas_query.select_related(
                 'id_persona_proveedor__tipo_documento',
+                'id_persona_proveedor__cod_municipio_expedicion_id',
+                'id_persona_proveedor__cod_municipio_expedicion_id__cod_departamento',
+                'id_persona_recaudador__tipo_documento', 
+                'id_persona_recaudador__cod_municipio_expedicion_id',
+                'id_persona_recaudador__cod_municipio_expedicion_id__cod_departamento',
                 'id_municipio_cacao',
-                'id_departamento_cacao'
+                'id_departamento_cacao',
+                'id_liq_factura_unica',
+                'id_porcentaje_cobro'
             ).prefetch_related(
-                'detallesfacturaunica_set__id_tipo_cacao'
+                detalles_prefetch
             ).only(*fields_to_select).order_by('-fecha_compra')
             
         print(f"⚙️ [TABLERO] Query optimizada creada en {time.time() - query_optimize_start:.3f}s")

@@ -8,28 +8,180 @@ from seguridad.models.transversal_models import Personas
 from seguridad.utils import Util
 from recaudos.models.recaudos_models import DetallesFacturaUnica, TiposCacao
 from django.db.models import Sum
+from recaudos.serializers.tipos_cacao_serializers import DetallesFacturaUnicaSerializer
+from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual, RendimientoCensoDepartamento
+from seguridad.models.transversal_models import Departamento
 
 
-class DetalleFacturaSimpleSerializer(serializers.ModelSerializer):
-    """Serializer optimizado para los detalles de factura en el tablero"""
+class DetalleFacturaOptimizadoSerializer(serializers.ModelSerializer):
+    """Serializer optimizado para los detalles de factura en el tablero con información completa pero eficiente"""
+    
+    # Información básica del detalle
     nombre_tipo_cacao = serializers.CharField(source='id_tipo_cacao.nombre', read_only=True)
-    valor_bruto_detalle = serializers.SerializerMethodField()
+    
+    # Información de la factura (ya disponible desde la relación)
+    nombre_municipio_cacao = serializers.CharField(source='id_factura_unica.id_municipio_cacao.nombre', read_only=True)
+    nombre_departamento_cacao = serializers.CharField(source='id_factura_unica.id_departamento_cacao.nombre', read_only=True)
+    nombre_vereda = serializers.CharField(source='id_factura_unica.nombre_vereda', read_only=True)
+    nombre_finca = serializers.CharField(source='id_factura_unica.nombre_finca', read_only=True)
+    nro_documento_soporte = serializers.CharField(source='id_factura_unica.nro_documento_soporte', read_only=True)
+    estado_factura = serializers.CharField(source='id_factura_unica.estado_factura', read_only=True)
+    
+    # Información del porcentaje (ya disponible desde la relación)
+    id_porcentaje_cobro = serializers.IntegerField(source='id_factura_unica.id_porcentaje_cobro.id_porcentaje_cobro', read_only=True)
+    valor_porcentaje_cobro = serializers.DecimalField(source='id_factura_unica.id_porcentaje_cobro.valor', max_digits=10, decimal_places=4, read_only=True)
+    cod_tipo_cobro = serializers.CharField(source='id_factura_unica.id_porcentaje_cobro.cod_tipo_cobro', read_only=True)
+    nombre_tipo_cobro = serializers.SerializerMethodField()
+    
+    # Valores calculados
+    valor_bruto = serializers.SerializerMethodField()
+    cuota_fomento = serializers.SerializerMethodField()
+    valor_neto = serializers.SerializerMethodField()
+    
+    # Estados de liquidación
+    cod_estado_liquidacion = serializers.SerializerMethodField()
+    cod_estado_liquidacion_display = serializers.SerializerMethodField()
+    
+    # URLs y documentos
+    doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', read_only=True)
+    doc_soporte_url = serializers.SerializerMethodField()
+    doc_pago_liquidacion = serializers.SerializerMethodField()
+    
+    # Información simplificada de proveedor y recaudador
+    proveedor_info = serializers.SerializerMethodField()
+    recaudador_info = serializers.SerializerMethodField()
     
     class Meta:
         model = DetallesFacturaUnica
         fields = [
             'id_detalle_factura_unica',
+            'id_factura_unica',
+            'id_porcentaje_cobro',
+            'nombre_tipo_cobro',
+            'cod_tipo_cobro',
+            'valor_porcentaje_cobro',
             'id_tipo_cacao',
-            'nombre_tipo_cacao',
             'nro_kilos',
+            'nombre_tipo_cacao',
+            'nombre_municipio_cacao',
+            'nombre_departamento_cacao',
+            'nombre_vereda',
+            'nombre_finca',
             'valor_kilo',
-            'valor_bruto_detalle'
+            'valor_bruto',
+            'cuota_fomento',
+            'valor_neto',
+            'estado_factura',
+            'cod_estado_liquidacion',
+            'cod_estado_liquidacion_display',
+            'doc_soporte',
+            'doc_soporte_url',
+            'doc_pago_liquidacion',
+            'proveedor_info',
+            'recaudador_info',
+            'nro_documento_soporte'
         ]
     
-    def get_valor_bruto_detalle(self, obj):
+    def get_nombre_tipo_cobro(self, obj):
+        tipos = {
+            'CF': 'Cuota de Fomento',
+            'OT': 'Otro'
+        }
+        return tipos.get(obj.id_factura_unica.id_porcentaje_cobro.cod_tipo_cobro, 'Desconocido')
+    
+    def get_valor_bruto(self, obj):
         return obj.nro_kilos * obj.valor_kilo
-from ..models import TRM, BolsaNY, Department, Municipality, ProduccionCacaoHistorico, ProduccionDepartamentoAnual, RendimientoCensoDepartamento
-from seguridad.models.transversal_models import Departamento
+    
+    def get_cuota_fomento(self, obj):
+        valor_bruto = obj.nro_kilos * obj.valor_kilo
+        porcentaje_obj = getattr(obj.id_factura_unica, 'id_porcentaje_cobro', None)
+        porcentaje = getattr(porcentaje_obj, 'valor', 0) if porcentaje_obj else 0
+        return valor_bruto * porcentaje
+    
+    def get_valor_neto(self, obj):
+        valor_bruto = obj.nro_kilos * obj.valor_kilo
+        porcentaje_obj = getattr(obj.id_factura_unica, 'id_porcentaje_cobro', None)
+        porcentaje = getattr(porcentaje_obj, 'valor', 0) if porcentaje_obj else 0
+        cuota_fomento = valor_bruto * porcentaje
+        return valor_bruto - cuota_fomento
+    
+    def get_cod_estado_liquidacion(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return obj.id_factura_unica.id_liq_factura_unica.cod_estado
+        return "No liquidado"
+    
+    def get_cod_estado_liquidacion_display(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            estados = {
+                'CR': 'Creado',
+                'LQ': 'Liquidado', 
+                'P': 'Pagado'
+            }
+            return estados.get(obj.id_factura_unica.id_liq_factura_unica.cod_estado, obj.id_factura_unica.id_liq_factura_unica.cod_estado)
+        return 'No liquidado'
+    
+    def get_doc_soporte_url(self, obj):
+        if obj.id_factura_unica.doc_soporte:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.id_factura_unica.doc_soporte.url)
+        return None
+    
+    def get_doc_pago_liquidacion(self, obj):
+        if obj.id_factura_unica.id_liq_factura_unica:
+            return {
+                'numero_documento': obj.id_factura_unica.id_liq_factura_unica.nro_doc_pago,
+                'banco': None,
+                'valor_pago': obj.id_factura_unica.id_liq_factura_unica.valor_pagar
+            }
+        return None
+    
+    def get_proveedor_info(self, obj):
+        proveedor = obj.id_factura_unica.id_persona_proveedor
+        if proveedor:
+            # Nombre completo para persona natural o razón social para jurídica
+            if proveedor.tipo_persona == 'N':
+                nombre = f"{proveedor.primer_nombre or ''} {proveedor.segundo_nombre or ''} {proveedor.primer_apellido or ''} {proveedor.segundo_apellido or ''}".strip()
+            else:
+                nombre = proveedor.razon_social or proveedor.nombre_comercial or ''
+            
+            return {
+                "id_proveedor": proveedor.id_persona,
+                'nombre_completo_o_comercial': nombre,
+                'tipo_documento': proveedor.tipo_documento.nombre if proveedor.tipo_documento else None,
+                'numero_documento': proveedor.numero_documento,
+                'municipio': proveedor.cod_municipio_expedicion_id.nombre if proveedor.cod_municipio_expedicion_id else None,
+                'departamento': proveedor.cod_municipio_expedicion_id.cod_departamento.nombre if proveedor.cod_municipio_expedicion_id and proveedor.cod_municipio_expedicion_id.cod_departamento else None
+            }
+        return None
+    
+    def get_recaudador_info(self, obj):
+        recaudador = obj.id_factura_unica.id_persona_recaudador
+        if recaudador:
+            # Nombre completo para persona natural o razón social para jurídica
+            if recaudador.tipo_persona == 'N':
+                nombre = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+            else:
+                nombre = recaudador.razon_social or recaudador.nombre_comercial or ''
+            
+            return {
+                "id_recaudador": recaudador.id_persona,
+                'fecha_compra': obj.id_factura_unica.fecha_compra.isoformat() if obj.id_factura_unica.fecha_compra else None,
+                'fecha_registro': obj.id_factura_unica.fecha_creacion.isoformat() if obj.id_factura_unica.fecha_creacion else None,
+                'tipo_documento': recaudador.tipo_documento.nombre if recaudador.tipo_documento else None,
+                'numero_documento': recaudador.numero_documento,
+                'nombre_completo_o_comercial': nombre,
+                'telefono': recaudador.telefono_celular or recaudador.telefono_empresa,
+                'email': recaudador.email or recaudador.email_empresarial,
+                'direccion_notificaciones': recaudador.direccion_notificaciones,
+                'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
+                'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
+                'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
+                'cod_tipo_comprador': getattr(recaudador, 'cod_tipo_comprador', 'C'),
+                'nombres_tipo_comprador': 'Comerciante'  # Por defecto
+            }
+        return None
+
 
 class FacturaUnicaRecaudadorSerializer(serializers.ModelSerializer):
     tipo_documento_proveedor = serializers.CharField(source='id_persona_proveedor.tipo_documento')
@@ -682,22 +834,22 @@ class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
         return 'No liquidado'
 
     def get_fecha_pago_liquidacion(self, obj):
-        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
-            return obj.id_liq_factura_unica.doc_pago.fecha_pago
+        if obj.id_liq_factura_unica:
+            return obj.id_liq_factura_unica.fecha_pago
         return None
 
     def get_doc_pago_liquidacion(self, obj):
-        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.doc_pago:
+        if obj.id_liq_factura_unica:
             return {
-                'numero_documento': obj.id_liq_factura_unica.doc_pago.numero_documento,
-                'banco': obj.id_liq_factura_unica.doc_pago.banco,
-                'valor_pago': obj.id_liq_factura_unica.doc_pago.valor_pago
+                'numero_documento': obj.id_liq_factura_unica.nro_doc_pago,
+                'banco': None,
+                'valor_pago': obj.id_liq_factura_unica.valor_pagar
             }
         return None
 
     def get_porcentaje_cobro(self, obj):
         if obj.id_porcentaje_cobro:
-            return obj.id_porcentaje_cobro.valor_porcentaje
+            return obj.id_porcentaje_cobro.valor
         return None
 
     def get_tipo_cobro(self, obj):
@@ -716,9 +868,125 @@ class TableroComprasDetalladoSerializer(serializers.ModelSerializer):
         return None
 
     def get_detalles(self, obj):
-        # Usar los detalles ya pre-cargados con prefetch_related para evitar consultas N+1
-        detalles = obj.detallesfacturaunica_set.all()
-        return DetalleFacturaSimpleSerializer(detalles, many=True).data
+        # Fast-path: construir detalles manualmente para evitar overhead del serializer por item
+        factura = obj
+        detalles = factura.detallesfacturaunica_set.all()
+        proveedor = factura.id_persona_proveedor
+        recaudador = factura.id_persona_recaudador
+        # Construir proveedor_info una vez
+        if proveedor:
+            if proveedor.tipo_persona == 'N':
+                prov_nombre = " ".join(filter(None, [
+                    proveedor.primer_nombre,
+                    proveedor.segundo_nombre,
+                    proveedor.primer_apellido,
+                    proveedor.segundo_apellido
+                ])).strip()
+            else:
+                prov_nombre = proveedor.razon_social or proveedor.nombre_comercial or ''
+            proveedor_info = {
+                "id_proveedor": getattr(proveedor, 'id_persona', None),
+                'nombre_completo_o_comercial': prov_nombre,
+                'tipo_documento': proveedor.tipo_documento.nombre if getattr(proveedor, 'tipo_documento', None) else None,
+                'numero_documento': getattr(proveedor, 'numero_documento', None),
+                'municipio': proveedor.cod_municipio_expedicion_id.nombre if getattr(proveedor, 'cod_municipio_expedicion_id', None) else None,
+                'departamento': (proveedor.cod_municipio_expedicion_id.cod_departamento.nombre
+                                 if getattr(proveedor, 'cod_municipio_expedicion_id', None) and getattr(proveedor.cod_municipio_expedicion_id, 'cod_departamento', None) else None)
+            }
+        else:
+            proveedor_info = None
+        # Construir recaudador_info una vez
+        if recaudador:
+            if recaudador.tipo_persona == 'N':
+                rec_nombre = " ".join(filter(None, [
+                    recaudador.primer_nombre,
+                    recaudador.segundo_nombre,
+                    recaudador.primer_apellido,
+                    recaudador.segundo_apellido
+                ])).strip()
+            else:
+                rec_nombre = recaudador.razon_social or recaudador.nombre_comercial or ''
+            recaudador_info = {
+                "id_recaudador": getattr(recaudador, 'id_persona', None),
+                'fecha_compra': factura.fecha_compra.isoformat() if getattr(factura, 'fecha_compra', None) else None,
+                'fecha_registro': factura.fecha_creacion.isoformat() if getattr(factura, 'fecha_creacion', None) else None,
+                'tipo_documento': recaudador.tipo_documento.nombre if getattr(recaudador, 'tipo_documento', None) else None,
+                'numero_documento': getattr(recaudador, 'numero_documento', None),
+                'nombre_completo_o_comercial': rec_nombre,
+                'telefono': recaudador.telefono_celular or recaudador.telefono_empresa,
+                'email': recaudador.email or recaudador.email_empresarial,
+                'direccion_notificaciones': getattr(recaudador, 'direccion_notificaciones', None),
+                'municipio': recaudador.cod_municipio_expedicion_id.nombre if getattr(recaudador, 'cod_municipio_expedicion_id', None) else None,
+                'departamento': (recaudador.cod_municipio_expedicion_id.cod_departamento.nombre
+                                 if getattr(recaudador, 'cod_municipio_expedicion_id', None) and getattr(recaudador.cod_municipio_expedicion_id, 'cod_departamento', None) else None),
+                'nro_factura_unica': getattr(factura, 'nro_factura_unica', None),
+                'cod_tipo_comprador': getattr(recaudador, 'cod_tipo_comprador', 'C'),
+                'nombres_tipo_comprador': 'Comerciante'
+            }
+        else:
+            recaudador_info = None
+        # Datos de liquidación
+        liq = getattr(factura, 'id_liq_factura_unica', None)
+        numero_doc_pago = getattr(liq, 'nro_doc_pago', None) if liq else None
+        valor_pagar = getattr(liq, 'valor_pagar', None) if liq else None
+        cod_estado_liq = getattr(liq, 'cod_estado', None) if liq else None
+        cod_estado_liq_display = None
+        if liq:
+            estados = {'CR': 'Creado', 'LQ': 'Liquidado', 'P': 'Pagado'}
+            cod_estado_liq_display = estados.get(liq.cod_estado, liq.cod_estado)
+        # Porcentaje
+        porc = getattr(factura, 'id_porcentaje_cobro', None)
+        porc_valor = getattr(porc, 'valor', 0) if porc else 0
+        cod_tipo_cobro = getattr(porc, 'cod_tipo_cobro', None) if porc else None
+        nombre_tipo_cobro = {'CF': 'Cuota de Fomento', 'OT': 'Otro'}.get(cod_tipo_cobro, 'Desconocido') if cod_tipo_cobro else None
+        # URL doc soporte (calcular una sola vez)
+        request = self.context.get('request') if self.context else None
+        doc_soporte_url = None
+        if getattr(factura, 'doc_soporte', None):
+            try:
+                url = factura.doc_soporte.url
+                doc_soporte_url = request.build_absolute_uri(url) if request else url
+            except Exception:
+                doc_soporte_url = None
+
+        items = []
+        for d in detalles:
+            valor_bruto = d.nro_kilos * d.valor_kilo
+            cuota_fomento = valor_bruto * (porc_valor or 0)
+            valor_neto = valor_bruto - cuota_fomento
+            items.append({
+                'id_detalle_factura_unica': d.id_detalle_factura_unica,
+                'id_factura_unica': factura.id_factura_unica,
+                'id_porcentaje_cobro': getattr(porc, 'id_porcentaje_cobro', None) if porc else None,
+                'nombre_tipo_cobro': nombre_tipo_cobro,
+                'cod_tipo_cobro': cod_tipo_cobro,
+                'valor_porcentaje_cobro': porc_valor,
+                'id_tipo_cacao': d.id_tipo_cacao_id,
+                'nro_kilos': d.nro_kilos,
+                'nombre_tipo_cacao': getattr(d.id_tipo_cacao, 'nombre', None),
+                'nombre_municipio_cacao': getattr(factura.id_municipio_cacao, 'nombre', None),
+                'nombre_departamento_cacao': getattr(factura.id_departamento_cacao, 'nombre', None),
+                'nombre_vereda': getattr(factura, 'nombre_vereda', None),
+                'nombre_finca': getattr(factura, 'nombre_finca', None),
+                'valor_kilo': d.valor_kilo,
+                'valor_bruto': valor_bruto,
+                'cuota_fomento': cuota_fomento,
+                'valor_neto': valor_neto,
+                'estado_factura': getattr(factura, 'estado_factura', None),
+                'cod_estado_liquidacion': cod_estado_liq if liq else 'No liquidado',
+                'cod_estado_liquidacion_display': cod_estado_liq_display if liq else 'No liquidado',
+                'doc_soporte': None,
+                'doc_soporte_url': doc_soporte_url,
+                'doc_pago_liquidacion': {
+                    'numero_documento': numero_doc_pago,
+                    'banco': None,
+                    'valor_pago': valor_pagar
+                } if liq else None,
+                'proveedor_info': proveedor_info,
+                'recaudador_info': recaudador_info,
+                'nro_documento_soporte': getattr(factura, 'nro_documento_soporte', '')
+            })
+        return items
 
 
 class TableroComprasSerializer(serializers.ModelSerializer):
@@ -811,9 +1079,141 @@ class TableroComprasSerializer(serializers.ModelSerializer):
         return estados.get(obj.estado_factura, obj.estado_factura)
 
     def get_detalles(self, obj):
-        # Usar los detalles ya pre-cargados con prefetch_related para evitar consultas N+1
-        detalles = obj.detallesfacturaunica_set.all()
-        return DetalleFacturaSimpleSerializer(detalles, many=True).data
+        # Construcción manual ultra-rápida para evitar overhead del serializer por item
+        factura = obj
+        detalles = factura.detallesfacturaunica_set.all()
+
+        # Proveedor (reutilizado en todos los detalles)
+        proveedor = factura.id_persona_proveedor
+        if proveedor:
+            if getattr(proveedor, 'tipo_persona', None) == 'N':
+                prov_nombre = " ".join(filter(None, [
+                    getattr(proveedor, 'primer_nombre', ''),
+                    getattr(proveedor, 'segundo_nombre', ''),
+                    getattr(proveedor, 'primer_apellido', ''),
+                    getattr(proveedor, 'segundo_apellido', '')
+                ])).strip()
+            else:
+                prov_nombre = getattr(proveedor, 'razon_social', None) or getattr(proveedor, 'nombre_comercial', None) or ''
+            proveedor_info = {
+                "id_proveedor": getattr(proveedor, 'id_persona', None),
+                'nombre_completo_o_comercial': prov_nombre,
+                'tipo_documento': proveedor.tipo_documento.nombre if getattr(proveedor, 'tipo_documento', None) else None,
+                'numero_documento': getattr(proveedor, 'numero_documento', None),
+                'municipio': proveedor.cod_municipio_expedicion_id.nombre if getattr(proveedor, 'cod_municipio_expedicion_id', None) else None,
+                'departamento': (
+                    proveedor.cod_municipio_expedicion_id.cod_departamento.nombre
+                    if getattr(proveedor, 'cod_municipio_expedicion_id', None) and getattr(proveedor.cod_municipio_expedicion_id, 'cod_departamento', None) else None
+                )
+            }
+        else:
+            proveedor_info = None
+
+        # Recaudador (reutilizado en todos los detalles)
+        recaudador = factura.id_persona_recaudador
+        if recaudador:
+            if getattr(recaudador, 'tipo_persona', None) == 'N':
+                rec_nombre = " ".join(filter(None, [
+                    getattr(recaudador, 'primer_nombre', ''),
+                    getattr(recaudador, 'segundo_nombre', ''),
+                    getattr(recaudador, 'primer_apellido', ''),
+                    getattr(recaudador, 'segundo_apellido', '')
+                ])).strip()
+            else:
+                rec_nombre = getattr(recaudador, 'razon_social', None) or getattr(recaudador, 'nombre_comercial', None) or ''
+            recaudador_info = {
+                "id_recaudador": getattr(recaudador, 'id_persona', None),
+                'fecha_compra': factura.fecha_compra.isoformat() if getattr(factura, 'fecha_compra', None) else None,
+                'fecha_registro': factura.fecha_creacion.isoformat() if getattr(factura, 'fecha_creacion', None) else None,
+                'tipo_documento': recaudador.tipo_documento.nombre if getattr(recaudador, 'tipo_documento', None) else None,
+                'numero_documento': getattr(recaudador, 'numero_documento', None),
+                'nombre_completo_o_comercial': rec_nombre,
+                'telefono': getattr(recaudador, 'telefono_celular', None) or getattr(recaudador, 'telefono_empresa', None),
+                'email': getattr(recaudador, 'email', None) or getattr(recaudador, 'email_empresarial', None),
+                'direccion_notificaciones': getattr(recaudador, 'direccion_notificaciones', None),
+                'municipio': recaudador.cod_municipio_expedicion_id.nombre if getattr(recaudador, 'cod_municipio_expedicion_id', None) else None,
+                'departamento': (
+                    recaudador.cod_municipio_expedicion_id.cod_departamento.nombre
+                    if getattr(recaudador, 'cod_municipio_expedicion_id', None) and getattr(recaudador.cod_municipio_expedicion_id, 'cod_departamento', None) else None
+                ),
+                'nro_factura_unica': getattr(factura, 'nro_factura_unica', None),
+                'cod_tipo_comprador': getattr(recaudador, 'cod_tipo_comprador', 'C'),
+                'nombres_tipo_comprador': 'Comerciante'
+            }
+        else:
+            recaudador_info = None
+
+        # Liquidación (reutilizada)
+        liq = getattr(factura, 'id_liq_factura_unica', None)
+        numero_doc_pago = getattr(liq, 'nro_doc_pago', None) if liq else None
+        valor_pagar = getattr(liq, 'valor_pagar', None) if liq else None
+        cod_estado_liq = getattr(liq, 'cod_estado', None) if liq else None
+        if liq:
+            estados = {'CR': 'Creado', 'LQ': 'Liquidado', 'P': 'Pagado'}
+            cod_estado_liq_display = estados.get(liq.cod_estado, liq.cod_estado)
+        else:
+            cod_estado_liq_display = 'No liquidado'
+
+        # Porcentaje (reutilizado)
+        porc = getattr(factura, 'id_porcentaje_cobro', None)
+        porc_valor = getattr(porc, 'valor', 0) if porc else 0
+        cod_tipo_cobro = getattr(porc, 'cod_tipo_cobro', None) if porc else None
+        nombre_tipo_cobro = {'CF': 'Cuota de Fomento', 'OT': 'Otro'}.get(cod_tipo_cobro, 'Desconocido') if cod_tipo_cobro else None
+
+        # URL doc soporte (una sola vez)
+        request = self.context.get('request') if self.context else None
+        doc_soporte_url = None
+        if getattr(factura, 'doc_soporte', None):
+            try:
+                url = factura.doc_soporte.url
+                doc_soporte_url = request.build_absolute_uri(url) if request else url
+            except Exception:
+                doc_soporte_url = None
+
+        items = []
+        nombre_municipio = getattr(factura.id_municipio_cacao, 'nombre', None)
+        nombre_departamento = getattr(factura.id_departamento_cacao, 'nombre', None)
+        nombre_vereda = getattr(factura, 'nombre_vereda', None)
+        nombre_finca = getattr(factura, 'nombre_finca', None)
+        nro_documento_soporte = getattr(factura, 'nro_documento_soporte', '')
+
+        for d in detalles:
+            valor_bruto = d.nro_kilos * d.valor_kilo
+            cuota_fomento = valor_bruto * (porc_valor or 0)
+            valor_neto = valor_bruto - cuota_fomento
+            items.append({
+                'id_detalle_factura_unica': d.id_detalle_factura_unica,
+                'id_factura_unica': factura.id_factura_unica,
+                'id_porcentaje_cobro': getattr(porc, 'id_porcentaje_cobro', None) if porc else None,
+                'nombre_tipo_cobro': nombre_tipo_cobro,
+                'cod_tipo_cobro': cod_tipo_cobro,
+                'valor_porcentaje_cobro': porc_valor,
+                'id_tipo_cacao': d.id_tipo_cacao_id,
+                'nro_kilos': d.nro_kilos,
+                'nombre_tipo_cacao': getattr(d.id_tipo_cacao, 'nombre', None),
+                'nombre_municipio_cacao': nombre_municipio,
+                'nombre_departamento_cacao': nombre_departamento,
+                'nombre_vereda': nombre_vereda,
+                'nombre_finca': nombre_finca,
+                'valor_kilo': d.valor_kilo,
+                'valor_bruto': valor_bruto,
+                'cuota_fomento': cuota_fomento,
+                'valor_neto': valor_neto,
+                'estado_factura': getattr(factura, 'estado_factura', None),
+                'cod_estado_liquidacion': cod_estado_liq if liq else 'No liquidado',
+                'cod_estado_liquidacion_display': cod_estado_liq_display,
+                'doc_soporte': None,
+                'doc_soporte_url': doc_soporte_url,
+                'doc_pago_liquidacion': ({
+                    'numero_documento': numero_doc_pago,
+                    'banco': None,
+                    'valor_pago': valor_pagar
+                } if liq else None),
+                'proveedor_info': proveedor_info,
+                'recaudador_info': recaudador_info,
+                'nro_documento_soporte': nro_documento_soporte
+            })
+        return items
     
 
 class TRMSerializer(serializers.ModelSerializer):

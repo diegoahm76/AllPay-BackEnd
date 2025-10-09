@@ -432,7 +432,7 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
             }
         }
 
-        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Acuerdo Pago por Fecha").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Reporte Acuerdo Pago Por Fecha").first()
         if not plantilla:
             return Response({
                 "success": False,
@@ -708,7 +708,7 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
             }
         }
 
-        plantilla = PlantillasDoc.objects.filter(nombre="PLANTILLA REPORTE 3 - CUOTA FOMENTO REGULAR").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Cuota Fomento Regular").first()
         if not plantilla:
             return Response({
                 "success": False,
@@ -1119,7 +1119,7 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
         }
 
         # Buscar la plantilla
-        plantilla = PlantillasDoc.objects.filter(nombre="PLANTILLA REPORTE 3 - CUOTA FOMENTO REGULAR").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Cuota Fomento Regular").first()
         if not plantilla:
             return Response({
                 "success": False,
@@ -1568,7 +1568,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
         }
 
         # Buscar la plantilla
-        plantilla = PlantillasDoc.objects.filter(nombre="PLANTILLA REPORTE 3 - RECAUDO POR INTERESES").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Recaudo Por Intereses").first()
         if not plantilla:
             return Response({
                 "success": False,
@@ -1646,7 +1646,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
         }
 
         # Buscar la plantilla
-        plantilla = PlantillasDoc.objects.filter(nombre="PLANTILLA REPORTE 3 - RECAUDO POR INTERESES").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Recaudo Por Intereses").first()
         if not plantilla:
             return Response({
                 "success": False,

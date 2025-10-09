@@ -872,7 +872,7 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
             total_intereses = sum(recaudador['total_valor_intereses'] for recaudador in datos_recaudadores)
             
             # Verificar que existe la plantilla "REPORTE 7"
-            plantilla = PlantillasDoc.objects.filter(nombre="REPORTE 7").first()
+            plantilla = PlantillasDoc.objects.filter(nombre="Precio Nacional Del Cacao").first()
             if not plantilla:
                 return Response({
                     "success": False,

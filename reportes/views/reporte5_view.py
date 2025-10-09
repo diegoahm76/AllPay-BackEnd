@@ -195,7 +195,7 @@ class DescargarReporteSicexView(APIView):
         v_totalfob = 0
 
         if tipo_cargue == 'IMP':
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Importacion").first()  
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Reporte Sicex Importacion").first()  
             for cargue in cargues_sicex:
                 # Asignar los valores de cada campo del cargue a las variables
                 items.append({
@@ -231,7 +231,7 @@ class DescargarReporteSicexView(APIView):
                
         elif tipo_cargue == 'EXP': 
 
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Sicex Exportacion").first()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Reporte Sicex Exportacion").first()
             for cargue in cargues_sicex:
                 # Asignar los valores de cada campo del cargue a las variables
                 items.append({

@@ -1181,7 +1181,7 @@ class CarteraDownloadView(APIView):
         }
 
         # Obtener el archivo asociado a la factura
-        id_plantilla = PlantillasDoc.objects.filter(nombre="CARTERA").first()
+        id_plantilla = PlantillasDoc.objects.filter(nombre="Cartera").first()
 
 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
@@ -1781,14 +1781,14 @@ class PazYSalvoGenerarDocumentoView(APIView):
         # Obtener el archivo asociado a la factura 
         if tipo_paz_y_salvo == 'PP':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
-            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO PROPIO").first()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Propio").first()
         elif tipo_paz_y_salvo == 'PT':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
             variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
             variables['documentotercero'] = str(data['documento_tercero'])
-            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO TERCERO").first()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Tercero").first()
         elif tipo_paz_y_salvo == 'PV':
-            id_plantilla = PlantillasDoc.objects.filter(nombre="PAZ Y SALVO VENTA NACIONAL").first()
+            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Venta Nacional").first()
 
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
@@ -3196,7 +3196,7 @@ class CobroPersuasivoView(APIView):
                             }
                             
                             # Verificar si existe la plantilla
-                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=100).first()
+                            plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Mensaje").first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 100")
                                 continue
@@ -3382,7 +3382,7 @@ class CobroPersuasivoView(APIView):
                             }
                             
                             # Verificar si existe la plantilla
-                            plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=106).first()
+                            plantilla = PlantillasDoc.objects.filter(nombre="Accion Cartera Persuasivo").first()
                             if not plantilla:
                                 print(f"ERROR: No existe la plantilla con ID 106")
                                 continue  # Saltar a la siguiente iteración
@@ -3718,7 +3718,7 @@ class CobroPersuasivoView(APIView):
                                 print(f"  - MES_INICIO_MORA: {variables['MES_INICIO_MORA']}, ANO_INICIO_MORA: {variables['ANO_INICIO_MORA']}")
                                 
                                 # Verificar si existe la plantilla
-                                plantilla = PlantillasDoc.objects.filter(id_plantilla_doc=108).first()
+                                plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Oficio").first()
                                 if not plantilla:
                                     print(f"ERROR ID3: No existe la plantilla con ID 108")
                                     continue  # Saltar a la siguiente iteración

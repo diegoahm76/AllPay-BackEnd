@@ -5,8 +5,10 @@ from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
 from django.db import IntegrityError
+from datetime import datetime
+from decimal import Decimal
 
-from recaudos.models.recaudos_models import Siesa
+from recaudos.models.recaudos_models import Siesa, FacturaUnica
 from recaudos.serializers.siesa_serializers import (
     SiesaSerializer,
     SiesaCreateSerializer,
@@ -32,7 +34,7 @@ class SiesaListView(generics.ListAPIView):
         Filtrar registros según parámetros de búsqueda
         """
         queryset = super().get_queryset()
-        
+
         # Filtros
         descripcion = self.request.query_params.get('descripcion', None)
         auxiliar = self.request.query_params.get('auxiliar', None)
@@ -40,38 +42,43 @@ class SiesaListView(generics.ListAPIView):
         centro = self.request.query_params.get('centro', None)
         unidad = self.request.query_params.get('unidad', None)
         sucursal = self.request.query_params.get('sucursal', None)
-        
+        tipo_documento = self.request.query_params.get('tipo_documento', None)
+
         # Búsqueda general
         search = self.request.query_params.get('search', None)
-        
+
         if descripcion:
             queryset = queryset.filter(descripcion__icontains=descripcion)
-        
+
         if auxiliar:
             queryset = queryset.filter(auxiliar__icontains=auxiliar)
-            
+
         if compania:
             queryset = queryset.filter(compania__icontains=compania)
-            
+
         if centro:
             queryset = queryset.filter(centro__icontains=centro)
-            
+
         if unidad:
             queryset = queryset.filter(unidad__icontains=unidad)
-            
+
         if sucursal:
             queryset = queryset.filter(sucursal__icontains=sucursal)
-        
+
+        if tipo_documento:
+            queryset = queryset.filter(tipo_documento__icontains=tipo_documento)
+
         if search:
             queryset = queryset.filter(
-                Q(descripcion__icontains=search) |
-                Q(auxiliar__icontains=search) |
-                Q(compania__icontains=search) |
-                Q(centro__icontains=search) |
-                Q(unidad__icontains=search) |
-                Q(sucursal__icontains=search)
+                Q(descripcion__icontains=search)
+                | Q(auxiliar__icontains=search)
+                | Q(compania__icontains=search)
+                | Q(centro__icontains=search)
+                | Q(unidad__icontains=search)
+                | Q(sucursal__icontains=search)
+                | Q(tipo_documento__icontains=search)
             )
-        
+
         return queryset
     
     def list(self, request, *args, **kwargs):
@@ -308,6 +315,7 @@ class SiesaOptionsView(APIView):
             centros = Siesa.objects.values_list('centro', flat=True).distinct().order_by('centro')
             unidades = Siesa.objects.values_list('unidad', flat=True).distinct().exclude(unidad__isnull=True).order_by('unidad')
             sucursales = Siesa.objects.values_list('sucursal', flat=True).distinct().order_by('sucursal')
+            tipos_documento = Siesa.objects.values_list('tipo_documento', flat=True).distinct().order_by('tipo_documento')
             
             return Response({
                 'success': True,
@@ -317,6 +325,7 @@ class SiesaOptionsView(APIView):
                     'centros': list(centros),
                     'unidades': list(unidades),
                     'sucursales': list(sucursales),
+                    'tipos_documento': list(tipos_documento),
                     'total_registros': Siesa.objects.count()
                 }
             }, status=status.HTTP_200_OK)
@@ -325,4 +334,301 @@ class SiesaOptionsView(APIView):
             return Response({
                 'success': False,
                 'detail': f'Error al obtener opciones: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiesaCompaniaDefaultView(APIView):
+    """
+    Devuelve la COMPAÑIA del registro Siesa con id=1.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            siesa = Siesa.objects.filter(id=1).first()
+            if not siesa:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró el registro Siesa con id=1',
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # Respuesta mínima solicitada
+            return Response({
+                'success': True,
+                'COMPAÑIA': siesa.compania
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'detail': f'Error al obtener la compañía: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiesaComprobanteView(APIView):
+    """
+    Recibe exclusivamente los filtros de "consulta/facturas-unicas" y construye un
+    comprobante usando esos datos cuando sea posible. Filtros aceptados por query:
+    - tipo_documento
+    - numero_documento
+    - departamento
+    - razon_social
+    - municipio
+    - factura_unica
+    - fecha_inicio (YYYY-MM-DD)
+    - fecha_fin (YYYY-MM-DD)
+    - search
+
+            Respuesta ejemplo:
+    {
+      "success": true,
+                "Inicial": { "COMPAÑIA": "02" },
+                "DocumentoContable": [
+                    {
+                        "COMPAÑIA": "02",
+                        "CONSECUTIVO": "4355" | null,
+                        "FECHA DOCUMENTO": "20200131" | null,
+                        "TERCERO": "8999999175",
+                        "OBSERVACIONES": "FACTURA ÚNICA 4355" | "FACTURAS ÚNICAS RANGO 20250101-20250131" | null
+                    }
+                ],
+                    "Movimientocontable": [
+                        {
+                            "COMPAÑIA": "02",
+                            "TIPO DE DOCUMENTO": "FUN",
+                            "Numero de documento": "7133",
+                            "Auxiliar de cuenta contable": "41150301",
+                            "Tercero": "901577284",
+                            "Centro de operación del movimiento": "025",
+                            "Unidad de negocio": "25",
+                            "Valor debito": 0,
+                            "Valor crédito": 323100,
+                            "Valor debito libro 2": 0,
+                            "Valor crédito libro 2": 323100,
+                            "Valor debito libro 3": 0,
+                            "Valor crédito libro 3": 323100
+                        }
+                    ]
+                    ,
+                    "Final": { "Compañía": "02" }
+    }
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            siesa = Siesa.objects.filter(id=1).first()
+            if not siesa:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró el registro Siesa con id=1',
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            # 1) Validar que solo vengan los filtros permitidos
+            filtros_permitidos = {
+                'tipo_documento', 'numero_documento', 'departamento', 'razon_social',
+                'municipio', 'factura_unica', 'fecha_inicio', 'fecha_fin', 'search'
+            }
+            recibidos = set(request.query_params.keys())
+            no_permitidos = [k for k in recibidos if k not in filtros_permitidos]
+            if no_permitidos:
+                return Response({
+                    'success': False,
+                    'detail': f'Parámetros no permitidos: {", ".join(sorted(no_permitidos))}.',
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            params = request.query_params
+
+            # 2) Construir queryset de FacturaUnica con los mismos filtros
+            qs = FacturaUnica.objects.all().order_by('-fecha_creacion')
+
+            tipo_documento = params.get('tipo_documento')
+            numero_documento = params.get('numero_documento')
+            departamento = params.get('departamento')
+            razon_social = params.get('razon_social')
+            municipio = params.get('municipio')
+            factura_unica = params.get('factura_unica')
+            fecha_inicio = params.get('fecha_inicio')
+            fecha_fin = params.get('fecha_fin')
+            search = params.get('search')
+
+            if tipo_documento:
+                if str(tipo_documento).isdigit():
+                    qs = qs.filter(id_persona_recaudador__tipo_documento_id=int(tipo_documento))
+                else:
+                    qs = qs.filter(id_persona_recaudador__tipo_documento__nombre__icontains=tipo_documento)
+
+            if numero_documento:
+                qs = qs.filter(id_persona_recaudador__numero_documento__icontains=numero_documento)
+
+            if departamento:
+                qs = qs.filter(
+                    Q(id_departamento_cacao__nombre__icontains=departamento)
+                    | Q(id_departamento_cacao__cod_departamento__icontains=departamento)
+                )
+
+            if razon_social:
+                qs = qs.filter(
+                    Q(id_persona_recaudador__razon_social__icontains=razon_social)
+                    | Q(id_persona_recaudador__nombre_comercial__icontains=razon_social)
+                    | Q(id_persona_recaudador__primer_nombre__icontains=razon_social)
+                    | Q(id_persona_recaudador__segundo_nombre__icontains=razon_social)
+                    | Q(id_persona_recaudador__primer_apellido__icontains=razon_social)
+                    | Q(id_persona_recaudador__segundo_apellido__icontains=razon_social)
+                )
+
+            if municipio:
+                qs = qs.filter(
+                    Q(id_municipio_cacao__nombre__icontains=municipio)
+                    | Q(id_municipio_cacao__cod_municipio__icontains=municipio)
+                )
+
+            if factura_unica:
+                if str(factura_unica).isdigit():
+                    qs = qs.filter(nro_factura_unica=int(factura_unica))
+                else:
+                    qs = qs.none()
+
+            def parse_date(value):
+                try:
+                    return datetime.strptime(value, '%Y-%m-%d')
+                except Exception:
+                    return None
+
+            fi = parse_date(fecha_inicio) if fecha_inicio else None
+            ff = parse_date(fecha_fin) if fecha_fin else None
+            if fecha_inicio and not fi or fecha_fin and not ff:
+                return Response({
+                    'success': False,
+                    'detail': 'Las fechas deben estar en formato YYYY-MM-DD',
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if fi:
+                qs = qs.filter(fecha_compra__date__gte=fi.date())
+            if ff:
+                qs = qs.filter(fecha_compra__date__lte=ff.date())
+
+            if search:
+                qs = qs.filter(
+                    Q(nro_factura_unica__icontains=search)
+                    | Q(id_persona_recaudador__numero_documento__icontains=search)
+                    | Q(id_persona_recaudador__razon_social__icontains=search)
+                    | Q(id_municipio_cacao__nombre__icontains=search)
+                    | Q(id_departamento_cacao__nombre__icontains=search)
+                )
+
+            # 3) Armar DocumentoContable: un item por factura
+            def normalizar_fecha_dt(dt: datetime | None) -> str | None:
+                if not dt:
+                    return None
+                return dt.strftime('%Y%m%d')
+
+            def mes_nombre_es(dt: datetime) -> str:
+                meses = [
+                    'ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO',
+                    'JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'
+                ]
+                return meses[dt.month - 1]
+
+            documentos = []
+            for f in qs.iterator():
+                # Determinar fecha documento: preferir ff, luego fi, si no usar fecha_compra
+                fecha_base = ff or fi or (f.fecha_compra and datetime.combine(f.fecha_compra, datetime.min.time()))
+                fecha_norm = normalizar_fecha_dt(fecha_base) if fecha_base else None
+                # Observaciones por mes/año
+                if fecha_base:
+                    obs = f'CUOTA DE FOMENTO {mes_nombre_es(fecha_base)} {fecha_base.year}'
+                else:
+                    # si no hay fechas, se usa mes actual
+                    now_dt = datetime.now()
+                    obs = f'CUOTA DE FOMENTO {mes_nombre_es(now_dt)} {now_dt.year}'
+
+                documentos.append({
+                    'COMPAÑIA': siesa.compania,
+                    'CONSECUTIVO': str(f.nro_factura_unica),
+                    'FECHA DOCUMENTO': fecha_norm,
+                    'TERCERO': '8999999175',
+                    'OBSERVACIONES': obs,
+                })
+
+            # 4) Armar Movimientocontable: un item por factura
+            movimientos = []
+            for f in qs.iterator():
+                cuota = f.cuota_fomento if f.cuota_fomento is not None else Decimal('0')
+                tercero_doc = getattr(f.id_persona_recaudador, 'numero_documento', None)
+                movimientos.append({
+                    'COMPAÑIA': siesa.compania,
+                    'TIPO DE DOCUMENTO': siesa.tipo_documento,
+                    'Numero de documento': str(f.nro_factura_unica),
+                    'Auxiliar de cuenta contable': siesa.auxiliar,
+                    'Tercero': tercero_doc,
+                    'Centro de operación del movimiento': siesa.centro,
+                    'Unidad de negocio': siesa.unidad,
+                    'Valor debito': Decimal('0'),
+                    'Valor crédito': cuota,
+                    'Valor debito libro 2': Decimal('0'),
+                    'Valor crédito libro 2': cuota,
+                    'Valor debito libro 3': Decimal('0'),
+                    'Valor crédito libro 3': cuota,
+                })
+
+            # 5) Armar MovimientoCxC: un item por factura
+            siesa_id3 = Siesa.objects.filter(id=3).first()
+            auxiliar_id3 = siesa_id3.auxiliar if siesa_id3 and siesa_id3.auxiliar else siesa.auxiliar
+
+            def fecha_yyyymmdd_from_datetime(dt: datetime | None) -> str | None:
+                if not dt:
+                    return None
+                return dt.strftime('%Y%m%d')
+
+            movimiento_cxc = []
+            for f in qs.iterator():
+                cuota = f.cuota_fomento if f.cuota_fomento is not None else Decimal('0')
+                tercero_recaudador = getattr(f.id_persona_recaudador, 'numero_documento', None)
+                fecha_compra_norm = fecha_yyyymmdd_from_datetime(f.fecha_compra)
+                # Mes que se está pagando
+                mes_txt = mes_nombre_es(f.fecha_compra) if f.fecha_compra else mes_nombre_es(datetime.now())
+
+                movimiento_cxc.append({
+                    'Compañía': siesa.compania,
+                    'Centro de operación del documento': siesa.centro,
+                    'Tipo de documento': siesa.tipo_documento,
+                    'Numero de documento 00': str(f.nro_factura_unica),
+                    'Auxiliar de cuenta contable': auxiliar_id3,
+                    'Tercero': tercero_recaudador,
+                    'Centro de operación del movimiento': siesa.centro,
+                    'Unidad de negocio': siesa.unidad,
+                    'Valor debito': cuota,
+                    'Valor crédito': Decimal('0'),
+                    'Valor debito libro 2': cuota,
+                    'Valor crédito libro 2': Decimal('0'),
+                    'Observaciones del movimiento': mes_txt,
+                    'Sucursal cliente': siesa.sucursal,
+                    'Numero de documento de cruce': str(f.nro_factura_unica),
+                    'Fecha de vencimiento del documento': fecha_compra_norm,
+                    'Fecha de pronto pago del documento': fecha_compra_norm,
+                    'Tercero vendedor': '8999999175',
+                    'Fecha del documento de cruce': fecha_compra_norm,
+                    'Fecha de radicacion': fecha_compra_norm,
+                })
+
+            respuesta = {
+                'success': True,
+                'Inicial': {
+                    'COMPAÑIA': siesa.compania
+                },
+                'DocumentoContable': documentos,
+                'Movimientocontable': movimientos,
+                'MovimientoCxC': movimiento_cxc,
+                'Final': {
+                    'Compañía': siesa.compania
+                }
+            }
+
+            return Response(respuesta, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'detail': f'Error al generar comprobante: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

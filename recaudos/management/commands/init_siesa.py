@@ -18,7 +18,8 @@ class Command(BaseCommand):
                 "compania": "02",
                 "centro": "025",
                 "unidad": "25",
-                "sucursal": "010"
+                "sucursal": "010",
+                "tipo_documento": "FUN"
             },
             {
                 "descripcion": "INTERES CUOTA DE FOMENTO",
@@ -26,7 +27,8 @@ class Command(BaseCommand):
                 "compania": "02",
                 "centro": "025",
                 "unidad": "25",
-                "sucursal": "011"
+                "sucursal": "011",
+                "tipo_documento": "FUN"
             },
             {
                 "descripcion": "CUOTA DE FOMENTO AP",
@@ -34,7 +36,8 @@ class Command(BaseCommand):
                 "compania": "02",
                 "centro": "025",
                 "unidad": "",
-                "sucursal": "010"
+                "sucursal": "010",
+                "tipo_documento": "FUN"
             },
             {
                 "descripcion": "INTERES AP",
@@ -42,7 +45,8 @@ class Command(BaseCommand):
                 "compania": "02",
                 "centro": "025",
                 "unidad": "25",
-                "sucursal": "011"
+                "sucursal": "011",
+                "tipo_documento": "FUN"
             }
         ]
 

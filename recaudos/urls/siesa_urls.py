@@ -5,7 +5,9 @@ from recaudos.views.siesa_views import (
     SiesaDetailView,
     SiesaUpdateView,
     SiesaBulkCreateView,
-    SiesaOptionsView
+    SiesaOptionsView,
+    SiesaCompaniaDefaultView,
+    SiesaComprobanteView
 )
 
 urlpatterns = [
@@ -20,4 +22,6 @@ urlpatterns = [
     
     # Opciones y configuración
     path('siesa/options/', SiesaOptionsView.as_view(), name='siesa-options'),
+    path('siesa/compania-default/', SiesaCompaniaDefaultView.as_view(), name='siesa-compania-default'),
+    path('siesa/comprobante/', SiesaComprobanteView.as_view(), name='siesa-comprobante'),
 ]

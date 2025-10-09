@@ -530,13 +530,13 @@ class CoactivoFacturas(models.Model):
 class Siesa(models.Model):
     id = models.AutoField(primary_key=True)
     descripcion = models.CharField(max_length=100)
-    auxiliar = models.CharField(max_length=20)
-    compania = models.CharField(max_length=10)
-    centro = models.CharField(max_length=10)
-    unidad = models.CharField(max_length=10, blank=True, null=True)
-    sucursal = models.CharField(max_length=10)
+    auxiliar = models.CharField(max_length=100)
+    compania = models.CharField(max_length=100)
+    centro = models.CharField(max_length=100)
+    unidad = models.CharField(max_length=100, blank=True, null=True)
+    sucursal = models.CharField(max_length=100)
     # Nuevo campo para indicar el tipo de documento asociado al registro Siesa
-    tipo_documento = models.CharField(max_length=10, default='FUN')
+    tipo_documento = models.CharField(max_length=100, default='FUN')
 
     class Meta:
         db_table = "siesa"   # nombre de la tabla en la base de datos

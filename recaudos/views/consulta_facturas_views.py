@@ -19,10 +19,12 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
     Consulta de Facturas Únicas con filtros del formulario.
 
     Filtros soportados por query string:
-    - tipo_documento: tipo del recaudador (opcional, se infiere por relación)
+    - tipo_documento: puede ser
+        - id numérico del tipo de documento, o
+        - código del tipo (CodTipoDocumentoID), p. ej.: CC, CE, NT, TI, etc.
     - numero_documento: documento del recaudador
     - departamento: nombre o id del departamento (flexible)
-    - razon_social: razón social o nombre del recaudador
+    - razon_social | nombre_proveedor: razón social o nombre del recaudador (ambos admitidos)
     - municipio: nombre o id del municipio
     - factura_unica: número de la factura única
     - fecha_inicio: YYYY-MM-DD
@@ -52,6 +54,10 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
         numero_documento = params.get("numero_documento")
         departamento = params.get("departamento")
         razon_social = params.get("razon_social")
+        # Alias: permitir nombre_proveedor como sinónimo de razon_social
+        nombre_proveedor = params.get("nombre_proveedor")
+        if not razon_social and nombre_proveedor:
+            razon_social = nombre_proveedor
         municipio = params.get("municipio")
         factura_unica = params.get("factura_unica")
         fecha_inicio = params.get("fecha_inicio")
@@ -59,11 +65,13 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
         search = params.get("search")
 
         if tipo_documento:
-            # Si es numérico, filtra por id; de lo contrario, por nombre del tipo de documento
+            # Si es numérico, filtra por id. Si es texto, filtra por el código (CodTipoDocumentoID)
             if str(tipo_documento).isdigit():
                 qs = qs.filter(id_persona_recaudador__tipo_documento_id=int(tipo_documento))
             else:
-                qs = qs.filter(id_persona_recaudador__tipo_documento__nombre__icontains=tipo_documento)
+                qs = qs.filter(
+                    id_persona_recaudador__tipo_documento__cod_tipo_documento__iexact=tipo_documento
+                )
 
         if numero_documento:
             qs = qs.filter(id_persona_recaudador__numero_documento__icontains=numero_documento)
@@ -75,14 +83,18 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
             )
 
         if razon_social:
-            qs = qs.filter(
-                Q(id_persona_recaudador__razon_social__icontains=razon_social)
-                | Q(id_persona_recaudador__nombre_comercial__icontains=razon_social)
-                | Q(id_persona_recaudador__primer_nombre__icontains=razon_social)
-                | Q(id_persona_recaudador__segundo_nombre__icontains=razon_social)
-                | Q(id_persona_recaudador__primer_apellido__icontains=razon_social)
-                | Q(id_persona_recaudador__segundo_apellido__icontains=razon_social)
-            )
+            # Permitir búsqueda por nombre completo dividiendo en palabras y exigiendo que
+            # cada palabra aparezca en alguno de los campos del recaudador.
+            tokens = [t.strip() for t in razon_social.split() if t.strip()]
+            for t in tokens:
+                qs = qs.filter(
+                    Q(id_persona_recaudador__razon_social__icontains=t)
+                    | Q(id_persona_recaudador__nombre_comercial__icontains=t)
+                    | Q(id_persona_recaudador__primer_nombre__icontains=t)
+                    | Q(id_persona_recaudador__segundo_nombre__icontains=t)
+                    | Q(id_persona_recaudador__primer_apellido__icontains=t)
+                    | Q(id_persona_recaudador__segundo_apellido__icontains=t)
+                )
 
         if municipio:
             qs = qs.filter(

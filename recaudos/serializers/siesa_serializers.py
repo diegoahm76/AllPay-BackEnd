@@ -4,101 +4,43 @@ from recaudos.models.recaudos_models import Siesa
 
 class SiesaSerializer(serializers.ModelSerializer):
     """
-    Serializer para el modelo Siesa
+    Serializer para el modelo Siesa sin validaciones extra de longitud.
+    Solo valida tipos de datos por defecto.
     """
-    
+
+    # Sobrescribir campos para no imponer max_length del modelo a nivel serializer
+    descripcion = serializers.CharField(required=False, allow_blank=True)
+    auxiliar = serializers.CharField(required=False, allow_blank=True)
+    compania = serializers.CharField(required=False, allow_blank=True)
+    centro = serializers.CharField(required=False, allow_blank=True)
+    unidad = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    sucursal = serializers.CharField(required=False, allow_blank=True)
+    tipo_documento = serializers.CharField(required=False, allow_blank=True)
+
     class Meta:
         model = Siesa
         fields = '__all__'
-        
-    def validate_descripcion(self, value):
-        """
-        Validar que la descripción no esté vacía
-        """
-        if not value or not value.strip():
-            raise serializers.ValidationError("La descripción es requerida")
-        return value.strip()
-    
-    def validate_auxiliar(self, value):
-        """
-        Validar formato del auxiliar
-        """
-        if not value or not value.strip():
-            raise serializers.ValidationError("El auxiliar es requerido")
-        return value.strip()
-    
-    def validate_compania(self, value):
-        """
-        Validar formato de la compañía
-        """
-        if not value or not value.strip():
-            raise serializers.ValidationError("La compañía es requerida")
-        return value.strip()
-    
-    def validate_centro(self, value):
-        """
-        Validar formato del centro
-        """
-        if not value or not value.strip():
-            raise serializers.ValidationError("El centro es requerido")
-        return value.strip()
-    
-    def validate_sucursal(self, value):
-        """
-        Validar formato de la sucursal
-        """
-        if not value or not value.strip():
-            raise serializers.ValidationError("La sucursal es requerida")
-        return value.strip()
 
 
 class SiesaCreateSerializer(SiesaSerializer):
     """
-    Serializer específico para crear registros de Siesa
+    Serializer específico para crear registros de Siesa sin validaciones adicionales.
     """
-    
-    def validate(self, attrs):
-        """
-        Validaciones adicionales para la creación
-        """
-        # Verificar que no exista otro registro con la misma descripción
-        if Siesa.objects.filter(descripcion__iexact=attrs.get('descripcion', '')).exists():
-            raise serializers.ValidationError(
-                {"descripcion": "Ya existe un registro con esta descripción"}
-            )
-        
-        return attrs
+    pass
 
 
 class SiesaUpdateSerializer(SiesaSerializer):
     """
-    Serializer específico para actualizar registros de Siesa
+    Serializer específico para actualizar registros de Siesa sin validaciones adicionales.
     """
-    
-    def validate(self, attrs):
-        """
-        Validaciones adicionales para la actualización
-        """
-        # Verificar que no exista otro registro con la misma descripción (excluyendo el actual)
-        descripcion = attrs.get('descripcion')
-        if descripcion:
-            existing_siesa = Siesa.objects.filter(
-                descripcion__iexact=descripcion
-            ).exclude(id=self.instance.id)
-            
-            if existing_siesa.exists():
-                raise serializers.ValidationError(
-                    {"descripcion": "Ya existe un registro con esta descripción"}
-                )
-        
-        return attrs
+    pass
 
 
 class SiesaListSerializer(serializers.ModelSerializer):
     """
     Serializer optimizado para listar registros de Siesa
     """
-    
+
     class Meta:
         model = Siesa
         fields = ['id', 'descripcion', 'auxiliar', 'compania', 'centro', 'unidad', 'sucursal', 'tipo_documento']

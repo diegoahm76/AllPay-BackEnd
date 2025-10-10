@@ -1,5 +1,7 @@
 from io import BytesIO
 from datetime import datetime, timedelta
+import time
+import logging
 import calendar
 import boto3
 import base64
@@ -99,6 +101,32 @@ ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
 factory = APIRequestFactory()
 
 def obtener_url_documento(request, id_plantilla, variables, pdf):
+    """
+    Genera (o reutiliza) un documento a partir de una plantilla y devuelve el id del documento.
+    Optimizaciones:
+    - Reutiliza documento si ya existe con el mismo id_plantilla y mismas variables.
+    - Instrumentación de tiempos para perfilar cuellos de botella.
+    """
+
+    logger = logging.getLogger(__name__)
+
+    t0 = time.perf_counter()
+    # Intento de reutilización: buscar un documento con mismas variables y plantilla
+    try:
+        # Reutilizar según si se requiere PDF (finalizado=True) o borrador Word (finalizado=False)
+        existente = DocumentosGenerados.objects.only('id_documento_generado', 'documento_generado').filter(
+            id_plantilla_doc_id=id_plantilla,
+            variables=variables,
+            finalizado=bool(pdf)
+        ).order_by('-id_documento_generado').first()
+        if existente and existente.documento_generado:
+            t_reuse = time.perf_counter() - t0
+            print(f"[console.log][obtener_url_documento] reuse hit: {t_reuse*1000:.1f} ms id={existente.id_documento_generado}", flush=True)
+            logger.info("[obtener_url_documento] reuse hit: %.1f ms id=%s", t_reuse*1000, existente.id_documento_generado)
+            return existente.id_documento_generado
+    except Exception as e:
+        # No bloquear por fallos en la búsqueda de reutilización
+        logger.warning("[obtener_url_documento] reuse lookup failed: %s", e)
 
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
@@ -113,7 +141,11 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
 
     generador_documento = GeneradorDocumentosView()
     convertidor_documento = ConvertWordToPdfView()
+    t_borr0 = time.perf_counter()
     data_documento = generador_documento.borrador(fake_request)
+    t_borr = time.perf_counter() - t_borr0
+    print(f"[console.log][obtener_url_documento] borrador(): {t_borr*1000:.1f} ms", flush=True)
+    logger.info("[obtener_url_documento] borrador(): %.1f ms", t_borr*1000)
 
     if data_documento:
         id_documento_generado = data_documento.data.get("id_documento_generado")
@@ -121,10 +153,17 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
             raise ValidationError("No se pudo generar el documento.")
         post_request = FakeRequest(request.user, variables, id_documento_generado)
         if pdf:
+            t_pdf0 = time.perf_counter()
             respuesta = convertidor_documento.post(post_request)
+            t_pdf = time.perf_counter() - t_pdf0
+            print(f"[console.log][obtener_url_documento] convertir a PDF: {t_pdf*1000:.1f} ms", flush=True)
+            logger.info("[obtener_url_documento] convertir a PDF: %.1f ms", t_pdf*1000)
             if respuesta.status_code != status.HTTP_201_CREATED:
                 # Devuelve el mensaje de error exacto de la conversión
                 raise ValidationError(f"Error al generar PDF: {getattr(respuesta, 'data', respuesta)}")
+        t_total = time.perf_counter() - t0
+        print(f"[console.log][obtener_url_documento] TOTAL: {t_total*1000:.1f} ms id={id_documento_generado}", flush=True)
+        logger.info("[obtener_url_documento] TOTAL: %.1f ms id=%s", t_total*1000, id_documento_generado)
         return id_documento_generado
 
     raise ValidationError("No se generó el documento")
@@ -5644,9 +5683,9 @@ class EliminacionMasivaFacturasView(APIView):
             
             # FASE 1 y verificaciones ya ejecutadas arriba
             # FASE 2 modificada: excluir IDs con referencias Coactivo antes de intentar borrar
-            coactivos_persistentes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
-            ids_seguro_borrar = [fid for fid in ids_facturas if fid not in set(coactivos_persistentes)]
-            ids_pendientes_fk = [fid for fid in ids_facturas if fid in set(coactivos_persistentes)]
+            coactivos_persistentes = list(CoactivoFacturas.objects.filter(factura_id__in=facturas_ids).values_list('factura_id', flat=True).distinct())
+            ids_seguro_borrar = [fid for fid in facturas_ids if fid not in set(coactivos_persistentes)]
+            ids_pendientes_fk = [fid for fid in facturas_ids if fid in set(coactivos_persistentes)]
 
             print(f"🔎 Verificación previa a borrado: {len(ids_seguro_borrar)} sin coactivo, {len(ids_pendientes_fk)} con coactivo")
 
@@ -5764,6 +5803,10 @@ class EliminacionMasivaFacturasView(APIView):
             nro_factura_inicio = request.GET.get('nro_factura_inicio')
             nro_factura_fin = request.GET.get('nro_factura_fin')
             anio = request.GET.get('anio')
+            # Parámetros opcionales para simulación de ejecución desde GET (solo para diagnóstico)
+            ejecutar_param = str(request.GET.get('ejecutar', 'false')).lower()
+            ejecutar = ejecutar_param in ['true', '1', 'si', 'yes']
+            motivo = request.GET.get('motivo', 'Vista previa eliminación')
 
             # Validar que se proporcione uno de los dos métodos
             metodo_rango = bool(nro_factura_inicio and nro_factura_fin)
@@ -5907,7 +5950,7 @@ class EliminacionMasivaFacturasView(APIView):
 
             # Validaciones antes de ejecutar: no permitir si existen pagos
             facturas_con_pagos = []
-            for factura in facturas_a_eliminar:
+            for factura in facturas_preview:
                 if self._check_pagos_exist(factura):
                     facturas_con_pagos.append(factura.nro_factura_unica)
 
@@ -5922,7 +5965,7 @@ class EliminacionMasivaFacturasView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Ejecutar eliminación ordenada en transacción
-            ids_facturas = list(facturas_a_eliminar.values_list('id_factura_unica', flat=True))
+            ids_facturas = list(facturas_preview.values_list('id_factura_unica', flat=True))
             total_eliminadas = 0
 
             # FASE 1: eliminar relaciones hijas y confirmar en una transacción independiente

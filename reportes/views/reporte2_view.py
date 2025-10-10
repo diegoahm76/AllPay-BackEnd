@@ -529,7 +529,7 @@ class DescargarReporteConsolidadoPagoCuotaFomentoView(APIView):
            
             
         }
-        plantilla = PlantillasDoc.objects.filter(nombre="Consolidado Pago De Cuota De Fomento").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Reporte Cuota Fomento Por Recaudador").first()
         if not plantilla:
             return Response({
                 "success": False,

@@ -12956,7 +12956,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
         # Obtener el archivo asociado a la factura
         if persona.tipo_persona == 'N':
-            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PN"
+            nombre_plantilla = "Notificación Acuerdo Pago Persona Natural"
             variables = {
                 **variables_comunes,
                 "nombrerecaudador": recaudador['nombre'],
@@ -12967,7 +12967,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "emailrecaudador": recaudador['email']
             }
         elif persona.tipo_persona == 'J':
-            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PJ"
+            nombre_plantilla = "Notificación Acuerdo Pago Persona Juridica"
             variables = {
                 **variables_comunes,
                 "razonsocial": recaudador['nombre'],

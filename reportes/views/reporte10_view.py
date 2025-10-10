@@ -541,7 +541,7 @@ class GenerarDocumentoConsolidadoProduccionNacionalCacaoView(APIView):
             print(f"✅ [DEBUG] Cálculo completado. {len(datos_consolidado)} ubicaciones procesadas")
             
             # Verificar que existe la plantilla "REPORTE 10"
-            plantilla = PlantillasDoc.objects.filter(nombre="REPORTE 10").first()
+            plantilla = PlantillasDoc.objects.filter(nombre="Produccion Registrada Por Departamento Y Municipio").first()
             if not plantilla:
                 return Response({
                     "success": False,

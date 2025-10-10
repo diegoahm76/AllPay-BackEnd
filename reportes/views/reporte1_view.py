@@ -538,7 +538,7 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
             "items": items
         }
 
-        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Fecha").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Libro Compra Fecha").first()
         if not plantilla:
             return Response({
                 "success": False,

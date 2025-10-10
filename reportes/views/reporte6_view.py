@@ -167,8 +167,7 @@ class DescargarReportePagosEnLineaView(APIView):
                 'detail': 'No se encontraron facturas pagas para los parámetros dados.'
             }, status=status.HTTP_404_NOT_FOUND)
         
-        id_plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Reporte Pagos Linea").first()
-        
+        id_plantilla = PlantillasDoc.objects.filter(nombre="Reporte Pagos Linea").first()
         # Obtener el archivo asociado a la factura 
         variables = {
             "fechainicio": Utils.formatear_fecha(fecha_inicio),

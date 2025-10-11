@@ -34,11 +34,24 @@ import logging
 from seguridad.models.transversal_models import Personas
 import qrcode
 from io import BytesIO
+from functools import lru_cache
+from django.core.files.storage import default_storage
 
 # Jinja2 environment con bytecode cache para reusar compilaciones de plantillas
 _bytecode_cache = FileSystemBytecodeCache(directory=tempfile.gettempdir())
 JINJA_ENV = Environment(autoescape=False, trim_blocks=True, lstrip_blocks=True, bytecode_cache=_bytecode_cache)
 logger = logging.getLogger(__name__)
+
+
+# Cache LRU de bytes de plantillas .docx para evitar relecturas remotas
+@lru_cache(maxsize=10)
+def _load_template_bytes(template_name: str) -> bytes:
+    with default_storage.open(template_name, 'rb') as f:
+        return f.read()
+
+
+def get_template_stream(template_name: str) -> BytesIO:
+    return BytesIO(_load_template_bytes(template_name))
 
 
 def detectar_tipo_archivo(nombre_archivo):
@@ -532,7 +545,8 @@ class GeneradorDocumentosView(APIView):
 
             if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):  
                 t_doc0 = time.perf_counter()
-                doc = DocxTemplate(plantilla.doc_plantilla, jinja_env=JINJA_ENV)
+                # Abrir DocxTemplate desde BytesIO cacheado para evitar relecturas del storage
+                doc = DocxTemplate(get_template_stream(plantilla.doc_plantilla.name))
                 t_doc_open = time.perf_counter() - t_doc0
                 print(f"[console.log][generar_documento] abrir DocxTemplate: {t_doc_open*1000:.1f} ms", flush=True)
                 logger.info("[generar_documento] abrir DocxTemplate: %.1f ms", t_doc_open*1000)
@@ -577,7 +591,8 @@ class GeneradorDocumentosView(APIView):
                             new_payload['firmasdoc'][firma_key] = InlineImage(doc, image, width=Mm(50))
 
                 t_r0 = time.perf_counter()
-                doc.render(new_payload)
+                # Use custom Jinja2 environment with bytecode cache during render
+                doc.render(new_payload, jinja_env=JINJA_ENV)
                 t_render = time.perf_counter() - t_r0
                 print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms (items={len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 'N/A'})", flush=True)
                 logger.info("[generar_documento] render: %.1f ms", t_render*1000)

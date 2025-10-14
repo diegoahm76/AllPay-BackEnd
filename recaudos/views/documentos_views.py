@@ -24,14 +24,34 @@ from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from docxtpl import DocxTemplate, InlineImage
-from jinja2 import Environment
+from jinja2 import Environment, FileSystemBytecodeCache
 from rest_framework.permissions import IsAuthenticated
 import json
 
 from recaudos.utils import Utils
+import time
+import logging
 from seguridad.models.transversal_models import Personas
 import qrcode
 from io import BytesIO
+from functools import lru_cache
+from django.core.files.storage import default_storage
+
+# Jinja2 environment con bytecode cache para reusar compilaciones de plantillas
+_bytecode_cache = FileSystemBytecodeCache(directory=tempfile.gettempdir())
+JINJA_ENV = Environment(autoescape=False, trim_blocks=True, lstrip_blocks=True, bytecode_cache=_bytecode_cache)
+logger = logging.getLogger(__name__)
+
+
+# Cache LRU de bytes de plantillas .docx para evitar relecturas remotas
+@lru_cache(maxsize=10)
+def _load_template_bytes(template_name: str) -> bytes:
+    with default_storage.open(template_name, 'rb') as f:
+        return f.read()
+
+
+def get_template_stream(template_name: str) -> BytesIO:
+    return BytesIO(_load_template_bytes(template_name))
 
 
 def detectar_tipo_archivo(nombre_archivo):
@@ -517,10 +537,26 @@ class GeneradorDocumentosView(APIView):
     def generar_documento(self, data_in):
         payload = data_in['variables']
         try:
+            t0 = time.perf_counter()
             plantilla = get_object_or_404(PlantillasDoc, id_plantilla_doc=data_in['id_plantilla_doc'])
+            t_get_pl = time.perf_counter() - t0
+            print(f"[console.log][generar_documento] obtener plantilla: {t_get_pl*1000:.1f} ms", flush=True)
+            logger.info("[generar_documento] obtener plantilla: %.1f ms", t_get_pl*1000)
+
             if Utils.archivo_existe_en_s3(plantilla.doc_plantilla.name):  
-                doc = DocxTemplate(plantilla.doc_plantilla)
+                t_doc0 = time.perf_counter()
+                # Abrir DocxTemplate desde BytesIO cacheado para evitar relecturas del storage
+                doc = DocxTemplate(get_template_stream(plantilla.doc_plantilla.name))
+                t_doc_open = time.perf_counter() - t_doc0
+                print(f"[console.log][generar_documento] abrir DocxTemplate: {t_doc_open*1000:.1f} ms", flush=True)
+                logger.info("[generar_documento] abrir DocxTemplate: %.1f ms", t_doc_open*1000)
+
+                t_pre0 = time.perf_counter()
+                # pre_processing puede ser costoso; medir y mantener por compatibilidad
                 doc.pre_processing()
+                t_pre = time.perf_counter() - t_pre0
+                print(f"[console.log][generar_documento] pre_processing: {t_pre*1000:.1f} ms", flush=True)
+                logger.info("[generar_documento] pre_processing: %.1f ms", t_pre*1000)
 
                 if data_in.get('consecutivo', None):
                     if plantilla.id_config_consecutivo:
@@ -554,13 +590,22 @@ class GeneradorDocumentosView(APIView):
                             image = BytesIO(img_decoded)
                             new_payload['firmasdoc'][firma_key] = InlineImage(doc, image, width=Mm(50))
 
-                doc.render(new_payload)
+                t_r0 = time.perf_counter()
+                # Use custom Jinja2 environment with bytecode cache during render
+                doc.render(new_payload, jinja_env=JINJA_ENV)
+                t_render = time.perf_counter() - t_r0
+                print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms (items={len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 'N/A'})", flush=True)
+                logger.info("[generar_documento] render: %.1f ms", t_render*1000)
 
                 file_uuid = uuid.uuid4()
 
                 extension = os.path.splitext(plantilla.doc_plantilla.name)[1]
                 new_filename = f"{file_uuid}{extension}"
+                t_save0 = time.perf_counter()
                 archivo = self.document_to_inmemory_uploadedfile(doc, new_filename)
+                t_save = time.perf_counter() - t_save0
+                print(f"[console.log][generar_documento] crear InMemoryUploadedFile: {t_save*1000:.1f} ms", flush=True)
+                logger.info("[generar_documento] crear InMemoryUploadedFile: %.1f ms", t_save*1000)
                 return archivo
             else:
                 raise ValidationError('La plantilla no tiene un archivo digital asociado.')

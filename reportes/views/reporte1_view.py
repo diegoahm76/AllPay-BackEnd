@@ -583,7 +583,7 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
         logger.info("[Reporte 1.2] cargar plantilla: %.1f ms", t_tpl*1000)
 
         t_doc0 = time.perf_counter()
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         t_docgen = time.perf_counter() - t_doc0
         print(f"[console.log][Reporte 1.2] obtener_url_documento: {t_docgen*1000:.1f} ms", flush=True)
         logger.info("[Reporte 1.2] obtener_url_documento: %.1f ms", t_docgen*1000)

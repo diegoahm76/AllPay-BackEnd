@@ -439,7 +439,7 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:
@@ -715,7 +715,7 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
                 "detail": "No se encontró la plantilla para generar el documento."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_doc = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_doc = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento = DocumentosGenerados.objects.filter(id_documento_generado=url_doc).first()
 
         if not documento or not documento.documento_generado:
@@ -1127,7 +1127,7 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Generar el documento
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:
@@ -1576,7 +1576,7 @@ class DescargarRecaudoPorInteresesAcuerdoPagoView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         # Generar el documento
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:

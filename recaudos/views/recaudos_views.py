@@ -4245,61 +4245,73 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         valor_total_formateado = f"{valor_total_consolidado:,.0f}"
         cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
         
-        # Obtener el recaudador principal (el que más facturas tiene)
+    # Obtener el recaudador principal (el que más facturas tiene)
         recaudador_principal = totales_consolidados['recaudador_principal']
-        
-        # Enviar UNA SOLA notificación por email al recaudador principal
+        # Enviar notificaciones (email y SMS) y medir tiempos
         if recaudador_principal and recaudador_principal.email:
             subject = "Compra Masiva Registrada"
             template = "compra-masiva-facturas.html"
 
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador_principal.tipo_persona == 'N':  
+            if recaudador_principal.tipo_persona == 'N':
                 nombre_de_usuario = f"{recaudador_principal.primer_nombre} {recaudador_principal.primer_apellido}"
-            else:  # Si es persona jurídica
+            else:
                 nombre_de_usuario = recaudador_principal.razon_social
 
+            try:
+                t_email0 = time.time()
+                print(f"[POST] Enviando email a recaudador {recaudador_principal.id_persona} ({recaudador_principal.email})...")
                 Util.notificacion(
-                recaudador_principal,
+                    recaudador_principal,
                     subject,
                     template,
                     fecha_registro=fecha_actual_formateada,
                     total_kilos_reportados=total_kilos_formateado,
                     facturas_registradas=facturas_registradas,
-                valor_total_facturas=valor_total_formateado,
+                    valor_total_facturas=valor_total_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
+                print(f"[POST] Email enviado en {time.time()-t_email0:.3f}s a {recaudador_principal.email}")
+            except Exception as e:
+                print(f"[POST] Error enviando email: {e}")
 
-        # Enviar UNA SOLA notificación por SMS al recaudador principal
         if recaudador_principal:
             telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
             if telefono_recaudador:
-                # Calcular rango de facturas para recaudador
                 facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
                 factura_min = min(facturas_numeros) if facturas_numeros else 0
                 factura_max = max(facturas_numeros) if facturas_numeros else 0
-                
+
                 sms_recaudador = (
                     f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
                     f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
                     f"valor: ${valor_total_formateado}"
                 )
-                Util.send_sms(telefono_recaudador, sms_recaudador)
+                try:
+                    t_sms_rec0 = time.time()
+                    print(f"[POST] Enviando SMS a recaudador {recaudador_principal.id_persona} (***{str(telefono_recaudador)[-4:]})...")
+                    Util.send_sms(telefono_recaudador, sms_recaudador)
+                    print(f"[POST] SMS a recaudador enviado en {time.time()-t_sms_rec0:.3f}s")
+                except Exception as e:
+                    print(f"[POST] Error enviando SMS a recaudador: {e}")
 
-        # Enviar SMS de resumen al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
-            # Calcular rango de facturas
             facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
             factura_min = min(facturas_numeros) if facturas_numeros else 0
             factura_max = max(facturas_numeros) if facturas_numeros else 0
-            
+
             sms_usuario = (
                 f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
                 f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
                 f"Valor: ${valor_total_formateado}"
             )
-            Util.send_sms(telefono_usuario, sms_usuario)
+            try:
+                t_sms_usr0 = time.time()
+                print(f"[POST] Enviando SMS a usuario {request.user.id_usuario} (***{str(telefono_usuario)[-4:]})...")
+                Util.send_sms(telefono_usuario, sms_usuario)
+                print(f"[POST] SMS a usuario enviado en {time.time()-t_sms_usr0:.3f}s")
+            except Exception as e:
+                print(f"[POST] Error enviando SMS a usuario: {e}")
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -5139,58 +5151,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         # Obtener el recaudador principal (el que más facturas tiene)
         recaudador_principal = totales_consolidados['recaudador_principal']
         
-        # Enviar UNA SOLA notificación por email al recaudador principal
-        if recaudador_principal and recaudador_principal.email:
-            subject = "Compra Masiva Registrada"
-            template = "compra-masiva-facturas.html"
-
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador_principal.tipo_persona == 'N':  
-                nombre_de_usuario = f"{recaudador_principal.primer_nombre} {recaudador_principal.primer_apellido}"
-            else:  # Si es persona jurídica
-                nombre_de_usuario = recaudador_principal.razon_social
-
-                Util.notificacion(
-                recaudador_principal,
-                    subject,
-                    template,
-                    fecha_registro=fecha_actual_formateada,
-                    total_kilos_reportados=total_kilos_formateado,
-                    facturas_registradas=facturas_registradas,
-                valor_total_facturas=valor_total_formateado,
-                    nombre_de_usuario=nombre_de_usuario
-                )
-
-        # Enviar UNA SOLA notificación por SMS al recaudador principal
-        if recaudador_principal:
-            telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
-            if telefono_recaudador:
-                # Calcular rango de facturas para recaudador
-                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-                factura_min = min(facturas_numeros) if facturas_numeros else 0
-                factura_max = max(facturas_numeros) if facturas_numeros else 0
-                
-                sms_recaudador = (
-                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
-                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
-                    f"valor: ${valor_total_formateado}"
-                )
-                Util.send_sms(telefono_recaudador, sms_recaudador)
-
-        # Enviar SMS de resumen al usuario que hizo el cargue
-        telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
-        if telefono_usuario:
-            # Calcular rango de facturas
-            facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-            factura_min = min(facturas_numeros) if facturas_numeros else 0
-            factura_max = max(facturas_numeros) if facturas_numeros else 0
-            
-            sms_usuario = (
-                f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
-                f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
-                f"Valor: ${valor_total_formateado}"
-            )
-            Util.send_sms(telefono_usuario, sms_usuario)
+        
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []

@@ -262,14 +262,14 @@ class DescargarLibroCompraRecaudadorView(APIView):
             "items": items
         }
 
-        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Cacao Recaudador").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Libro Compra Cacao Recaudador").first()
         if not plantilla:
             return Response({
                 "success": False,
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
 
         if not documento_generado or not documento_generado.documento_generado:
@@ -511,53 +511,73 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
             'id_departamento_cacao__nombre',
         )
 
-        items = []
-        n_rows = 0
-        for f in facturas_qs.iterator(chunk_size=1000):
+        t_iter0 = time.perf_counter()
+        
+        # Pre-cargar datos en batch para evitar iteración lenta
+        t_fetch0 = time.perf_counter()
+        facturas_list = list(facturas_qs)  # Cargar todo en memoria de una vez
+        t_fetch = time.perf_counter() - t_fetch0
+        print(f"[console.log][Reporte 1.2] fetch all data: {t_fetch*1000:.1f} ms ({len(facturas_list)} filas)", flush=True)
+        logger.info("[Reporte 1.2] fetch all data: %.1f ms (%d filas)", t_fetch*1000, len(facturas_list))
+        
+        # Procesar con list comprehension (más rápido que loop)
+        t_process0 = time.perf_counter()
+        
+        def process_row(f):
+            """Procesar una fila de manera optimizada"""
             kilos = f.get('total_kilos') or 0
             bruto = f.get('valor_bruto') or 0
             cuota = f.get('cuota_fomento') or 0
             neto = f.get('valor_neto') or 0
-
             precio_kilo = float(f.get('precio_kilo') or 0)
+            
+            # Optimizar construcción de nombres (una sola operación)
+            tipo_rec = f.get('id_persona_recaudador__tipo_persona')
+            tipo_prov = f.get('id_persona_proveedor__tipo_persona')
+            
+            # Usar operador ternario (más rápido que if/else)
+            nombrerecaudador = (
+                f"{f.get('id_persona_recaudador__primer_nombre', '')} {f.get('id_persona_recaudador__primer_apellido', '')}".strip()
+                if tipo_rec == 'N' 
+                else (f.get('id_persona_recaudador__razon_social') or f.get('id_persona_recaudador__nombre_comercial') or '')
+            )
+            
+            nombreproveedor = (
+                f"{f.get('id_persona_proveedor__primer_nombre', '')} {f.get('id_persona_proveedor__primer_apellido', '')}".strip()
+                if tipo_prov == 'N'
+                else (f.get('id_persona_proveedor__razon_social') or f.get('id_persona_proveedor__nombre_comercial') or '')
+            )
 
-            if f.get('id_persona_recaudador__tipo_persona') == 'N':
-                nombrerecaudador = f"{f.get('id_persona_recaudador__primer_nombre') or ''} {f.get('id_persona_recaudador__primer_apellido') or ''}".strip()
-            else:
-                nombrerecaudador = (
-                    f.get('id_persona_recaudador__razon_social')
-                    or f.get('id_persona_recaudador__nombre_comercial')
-                    or ''
-                )
+            # Formatear fecha de manera eficiente
+            fecha_compra = f.get('fecha_compra')
+            fcompra = fecha_compra.strftime('%d/%m/%Y') if fecha_compra else ''
 
-            if f.get('id_persona_proveedor__tipo_persona') == 'N':
-                nombreproveedor = f"{f.get('id_persona_proveedor__primer_nombre') or ''} {f.get('id_persona_proveedor__primer_apellido') or ''}".strip()
-            else:
-                nombreproveedor = (
-                    f.get('id_persona_proveedor__razon_social')
-                    or f.get('id_persona_proveedor__nombre_comercial')
-                    or ''
-                )
-
-            items.append({
-                "ndocumento": f.get('id_persona_recaudador__numero_documento') or '',
+            return {
+                "ndocumento": f.get('id_persona_recaudador__numero_documento', ''),
                 "nombrerecaudador": nombrerecaudador,
-                "fcompra": f.get('fecha_compra').strftime('%d/%m/%Y') if f.get('fecha_compra') else '',
+                "fcompra": fcompra,
                 "nfactura": f.get('nro_factura_unica'),
-                "nitproveedor": f.get('id_persona_proveedor__numero_documento') or '',
+                "nitproveedor": f.get('id_persona_proveedor__numero_documento', ''),
                 "nombreproveedor": nombreproveedor,
-                "municipio": f.get('id_municipio_cacao__nombre') or '',
-                "departamento": f.get('id_departamento_cacao__nombre') or '',
+                "municipio": f.get('id_municipio_cacao__nombre', ''),
+                "departamento": f.get('id_departamento_cacao__nombre', ''),
                 "kilos": formato_miles(kilos),
                 "precio": formato_precio(precio_kilo),
                 "vbruto": formato_precio(bruto),
                 "cuota": formato_precio(cuota),
                 "vneto": formato_precio(neto)
-            })
-            n_rows += 1
+            }
+        
+        # Usar list comprehension (más rápido que for loop con append)
+        items = [process_row(f) for f in facturas_list]
+        
+        t_process = time.perf_counter() - t_process0
+        print(f"[console.log][Reporte 1.2] process rows: {t_process*1000:.1f} ms ({len(items)} items)", flush=True)
+        logger.info("[Reporte 1.2] process rows: %.1f ms (%d items)", t_process*1000, len(items))
+        
         t_vals = time.perf_counter() - t_vals0
-        print(f"[console.log][Reporte 1.2] values()+iteración {n_rows} filas: {t_vals*1000:.1f} ms", flush=True)
-        logger.info("[Reporte 1.2] values()+iteración %d filas: %.1f ms", n_rows, t_vals*1000)
+        print(f"[console.log][Reporte 1.2] values()+iteración TOTAL: {t_vals*1000:.1f} ms", flush=True)
+        logger.info("[Reporte 1.2] values()+iteración TOTAL: %.1f ms", t_vals*1000)
 
         variables = {
             "i": {
@@ -583,7 +603,7 @@ class DescargarReporteLibroCompraConsolidadoView(APIView):
         logger.info("[Reporte 1.2] cargar plantilla: %.1f ms", t_tpl*1000)
 
         t_doc0 = time.perf_counter()
-        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+        url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
         t_docgen = time.perf_counter() - t_doc0
         print(f"[console.log][Reporte 1.2] obtener_url_documento: {t_docgen*1000:.1f} ms", flush=True)
         logger.info("[Reporte 1.2] obtener_url_documento: %.1f ms", t_docgen*1000)

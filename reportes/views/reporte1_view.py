@@ -262,7 +262,7 @@ class DescargarLibroCompraRecaudadorView(APIView):
             "items": items
         }
 
-        plantilla = PlantillasDoc.objects.filter(nombre="Plantilla Libro Compra Cacao Recaudador").first()
+        plantilla = PlantillasDoc.objects.filter(nombre="Libro Compra Cacao Recaudador").first()
         if not plantilla:
             return Response({
                 "success": False,

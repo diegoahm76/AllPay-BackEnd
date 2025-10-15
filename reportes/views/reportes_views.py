@@ -439,8 +439,16 @@ class DescargarReporteConsolidadoAcuerdosPagoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
+        import time
+        t_doc0 = time.perf_counter()
         url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
+        t_doc = time.perf_counter() - t_doc0
+        print(f"[console.log][Reportes Views] obtener_url_documento: {t_doc*1000:.1f} ms", flush=True)
+
+        t_db0 = time.perf_counter()
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        t_db = time.perf_counter() - t_db0
+        print(f"[console.log][Reportes Views] buscar DocumentosGenerados: {t_db*1000:.1f} ms", flush=True)
 
         if not documento_generado or not documento_generado.documento_generado:
             return Response({
@@ -715,8 +723,16 @@ class DescargarRecaudoCuotaFomentoRegularView(APIView):
                 "detail": "No se encontró la plantilla para generar el documento."
             }, status=status.HTTP_404_NOT_FOUND)
 
+        import time
+        t_doc0 = time.perf_counter()
         url_doc = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
+        t_doc = time.perf_counter() - t_doc0
+        print(f"[console.log][Reportes Views] obtener_url_documento: {t_doc*1000:.1f} ms", flush=True)
+
+        t_db0 = time.perf_counter()
         documento = DocumentosGenerados.objects.filter(id_documento_generado=url_doc).first()
+        t_db = time.perf_counter() - t_db0
+        print(f"[console.log][Reportes Views] buscar DocumentosGenerados: {t_db*1000:.1f} ms", flush=True)
 
         if not documento or not documento.documento_generado:
             return Response({
@@ -1126,9 +1142,17 @@ class DescargarRecaudoPorAcuerdosPagoView(APIView):
                 "detail": "No se encontró la plantilla para generar el reporte."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Generar el documento
+        # Generar el documento con métricas
+        import time
+        t_doc0 = time.perf_counter()
         url_documento = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
+        t_doc = time.perf_counter() - t_doc0
+        print(f"[console.log][Reportes Views] obtener_url_documento: {t_doc*1000:.1f} ms", flush=True)
+
+        t_db0 = time.perf_counter()
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
+        t_db = time.perf_counter() - t_db0
+        print(f"[console.log][Reportes Views] buscar DocumentosGenerados: {t_db*1000:.1f} ms", flush=True)
 
         if not documento_generado or not documento_generado.documento_generado:
             return Response({

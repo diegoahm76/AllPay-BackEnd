@@ -26,8 +26,11 @@ from reportes.views import agregacion_views as agregacion_views
 from reportes.views import historico_precio as historico_precio_views
 from reportes.views import historico_dept as historico_dept_views
 from reportes.views import rendimiento_censo_views
+from reportes.views.sleep_view import SleepHelloView
 
 urlpatterns = [
+    # Servicio de prueba: sleep y hello
+    path('sleep-hello/', SleepHelloView.as_view(), name='sleep-hello'),
 
     #Reporte 1.1: Libro de compra 
     path('reporte-libro-compras/', views1.FacturasPorRecaudadorView.as_view(), name='reporte-facturas-por-recaudador'),

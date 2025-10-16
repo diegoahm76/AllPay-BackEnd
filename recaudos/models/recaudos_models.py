@@ -85,6 +85,8 @@ class FacturaUnica(models.Model):
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     id_persona_crea = models.ForeignKey(Personas, on_delete=models.CASCADE, related_name='persona_creadora', db_column='Id_PersonaCrea')
     estado_factura = models.CharField(max_length=2, choices=cod_estado_factura_CHOICES, default='CR', db_column='estadoFactura')
+    # Identificador de agrupación por cargue masivo (puede ser nulo)
+    uuid_cargue = models.UUIDField(null=True, blank=True, db_column='uuidCargue')
 
     def __str__(self):
         return f"Factura {self.nro_factura_unica} - {self.valor_neto}"

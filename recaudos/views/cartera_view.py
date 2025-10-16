@@ -111,23 +111,44 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
     logger = logging.getLogger(__name__)
 
     t0 = time.perf_counter()
-    # Intento de reutilización: buscar un documento con mismas variables y plantilla
-    try:
-        # Reutilizar según si se requiere PDF (finalizado=True) o borrador Word (finalizado=False)
-        existente = DocumentosGenerados.objects.only('id_documento_generado', 'documento_generado').filter(
-            id_plantilla_doc_id=id_plantilla,
-            variables=variables,
-            finalizado=bool(pdf)
-        ).order_by('-id_documento_generado').first()
-        if existente and existente.documento_generado:
-            t_reuse = time.perf_counter() - t0
-            print(f"[console.log][obtener_url_documento] reuse hit: {t_reuse*1000:.1f} ms id={existente.id_documento_generado}", flush=True)
-            logger.info("[obtener_url_documento] reuse hit: %.1f ms id=%s", t_reuse*1000, existente.id_documento_generado)
-            return existente.id_documento_generado
-    except Exception as e:
-        # No bloquear por fallos en la búsqueda de reutilización
-        logger.warning("[obtener_url_documento] reuse lookup failed: %s", e)
+    # Opción: Deshabilitar reuse si los datos cambian frecuentemente
+    # Descomenta las siguientes líneas para saltar la búsqueda de reutilización:
+    # print(f"[console.log][obtener_url_documento] reuse disabled (datos dinámicos)", flush=True)
+    # skip_reuse = True
+    
+    skip_reuse = False  # Cambiar a True para deshabilitar reuse
+    
+    if not skip_reuse:
+        # Intento de reutilización: buscar un documento con mismas variables y plantilla
+        try:
+            t_reuse0 = time.perf_counter()
+            # Reutilizar según si se requiere PDF (finalizado=True) o borrador Word (finalizado=False)
+            existente = DocumentosGenerados.objects.only('id_documento_generado', 'documento_generado').filter(
+                id_plantilla_doc_id=id_plantilla,
+                variables=variables,
+                finalizado=bool(pdf)
+            ).order_by('-id_documento_generado').first()
+            t_reuse_query = time.perf_counter() - t_reuse0
+            print(f"[console.log][obtener_url_documento] reuse query: {t_reuse_query*1000:.1f} ms", flush=True)
+            logger.info("[obtener_url_documento] reuse query: %.1f ms", t_reuse_query*1000)
+            
+            if existente and existente.documento_generado:
+                t_reuse = time.perf_counter() - t0
+                print(f"[console.log][obtener_url_documento] reuse hit: {t_reuse*1000:.1f} ms id={existente.id_documento_generado}", flush=True)
+                logger.info("[obtener_url_documento] reuse hit: %.1f ms id=%s", t_reuse*1000, existente.id_documento_generado)
+                return existente.id_documento_generado
+            else:
+                print(f"[console.log][obtener_url_documento] reuse miss: generando nuevo documento", flush=True)
+                logger.info("[obtener_url_documento] reuse miss: generando nuevo documento")
+        except Exception as e:
+            # No bloquear por fallos en la búsqueda de reutilización
+            logger.warning("[obtener_url_documento] reuse lookup failed: %s", e)
+            print(f"[console.log][obtener_url_documento] reuse lookup error: {e}", flush=True)
+    else:
+        print(f"[console.log][obtener_url_documento] reuse deshabilitado (skip_reuse=True)", flush=True)
+        logger.info("[obtener_url_documento] reuse deshabilitado")
 
+    t_fake0 = time.perf_counter()
     class FakeRequest:
         def __init__(self, user, variables, id_documento=None):
             self.user = user
@@ -138,22 +159,48 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
             }
 
     fake_request = FakeRequest(request.user, variables, None)
+    t_fake = time.perf_counter() - t_fake0
+    print(f"[console.log][obtener_url_documento] crear FakeRequest: {t_fake*1000:.1f} ms", flush=True)
+    logger.info("[obtener_url_documento] crear FakeRequest: %.1f ms", t_fake*1000)
 
+    t_init0 = time.perf_counter()
     generador_documento = GeneradorDocumentosView()
     convertidor_documento = ConvertWordToPdfView()
+    t_init = time.perf_counter() - t_init0
+    print(f"[console.log][obtener_url_documento] init views: {t_init*1000:.1f} ms", flush=True)
+    logger.info("[obtener_url_documento] init views: %.1f ms", t_init*1000)
+    
     t_borr0 = time.perf_counter()
     data_documento = generador_documento.borrador(fake_request)
     t_borr = time.perf_counter() - t_borr0
-    print(f"[console.log][obtener_url_documento] borrador(): {t_borr*1000:.1f} ms", flush=True)
-    logger.info("[obtener_url_documento] borrador(): %.1f ms", t_borr*1000)
+    print(f"[console.log][obtener_url_documento] generador_documento.borrador(): {t_borr*1000:.1f} ms", flush=True)
+    logger.info("[obtener_url_documento] generador_documento.borrador(): %.1f ms", t_borr*1000)
 
+    t_check0 = time.perf_counter()
     if data_documento:
-        id_documento_generado = data_documento.data.get("id_documento_generado")
+        t_get_data0 = time.perf_counter()
+        # Acceder directamente al instance del serializer en lugar de .data (evita serialización completa)
+        id_documento_generado = data_documento.instance.id_documento_generado
+        t_get_data = time.perf_counter() - t_get_data0
+        print(f"[console.log][obtener_url_documento] obtener id_documento de instance: {t_get_data*1000:.1f} ms", flush=True)
+        logger.info("[obtener_url_documento] obtener id_documento de instance: %.1f ms", t_get_data*1000)
+        
         if not id_documento_generado:
             raise ValidationError("No se pudo generar el documento.")
+        
+        t_create_post0 = time.perf_counter()
         post_request = FakeRequest(request.user, variables, id_documento_generado)
+        t_create_post = time.perf_counter() - t_create_post0
+        print(f"[console.log][obtener_url_documento] crear post_request: {t_create_post*1000:.1f} ms", flush=True)
+        logger.info("[obtener_url_documento] crear post_request: %.1f ms", t_create_post*1000)
+        
+        print(f"[console.log][obtener_url_documento] pdf={pdf}", flush=True)
+        logger.info("[obtener_url_documento] pdf=%s", pdf)
+        
         if pdf:
             t_pdf0 = time.perf_counter()
+            print(f"[console.log][obtener_url_documento] INICIANDO conversión a PDF...", flush=True)
+            logger.info("[obtener_url_documento] INICIANDO conversión a PDF...")
             respuesta = convertidor_documento.post(post_request)
             t_pdf = time.perf_counter() - t_pdf0
             print(f"[console.log][obtener_url_documento] convertir a PDF: {t_pdf*1000:.1f} ms", flush=True)
@@ -161,6 +208,14 @@ def obtener_url_documento(request, id_plantilla, variables, pdf):
             if respuesta.status_code != status.HTTP_201_CREATED:
                 # Devuelve el mensaje de error exacto de la conversión
                 raise ValidationError(f"Error al generar PDF: {getattr(respuesta, 'data', respuesta)}")
+        else:
+            print(f"[console.log][obtener_url_documento] NO se requiere conversión a PDF", flush=True)
+            logger.info("[obtener_url_documento] NO se requiere conversión a PDF")
+        
+        t_before_return = time.perf_counter()
+        print(f"[console.log][obtener_url_documento] Tiempo desde inicio hasta antes de return: {(t_before_return - t0)*1000:.1f} ms", flush=True)
+        logger.info("[obtener_url_documento] Tiempo desde inicio hasta antes de return: %.1f ms", (t_before_return - t0)*1000)
+        
         t_total = time.perf_counter() - t0
         print(f"[console.log][obtener_url_documento] TOTAL: {t_total*1000:.1f} ms id={id_documento_generado}", flush=True)
         logger.info("[obtener_url_documento] TOTAL: %.1f ms id=%s", t_total*1000, id_documento_generado)

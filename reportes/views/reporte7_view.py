@@ -937,7 +937,7 @@ class GenerarDocumentoPrecioNacionalCacaoView(APIView):
             # Generar el documento PDF Sincrono
             try:
                 print(f"🔄 [DEBUG] Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
-                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False)
                 print(f"📄 [DEBUG] Resultado de obtener_url_documento: {id_documento_generado}")
                 
                 if id_documento_generado and id_documento_generado != "No se generó el documento":

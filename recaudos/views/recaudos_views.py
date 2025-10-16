@@ -2258,6 +2258,68 @@ class GetAllFacturasView(generics.ListAPIView):
         }, status=status.HTTP_200_OK)
 
 
+class GetFacturasByCargueUUID(generics.ListAPIView):
+    serializer_class = FacturaUnicaSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(
+                factura.detallesfacturaunica_set.all(), many=True
+            ).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
+
+    def get(self, request, uuid_cargue, *args, **kwargs):
+        try:
+            from uuid import UUID
+            UUID(str(uuid_cargue))
+        except Exception:
+            return Response({
+                'success': False,
+                'detail': 'UUID inválido.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = (
+            FacturaUnica.objects.select_related(
+                'id_persona_recaudador',
+                'id_persona_proveedor',
+                'id_persona_proveedor__tipo_documento',
+                'id_municipio_cacao',
+                'id_departamento_cacao',
+                'id_liq_factura_unica',
+                'id_liq_factura_unica__doc_pago',
+                'id_porcentaje_cobro'
+            )
+            .prefetch_related('detallesfacturaunica_set__id_tipo_cacao')
+            .filter(uuid_cargue=uuid_cargue)
+            .order_by('-nro_factura_unica')
+        )
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para el UUID indicado.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        page = self.paginate_queryset(facturas)
+        if page is not None:
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            return self.get_paginated_response(facturas_serializadas)
+
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+        return Response({
+            'success': True,
+            'detail': 'Facturas encontradas correctamente.',
+            'data': facturas_serializadas
+        }, status=status.HTTP_200_OK)
+
+
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
     queryset = FacturaUnica.objects.select_related(
@@ -4104,6 +4166,16 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 nuevo_nro_factura = ultimo_nro
 
                 # PREPARAR factura para bulk_create (NO crear todavía)
+                # Generar UUID de cargue si aún no existe en el request
+                if not hasattr(request, "_uuid_cargue"):
+                    import uuid
+                    request._uuid_cargue = uuid.uuid4()
+
+                # Generar UUID de cargue si aún no existe en el request
+                if not hasattr(request, "_uuid_cargue"):
+                    import uuid
+                    request._uuid_cargue = uuid.uuid4()
+
                 factura_obj = FacturaUnica(
                     nro_factura_unica=nuevo_nro_factura,
                     total_kilos=total_kilos,
@@ -4117,7 +4189,8 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
-                    nro_documento_soporte=nro_documento_soporte
+                    nro_documento_soporte=nro_documento_soporte,
+                    uuid_cargue=getattr(request, "_uuid_cargue", None)
                 )
                 facturas_para_bulk.append(factura_obj)
                 
@@ -4245,61 +4318,73 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         valor_total_formateado = f"{valor_total_consolidado:,.0f}"
         cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
         
-        # Obtener el recaudador principal (el que más facturas tiene)
+    # Obtener el recaudador principal (el que más facturas tiene)
         recaudador_principal = totales_consolidados['recaudador_principal']
-        
-        # Enviar UNA SOLA notificación por email al recaudador principal
+        # Enviar notificaciones (email y SMS) y medir tiempos
         if recaudador_principal and recaudador_principal.email:
             subject = "Compra Masiva Registrada"
             template = "compra-masiva-facturas.html"
 
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador_principal.tipo_persona == 'N':  
+            if recaudador_principal.tipo_persona == 'N':
                 nombre_de_usuario = f"{recaudador_principal.primer_nombre} {recaudador_principal.primer_apellido}"
-            else:  # Si es persona jurídica
+            else:
                 nombre_de_usuario = recaudador_principal.razon_social
 
+            try:
+                t_email0 = time.time()
+                print(f"[POST] Enviando email a recaudador {recaudador_principal.id_persona} ({recaudador_principal.email})...")
                 Util.notificacion(
-                recaudador_principal,
+                    recaudador_principal,
                     subject,
                     template,
                     fecha_registro=fecha_actual_formateada,
                     total_kilos_reportados=total_kilos_formateado,
                     facturas_registradas=facturas_registradas,
-                valor_total_facturas=valor_total_formateado,
+                    valor_total_facturas=valor_total_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
+                print(f"[POST] Email enviado en {time.time()-t_email0:.3f}s a {recaudador_principal.email}")
+            except Exception as e:
+                print(f"[POST] Error enviando email: {e}")
 
-        # Enviar UNA SOLA notificación por SMS al recaudador principal
         if recaudador_principal:
             telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
             if telefono_recaudador:
-                # Calcular rango de facturas para recaudador
                 facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
                 factura_min = min(facturas_numeros) if facturas_numeros else 0
                 factura_max = max(facturas_numeros) if facturas_numeros else 0
-                
+
                 sms_recaudador = (
                     f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
                     f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
                     f"valor: ${valor_total_formateado}"
                 )
-                Util.send_sms(telefono_recaudador, sms_recaudador)
+                try:
+                    t_sms_rec0 = time.time()
+                    print(f"[POST] Enviando SMS a recaudador {recaudador_principal.id_persona} (***{str(telefono_recaudador)[-4:]})...")
+                    Util.send_sms(telefono_recaudador, sms_recaudador)
+                    print(f"[POST] SMS a recaudador enviado en {time.time()-t_sms_rec0:.3f}s")
+                except Exception as e:
+                    print(f"[POST] Error enviando SMS a recaudador: {e}")
 
-        # Enviar SMS de resumen al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
-            # Calcular rango de facturas
             facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
             factura_min = min(facturas_numeros) if facturas_numeros else 0
             factura_max = max(facturas_numeros) if facturas_numeros else 0
-            
+
             sms_usuario = (
                 f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
                 f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
                 f"Valor: ${valor_total_formateado}"
             )
-            Util.send_sms(telefono_usuario, sms_usuario)
+            try:
+                t_sms_usr0 = time.time()
+                print(f"[POST] Enviando SMS a usuario {request.user.id_usuario} (***{str(telefono_usuario)[-4:]})...")
+                Util.send_sms(telefono_usuario, sms_usuario)
+                print(f"[POST] SMS a usuario enviado en {time.time()-t_sms_usr0:.3f}s")
+            except Exception as e:
+                print(f"[POST] Error enviando SMS a usuario: {e}")
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -4328,8 +4413,7 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "facturas_creadas": facturas_serializadas,
-            "errores": errores
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
         }, status=status.HTTP_201_CREATED)
 
 
@@ -4341,6 +4425,7 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         """
         Calcula los totales consolidados para el cargue masivo
         """
+        print("[CALCULAR_TOTALES] 🧮 Iniciando cálculo de totales...")
         total_kilos = 0
         valor_total = 0
         total_cuota_fomento = 0
@@ -4361,6 +4446,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         
         # Obtener el recaudador con más facturas
         recaudador_principal = max(recaudadores_count.items(), key=lambda x: x[1])[0] if recaudadores_count else None
+        
+        print(f"[CALCULAR_TOTALES] ✅ Totales calculados: {total_kilos} kilos, ${valor_total}, {total_cuota_fomento} cuota fomento")
         
         return {
             'total_kilos': total_kilos,
@@ -4739,27 +4826,39 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
     def post(self, request):
         import time
         post_start = time.time()
-        print("[POST] Inicio cargue masivo externo")
+        print(f"[POST] 🚀 Inicio cargue masivo externo - Usuario: {request.user.id_usuario}")
         usuario = request.user
 
+        # Generar UUID de cargue para agrupar todas las facturas de este proceso
+        if not hasattr(request, "_uuid_cargue"):
+            import uuid
+            request._uuid_cargue = uuid.uuid4()
+
         if not hasattr(usuario, 'persona') or not usuario.persona:
+            print("[POST] ❌ Error: Usuario sin persona asociada")
             return Response({
                 "success": False,
                 "detail": "El usuario no tiene persona asociada."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         recaudador = usuario.persona
+        print(f"[POST] ✅ Recaudador identificado: {recaudador.id_persona} - {recaudador.razon_social or recaudador.primer_nombre}")
 
         archivo = request.FILES.get("archivo")
         if not archivo:
+            print("[POST] ❌ Error: No se proporcionó archivo")
             return Response({
                 "success": False,
                 "detail": "Debe adjuntar el archivo Excel."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        print(f"[POST] 📁 Archivo recibido: {archivo.name} - Tamaño: {archivo.size} bytes")
+
         try:
             validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+            print("[POST] ✅ Validación de archivo exitosa")
         except ValidationError as e:
+            print(f"[POST] ❌ Error validación archivo: {str(e)}")
             return Response({
                 "success": False,
                 "detail": str(e)
@@ -4769,28 +4868,37 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         read_error = None
         df = None
         t_read_excel = time.time()
+        print("[POST] 📊 Iniciando lectura de archivo Excel...")
+        
         for hdr in (1, 0):
             try:
+                print(f"[POST] 🔍 Intentando leer con header={hdr}...")
                 df = pd.read_excel(archivo, header=hdr)
                 if hdr == 1 and len(df) > 0:
+                    print("[POST] 🔄 Procesando encabezado en primera fila...")
                     encabezado = df.iloc[0]
                     df.columns = encabezado
                     df = df.drop(index=0).reset_index(drop=True)
                 # Normalizar encabezados a UPPER y sin espacios extras
                 df.columns = df.columns.astype(str).str.strip().str.upper()
-                print(f"[POST] Columnas detectadas en Excel: {list(df.columns)}")
+                print(f"[POST] ✅ Lectura exitosa con header={hdr}. Columnas detectadas: {list(df.columns)}")
                 break
             except Exception as e:
+                print(f"[POST] ⚠️ Error con header={hdr}: {str(e)}")
                 read_error = e
                 df = None
                 continue
+                
         if df is None:
+            print(f"[POST] ❌ Error crítico: No se pudo leer el Excel. Último error: {str(read_error)}")
             return Response({
                 "success": False,
                 "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
-        print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
+            
+        print(f"[POST] ✅ Lectura y normalización de Excel completada en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
+        print("[POST] 🔄 Renombrando columnas...")
         df = df.rename(columns={
             "NIT RECAUDADOR": "nit_recaudador",
             "NOMBRE RECAUDADOR": "nombre_recaudador",
@@ -4809,8 +4917,10 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             "TIPO DE CACAO": "tipo_cacao",
             "DOCUMENTO SOPORTE": "nro_documento_soporte",
         })
+        print(f"[POST] ✅ Columnas renombradas. Columnas finales: {list(df.columns)}")
 
         # Validar que las columnas necesarias existan
+        print("[POST] 🔍 Validando columnas requeridas...")
         columnas_requeridas = [
             "nit_proveedor", "nombre_proveedor", "fecha_compra", "nro_factura_unica",
             "departamento", "municipio", "tipo_cacao", "nro_kilos", "valor_kilo",
@@ -4822,19 +4932,25 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:
+            print(f"[POST] ❌ Columnas faltantes: {columnas_faltantes}")
             return Response({
                 "success": False,
                 "detail": f"El archivo Excel no contiene las columnas requeridas: {', '.join(columnas_faltantes)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        print("[POST] ✅ Todas las columnas requeridas están presentes")
 
+        print("[POST] 🔄 Procesando datos de facturas...")
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+        print(f"[POST] ✅ Datos procesados. Facturas únicas encontradas: {df['nro_factura_unica'].nunique()}")
 
         # ELIMINADA validación duplicada de campos vacíos
         # La validación completa en _validar_datos_completos maneja esto mejor
         errores_nan = []
         
         # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
+        print("[POST] 🔍 Iniciando validación completa de datos...")
         t_valid = time.time()
         validacion_resultado = self._validar_datos_completos(df, recaudador)
         
@@ -4846,50 +4962,67 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             departamentos_cache = validacion_resultado.get('departamentos_cache', {})
             municipios_cache = validacion_resultado.get('municipios_cache', {})
             personas_cache = validacion_resultado.get('personas_cache', {})
+            print(f"[POST] ✅ Validación completada con caches. Errores encontrados: {len(errores_validacion)}")
         else:
             # Fallback si solo retorna errores
             errores_validacion = validacion_resultado
+            print(f"[POST] ⚠️ Validación retornó solo errores: {len(errores_validacion)}")
         
         # CONSOLIDAR todos los errores (NaN + validación completa)
         errores_consolidados = errores_nan + errores_validacion
         
-        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
+        print(f"[POST] 📊 Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
         
         if errores_consolidados:
+            print(f"[POST] ❌ Validación falló con {len(errores_consolidados)} errores")
             return Response({
                 "success": False,
                 "detail": "El archivo cargado presenta una estructura de columnas inválidas. Verifique los datos y el orden de los campos.",
                 "errores": errores_consolidados
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        print("[POST] ✅ Validación exitosa, procediendo con la creación de facturas...")
 
+        print("[POST] 🔍 Obteniendo datos de configuración...")
         try:
             cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+            print(f"[POST] ✅ Cuota fomento obtenida: {cuota_fomento_obj.valor}%")
         except PorcentajesCobro.DoesNotExist:
+            print("[POST] ❌ Error: No se encontró el porcentaje de cobro 'CF'")
             return Response({
                 "success": False,
                 "detail": "No se encontró el porcentaje de cobro 'CF'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        print("[POST] 🔍 Obteniendo último número de factura...")
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
+        print(f"[POST] ✅ Último número de factura: {ultimo_nro}")
+        
         grupo_facturas = df.groupby("nro_factura_unica")
         total_kilos_reportados = 0
         facturas_creadas = []  # Lista para tracking de facturas creadas
         errores = []  # Lista para errores durante creación
 
         # Crear facturas (ya están validadas) - BULK_CREATE VERDADERO
+        print(f"[POST] 🏗️ Iniciando creación de {len(grupo_facturas)} facturas...")
         t_creacion = time.time()
-        print(f"[POST] Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
+        print(f"[POST] 📊 Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
         
         # Listas para bulk operations
         facturas_para_bulk = []
         detalles_para_bulk = []
         facturas_temp_data = []  # Para tracking y respuesta
         
+        print(f"[POST] 🔄 Iniciando procesamiento de {len(grupo_facturas)} grupos de facturas...")
         contador_facturas = 0
+        t_procesamiento_total = time.time()
+        
         for nro_factura_plantilla, grupo in grupo_facturas:
             contador_facturas += 1
-            if contador_facturas % 50 == 0:
-                print(f"[POST] Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
+            t_factura_inicio = time.time()
+            
+            if contador_facturas % 100 == 0:  # Solo mostrar cada 100 facturas
+                print(f"[POST] 📊 Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
             
             fila_referencia = grupo.iloc[0]
             try:
@@ -4915,6 +5048,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
 
+                # Solo mostrar detalles para facturas con muchos detalles o cada 50 facturas
+                if len(grupo) > 5 or contador_facturas % 50 == 0:
+                    print(f"[POST] 🔍 Procesando {len(grupo)} detalles para factura {nro_factura_plantilla}...")
+                
+                t_detalles_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
                     # Usar validación exacta ya validada
                     tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
@@ -5015,7 +5153,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
-                    nro_documento_soporte=nro_documento_soporte
+                    nro_documento_soporte=nro_documento_soporte,
+                    uuid_cargue=getattr(request, "_uuid_cargue", None)
                 )
                 facturas_para_bulk.append(factura_obj)
                 
@@ -5029,6 +5168,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
 
                 total_kilos_reportados += total_kilos
 
+                # Mostrar tiempo de procesamiento solo para facturas con muchos detalles o cada 100
+                t_factura_total = time.time() - t_factura_inicio
+                if len(grupo) > 5 or contador_facturas % 100 == 0:
+                    print(f"[POST] ⏱️ Factura {nro_factura_plantilla} procesada en {t_factura_total:.3f}s ({len(grupo)} detalles)")
+
             except Exception as e:
                 errores.append({
                     "nro_factura_plantilla": int(nro_factura_plantilla),
@@ -5036,16 +5180,22 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 })
                 continue
 
+        # Mostrar tiempo total de procesamiento
+        t_procesamiento_total_tiempo = time.time() - t_procesamiento_total
+        print(f"[POST] ⏱️ Procesamiento completo de {len(grupo_facturas)} facturas en {t_procesamiento_total_tiempo:.3f}s")
+
         # EJECUTAR BULK_CREATE VERDADERO
-        print(f"[POST] Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
+        print(f"[POST] 🚀 Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
         t_bulk_facturas = time.time()
         
         if facturas_para_bulk:
             # Crear todas las facturas de una vez
+            print(f"[POST] 💾 Iniciando bulk_create de facturas en base de datos...")
             facturas_creadas_db = FacturaUnica.objects.bulk_create(facturas_para_bulk)
             print(f"[POST] ✅ {len(facturas_creadas_db)} facturas creadas en {time.time()-t_bulk_facturas:.3f}s")
             
             # Crear detalles usando las facturas creadas
+            print(f"[POST] 🔗 Preparando {len(facturas_temp_data)} grupos de detalles...")
             t_bulk_detalles = time.time()
             detalles_para_bulk = []
             for factura_data in facturas_temp_data:
@@ -5055,10 +5205,14 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     detalles_para_bulk.append(detalle)
             
             if detalles_para_bulk:
+                print(f"[POST] 💾 Iniciando bulk_create de {len(detalles_para_bulk)} detalles...")
                 DetallesFacturaUnica.objects.bulk_create(detalles_para_bulk)
                 print(f"[POST] ✅ {len(detalles_para_bulk)} detalles creados en {time.time()-t_bulk_detalles:.3f}s")
+            else:
+                print("[POST] ⚠️ No hay detalles para crear")
             
             # Preparar respuesta con facturas creadas
+            print("[POST] 📋 Preparando respuesta con facturas creadas...")
             for i, factura_data in enumerate(facturas_temp_data):
                 factura_creada = facturas_creadas_db[factura_data['index_en_bulk']]
                 facturas_creadas.append({
@@ -5070,7 +5224,11 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     'valor_neto': factura_creada.valor_neto
                 })
 
-            # Auditoria - usar datos de las facturas creadas
+            # Auditoria optimizada - una sola auditoría para todo el cargue masivo
+            print("[POST] 📝 Iniciando creación de auditoría consolidada...")
+            print("[POST] 📝 Destino: Tabla 'Auditorias' en base de datos")
+            t_auditoria_total = time.time()
+            
             persona = request.user.persona
             nombre_persona = (
                 f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
@@ -5079,157 +5237,76 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 else "Usuario desconocido"
             )
 
-            # Crear auditoría para cada factura creada
-            for factura_creada in facturas_creadas_db:
-                descripcion = {
-                    "Mensaje": "Factura creada por carga masiva externa",
-                    "NumeroFactura": factura_creada.nro_factura_unica,
-                    "Proveedor": str(factura_creada.id_persona_proveedor),
-                    "Recaudador": str(factura_creada.id_persona_recaudador),
-                    "Registrado por": nombre_persona
-                }
+            # Obtener rango de facturas creadas
+            facturas_numeros = [factura.nro_factura_unica for factura in facturas_creadas_db]
+            factura_min = min(facturas_numeros)
+            factura_max = max(facturas_numeros)
+            total_facturas = len(facturas_creadas_db)
+            
+            print(f"[POST] 📝 Creando auditoría consolidada para {total_facturas} facturas (rango: {factura_min} - {factura_max})...")
+            
+            descripcion = {
+                "Mensaje": "Cargue masivo externo de facturas",
+                "TotalFacturas": total_facturas,
+                "RangoFacturas": f"{factura_min} - {factura_max}",
+                "Recaudador": str(recaudador.id_persona),
+                "Registrado por": nombre_persona
+            }
 
-                valores_actualizados = {
-                    "create": {
-                        "Nuevo": {
-                            "NroFacturaUnica": factura_creada.nro_factura_unica,
-                            "FechaCompra": factura_creada.fecha_compra.strftime('%Y-%m-%d') if factura_creada.fecha_compra else None,
-                            "TotalKilos": factura_creada.total_kilos,
-                            "ValorBruto": str(factura_creada.valor_bruto),
-                            "CuotaFomento": str(factura_creada.cuota_fomento),
-                            "ValorNeto": str(factura_creada.valor_neto),
-                            "Proveedor": factura_creada.id_persona_proveedor.id_persona,
-                            "Recaudador": factura_creada.id_persona_recaudador.id_persona,
-                            "Departamento": factura_creada.id_departamento_cacao.cod_departamento,
-                            "Municipio": factura_creada.id_municipio_cacao.cod_municipio,
-                            "PorcentajeCobro": factura_creada.id_porcentaje_cobro.cod_tipo_cobro
-                        }
+            valores_actualizados = {
+                "create": {
+                    "CargueMasivo": {
+                        "TotalFacturas": total_facturas,
+                        "FacturaInicial": factura_min,
+                        "FacturaFinal": factura_max,
+                        "Recaudador": recaudador.id_persona,
+                        "FechaProceso": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
                     }
                 }
+            }
 
-                auditoria_data = {
-                    "id_usuario": request.user.id_usuario,
-                    "id_modulo": 9,  
-                    "cod_permiso": "CR",
-                    "subsistema": "RECA",
-                    "dirip": Util.get_client_ip(request),
-                    "descripcion": json.dumps(descripcion),
-                    "valores_actualizados": json.dumps(valores_actualizados)
-                }
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 9,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
 
-                Util.save_auditoria(auditoria_data)
-                
-        # Calcular totales consolidados para notificaciones
-        totales_consolidados = self._calcular_totales_cargue_masivo(facturas_creadas)
-
-        # Obtener la fecha actual
-        fecha_actual = datetime.now()
-        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
-
-        facturas_registradas = len(facturas_creadas)
-        total_kilos_consolidado = totales_consolidados['total_kilos']
-        valor_total_consolidado = totales_consolidados['valor_total']
-        total_cuota_fomento_consolidado = totales_consolidados['total_cuota_fomento']
-        
-        # Formatear valores
-        total_kilos_formateado = f"{total_kilos_consolidado:,.0f}"
-        valor_total_formateado = f"{valor_total_consolidado:,.0f}"
-        cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
-        
-        # Obtener el recaudador principal (el que más facturas tiene)
-        recaudador_principal = totales_consolidados['recaudador_principal']
-        
-        # Enviar UNA SOLA notificación por email al recaudador principal
-        if recaudador_principal and recaudador_principal.email:
-            subject = "Compra Masiva Registrada"
-            template = "compra-masiva-facturas.html"
-
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador_principal.tipo_persona == 'N':  
-                nombre_de_usuario = f"{recaudador_principal.primer_nombre} {recaudador_principal.primer_apellido}"
-            else:  # Si es persona jurídica
-                nombre_de_usuario = recaudador_principal.razon_social
-
-                Util.notificacion(
-                recaudador_principal,
-                    subject,
-                    template,
-                    fecha_registro=fecha_actual_formateada,
-                    total_kilos_reportados=total_kilos_formateado,
-                    facturas_registradas=facturas_registradas,
-                valor_total_facturas=valor_total_formateado,
-                    nombre_de_usuario=nombre_de_usuario
-                )
-
-        # Enviar UNA SOLA notificación por SMS al recaudador principal
-        if recaudador_principal:
-            telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
-            if telefono_recaudador:
-                # Calcular rango de facturas para recaudador
-                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-                factura_min = min(facturas_numeros) if facturas_numeros else 0
-                factura_max = max(facturas_numeros) if facturas_numeros else 0
-                
-                sms_recaudador = (
-                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
-                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
-                    f"valor: ${valor_total_formateado}"
-                )
-                Util.send_sms(telefono_recaudador, sms_recaudador)
-
-        # Enviar SMS de resumen al usuario que hizo el cargue
-        telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
-        if telefono_usuario:
-            # Calcular rango de facturas
-            facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-            factura_min = min(facturas_numeros) if facturas_numeros else 0
-            factura_max = max(facturas_numeros) if facturas_numeros else 0
+            print(f"[POST] 📝 Guardando auditoría consolidada...")
+            t_guardar_auditoria = time.time()
+            Util.save_auditoria(auditoria_data)
+            t_guardar_auditoria_tiempo = time.time() - t_guardar_auditoria
             
-            sms_usuario = (
-                f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
-                f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
-                f"Valor: ${valor_total_formateado}"
-            )
-            Util.send_sms(telefono_usuario, sms_usuario)
-
-        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
-        facturas_serializadas = []
-        facturas = []
-        for factura_creada in facturas_creadas:
-            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
-            factura_data = FacturaUnicaSerializer(factura).data
-            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
-            factura_data["detalles"] = detalles_data
-            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]
-            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]
-
-            # Calcular el promedio de valor_kilo de los detalles de esta factura
-            if detalles_data:
-                promedio_valor_kilo = round(
-                    sum(float(det["valor_kilo"]) for det in detalles_data if det.get("valor_kilo")) / len(detalles_data), 2
-                )
-            else:
-                promedio_valor_kilo = 0
-            factura_data["promedio_valor_kilo"] = promedio_valor_kilo
-
-            facturas_serializadas.append(factura_data)
+            t_auditoria_total_tiempo = time.time() - t_auditoria_total
+            
+            print(f"[POST] ✅ Auditoría consolidada creada exitosamente")
+            print(f"[POST] ⏱️ Tiempo total auditoría: {t_auditoria_total_tiempo:.3f}s")
+            print(f"[POST] ⏱️ Tiempo guardado auditoría: {t_guardar_auditoria_tiempo:.3f}s")
+            print(f"[POST] 📊 Optimización: De {total_facturas} auditorías individuales a 1 auditoría consolidada")
+                
+        # Obtener información básica para respuesta
+        facturas_registradas = len(facturas_creadas)
+        print(f"[POST] ✅ Procesamiento completado: {facturas_registradas} facturas creadas")
 
 
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_CarMas'
-        data_alerta['informacion_complemento_mensaje'] = f"Las facturas son: {', '.join(str(numero) for numero in facturas)}"
+        data_alerta['informacion_complemento_mensaje'] = f"Se crearon {facturas_registradas} facturas exitosamente"
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
         if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
-        print(f"[POST] Cargue masivo externo completado en {time.time()-post_start:.3f}s")
+        print(f"[POST] 🎉 Cargue masivo externo completado en {time.time()-post_start:.3f}s")
+        print(f"[POST] 📊 Resumen final: {facturas_registradas} facturas creadas, {len(errores)} errores")
 
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "facturas_creadas": facturas_serializadas,
-            "errores": errores
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
         }, status=status.HTTP_201_CREATED)
     
 

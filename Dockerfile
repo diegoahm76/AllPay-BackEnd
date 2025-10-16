@@ -48,4 +48,6 @@ COPY . .
 EXPOSE 8000
 
 # Arranca Gunicorn apuntando a tu aplicación Django.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "backend.wsgi:application", "--workers", "4", "--threads", "2", "--worker-class", "gthread"]
+# CMD ["gunicorn", "--bind", "0.0.0.0:8000", "backend.wsgi:application", "--workers", "4", "--threads", "2", "--worker-class", "gthread"]
+CMD ["gunicorn", "backend.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--worker-class", "gthread", "--timeout", "1200", "--graceful-timeout", "1200", "--keep-alive", "300", "--access-logfile", "-", "--error-logfile", "-", "--log-level", "info", "--max-requests", "2000", "--max-requests-jitter", "300", "--worker-tmp-dir", "/dev/shm"]
+# CMD ["gunicorn", "backend.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--worker-class", "gthread","--timeout", "900", "--graceful-timeout", "900", "--keep-alive", "75","--access-logfile", "-","--error-logfile", "-","--log-level", "info","--max-requests", "2000", "--max-requests-jitter", "200","--worker-tmp-dir", "/dev/shm"]

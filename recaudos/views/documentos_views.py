@@ -24,7 +24,7 @@ from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from docxtpl import DocxTemplate, InlineImage
-from jinja2 import Environment, FileSystemBytecodeCache
+from jinja2 import Environment, FileSystemBytecodeCache, Undefined
 from rest_framework.permissions import IsAuthenticated
 import json
 
@@ -46,8 +46,19 @@ logger = logging.getLogger(__name__)
 # Cache LRU de bytes de plantillas .docx para evitar relecturas remotas
 @lru_cache(maxsize=10)
 def _load_template_bytes(template_name: str) -> bytes:
+    """Cachea los bytes de la plantilla para evitar múltiples descargas desde S3"""
+    print(f"[console.log][cache] Descargando plantilla desde S3: {template_name}", flush=True)
+    logger.info("[cache] Descargando plantilla desde S3: %s", template_name)
     with default_storage.open(template_name, 'rb') as f:
-        return f.read()
+        content = f.read()
+    print(f"[console.log][cache] Plantilla cargada: {len(content)} bytes", flush=True)
+    logger.info("[cache] Plantilla cargada: %d bytes", len(content))
+    return content
+
+
+def get_template_stream(template_name: str) -> BytesIO:
+    """Retorna un BytesIO con los bytes de la plantilla (cacheados)"""
+    return BytesIO(_load_template_bytes(template_name))
 
 
 def get_template_stream(template_name: str) -> BytesIO:
@@ -473,9 +484,50 @@ class GeneradorDocumentosView(APIView):
 
     def document_to_inmemory_uploadedfile(self,doc, new_filename):
         # Guardar el documento en un búfer de memoria
+        t_buf0 = time.perf_counter()
         buffer = BytesIO()
-        doc.save(buffer)
+        t_buf_init = time.perf_counter() - t_buf0
         
+        t_save0 = time.perf_counter()
+        doc.save(buffer)
+        t_save = time.perf_counter() - t_save0
+        
+        original_size = buffer.tell()
+        print(f"[console.log][document_to_inmemory] doc.save(buffer): {t_save*1000:.1f} ms (tamaño original: {original_size} bytes)", flush=True)
+        logger.info("[document_to_inmemory] doc.save(buffer): %.1f ms (tamaño: %d bytes)", t_save*1000, original_size)
+        
+        # Optimización: Word DOCX ya está comprimido (formato ZIP), pero podemos optimizarlo
+        # re-guardándolo con mejor compresión si es > 500KB
+        if original_size > 512000:  # >500KB
+            t_opt0 = time.perf_counter()
+            try:
+                from zipfile import ZipFile, ZIP_DEFLATED
+                import tempfile
+                
+                # Crear archivo temporal optimizado
+                buffer.seek(0)
+                optimized_buffer = BytesIO()
+                
+                # Re-empaquetar con máxima compresión
+                with ZipFile(buffer, 'r') as zip_in:
+                    with ZipFile(optimized_buffer, 'w', ZIP_DEFLATED, compresslevel=9) as zip_out:
+                        for item in zip_in.namelist():
+                            data = zip_in.read(item)
+                            zip_out.writestr(item, data)
+                
+                optimized_size = optimized_buffer.tell()
+                reduction = ((original_size - optimized_size) / original_size) * 100
+                t_opt = time.perf_counter() - t_opt0
+                print(f"[console.log][document_to_inmemory] optimización ZIP: {t_opt*1000:.1f} ms (reducción: {reduction:.1f}%, {original_size} -> {optimized_size} bytes)", flush=True)
+                logger.info("[document_to_inmemory] optimización ZIP: %.1f ms (reducción: %.1f%%)", t_opt*1000, reduction)
+                
+                buffer = optimized_buffer
+            except Exception as e:
+                print(f"[console.log][document_to_inmemory] WARNING: no se pudo optimizar: {e}", flush=True)
+                logger.warning("[document_to_inmemory] no se pudo optimizar: %s", e)
+                buffer.seek(0)  # Usar buffer original
+        
+        t_create0 = time.perf_counter()
         # Crear un objeto InMemoryUploadedFile
         file = InMemoryUploadedFile(
             buffer,  # El búfer de memoria que contiene los datos
@@ -485,6 +537,9 @@ class GeneradorDocumentosView(APIView):
             buffer.tell(),  # El tamaño del archivo en bytes
             None     # El conjunto de caracteres (no es relevante en este contexto)
         )
+        t_create = time.perf_counter() - t_create0
+        print(f"[console.log][document_to_inmemory] crear InMemoryUploadedFile object: {t_create*1000:.1f} ms (tamaño final: {buffer.tell()} bytes)", flush=True)
+        logger.info("[document_to_inmemory] crear InMemoryUploadedFile object: %.1f ms (tamaño: %d bytes)", t_create*1000, buffer.tell())
         
         return file
 
@@ -591,11 +646,23 @@ class GeneradorDocumentosView(APIView):
                             new_payload['firmasdoc'][firma_key] = InlineImage(doc, image, width=Mm(50))
 
                 t_r0 = time.perf_counter()
-                # Use custom Jinja2 environment with bytecode cache during render
-                doc.render(new_payload, jinja_env=JINJA_ENV)
+                # Optimización: Usar autoescape=False reduce overhead de seguridad innecesaria
+                # y deshabilitar undeclared para evitar chequeos costosos
+                jinja_env_fast = Environment(
+                    autoescape=False, 
+                    trim_blocks=True, 
+                    lstrip_blocks=True,
+                    bytecode_cache=_bytecode_cache,
+                    undefined=Undefined  # Evita chequeos costosos de variables no definidas
+                )
+                
+                # Renderizar con ambiente optimizado
+                doc.render(new_payload, jinja_env=jinja_env_fast)
                 t_render = time.perf_counter() - t_r0
-                print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms (items={len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 'N/A'})", flush=True)
-                logger.info("[generar_documento] render: %.1f ms", t_render*1000)
+                
+                num_items = len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 0
+                print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms ({num_items} items, {t_render/num_items*1000:.2f}ms/item)", flush=True)
+                logger.info("[generar_documento] render: %.1f ms (%d items, %.2fms/item)", t_render*1000, num_items, t_render/num_items*1000 if num_items > 0 else 0)
 
                 file_uuid = uuid.uuid4()
 
@@ -615,18 +682,42 @@ class GeneradorDocumentosView(APIView):
             raise ValidationError(e.detail)
 
     def borrador(self, request):
+        t_borrador_0 = time.perf_counter()
         usuario = request.user.persona.id_persona
         data_in = request.data.copy()
         data_in['id_persona_genera'] = usuario
 
+        t_gen0 = time.perf_counter()
         documento = self.generar_documento(data_in)
+        t_gen = time.perf_counter() - t_gen0
+        print(f"[console.log][borrador] generar_documento total: {t_gen*1000:.1f} ms", flush=True)
+        logger.info("[borrador] generar_documento total: %.1f ms", t_gen*1000)
+        
         data_in['documento_generado'] = documento
         
         try:
+            t_ser0 = time.perf_counter()
             serializer = self.serializer_class(data=data_in)
+            t_ser_init = time.perf_counter() - t_ser0
+            print(f"[console.log][borrador] init serializer: {t_ser_init*1000:.1f} ms", flush=True)
+            logger.info("[borrador] init serializer: %.1f ms", t_ser_init*1000)
+            
+            t_val0 = time.perf_counter()
             serializer.is_valid(raise_exception=True)
+            t_val = time.perf_counter() - t_val0
+            print(f"[console.log][borrador] is_valid: {t_val*1000:.1f} ms", flush=True)
+            logger.info("[borrador] is_valid: %.1f ms", t_val*1000)
+            
+            t_save0 = time.perf_counter()
             serializer.save()
+            t_save = time.perf_counter() - t_save0
+            print(f"[console.log][borrador] serializer.save (upload S3): {t_save*1000:.1f} ms", flush=True)
+            logger.info("[borrador] serializer.save (upload S3): %.1f ms", t_save*1000)
 
+            t_borrador_total = time.perf_counter() - t_borrador_0
+            print(f"[console.log][borrador] TOTAL borrador(): {t_borrador_total*1000:.1f} ms", flush=True)
+            logger.info("[borrador] TOTAL borrador(): %.1f ms", t_borrador_total*1000)
+            
             return serializer
         except ValidationError as e:
             raise ValidationError(e.detail)

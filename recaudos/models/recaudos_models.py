@@ -293,6 +293,17 @@ class Pagos(models.Model):
     nro_celular_persona_paga = models.CharField(max_length=20, db_column='nroCelularPersonaPaga', null=True, blank=True)
     bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.SET_NULL, null=True, blank=True, db_column='docPago')
+    # --- Campos de trazabilidad ZonaPagos ---
+    int_no_pago = models.CharField(max_length=50, null=True, blank=True, db_column='intNoPago', unique=False)
+    int_estado_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intEstadoPago')
+    int_id_forma_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intIdFormaPago')
+    cus = models.CharField(max_length=100, null=True, blank=True, db_column='cus')
+    ticket_id = models.CharField(max_length=100, null=True, blank=True, db_column='ticketId')
+    franquicia = models.CharField(max_length=50, null=True, blank=True, db_column='franquicia')
+    ult4 = models.CharField(max_length=10, null=True, blank=True, db_column='ult4')
+    cod_aprobacion = models.CharField(max_length=50, null=True, blank=True, db_column='codAprobacion')
+    num_recibo = models.CharField(max_length=50, null=True, blank=True, db_column='numRecibo')
+    raw_respuesta = models.TextField(null=True, blank=True, db_column='rawRespuesta')
     
     def __str__(self):
         return f"Pago {self.id_pago} - Valor: {self.valor_pagado} - Fecha: {self.fecha_pago}"
@@ -301,6 +312,9 @@ class Pagos(models.Model):
         db_table= 'Pagos'
         verbose_name = 'Pago'
         verbose_name_plural = 'Pagos'
+        constraints = [
+            models.UniqueConstraint(fields=['id_liquidacion_pago', 'int_no_pago'], name='uq_pago_liq_intnopago')
+        ]
 
 
 class FechasVigencia(models.Model):

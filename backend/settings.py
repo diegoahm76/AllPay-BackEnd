@@ -258,7 +258,10 @@ ZPAGOS = {
     "USUARIO": os.getenv("ZPAGOS_USUARIO", ""),
     "CLAVE": os.getenv("ZPAGOS_CLAVE", ""),
     "CALLBACK_BASE": os.getenv("ZPAGOS_CALLBACK_BASE", ""),
-    "IPS_PERMITIDAS": [ip.strip() for ip in os.getenv("ZPAGOS_IPS_PERMITIDAS","").split(",") if ip.strip()],
+    "T_RUTA": os.getenv("ZPAGOS_T_RUTA", ""),
+    "CODIGO_SERVICIO": os.getenv("ZPAGOS_CODIGO_SERVICIO", ""),
+    "NIT": os.getenv("ZPAGOS_NIT", ""),
+    "IPS_PERMITIDAS": [ip.strip() for ip in os.getenv("ZPAGOS_IPS_PERMITIDAS","127.0.0.1/32").split(",") if ip.strip()],
 }
 
 

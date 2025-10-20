@@ -36,7 +36,14 @@ class Command(BaseCommand):
                     "int_no_pago": -1
                 }
                 resp = verificacion_pago(body)
-                pagos = parse_str_res_pago(resp.get("str_res_pago", ""))
+                raw = resp.get("str_res_pago", "")
+                pagos = parse_str_res_pago(raw)
+                # Guardar raw
+                try:
+                    p.raw_respuesta = raw
+                    p.save(update_fields=["raw_respuesta"])
+                except Exception:
+                    pass
                 asentar(p.id_pago, pagos)
                 self.stdout.write(f"Pago {p.id_pago} actualizado")
             except Exception as e:

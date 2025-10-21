@@ -3322,15 +3322,15 @@ class CobroPersuasivoView(APIView):
                             # Verificar si existe la plantilla
                             plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Mensaje").first()
                             if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 100")
+                                print(f"ERROR: No existe la plantilla 'Accion Enviar Mensaje'")
                                 continue
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
-                            # Generar documento usando la plantilla con id_plantilla_doc = 100
+                            # Generar documento usando la plantilla encontrada
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 100")
-                                id_documento_generado = obtener_url_documento(request, 100, variables, True)  # Cambiar True a False
+                                print(f"DEBUG: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -3508,15 +3508,15 @@ class CobroPersuasivoView(APIView):
                             # Verificar si existe la plantilla
                             plantilla = PlantillasDoc.objects.filter(nombre="Accion Cartera Persuasivo").first()
                             if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 106")
+                                print(f"ERROR: No existe la plantilla 'Accion Cartera Persuasivo'")
                                 continue  # Saltar a la siguiente iteración
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
-                            # Generar documento usando la plantilla con id_plantilla_doc = 106
+                            # Generar documento usando la plantilla encontrada
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 106")
-                                id_documento_generado = obtener_url_documento(request, 106, variables, True)
+                                print(f"DEBUG: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -3844,16 +3844,16 @@ class CobroPersuasivoView(APIView):
                                 # Verificar si existe la plantilla
                                 plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Oficio").first()
                                 if not plantilla:
-                                    print(f"ERROR ID3: No existe la plantilla con ID 108")
+                                    print(f"ERROR ID3: No existe la plantilla 'Accion Enviar Oficio'")
                                     continue  # Saltar a la siguiente iteración
                                 else:
                                     print(f"DEBUG ID3: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                                     print(f"DEBUG ID3: Archivo plantilla: {plantilla.doc_plantilla.name if plantilla.doc_plantilla else 'Sin archivo'}")
                                 
-                                # Generar documento usando la plantilla con id_plantilla_doc = 108
-                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 108")
+                                # Generar documento usando la plantilla encontrada
+                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
                                 print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
-                                id_documento_generado = obtener_url_documento(request, 108, variables, True)
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":

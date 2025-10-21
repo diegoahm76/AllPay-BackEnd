@@ -2767,17 +2767,6 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Calcular totales globales del queryset filtrado
-        from decimal import Decimal
-        totales = facturas.aggregate(
-            total_cuota_fomento=Sum('cuota_fomento'),
-            total_kilos=Sum('total_kilos'),
-            total_valor_bruto=Sum('valor_bruto')
-        )
-        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
-        total_kilos = totales.get('total_kilos') or Decimal('0.00')
-        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
-
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
@@ -2786,38 +2775,116 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': facturas_serializadas,
-                'totales': {
-                    'total_cuota_fomento': float(total_cuota_fomento),
-                    'total_kilos': float(total_kilos),
-                    'total_valor_bruto': float(total_valor_bruto)
-                }
+                'data': facturas_serializadas
             }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:
             facturas_serializadas = self._serializar_facturas_con_detalles(page)
             paginated_response = self.get_paginated_response(facturas_serializadas)
-            # Agregar totales a la respuesta paginada
-            paginated_response.data['totales'] = {
-                'total_cuota_fomento': float(total_cuota_fomento),
-                'total_kilos': float(total_kilos),
-                'total_valor_bruto': float(total_valor_bruto)
-            }
             return paginated_response
 
         facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': facturas_serializadas,
-            'totales': {
+            'data': facturas_serializadas
+        }, status=status.HTTP_200_OK)
+
+
+class ComprasTotalesView(APIView):
+    """Vista para obtener totales de compras de cacao (interno y externo)"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        
+        # Obtener parámetros de filtro
+        id_departamento_cacao = request.query_params.get('id_departamento_cacao')
+        id_municipio_cacao = request.query_params.get('id_municipio_cacao')
+        nro_documento_soporte = request.query_params.get('nro_documento_soporte')
+        nro_factura_unica = request.query_params.get('nro_factura_unica')
+        fecha_desde = request.query_params.get('fecha_desde')
+        fecha_hasta = request.query_params.get('fecha_hasta')
+        
+        # Base queryset
+        facturas = FacturaUnica.objects.all()
+        
+        # Si es usuario externo, filtrar solo sus facturas
+        if not usuario.is_superuser and usuario.tipo_usuario == 'E':
+            persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+            if persona:
+                facturas = facturas.filter(id_persona_recaudador=persona.id_persona)
+            else:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró información del recaudador.',
+                    'data': {}
+                }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Aplicar filtros
+        if id_municipio_cacao:
+            facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
+
+        if id_departamento_cacao:
+            facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_documento_soporte:
+            facturas = facturas.filter(nro_documento_soporte__icontains=nro_documento_soporte)
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        if fecha_desde:
+            try:
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False, 
+                    "detail": "Formato inválido para 'fecha_desde'. Formato esperado: YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False, 
+                    "detail": "Formato inválido para 'fecha_hasta'. Formato esperado: YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para los criterios de búsqueda.',
+                'data': {
+                    'total_cuota_fomento': 0.0,
+                    'total_kilos': 0.0,
+                    'total_valor_bruto': 0.0
+                }
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Calcular totales globales del queryset filtrado
+        from decimal import Decimal
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto')
+        )
+        
+        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
+        total_kilos = totales.get('total_kilos') or Decimal('0.00')
+        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
+
+        return Response({
+            'success': True,
+            'detail': 'Totales calculados correctamente.',
+            'data': {
                 'total_cuota_fomento': float(total_cuota_fomento),
                 'total_kilos': float(total_kilos),
                 'total_valor_bruto': float(total_valor_bruto)
             }
         }, status=status.HTTP_200_OK)
-
 
 
 class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):

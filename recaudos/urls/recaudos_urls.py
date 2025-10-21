@@ -43,6 +43,7 @@ urlpatterns = [
     path('facturas-por-cargue/<uuid:uuid_cargue>/', views.GetFacturasByCargueUUID.as_view(), name='facturas-por-cargue'),
     path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
     path('consulta/facturas-unicas/', ConsultaFacturasUnicasView.as_view(), name='consulta-facturas-unicas'),
+    path('compras-totales/', views.ComprasTotalesView.as_view(), name='compras-totales'),  # Totales de compras
 
     #Registro masivo de compras
     path('factura-unica-cargue-masivo-interno/create/', views.CargueMasivoFacturaUnicaInternoView.as_view(), name='bulk-create-factura-unica-interno'),

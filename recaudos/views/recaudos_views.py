@@ -4375,6 +4375,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         
     # Obtener el recaudador principal (el que más facturas tiene)
         recaudador_principal = totales_consolidados['recaudador_principal']
+        
+        # Variables para tracking de notificaciones enviadas
+        email_enviado = False
+        sms_enviado = False
+        
         # Enviar notificaciones (email y SMS) y medir tiempos
         if recaudador_principal and recaudador_principal.email:
             subject = "Compra Masiva Registrada"
@@ -4398,48 +4403,31 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     valor_total_facturas=valor_total_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
+                email_enviado = True
                 print(f"[POST] Email enviado en {time.time()-t_email0:.3f}s a {recaudador_principal.email}")
             except Exception as e:
                 print(f"[POST] Error enviando email: {e}")
 
-        if recaudador_principal:
-            telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
-            if telefono_recaudador:
-                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-                factura_min = min(facturas_numeros) if facturas_numeros else 0
-                factura_max = max(facturas_numeros) if facturas_numeros else 0
-
-                sms_recaudador = (
-                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
-                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
-                    f"valor: ${valor_total_formateado}"
-                )
-                try:
-                    t_sms_rec0 = time.time()
-                    print(f"[POST] Enviando SMS a recaudador {recaudador_principal.id_persona} (***{str(telefono_recaudador)[-4:]})...")
-                    Util.send_sms(telefono_recaudador, sms_recaudador)
-                    print(f"[POST] SMS a recaudador enviado en {time.time()-t_sms_rec0:.3f}s")
-                except Exception as e:
-                    print(f"[POST] Error enviando SMS a recaudador: {e}")
-
+        # Enviar UN SOLO SMS al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
             facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
             factura_min = min(facturas_numeros) if facturas_numeros else 0
             factura_max = max(facturas_numeros) if facturas_numeros else 0
 
-            sms_usuario = (
+            sms_mensaje = (
                 f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
                 f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
                 f"Valor: ${valor_total_formateado}"
             )
             try:
-                t_sms_usr0 = time.time()
+                t_sms0 = time.time()
                 print(f"[POST] Enviando SMS a usuario {request.user.id_usuario} (***{str(telefono_usuario)[-4:]})...")
-                Util.send_sms(telefono_usuario, sms_usuario)
-                print(f"[POST] SMS a usuario enviado en {time.time()-t_sms_usr0:.3f}s")
+                Util.send_sms(telefono_usuario, sms_mensaje)
+                sms_enviado = True
+                print(f"[POST] SMS enviado en {time.time()-t_sms0:.3f}s")
             except Exception as e:
-                print(f"[POST] Error enviando SMS a usuario: {e}")
+                print(f"[POST] Error enviando SMS: {e}")
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -4468,7 +4456,15 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", "")),
+            "notificaciones": {
+                "email_enviado": email_enviado,
+                "email_destinatario": recaudador_principal.email if recaudador_principal and recaudador_principal.email else None,
+                "sms_enviado": sms_enviado,
+                "facturas_registradas": facturas_registradas,
+                "total_kilos": total_kilos_formateado,
+                "valor_total": valor_total_formateado
+            }
         }, status=status.HTTP_201_CREATED)
 
 
@@ -5346,6 +5342,79 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         facturas_registradas = len(facturas_creadas)
         print(f"[POST] ✅ Procesamiento completado: {facturas_registradas} facturas creadas")
 
+        # Calcular totales consolidados para notificaciones
+        totales_consolidados = {
+            'total_kilos': sum(f['total_kilos'] for f in facturas_creadas),
+            'total_valor': sum(f['valor_neto'] for f in facturas_creadas),
+            'total_cuota_fomento': sum(f['cuota_fomento'] for f in facturas_creadas)
+        }
+
+        # Obtener la fecha actual
+        fecha_actual = datetime.now()
+        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
+
+        total_kilos_consolidado = totales_consolidados['total_kilos']
+        valor_total_consolidado = totales_consolidados['total_valor']
+        total_cuota_fomento_consolidado = totales_consolidados['total_cuota_fomento']
+
+        # Formatear valores
+        total_kilos_formateado = f"{total_kilos_consolidado:,.0f}"
+        valor_total_formateado = f"{valor_total_consolidado:,.0f}"
+        cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
+
+        # Variables para tracking de notificaciones enviadas
+        email_enviado = False
+        sms_enviado = False
+
+        # Enviar notificaciones al recaudador (usuario logueado externo)
+        if recaudador and recaudador.email:
+            subject = "Compra Masiva Registrada"
+            template = "compra-masiva-facturas.html"
+
+            if recaudador.tipo_persona == 'N':
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:
+                nombre_de_usuario = recaudador.razon_social
+
+            try:
+                t_email0 = time.time()
+                print(f"[POST] 📧 Enviando email a recaudador {recaudador.id_persona} ({recaudador.email})...")
+                Util.notificacion(
+                    recaudador,
+                    subject,
+                    template,
+                    fecha_registro=fecha_actual_formateada,
+                    total_kilos_reportados=total_kilos_formateado,
+                    facturas_registradas=facturas_registradas,
+                    valor_total_facturas=valor_total_formateado,
+                    nombre_de_usuario=nombre_de_usuario
+                )
+                email_enviado = True
+                print(f"[POST] ✅ Email enviado en {time.time()-t_email0:.3f}s a {recaudador.email}")
+            except Exception as e:
+                print(f"[POST] ❌ Error enviando email: {e}")
+
+        # Enviar UN SOLO SMS al recaudador
+        if recaudador:
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+                factura_min = min(facturas_numeros) if facturas_numeros else 0
+                factura_max = max(facturas_numeros) if facturas_numeros else 0
+
+                sms_mensaje = (
+                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
+                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
+                    f"valor: ${valor_total_formateado}"
+                )
+                try:
+                    t_sms0 = time.time()
+                    print(f"[POST] 📱 Enviando SMS a recaudador {recaudador.id_persona} (***{str(telefono_recaudador)[-4:]})...")
+                    Util.send_sms(telefono_recaudador, sms_mensaje)
+                    sms_enviado = True
+                    print(f"[POST] ✅ SMS enviado en {time.time()-t_sms0:.3f}s")
+                except Exception as e:
+                    print(f"[POST] ❌ Error enviando SMS: {e}")
 
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_CarMas'
@@ -5361,7 +5430,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", "")),
+            "notificaciones": {
+                "email_enviado": email_enviado,
+                "email_destinatario": recaudador.email if recaudador and recaudador.email else None,
+                "sms_enviado": sms_enviado,
+                "facturas_registradas": facturas_registradas,
+                "total_kilos": total_kilos_formateado,
+                "valor_total": valor_total_formateado
+            }
         }, status=status.HTTP_201_CREATED)
     
 

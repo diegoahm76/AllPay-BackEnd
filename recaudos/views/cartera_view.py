@@ -1862,7 +1862,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 if kilos_reportados <= 0:
                     raise ValidationError(f"Los kilos reportados deben ser mayores a cero para la factura {factura_obj.nro_factura_unica}.")
                 total_kilos_paz += kilos_reportados
-                cuota_fomento += (factura_obj.cuota_fomento* kilos_reportados) / factura_obj.total_kilos if factura_obj.total_kilos else 0
+                cuota_fomento += ((factura_obj.cuota_fomento * kilos_reportados) / factura_obj.total_kilos) if factura_obj.total_kilos else 0
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
         mes_actual_letra = Utils.mes_en_letras(fecha_generacion)

@@ -17,6 +17,7 @@ from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
 from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
@@ -27,6 +28,8 @@ from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment, FileSystemBytecodeCache, Undefined
 from rest_framework.permissions import IsAuthenticated
 import json
+import math
+from reportes.utils import CustomPagination
 
 from recaudos.utils import Utils
 import time
@@ -85,20 +88,44 @@ class ConfiguracionConsecutivoView(APIView):
     queryset = ConfiguracionConsecutivo.objects.all()
     serializer_class = ConfiguracionConsecutivoSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get(self, request, pk=None):
         if not pk:
-            configuracion_consecutivo = self.queryset.all()
-            if not configuracion_consecutivo:
+            # Listar todos con paginación
+            configuracion_consecutivo = self.queryset.all().order_by('-fecha_configuracion')
+            if not configuracion_consecutivo.exists():
                 raise NotFound("No existen registros.")
-            serializador = self.serializer_class(configuracion_consecutivo, many=True)
+            
+            # Verificar si se solicita sin paginación
+            sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() == 'true'
+            
+            if sin_paginacion:
+                # Sin paginación
+                serializador = self.serializer_class(configuracion_consecutivo, many=True)
+                return Response({
+                    'success': True, 
+                    'detail': 'Se encontraron los siguientes registros.', 
+                    'data': serializador.data
+                }, status=status.HTTP_200_OK)
+            else:
+                # Con paginación
+                paginator = self.pagination_class()
+                page = paginator.paginate_queryset(configuracion_consecutivo, request)
+                if page is not None:
+                    serializador = self.serializer_class(page, many=True)
+                    return paginator.get_paginated_response(serializador.data)
+                
+                # Fallback sin paginación
+                serializador = self.serializer_class(configuracion_consecutivo, many=True)
+                return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
         else:
+            # Obtener un registro específico
             configuracion_consecutivo = self.queryset.filter(id_config_consecutivo=pk).first()
             if not configuracion_consecutivo:
                 raise NotFound("No existe la configuración de consecutivo.")
             serializador = self.serializer_class(configuracion_consecutivo)
-
-        return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
+            return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
    
     def post(self, request):
         usuario = request.user.persona.id_persona
@@ -225,26 +252,89 @@ class PlantillasDocView(APIView):
             "data": serializer.data
         }, status=status.HTTP_200_OK)
 
-    def patch(self, request, pk):
+    def put(self, request, pk):
+        """
+        Actualiza completamente una plantilla de documento.
+        Si se proporciona un nuevo archivo, elimina automáticamente el archivo anterior de S3.
+        """
         instance = self.queryset.filter(id_plantilla_doc=pk).first()
         if not instance:
             raise NotFound("No existe registro.")
         
         data_in = request.data.copy()
-        data_in['id_persona_modifica_plantilla'] = request.user.persona.id_persona
-        data_in['fecha_modificacion'] = datetime.now()
         
+        # Si se está actualizando el archivo de la plantilla
         if 'doc_plantilla' in data_in:
             archivo = request.data.get('doc_plantilla')
             if not archivo:
                 raise ValidationError("No se ha proporcionado ningún archivo.")
-            nombre=archivo.name
+            nombre = archivo.name
             
             _, extension = os.path.splitext(nombre)
             extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-            extensiones = ['docx','doc','xlsx','xls']  # Agregar extensiones de Excel
+            extensiones = ['docx','doc','xlsx','xls']
             if not extension_sin_punto or extension_sin_punto not in extensiones:
                 raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
+            
+            # Eliminar el archivo anterior de S3 antes de subir el nuevo
+            if instance.doc_plantilla:
+                try:
+                    archivo_anterior = instance.doc_plantilla.name
+                    instance.doc_plantilla.delete(save=False)
+                    print(f"[console.log] Archivo anterior eliminado: {archivo_anterior}", flush=True)
+                    logger.info(f"Archivo anterior eliminado: {archivo_anterior}")
+                except Exception as e:
+                    print(f"[console.log] Error al eliminar archivo anterior: {str(e)}", flush=True)
+                    logger.warning(f"Error al eliminar archivo anterior: {str(e)}")
+        
+        # Actualizar usuario y fecha de creación
+        data_in['id_persona_crea_plantilla'] = request.user.persona.id_persona
+        data_in['fecha_creacion'] = datetime.now()
+        
+        serializer = self.serializer_class(instance, data=data_in)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            "success": True,
+            "detail": "Se actualizó la plantilla correctamente. El archivo anterior fue eliminado.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        """
+        Actualiza parcialmente una plantilla de documento.
+        Si se proporciona un nuevo archivo, elimina automáticamente el archivo anterior de S3.
+        """
+        instance = self.queryset.filter(id_plantilla_doc=pk).first()
+        if not instance:
+            raise NotFound("No existe registro.")
+        
+        data_in = request.data.copy()
+        
+        # Si se está actualizando el archivo de la plantilla
+        if 'doc_plantilla' in data_in:
+            archivo = request.data.get('doc_plantilla')
+            if not archivo:
+                raise ValidationError("No se ha proporcionado ningún archivo.")
+            nombre = archivo.name
+            
+            _, extension = os.path.splitext(nombre)
+            extension_sin_punto = extension[1:] if extension.startswith('.') else extension
+            extensiones = ['docx','doc','xlsx','xls']
+            if not extension_sin_punto or extension_sin_punto not in extensiones:
+                raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
+            
+            # Eliminar el archivo anterior de S3 antes de subir el nuevo
+            if instance.doc_plantilla:
+                try:
+                    archivo_anterior = instance.doc_plantilla.name
+                    instance.doc_plantilla.delete(save=False)
+                    print(f"[console.log] Archivo anterior eliminado: {archivo_anterior}", flush=True)
+                    logger.info(f"Archivo anterior eliminado: {archivo_anterior}")
+                except Exception as e:
+                    print(f"[console.log] Error al eliminar archivo anterior: {str(e)}", flush=True)
+                    logger.warning(f"Error al eliminar archivo anterior: {str(e)}")
             
         serializer = self.serializer_class(instance, data=data_in, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -252,7 +342,7 @@ class PlantillasDocView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Se actualizó el registro correctamente",
+            "detail": "Se actualizó la plantilla correctamente. El archivo anterior fue eliminado.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
         

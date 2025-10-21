@@ -553,6 +553,8 @@ class Siesa(models.Model):
     sucursal = models.CharField(max_length=100)
     # Nuevo campo para indicar el tipo de documento asociado al registro Siesa
     tipo_documento = models.CharField(max_length=100, default='FUN')
+    # Campo para indicar si el registro está activo o desactivado
+    activo = models.BooleanField(default=True, null=True, blank=True, db_column='activo')
 
     class Meta:
         db_table = "siesa"   # nombre de la tabla en la base de datos

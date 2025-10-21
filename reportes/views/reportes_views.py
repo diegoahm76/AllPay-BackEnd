@@ -492,6 +492,7 @@ class RecaudoCuotaFomentoRegularView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() == 'true'
 
         # Validar que ambos parámetros de fecha sean obligatorios
         if not fecha_inicio or not fecha_fin:
@@ -582,6 +583,15 @@ class RecaudoCuotaFomentoRegularView(APIView):
                 }
             }, status=404)
 
+        # Verificar si se solicita sin paginación
+        if sin_paginacion:
+            return Response({
+                "success": True,
+                "detail": f"Recaudo cuota fomento regular encontrado. Total registros: {len(arreglo_regular)}",
+                "data": arreglo_regular,
+                "sumatorias": sum_regular
+            }, status=status.HTTP_200_OK)
+        
         # Aplicar paginación
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(arreglo_regular, request)

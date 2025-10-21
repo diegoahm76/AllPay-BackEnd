@@ -2418,6 +2418,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Calcular totales globales del queryset filtrado
+        from decimal import Decimal
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto')
+        )
+        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
+        total_kilos = totales.get('total_kilos') or Decimal('0.00')
+        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
+
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
@@ -2426,21 +2437,38 @@ class GetFacturasByRecaudador(generics.ListAPIView):
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': serializer.data
+                'data': serializer.data,
+                'totales': {
+                    'total_cuota_fomento': float(total_cuota_fomento),
+                    'total_kilos': float(total_kilos),
+                    'total_valor_bruto': float(total_valor_bruto)
+                }
             }, status=status.HTTP_200_OK)
 
         # Aplicar la paginación
         page = self.paginate_queryset(facturas)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            paginated_response = self.get_paginated_response(serializer.data)
+            # Agregar totales a la respuesta paginada
+            paginated_response.data['totales'] = {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
+            return paginated_response
 
         # Si no se aplica paginación, devolver todos los resultados
         serializer = self.get_serializer(facturas, many=True)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': serializer.data,
+            'totales': {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
         }, status=status.HTTP_200_OK)
     
 
@@ -2739,6 +2767,17 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Calcular totales globales del queryset filtrado
+        from decimal import Decimal
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto')
+        )
+        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
+        total_kilos = totales.get('total_kilos') or Decimal('0.00')
+        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
+
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
@@ -2747,20 +2786,36 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': facturas_serializadas
+                'data': facturas_serializadas,
+                'totales': {
+                    'total_cuota_fomento': float(total_cuota_fomento),
+                    'total_kilos': float(total_kilos),
+                    'total_valor_bruto': float(total_valor_bruto)
+                }
             }, status=status.HTTP_200_OK)
 
         page = self.paginate_queryset(facturas)
         if page is not None:
             facturas_serializadas = self._serializar_facturas_con_detalles(page)
             paginated_response = self.get_paginated_response(facturas_serializadas)
+            # Agregar totales a la respuesta paginada
+            paginated_response.data['totales'] = {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
             return paginated_response
 
         facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': facturas_serializadas
+            'data': facturas_serializadas,
+            'totales': {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
         }, status=status.HTTP_200_OK)
 
 

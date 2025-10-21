@@ -24,7 +24,7 @@ class SiesaListView(generics.ListAPIView):
     
     GET: Lista todos los registros de Siesa con paginación y filtros
     """
-    queryset = Siesa.objects.all().order_by('id')
+    queryset = Siesa.objects.filter(activo=True).order_by('id')
     permission_classes = [IsAuthenticated]
     serializer_class = SiesaListSerializer
     pagination_class = CustomPagination
@@ -192,25 +192,31 @@ class SiesaDetailView(generics.RetrieveDestroyAPIView):
     
     def destroy(self, request, *args, **kwargs):
         """
-        Elimina un registro de Siesa
+        Desactiva un registro de Siesa (borrado lógico)
         """
         try:
             instance = self.get_object()
             
-            # Verificar si el registro está siendo usado en otras tablas
-            # Aquí puedes agregar validaciones adicionales si es necesario
+            # Verificar si ya está desactivado
+            if hasattr(instance, 'activo') and not instance.activo:
+                return Response({
+                    'success': False,
+                    'detail': 'El registro ya se encuentra desactivado'
+                }, status=status.HTTP_400_BAD_REQUEST)
             
-            instance.delete()
+            # Desactivar en lugar de eliminar
+            instance.activo = False
+            instance.save()
             
             return Response({
                 'success': True,
-                'detail': 'Eliminado correctamente'
+                'detail': 'Registro desactivado correctamente'
             }, status=status.HTTP_200_OK)
             
         except Exception as e:
             return Response({
                 'success': False,
-                'detail': f'Error al eliminar el registro: {str(e)}'
+                'detail': f'Error al desactivar el registro: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 

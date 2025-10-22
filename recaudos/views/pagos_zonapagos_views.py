@@ -360,7 +360,9 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                     cod_medio_pago="bank_account",
                     cod_pago_realizado=f"ZONAPAGOS-{identificador}",
                     # Guardar el identificador de ZonaPagos para tracking
-                    int_no_pago=identificador
+                    int_no_pago=identificador,
+                    # Guardar el ID que enviamos a ZonaPagos (para buscar en verificación)
+                    str_id_pago_zp=str(id_pago_numerico)
                 )
             
             print(f"✅ Registro de Pago creado: ID={pago.id_pago}\n")
@@ -436,7 +438,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
     def _asentar(self, id_pago, pagos):
         """Asienta los pagos verificados"""
         print(f"\n🔄 ASENTANDO PAGO:")
-        print(f"  id_pago: {id_pago}")
+        print(f"  id_pago recibido: {id_pago}")
         print(f"  cantidad de pagos recibidos: {len(pagos) if pagos else 0}")
         
         if not pagos:
@@ -449,12 +451,35 @@ class VerificarPagoRESTView(generics.CreateAPIView):
         estado = str(p0.get("int_estado_pago")).strip()
         print(f"  estado extraído: '{estado}'")
         
-        obj = Pagos.objects.filter(id_pago=id_pago).select_for_update().first()
+        # BUSCAR EL PAGO CON PRIORIDADES (fix para matching correcto)
+        obj = None
+        
+        # 1. Buscar por str_id_pago_zp (el que enviamos a ZonaPagos)
+        print(f"  🔍 Buscando por str_id_pago_zp={id_pago}...")
+        obj = Pagos.objects.filter(str_id_pago_zp=str(id_pago)).order_by('-id_pago').first()
+        
+        # 2. Fallback: buscar por int_no_pago si coincide con el identificador de ZP
+        if not obj and p0.get('int_n_pago'):
+            int_n_pago = str(p0.get('int_n_pago')).strip()
+            print(f"  🔍 No encontrado. Intentando por int_no_pago={int_n_pago}...")
+            obj = Pagos.objects.filter(int_no_pago=int_n_pago).order_by('-id_pago').first()
+        
+        # 3. Fallback final: buscar por id_pago autoincremental (legacy)
         if not obj:
-            print(f"  ❌ No se encontró el pago con ID={id_pago}")
+            print(f"  🔍 No encontrado. Intentando por id_pago={id_pago}...")
+            try:
+                obj = Pagos.objects.filter(id_pago=int(id_pago)).select_for_update().first()
+            except (ValueError, TypeError):
+                pass
+        
+        if not obj:
+            print(f"  ❌ No se encontró el pago con ningún criterio. Valores buscados:")
+            print(f"     - str_id_pago_zp: {id_pago}")
+            print(f"     - int_n_pago: {p0.get('int_n_pago')}")
+            print(f"     - id_pago (PK): {id_pago}")
             return
         
-        print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago})")
+        print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago}, str_id_pago_zp: {obj.str_id_pago_zp})")
         
         obj.cod_estado_pago = estado
         obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))

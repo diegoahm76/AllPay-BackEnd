@@ -294,7 +294,8 @@ class Pagos(models.Model):
     bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.SET_NULL, null=True, blank=True, db_column='docPago')
     # --- Campos de trazabilidad ZonaPagos ---
-    int_no_pago = models.CharField(max_length=50, null=True, blank=True, db_column='intNoPago', unique=False)
+    str_id_pago_zp = models.CharField(max_length=50, null=True, blank=True, db_column='strIdPagoZp', help_text='ID enviado a ZonaPagos en inicio_pago')
+    int_no_pago = models.CharField(max_length=50, null=True, blank=True, db_column='intNoPago', unique=False, help_text='Identificador retornado por ZonaPagos')
     int_estado_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intEstadoPago')
     int_id_forma_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intIdFormaPago')
     cus = models.CharField(max_length=100, null=True, blank=True, db_column='cus')

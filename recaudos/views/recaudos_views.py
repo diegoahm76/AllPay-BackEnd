@@ -2307,6 +2307,17 @@ class GetFacturasByCargueUUID(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': facturas_serializadas
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
             facturas_serializadas = self._serializar_facturas_con_detalles(page)
@@ -2859,8 +2870,7 @@ class ComprasTotalesView(APIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': {
                     'total_cuota_fomento': 0.0,
-                    'total_kilos': 0.0,
-                    'total_valor_bruto': 0.0
+                    'total_intereses': 0.0
                 }
             }, status=status.HTTP_404_NOT_FOUND)
 
@@ -2868,21 +2878,18 @@ class ComprasTotalesView(APIView):
         from decimal import Decimal
         totales = facturas.aggregate(
             total_cuota_fomento=Sum('cuota_fomento'),
-            total_kilos=Sum('total_kilos'),
-            total_valor_bruto=Sum('valor_bruto')
+            total_intereses=Sum('id_liq_factura_unica__valor_intereses')
         )
         
         total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
-        total_kilos = totales.get('total_kilos') or Decimal('0.00')
-        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
+        total_intereses = totales.get('total_intereses') or Decimal('0.00')
 
         return Response({
             'success': True,
             'detail': 'Totales calculados correctamente.',
             'data': {
                 'total_cuota_fomento': float(total_cuota_fomento),
-                'total_kilos': float(total_kilos),
-                'total_valor_bruto': float(total_valor_bruto)
+                'total_intereses': float(total_intereses)
             }
         }, status=status.HTTP_200_OK)
 

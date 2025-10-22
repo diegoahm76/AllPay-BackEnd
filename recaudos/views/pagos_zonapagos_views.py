@@ -485,20 +485,24 @@ class VerificarPagoRESTView(generics.CreateAPIView):
         obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))
         obj.fecha_estado_pago = timezone.now()
         obj.cod_medio_pago = _medio(str(p0.get("int_id_forma_pago")))
-        # Persistir trazabilidad
+        
+        # Persistir trazabilidad Zonapagos
         obj.int_no_pago = str(p0.get("int_n_pago") or "").strip()
         obj.int_estado_pago = estado
         obj.int_id_forma_pago = str(p0.get("int_id_forma_pago") or "").strip()
         
-        # Campos adicionales PSE
-        obj.cus = p0.get("str_ticketID") or obj.cus
-        obj.ticket_id = p0.get("str_codigo_transaccion") or obj.ticket_id
+        # Campos adicionales PSE (CORREGIDOS: CUS y Ticket estaban intercambiados)
+        obj.ticket_id = p0.get("str_ticketID") or obj.ticket_id  # ej: 8365100007
+        obj.cus = p0.get("str_codigo_transaccion") or obj.cus    # ej: 5084156 (CUS correcto)
         
         print(f"  📝 Actualizando:")
         print(f"    cod_estado_pago: {obj.cod_estado_pago}")
         print(f"    valor_pagado: {obj.valor_pagado}")
         print(f"    int_estado_pago: {obj.int_estado_pago}")
+        print(f"    int_no_pago: {obj.int_no_pago}")
+        print(f"    ticket_id: {obj.ticket_id}")
         print(f"    cus: {obj.cus}")
+        print(f"    cod_medio_pago: {obj.cod_medio_pago}")
             
         if estado in ESTADOS_FINALES:
             print(f"  ✅ Estado FINAL detectado ({estado}), finalizando documentos...")
@@ -535,25 +539,53 @@ def _finalizar_documentos(pago: Pagos):
     - actualizar planes de pago, etc.
     Debe ser idempotente.
     """
+    from recaudos.models.recaudos_models import FacturaUnica
+    
     try:
         liq = pago.id_liquidacion_pago
-        if liq:
-            # Actualizar estado de liquidación
-            liq.cod_estado = 'P'  # Pagado
-            liq.save()
+        if not liq:
+            print(f"  ⚠️  Pago {pago.id_pago} no tiene liquidación asociada")
+            return
             
-            # Actualizar estado de facturas
-            facturas = liq.faturaunica_set.all()
+        print(f"  📄 Finalizando documentos para liquidación {liq.id_liq_factura_unica}...")
+        
+        # Actualizar estado de liquidación
+        liq.cod_estado = 'P'  # Pagado
+        liq.fecha_pago = pago.fecha_pago or timezone.now()
+        liq.save()
+        print(f"    ✅ Liquidación {liq.id_liq_factura_unica} actualizada a estado 'P'")
+        
+        # Actualizar estado de facturas (CORREGIDO: facturaunica_set, no faturaunica_set)
+        facturas = None
+        try:
+            # Intenta con el related_name por defecto
+            facturas = liq.facturaunica_set.all()
+        except AttributeError:
+            # Fallback: consulta directa
+            print(f"    ⚠️  related_name no disponible, usando consulta directa")
+            facturas = FacturaUnica.objects.filter(id_liq_factura_unica=liq)
+        
+        if facturas:
+            count = 0
             for factura in facturas:
                 factura.estado_factura = 'PA'  # Pagado
                 factura.save()
-                
-            # TODO: Aquí puedes agregar la generación de PDF y otras lógicas
-            # servicios.recaudo.generar_recibo_pdf(liq, pago)
-            
+                count += 1
+            print(f"    ✅ {count} factura(s) actualizadas a estado 'PA'")
+        else:
+            print(f"    ⚠️  No se encontraron facturas asociadas a la liquidación")
+        
+        # TODO: Aquí puedes agregar la generación de PDF y otras lógicas
+        # from services.reportes import generar_recibo_pdf
+        # generar_recibo_pdf(liq, pago)
+        
+        print(f"  ✅ Finalización de documentos completada para pago {pago.id_pago}")
+        
     except Exception as e:
-        # Log del error pero no fallar
-        print(f"Error al finalizar documentos: {e}")
+        # Log del error pero no fallar (para no bloquear el asentamiento)
+        print(f"  ❌ Error al finalizar documentos: {e}")
+        import traceback
+        traceback.print_exc()
 
 class NotificarPagoRESTView(generics.GenericAPIView):
     """

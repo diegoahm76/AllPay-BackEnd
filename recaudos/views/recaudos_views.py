@@ -2874,15 +2874,41 @@ class ComprasTotalesView(APIView):
                 }
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Calcular totales globales del queryset filtrado
-        from decimal import Decimal
-        totales = facturas.aggregate(
-            total_cuota_fomento=Sum('cuota_fomento'),
-            total_intereses=Sum('id_liq_factura_unica__valor_intereses')
-        )
+        # Obtener configuración para cálculo de intereses
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal('0.00')
         
-        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
-        total_intereses = totales.get('total_intereses') or Decimal('0.00')
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dias_pago = fecha_cierre.dias_pago if fecha_cierre else 10
+        
+        fecha_actual = now().date()
+        
+        # Calcular totales iterando sobre las facturas
+        total_cuota_fomento = Decimal('0.00')
+        total_intereses = Decimal('0.00')
+        
+        for factura in facturas:
+            total_cuota_fomento += factura.cuota_fomento
+            
+            # Calcular fecha límite de pago (mes siguiente al de compra, día especificado)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej: día 31 en febrero)
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+            
+            # Convertir a date si es datetime
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            
+            # Calcular días de mora
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            
+            # Calcular intereses solo si hay mora
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian and factura.cuota_fomento > 0:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal('365')
+                total_intereses += intereses
 
         return Response({
             'success': True,

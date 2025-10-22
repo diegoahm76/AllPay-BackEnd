@@ -30,19 +30,29 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         data = self.serializer_class(data=request.data)
         data.is_valid(raise_exception=True)
         id_liq = data.validated_data["id_liquidacion"]
-        id_per = data.validated_data["id_persona_pago"]
+        id_per = data.validated_data.get("id_persona_pago")
 
         liq = get_object_or_404(LiquidacionesFacturaUnica, pk=id_liq)
-        per = get_object_or_404(Personas, pk=id_per)
-
-        with transaction.atomic():
-            pago = Pagos.objects.create(
-                id_liquidacion_pago=liq,
-                cod_estado_pago="PE",
-                fecha_estado_pago=timezone.now(),
-                cod_medio_pago="bank_account",
-                cod_pago_realizado=f"ZONAPAGOS-{liq.id_liq_factura_unica}"
-            )
+        
+        # Crear objeto persona temporal o buscar en BD
+        if id_per:
+            # Opción 1: Usar persona de la BD
+            per = get_object_or_404(Personas, pk=id_per)
+        else:
+            # Opción 2: Crear objeto temporal con los datos enviados
+            class PersonaTemporal:
+                def __init__(self, data):
+                    self.numero_documento = data.get('numero_documento', '')
+                    self.primer_nombre = data.get('primer_nombre', '')
+                    self.razon_social = data.get('razon_social', '')
+                    self.primer_apellido = data.get('primer_apellido', '')
+                    self.email = data.get('email', '')
+                    self.telefono = data.get('telefono', '')
+                    # Crear objeto tipo_documento temporal
+                    tipo_doc = data.get('tipo_documento', 'CC')
+                    self.tipo_documento = type('obj', (object,), {'cod_tipo_documento': tipo_doc})()
+            
+            per = PersonaTemporal(data.validated_data)
 
         # Helpers
         def _fmt_amount_str(x):
@@ -152,7 +162,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         info_pago = {
             "flt_total_con_iva": total_con_iva,  # como string con punto y 2 decimales
             "flt_valor_iva": valor_iva,          # como string con punto y 2 decimales
-            "str_id_pago": str(pago.id_pago),  # solo dígitos para V1 (no letras)
+            "str_id_pago": str(liq.id_liq_factura_unica),  # ID temporal basado en liquidación
             "str_descripcion_pago": desc,
             "str_email": getattr(per, "email", "no-reply@fedecacao.org") or "no-reply@fedecacao.org",
             "str_id_cliente": id_cliente,

@@ -596,17 +596,62 @@ class NotificarPagoRESTView(generics.GenericAPIView):
     authentication_classes = []
 
     def get(self, request, *args, **kwargs):
-        ip = request.META.get("REMOTE_ADDR", "")
+        # ===== LOG INICIO DE CALLBACK =====
+        print("\n" + "="*80)
+        print("🔔 CALLBACK ZONAPAGOS RECIBIDO")
+        print("="*80)
+        print(f"⏰ Timestamp: {timezone.now()}")
+        
+        # Obtener IP (considerando proxy)
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip = x_forwarded_for.split(',')[0].strip()
+            print(f"🌐 IP (X-Forwarded-For): {ip}")
+            print(f"   Cadena completa: {x_forwarded_for}")
+        else:
+            ip = request.META.get("REMOTE_ADDR", "")
+            print(f"🌐 IP (REMOTE_ADDR): {ip}")
+        
+        # Log de headers importantes
+        print(f"\n📋 HEADERS:")
+        print(f"   Host: {request.META.get('HTTP_HOST', 'N/A')}")
+        print(f"   User-Agent: {request.META.get('HTTP_USER_AGENT', 'N/A')}")
+        print(f"   Referer: {request.META.get('HTTP_REFERER', 'N/A')}")
+        
+        # Validar IP
+        print(f"\n🔒 VALIDACIÓN DE IP:")
+        from django.conf import settings
+        ips_permitidas = settings.ZPAGOS.get("IPS_PERMITIDAS", [])
+        print(f"   IPs configuradas: {ips_permitidas}")
+        
         if not ip_permitida(ip):
+            print(f"   ❌ IP NO PERMITIDA: {ip}")
+            print("="*80 + "\n")
             return Response({"detail": "IP no permitida"}, status=403)
+        
+        print(f"   ✅ IP PERMITIDA: {ip}")
 
+        # Obtener parámetros
         id_comercio = request.query_params.get("id_comercio") or request.query_params.get("idcomercio")
         id_pago = request.query_params.get("id_pago")
+        
+        print(f"\n📦 PARÁMETROS RECIBIDOS:")
+        print(f"   id_comercio: {id_comercio}")
+        print(f"   id_pago: {id_pago}")
+        print(f"   Query params completos: {dict(request.query_params)}")
+        
         if not id_comercio or not id_pago:
+            print(f"   ❌ FALTAN PARÁMETROS REQUERIDOS")
+            print("="*80 + "\n")
             raise ValidationError("id_comercio y id_pago son requeridos")
 
         try:
             # Usar SOAP para verificar el pago
+            print(f"\n🔍 VERIFICANDO PAGO CON ZONAPAGOS...")
+            print(f"   ID Comercio: {ID_COMERCIO}")
+            print(f"   Usuario: {USR}")
+            print(f"   ID Pago: {id_pago}")
+            
             resp = verificacion_pago_soap(
                 int_id_comercio=str(ID_COMERCIO),
                 str_usr_comercio=USR,
@@ -615,18 +660,36 @@ class NotificarPagoRESTView(generics.GenericAPIView):
                 int_no_pago=-1
             )
             
+            print(f"\n📨 RESPUESTA DE ZONAPAGOS:")
+            print(f"   Success: {resp.get('success')}")
+            print(f"   Cantidad pagos: {resp.get('cantidad_pagos', '0')}")
+            
             if not resp["success"]:
+                print(f"   ❌ Error: {resp.get('error', 'Error desconocido')}")
+                print("="*80 + "\n")
                 return Response({"success": False, "detail": resp.get("error", "Error al verificar")}, status=400)
             
             # Los pagos ya vienen parseados en la respuesta SOAP
             pagos = resp.get("res_pago", [])
+            print(f"   Pagos encontrados: {len(pagos)}")
+            if pagos:
+                print(f"   Estado primer pago: {pagos[0].get('int_estado_pago')}")
+                print(f"   Valor pagado: {pagos[0].get('dbl_valor_pagado')}")
             
             # Asentar (idempotente)
+            print(f"\n💾 ASENTANDO PAGO EN BASE DE DATOS...")
             VerificarPagoRESTView()._asentar(id_pago, pagos)
             
+            print(f"\n✅ CALLBACK PROCESADO EXITOSAMENTE")
+            print("="*80 + "\n")
             return Response({"success": True, "detail": "OK", "cantidad_pagos": resp.get("cantidad_pagos", "0")})
+            
         except Exception as e:
-            print(f"❌ ERROR en NotificarPago: {e}")
+            print(f"\n❌ ERROR EN CALLBACK ZONAPAGOS:")
+            print(f"   Tipo: {e.__class__.__name__}")
+            print(f"   Mensaje: {str(e)}")
             import traceback
+            print(f"\n📜 TRACEBACK:")
             traceback.print_exc()
+            print("="*80 + "\n")
             return Response({"success": False, "detail": str(e)}, status=500) 

@@ -2,7 +2,7 @@ name: Build and Push Backend to ECR
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "production" ]
 
 jobs:
   build-and-push:

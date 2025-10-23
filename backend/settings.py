@@ -36,22 +36,23 @@ CORS_ALLOW_CREDENTIALS = True
 # Application definition
 
 INSTALLED_APPS = [
+    "seguridad.apps.SeguridadConfig",
+    "recaudos.apps.RecaudosConfig",
+    "reportes.apps.ReportesConfig",
+    "gpt.apps.GptConfig",
+    
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    
     'channels',
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
     'storages',
-
-
-
-    "seguridad.apps.SeguridadConfig",
-    "recaudos.apps.RecaudosConfig",
 ]
 
 REST_FRAMEWORK = {
@@ -84,7 +85,7 @@ SIMPLE_JWT = {
     'JTI_CLAIM': 'jti',
 
     'SLIDING_TOKEN_REFRESH_EXP_CLAIM': 'refresh_exp',
-    'SLIDING_TOKEN_LIFETIME': timedelta(minutes=5),
+    'SLIDING_TOKEN_LIFETIME': timedelta(minutes=30),
     'SLIDING_TOKEN_REFRESH_LIFETIME': timedelta(days=1),
 }
 
@@ -249,6 +250,19 @@ EMAIL_HOST_PASSWORD = os.environ.get('FEDECACAO_EMAIL_HOST_PASSWORD')
 OPENPAY_MERCHANT_ID = os.environ.get('OPENPAY_MERCHANT_ID')
 OPENPAY_PRIVATE_API_KEY = os.environ.get('OPENPAY_PRIVATE_API_KEY')
 OPENPAY_BASE_URL = os.environ.get('OPENPAY_BASE_URL')
+
+# ZONAPAGOS
+ZPAGOS = {
+    "BASE": os.getenv("ZPAGOS_API_BASE", "https://www.zonapagos.com/Apis_CicloPago/api"),
+    "ID_COMERCIO": int(os.getenv("ZPAGOS_ID_COMERCIO", "0")),
+    "USUARIO": os.getenv("ZPAGOS_USUARIO", ""),
+    "CLAVE": os.getenv("ZPAGOS_CLAVE", ""),
+    "CALLBACK_BASE": os.getenv("ZPAGOS_CALLBACK_BASE", ""),
+    "T_RUTA": os.getenv("ZPAGOS_T_RUTA", ""),
+    "CODIGO_SERVICIO": os.getenv("ZPAGOS_CODIGO_SERVICIO", ""),
+    "NIT": os.getenv("ZPAGOS_NIT", ""),
+    "IPS_PERMITIDAS": [ip.strip() for ip in os.getenv("ZPAGOS_IPS_PERMITIDAS","127.0.0.1/32").split(",") if ip.strip()],
+}
 
 
 AUTH_USER_MODEL = 'seguridad.User'

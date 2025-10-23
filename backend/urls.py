@@ -34,11 +34,17 @@ urlpatterns = [
     path('apii/recaudos/', include('recaudos.urls.recaudos_urls')),
     path('apii/cartera/', include('recaudos.urls.cartera_urls')),
 
+    #REPORTES
+    path('apii/reportes/', include('reportes.urls.reportes_urls')),
+
     #DOCUMENTOS
     path('apii/documentos/', include('recaudos.urls.documentos_urls')),
 
     #ALERTAS
     path('apii/alertas/', include('seguridad.urls.alertas_urls')),
+
+    #GPT ASSISTANT
+    path('apii/gpt/', include('gpt.urls')),
 
 ]
 

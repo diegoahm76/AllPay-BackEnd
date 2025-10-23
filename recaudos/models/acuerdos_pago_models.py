@@ -19,7 +19,6 @@ class SolicitudAcuerdosPago(models.Model):
         verbose_name = 'Solicitud de Acuerdo de Pago'
         verbose_name_plural = 'Solicitudes de Acuerdos de Pago'
         
-
 class DetalleAcuerdoPago(models.Model):
     id_detalle_acuerdo_pago = models.AutoField(primary_key=True, editable=False, db_column='IdDetalleAcuerdoPago')
     id_Solicitud_acuerdo_pago = models.ForeignKey(SolicitudAcuerdosPago, on_delete=models.CASCADE, db_column='IdSolicitudAcuerdoPago')
@@ -30,7 +29,6 @@ class DetalleAcuerdoPago(models.Model):
         db_table = 'DetallesAcuerdoPago'
         verbose_name = 'Detalle de Acuerdo de Pago'
         verbose_name_plural = 'Detalles de Acuerdos de Pago'
-
 
 class PlanesPago(models.Model):
     id_plan_pago = models.AutoField(primary_key=True, editable=False, db_column='IdPlanPago')
@@ -53,8 +51,7 @@ class PlanesPago(models.Model):
         verbose_name = 'Plan de Pago'
         verbose_name_plural = 'Planes de Pago'
         unique_together = (('id_solicitud_acuerdo_pago', 'id_plan_pago'))
-
-
+        
 class CuotasAcuerdoPago(models.Model):
     id_cuota_acuerdo_pago = models.AutoField(primary_key=True, editable=False, db_column='IdCuotaAcuerdoPago')
     id_plan_pago = models.ForeignKey(PlanesPago, on_delete=models.CASCADE, db_column='IdPlanPago')
@@ -70,8 +67,3 @@ class CuotasAcuerdoPago(models.Model):
         verbose_name = 'Cuota de Acuerdo de Pago'
         verbose_name_plural = 'Cuotas de Acuerdos de Pago'
         unique_together = (('id_plan_pago', 'nro_cuota'))
-
-
-
-
-

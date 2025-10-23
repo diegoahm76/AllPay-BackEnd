@@ -658,8 +658,16 @@ class UpdateUserStatusByPersona(generics.GenericAPIView):
         }
         Util.save_auditoria(auditoria_data)
 
-        # Envío de notificación por correo
-        Util.notificacion(persona, "Bloqueo de Usuario", "bloqueo-de-usuario.html", nombre_de_usuario=usuario.nombre_de_usuario)
+        if is_active:
+            # Usuario activado por administrador
+            subject = "Activación de usuario"
+            template = "reactivacion-usuario-admin.html"
+        else:
+            # Usuario desactivado/bloqueado
+            subject = "Bloqueo de Usuario"
+            template = "bloqueo-de-usuario.html"
+        
+        Util.notificacion(persona, subject, template, nombre_de_usuario=usuario.nombre_de_usuario)
 
         # Construcción de respuesta con solo los datos actualizados
         respuesta_data = {"id_usuario": usuario.id_usuario, "id_persona": persona.id_persona}

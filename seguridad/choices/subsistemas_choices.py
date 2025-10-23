@@ -5,4 +5,5 @@ subsistemas_CHOICES = (
     ('GEDE', 'Gestor Deudores'),
     ('REPO', 'Reportes'),
     ('CONF', 'Configuraciones'),
+    ('ESTA', 'Estadisticas'),
 )

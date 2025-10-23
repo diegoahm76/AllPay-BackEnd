@@ -34,7 +34,7 @@ class AlertasBandejaAlertaPersonaGetByBandeja(generics.ListAPIView):
     
     def get(self,request, id_bandeja):        
         leidos = request.query_params.get('leidos', None)
-        alertas = AlertasBandejaAlertaPersona.objects.filter(id_bandeja_alerta_persona=id_bandeja)
+        alertas = AlertasBandejaAlertaPersona.objects.filter(id_bandeja_alerta_persona=id_bandeja).order_by('-id_alerta_bandeja_alerta_persona')
 
         if leidos:
             alertas = alertas.filter(leido=leidos)

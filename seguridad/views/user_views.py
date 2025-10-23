@@ -1249,17 +1249,17 @@ class LoginApiView(generics.CreateAPIView):
 
                     
 
-                    try:
-                        if user.persona.email:
-                            subject = "Login exitoso"
-                            template = "email-login.html"
-                            Util.notificacion(user.persona, subject, template, nombre_de_usuario=user.nombre_de_usuario)
-                        else:
-                            raise Exception("El usuario no tiene correo registrado")
-                    except:
-                        if user.persona.telefono_celular:
-                            sms = "Portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
-                            Util.send_sms(user.persona.telefono_celular, sms)
+                    # try:
+                    #     if user.persona.email:
+                    #         subject = "Login exitoso"
+                    #         template = "email-login.html"
+                    #         Util.notificacion(user.persona, subject, template, nombre_de_usuario=user.nombre_de_usuario)
+                    #     else:
+                    #         raise Exception("El usuario no tiene correo registrado")
+                    # except:
+                    #     if user.persona.telefono_celular:
+                    #         sms = "Portal de recaudo de Fedecacao - Fondo Nacional de cacao te informa que se ha registrado una conexion con el usuario " + user.nombre_de_usuario + " en la fecha " + str(datetime.now(pytz.timezone('America/Bogota')))
+                    #         Util.send_sms(user.persona.telefono_celular, sms)
 
                     return Response({'success': True, 'detail': 'Login correcto', 'data': serializer_data, 'permisos': permisos_list}, status=status.HTTP_200_OK)
 
@@ -1579,7 +1579,7 @@ class ReenviarCorreoVerificacionDeUsuario(generics.UpdateAPIView):
             absurl= 'http://'+ current_site + relativeLink + "?token="+ str(token) + '&redirect-url=' + redirect_url
 
             subject = "Verifica tu usuario"
-            template = "activación-de-usuario.html"
+            template = "activacion-de-usuario.html"
 
             Util.notificacion(persona,subject,template,absurl=absurl,email=persona.email)
             

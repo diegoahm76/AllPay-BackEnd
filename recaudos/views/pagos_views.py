@@ -6,12 +6,20 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from datetime import datetime
 from recaudos.models.recaudos_models import Pagos
+from recaudos.models.recaudos_models import FacturaUnica
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.recaudos_models import LiquidacionesFacturaUnica
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
 from recaudos.views.cartera_view import obtener_url_documento
 from recaudos.views.documentos_views import GeneradorDocumentosView, ConvertWordToPdfView
 from seguridad.utils import Util
+from django.db.utils import ProgrammingError, OperationalError, DatabaseError
+from django.db import transaction
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+from django.utils import timezone
+from django.db import models
+import random
+import string
 
 class PagosWebhookView(generics.GenericAPIView):
     queryset = Pagos.objects.all()
@@ -493,3 +501,145 @@ class DocumentoPagoView(APIView):
                 "success": False,
                 "detail": f"Error interno: {str(e)}"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class MarcarFacturasPagadasPorRangoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            desde = request.data.get('nro_factura_desde')
+            hasta = request.data.get('nro_factura_hasta')
+            medio_pago = request.data.get('cod_medio_pago', 'bank_account')
+            valor_pagado = request.data.get('valor_pagado')
+            fecha_pago = request.data.get('fecha_pago')
+
+            if desde is None or hasta is None:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe enviar nro_factura_desde y nro_factura_hasta.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            facturas = FacturaUnica.objects.filter(
+                nro_factura_unica__gte=desde,
+                nro_factura_unica__lte=hasta
+            )
+            if not facturas.exists():
+                return Response({'success': False, 'detail': 'No se encontraron facturas en el rango.'}, status=status.HTTP_404_NOT_FOUND)
+
+            # Verificar que las facturas estén liquidadas
+            facturas_no_liquidadas = facturas.filter(id_liq_factura_unica__isnull=True)
+            if facturas_no_liquidadas.exists():
+                return Response({
+                    'success': False,
+                    'detail': f'Las siguientes facturas no están liquidadas: {list(facturas_no_liquidadas.values_list("nro_factura_unica", flat=True))}'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Obtener las liquidaciones únicas de las facturas
+            liquidaciones_ids = facturas.values_list('id_liq_factura_unica', flat=True).distinct()
+            liquidaciones = LiquidacionesFacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones_ids)
+            
+            # Verificar que las liquidaciones estén en estado 'L' (Liquidado)
+            liquidaciones_no_liquidadas = liquidaciones.exclude(cod_estado='L')
+            if liquidaciones_no_liquidadas.exists():
+                return Response({
+                    'success': False,
+                    'detail': f'Las siguientes liquidaciones no están en estado liquidado: {list(liquidaciones_no_liquidadas.values_list("id_liq_factura_unica", flat=True))}'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Procesar cada liquidación
+            liquidaciones_procesadas = []
+            facturas_actualizadas = []
+            pagos_creados = []
+            
+            with transaction.atomic():
+                for liquidacion in liquidaciones:
+                    # Obtener facturas de esta liquidación
+                    facturas_liquidacion = facturas.filter(id_liq_factura_unica=liquidacion)
+                
+                    # Usar SIEMPRE la fecha de compra de las facturas como fecha de pago
+                    fecha_compra_facturas = facturas_liquidacion.aggregate(
+                        fecha_compra=models.Min('fecha_compra')
+                    )['fecha_compra']
+                    
+                    # Siempre usar fecha de compra, sin fallback
+                    fecha_pago_liquidacion = fecha_compra_facturas
+
+                    # Generar código de pago similar a los existentes
+                    codigo_pago = 'tr' + ''.join(random.choices(string.ascii_lowercase + string.digits, k=16))
+
+                    # Obtener el próximo ID disponible manualmente
+                    max_id = Pagos.objects.aggregate(max_id=models.Max('id_pago'))['max_id']
+                    next_id = (max_id or 0) + 1
+                    
+                    # Crear SIEMPRE un nuevo pago para esta liquidación con ID manual
+                    pago = Pagos.objects.create(
+                        id_pago=next_id,
+                        id_liquidacion_pago=liquidacion,
+                        cod_pago_realizado=codigo_pago,
+                        cod_estado_pago='AP',
+                        fecha_estado_pago=timezone.now(),
+                        cod_medio_pago=medio_pago,
+                        valor_pagado=valor_pagado or liquidacion.valor_pagar,
+                        fecha_pago=fecha_pago_liquidacion,
+                        nombres_persona_paga='Carlos',
+                        apellidos_persona_paga='Gómez',
+                        email_persona_paga='cmariotg1907@gmail.com',
+                        nro_celular_persona_paga='',
+                    )
+
+                    # Actualizar estado de liquidación a 'P' (Pagado) y fecha de pago
+                    liquidacion.cod_estado = 'P'
+                    liquidacion.fecha_pago = fecha_pago_liquidacion
+                    liquidacion.save()
+                    
+                    # Marcar facturas de esta liquidación como pagadas
+                    facturas_liquidacion.update(estado_factura='PA')
+                    
+                    liquidaciones_procesadas.append(liquidacion.id_liq_factura_unica)
+                    facturas_actualizadas.extend(list(facturas_liquidacion.values_list('nro_factura_unica', flat=True)))
+                    pagos_creados.append({
+                        'id_pago': pago.id_pago,
+                        'cod_pago_realizado': pago.cod_pago_realizado,
+                        'id_liquidacion': liquidacion.id_liq_factura_unica,
+                        'valor_pagado': float(pago.valor_pagado) if pago.valor_pagado else 0
+                    })
+
+            # Marcar cuotas asociadas como pagadas (si existen)
+            try:
+                detalles = DetalleAcuerdoPago.objects.filter(
+                    id_factura_unica__in=facturas.values_list('id_factura_unica', flat=True),
+                    id_cuota_acuerdo_pago__isnull=False
+                ).select_related('id_cuota_acuerdo_pago', 'id_cuota_acuerdo_pago__id_plan_pago', 'id_cuota_acuerdo_pago__id_plan_pago__id_solicitud_acuerdo_pago')
+
+                cuotas_actualizadas = set()
+                for det in detalles:
+                    cuota = det.id_cuota_acuerdo_pago
+                    if cuota and cuota.id_cuota_acuerdo_pago not in cuotas_actualizadas:
+                        cuota.pagada = True
+                        cuota.fecha_pago = timezone.now()
+                        cuota.save()
+                        cuotas_actualizadas.add(cuota.id_cuota_acuerdo_pago)
+
+                        plan = getattr(cuota, 'id_plan_pago', None)
+                        if plan and not plan.cuotasacuerdopago_set.filter(pagada=False).exists():
+                            plan.estado = 'PA'
+                            plan.save()
+                            solicitud = getattr(plan, 'id_solicitud_acuerdo_pago', None)
+                            if solicitud:
+                                solicitud.estado = 'PA'
+                                solicitud.save()
+            except Exception:
+                # Si falla, no interrumpir el marcado principal
+                pass
+
+            return Response({
+                'success': True,
+                'detail': f'Facturas del {desde} al {hasta} marcadas como pagadas.',
+                'liquidaciones_procesadas': liquidaciones_procesadas,
+                'facturas_actualizadas': facturas_actualizadas,
+                'pagos_creados': pagos_creados
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({'success': False, 'detail': f'Error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -48,6 +48,96 @@ class MunicipiosCacaoterosSerializer(serializers.ModelSerializer):
         model = Municipio
         fields = ['cod_municipio', 'nombre', 'es_cacaotero']
 
+
+# CRUD Serializers para Municipios
+class MunicipioSerializer(serializers.ModelSerializer):
+    """
+    Serializer para obtener información completa de municipios
+    """
+    nombre_departamento = serializers.CharField(source='cod_departamento.nombre', read_only=True)
+    cod_departamento_nombre = serializers.CharField(source='cod_departamento.cod_departamento', read_only=True)
+    
+    class Meta:
+        model = Municipio
+        fields = [
+            'cod_municipio', 
+            'nombre', 
+            'cod_departamento', 
+            'nombre_departamento',
+            'cod_departamento_nombre',
+            'es_cacaotero'
+        ]
+        extra_kwargs = {
+            'cod_municipio': {'required': True},
+            'nombre': {'required': True},
+            'cod_departamento': {'required': True},
+            'es_cacaotero': {'required': False, 'default': False}
+        }
+
+
+class MunicipioCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer para crear municipios
+    """
+    class Meta:
+        model = Municipio
+        fields = ['cod_municipio', 'nombre', 'cod_departamento', 'es_cacaotero']
+        extra_kwargs = {
+            'cod_municipio': {'required': True},
+            'nombre': {'required': True},
+            'cod_departamento': {'required': True},
+            'es_cacaotero': {'required': False, 'default': False}
+        }
+    
+    def validate_cod_municipio(self, value):
+        """
+        Validar que el código del municipio sea único
+        """
+        if Municipio.objects.filter(cod_municipio=value).exists():
+            raise serializers.ValidationError('Ya existe un municipio con este código.')
+        return value
+    
+    def validate(self, data):
+        """
+        Validar que el nombre del municipio sea único dentro del departamento
+        """
+        nombre = data.get('nombre')
+        cod_departamento = data.get('cod_departamento')
+        
+        if Municipio.objects.filter(nombre=nombre, cod_departamento=cod_departamento).exists():
+            raise serializers.ValidationError('Ya existe un municipio con este nombre en el departamento seleccionado.')
+        
+        return data
+
+
+class MunicipioUpdateSerializer(serializers.ModelSerializer):
+    """
+    Serializer para actualizar municipios
+    """
+    class Meta:
+        model = Municipio
+        fields = ['nombre', 'cod_departamento', 'es_cacaotero']
+        extra_kwargs = {
+            'nombre': {'required': True},
+            'cod_departamento': {'required': True},
+            'es_cacaotero': {'required': False}
+        }
+    
+    def validate(self, data):
+        """
+        Validar que el nombre del municipio sea único dentro del departamento
+        """
+        nombre = data.get('nombre')
+        cod_departamento = data.get('cod_departamento')
+        
+        # Excluir el municipio actual de la validación
+        municipio_id = self.instance.cod_municipio if self.instance else None
+        
+        if Municipio.objects.filter(nombre=nombre, cod_departamento=cod_departamento).exclude(cod_municipio=municipio_id).exists():
+            raise serializers.ValidationError('Ya existe un municipio con este nombre en el departamento seleccionado.')
+        
+        return data
+
 class SexoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sexo
@@ -450,10 +540,12 @@ class PersonaNaturalUpdateSerializer(serializers.ModelSerializer):
             'fecha_nacimiento': {'required': True,'allow_null':False},
             'email': {'required': True,'allow_null':False, 'allow_blank':False},
             'sexo': {'required': True,'allow_null':False},
-            'cod_municipio_expedicion_id': {'required': True,'allow_null':False},
+            'cod_municipio_expedicion_id': {'required': False,'allow_null':True},
             'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
-            'cod_municipio_notificacion_nal': {'required': True,'allow_null':False},
-            'direccion_residencia': {'required': True,'allow_null':False, 'allow_blank':False},
+            'cod_municipio_notificacion_nal': {'required': False,'allow_null':True},
+            'direccion_residencia': {'required': False,'allow_null':True, 'allow_blank':True},
+            'municipio_residencia': {'required': False,'allow_null':True},
+            'cod_tipo_comprador': {'required': False,'allow_null':True, 'allow_blank':True},
             }
     # Métodos para mostrar los nombres legibles
     def get_nombre_pais_nacimiento(self, obj):
@@ -584,6 +676,7 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
     nombre_municipio_notificacion_nal = serializers.SerializerMethodField()
     nombre_municipio_expedicion = serializers.SerializerMethodField()
     nombre_municipio_laboral = serializers.SerializerMethodField()
+    nombre_municipio_residencia = serializers.SerializerMethodField()
     nombre_pais_nacionalidad_empresa = serializers.SerializerMethodField()
     nombre_naturaleza_empresa = serializers.CharField(source='get_cod_naturaleza_empresa_display', read_only=True)
 
@@ -598,6 +691,9 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'razon_social',
             'email',
             'email_empresarial',
+            'direccion_residencia',
+            'municipio_residencia',
+            'nombre_municipio_residencia',
             'direccion_notificaciones',
             'direccion_notificacion_referencia',
             'cod_municipio_notificacion_nal',
@@ -634,12 +730,17 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
             'email': {'required': True},'allow_null':False, 'allow_blank':False,
             'direccion_notificaciones': {'required': True,'allow_null':False, 'allow_blank':False},
             'fecha_inicio_cargo_rep_legal': {'required':True,'allow_null':False},
-            'cod_municipio_notificacion_nal': {'required':True,'allow_null':False},
-            'cod_pais_nacionalidad_empresa': {'required':True,'allow_null':False},
+            'cod_municipio_notificacion_nal': {'required':False,'allow_null':True},
+            'cod_municipio_expedicion_id': {'required':False,'allow_null':True},
+            'cod_municipio_laboral_nal': {'required':False,'allow_null':True},
+            'cod_pais_nacionalidad_empresa': {'required':False,'allow_null':True},
+            'direccion_residencia': {'required':False,'allow_null':True, 'allow_blank':True},
+            'municipio_residencia': {'required':False,'allow_null':True},
             'proveedor': {'required':False,'allow_null': True},
             'archivo_rut': {'required':False,'allow_null':True},
             'camaraComercio': {'required':False,'allow_null':True},
             'documentoRepresentante': {'required':False,'allow_null':True},
+            'cod_tipo_comprador': {'required': False,'allow_null':True, 'allow_blank':True},
         }
     # Métodos para mostrar nombres legibles
     def get_nombre_municipio_notificacion_nal(self, obj):
@@ -660,6 +761,11 @@ class PersonaJuridicaUpdateSerializer(serializers.ModelSerializer):
     def get_nombre_pais_nacionalidad_empresa(self, obj):
         if obj.cod_pais_nacionalidad_empresa:
             return obj.cod_pais_nacionalidad_empresa.nombre
+        return None
+
+    def get_nombre_municipio_residencia(self, obj):
+        if obj.municipio_residencia:
+            return obj.municipio_residencia.nombre
         return None
 
 
@@ -848,8 +954,20 @@ class RepresentanteLegalGetSerializer(serializers.ModelSerializer):
 
 class HistoricoDireccionSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
+
     def get_nombre_completo(self, obj):
-        return f"{obj.id_persona.primer_nombre} {obj.id_persona.segundo_nombre} {obj.id_persona.primer_apellido} {obj.id_persona.segundo_apellido}"
+        nombre_persona = ""
+        if obj.id_persona.razon_social:
+            nombre_persona = str(obj.id_persona.razon_social).upper()
+        elif obj.id_persona.primer_nombre:
+            nombre_persona = ''.join(filter(None, [
+                f"{str(obj.id_persona.primer_nombre).upper()}",
+                f" {str(obj.id_persona.segundo_nombre).upper()}" if obj.id_persona.segundo_nombre else '',
+                f" {str(obj.id_persona.primer_apellido).upper()}" if obj.id_persona.primer_apellido else '',
+                f" {str(obj.id_persona.segundo_apellido).upper()}" if obj.id_persona.segundo_apellido else ''
+            ]))
+        return nombre_persona
+
 
     class Meta:
         model = HistoricoDireccion
@@ -887,6 +1005,7 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
     municipio = serializers.SerializerMethodField()
     departamento = serializers.SerializerMethodField()
     pais = serializers.SerializerMethodField()
+    cargo = serializers.ReadOnlyField(source='id_cargo.nombre', default=None)
 
     def get_is_active(self, obj):
         usuario = User.objects.filter(persona=obj.id_persona).first()
@@ -1004,14 +1123,15 @@ class PersonasFilterSerializer(serializers.ModelSerializer):
             'municipio',
             'departamento',
             'pais',
-            'cod_tipo_comprador'
+            'cod_tipo_comprador',
+            'cargo'
         ]
 
 
 class UsuarioAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id_usuario', 'nombre_de_usuario']
+        fields = ['id_usuario', 'nombre_de_usuario','tipo_usuario']
 
 class PersonasFilterAdminUserSerializer(PersonasFilterSerializer):
     usuarios = serializers.SerializerMethodField()
@@ -1379,6 +1499,81 @@ class TipoCompradorPutSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'nombre': {'required': True}
         }
+
+
+class UsuarioTipoCompradorSerializer(serializers.ModelSerializer):
+    """
+    Serializer para obtener la información del tipo de comprador del usuario actual
+    """
+    cod_tipo_comprador = serializers.CharField(source='persona.cod_tipo_comprador', read_only=True)
+    nombre_tipo_comprador = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = User
+        fields = ['cod_tipo_comprador', 'nombre_tipo_comprador']
+    
+    def get_nombre_tipo_comprador(self, obj):
+        """
+        Obtiene el nombre del tipo de comprador basado en el código
+        """
+        cod_tipo_comprador = obj.persona.cod_tipo_comprador
+        if not cod_tipo_comprador:
+            return None
+        
+        # Si el código contiene múltiples tipos separados por |
+        if '|' in cod_tipo_comprador:
+            codigos = cod_tipo_comprador.split('|')
+            nombres = []
+            for codigo in codigos:
+                try:
+                    tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
+                    nombres.append(tipo_comprador.nombre)
+                except TipoComprador.DoesNotExist:
+                    continue
+            return '|'.join(nombres) if nombres else None
+        else:
+            # Un solo tipo de comprador
+            try:
+                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=cod_tipo_comprador)
+                return tipo_comprador.nombre
+            except TipoComprador.DoesNotExist:
+                return None
+
+
+class UsuarioUbicacionSerializer(serializers.ModelSerializer):
+    """
+    Serializer para obtener la información de ubicación del usuario actual
+    """
+    # Campos de ubicación
+    municipio_residencia = serializers.CharField(source='persona.municipio_residencia.cod_municipio', read_only=True)
+    nombre_municipio_residencia = serializers.CharField(source='persona.municipio_residencia.nombre', read_only=True)
+    departamento_residencia = serializers.CharField(source='persona.municipio_residencia.cod_departamento.cod_departamento', read_only=True)
+    nombre_departamento_residencia = serializers.CharField(source='persona.municipio_residencia.cod_departamento.nombre', read_only=True)
+    
+    cod_municipio_notificacion_nal = serializers.CharField(source='persona.cod_municipio_notificacion_nal.cod_municipio', read_only=True)
+    nombre_municipio_notificacion_nal = serializers.CharField(source='persona.cod_municipio_notificacion_nal.nombre', read_only=True)
+    departamento_notificacion_nal = serializers.CharField(source='persona.cod_municipio_notificacion_nal.cod_departamento.cod_departamento', read_only=True)
+    nombre_departamento_notificacion_nal = serializers.CharField(source='persona.cod_municipio_notificacion_nal.cod_departamento.nombre', read_only=True)
+    
+    cod_municipio_expedicion_id = serializers.CharField(source='persona.cod_municipio_expedicion_id.cod_municipio', read_only=True)
+    nombre_municipio_expedicion = serializers.CharField(source='persona.cod_municipio_expedicion_id.nombre', read_only=True)
+    departamento_expedicion = serializers.CharField(source='persona.cod_municipio_expedicion_id.cod_departamento.cod_departamento', read_only=True)
+    nombre_departamento_expedicion = serializers.CharField(source='persona.cod_municipio_expedicion_id.cod_departamento.nombre', read_only=True)
+    
+    # Para persona jurídica
+    cod_municipio_laboral_nal = serializers.CharField(source='persona.cod_municipio_laboral_nal.cod_municipio', read_only=True)
+    nombre_municipio_laboral_nal = serializers.CharField(source='persona.cod_municipio_laboral_nal.nombre', read_only=True)
+    departamento_laboral_nal = serializers.CharField(source='persona.cod_municipio_laboral_nal.cod_departamento.cod_departamento', read_only=True)
+    nombre_departamento_laboral_nal = serializers.CharField(source='persona.cod_municipio_laboral_nal.cod_departamento.nombre', read_only=True)
+    
+    class Meta:
+        model = User
+        fields = [
+            'municipio_residencia', 'nombre_municipio_residencia', 'departamento_residencia', 'nombre_departamento_residencia',
+            'cod_municipio_notificacion_nal', 'nombre_municipio_notificacion_nal', 'departamento_notificacion_nal', 'nombre_departamento_notificacion_nal',
+            'cod_municipio_expedicion_id', 'nombre_municipio_expedicion', 'departamento_expedicion', 'nombre_departamento_expedicion',
+            'cod_municipio_laboral_nal', 'nombre_municipio_laboral_nal', 'departamento_laboral_nal', 'nombre_departamento_laboral_nal'
+        ]
 
 
 class DatosPersonaPagosSerializer(serializers.ModelSerializer):

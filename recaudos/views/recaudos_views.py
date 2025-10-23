@@ -61,6 +61,7 @@ from django.core.files import File
 from dateutil.relativedelta import relativedelta
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.models.recaudos_models import Pagos
+from recaudos.views.pagos_views import PagosWebhookView
 
 
 # Definir tamaño máximo de archivos (10MB)
@@ -1027,66 +1028,240 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
 
     #     return '|'.join(codigos) 
 
+    def _validar_entidades_consolidadas(self, data):
+        """
+        Valida todas las entidades en una sola consulta para optimizar rendimiento
+        """
+        id_persona_proveedor = data.get('id_persona_proveedor')
+        id_persona_recaudador = data.get('id_persona_recaudador')
+        id_municipio_cacao = data.get('id_municipio_cacao')
+        id_departamento_cacao = data.get('id_departamento_cacao')
+        id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+        
+        # Validar que todos los IDs estén presentes
+        if not all([id_persona_proveedor, id_persona_recaudador, id_municipio_cacao, 
+                   id_departamento_cacao, id_porcentaje_cobro]):
+            raise Exception("Todos los campos de entidades son obligatorios.")
+        
+        # Convertir a enteros para evitar problemas de tipo
+        try:
+            id_persona_proveedor = int(id_persona_proveedor)
+            id_persona_recaudador = int(id_persona_recaudador)
+            id_municipio_cacao = int(id_municipio_cacao)
+            id_departamento_cacao = int(id_departamento_cacao)
+            id_porcentaje_cobro = int(id_porcentaje_cobro)
+        except (ValueError, TypeError):
+            raise Exception("Los IDs deben ser números válidos.")
+        
+        # Consulta consolidada para validar existencia
+        validaciones = {
+            'personas': set(Personas.objects.filter(
+                id_persona__in=[id_persona_proveedor, id_persona_recaudador]
+            ).values_list('id_persona', flat=True)),
+            'municipios': set(Municipio.objects.filter(
+                cod_municipio=id_municipio_cacao
+            ).values_list('cod_municipio', flat=True)),
+            'departamentos': set(Departamento.objects.filter(
+                cod_departamento=id_departamento_cacao
+            ).values_list('cod_departamento', flat=True)),
+            'porcentajes': set(PorcentajesCobro.objects.filter(
+                id_porcentaje_cobro=id_porcentaje_cobro
+            ).values_list('id_porcentaje_cobro', flat=True))
+        }
+        
+        # Validar existencia con mensajes de debug
+        if id_persona_proveedor not in validaciones['personas']:
+            raise Exception(f"El 'id_persona_proveedor' {id_persona_proveedor} no es válido. IDs disponibles: {list(validaciones['personas'])}")
+        if id_persona_recaudador not in validaciones['personas']:
+            raise Exception(f"El 'id_recaudador' {id_persona_recaudador} no es válido. IDs disponibles: {list(validaciones['personas'])}")
+        if id_municipio_cacao not in validaciones['municipios']:
+            raise Exception(f"El 'id_municipio_cacao' {id_municipio_cacao} no es válido. IDs disponibles: {list(validaciones['municipios'])}")
+        if id_departamento_cacao not in validaciones['departamentos']:
+            raise Exception(f"El 'id_departamento_cacao' {id_departamento_cacao} no es válido. IDs disponibles: {list(validaciones['departamentos'])}")
+        if id_porcentaje_cobro not in validaciones['porcentajes']:
+            raise Exception(f"El 'id_porcentaje_cobro' {id_porcentaje_cobro} no es válido. IDs disponibles: {list(validaciones['porcentajes'])}")
+        
+        return {
+            'id_persona_proveedor': id_persona_proveedor,
+            'id_persona_recaudador': id_persona_recaudador,
+            'id_municipio_cacao': id_municipio_cacao,
+            'id_departamento_cacao': id_departamento_cacao,
+            'id_porcentaje_cobro': id_porcentaje_cobro
+        }
+
+    def _validar_entidades_individual(self, data):
+        """
+        Validación individual de entidades (método de fallback)
+        """
+        id_persona_proveedor = data.get('id_persona_proveedor')
+        id_persona_recaudador = data.get('id_persona_recaudador')
+        id_municipio_cacao = data.get('id_municipio_cacao')
+        id_departamento_cacao = data.get('id_departamento_cacao')
+        id_porcentaje_cobro = data.get('id_porcentaje_cobro')
+        
+        # Validar que todos los IDs estén presentes
+        if not all([id_persona_proveedor, id_persona_recaudador, id_municipio_cacao, 
+                   id_departamento_cacao, id_porcentaje_cobro]):
+            raise Exception("Todos los campos de entidades son obligatorios.")
+        
+        # Validación individual (método original)
+        if not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
+            raise Exception("El 'id_persona_proveedor' no es válido.")
+        if not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
+            raise Exception("El 'id_recaudador' no es válido.")
+        if not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
+            raise Exception("El 'id_municipio_cacao' no es válido.")
+        if not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
+            raise Exception("El 'id_departamento_cacao' no es válido.")
+        if not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
+            raise Exception("El 'id_porcentaje_cobro' no es válido.")
+        
+        return {
+            'id_persona_proveedor': id_persona_proveedor,
+            'id_persona_recaudador': id_persona_recaudador,
+            'id_municipio_cacao': id_municipio_cacao,
+            'id_departamento_cacao': id_departamento_cacao,
+            'id_porcentaje_cobro': id_porcentaje_cobro
+        }
+
+    def _precargar_tipos_cacao(self, detalles_data):
+        """
+        Pre-carga todos los tipos de cacao necesarios en una sola consulta
+        """
+        tipos_cacao_ids = [detalle.get('id_tipo_cacao') for detalle in detalles_data 
+                          if detalle.get('id_tipo_cacao')]
+        
+        if not tipos_cacao_ids:
+            raise Exception("No se proporcionaron tipos de cacao válidos.")
+        
+        tipos_cacao_map = {
+            tc.id_tipo_cacao: tc for tc in TiposCacao.objects.filter(
+                id_tipo_cacao__in=tipos_cacao_ids, activo=True
+            )
+        }
+        
+        # Validar que todos los tipos de cacao existan y estén activos
+        for detalle in detalles_data:
+            id_tipo_cacao = detalle.get('id_tipo_cacao')
+            if id_tipo_cacao not in tipos_cacao_map:
+                raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no existe o no está activo.")
+        
+        return tipos_cacao_map
+
+    def _obtener_siguiente_numero_factura(self):
+        """
+        Obtiene el siguiente número de factura de manera optimizada
+        """
+        # Usar una consulta más eficiente
+        ultimo_nro = FacturaUnica.objects.aggregate(
+            ultimo=Max('nro_factura_unica')
+        )['ultimo']
+        return (ultimo_nro or 0) + 1
+
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación en lugar de una por factura
+        """
+        try:
+            # Agrupar facturas por recaudador
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+            
+            # Enviar notificación a cada recaudador con sus facturas
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                # Calcular totales para este recaudador
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+                
+                # Obtener lista de facturas (no siempre son secuenciales)
+                numeros_facturas = [f.nro_factura_unica for f in facturas_recaudador]
+                numeros_facturas.sort()
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    # Para más de 2 facturas, mostrar la lista completa
+                    if len(numeros_facturas) <= 5:
+                        # Si son 5 o menos, mostrar todas
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        # Si son más de 5, mostrar las primeras 3 y las últimas 2
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+                
+                # Nombre del recaudador
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+                
+                # Formatear valores
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+                
+                # Enviar email consolidado
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"  # Usar el mismo template pero con datos consolidados
+                    
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,  # Mostrar rango en lugar de número único
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+                
+                # Enviar SMS consolidado
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+                    
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación: {str(e)}")
+
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         try:
             data = request.data
-
             usuario = request.user
 
-            # Validación de los campos antes de crear la factura
-            # cod_tipo_comprador = data.get('cod_tipo_comprador')
-            id_persona_proveedor = data.get('id_persona_proveedor')
-            id_persona_recaudador = data.get('id_persona_recaudador')
-            id_municipio_cacao = data.get('id_municipio_cacao')
-            id_departamento_cacao = data.get('id_departamento_cacao')
-            id_porcentaje_cobro = data.get('id_porcentaje_cobro')
-            nro_documento_soporte = data.get('nro_documento_soporte')
-            
-            # # Validación de 'nro_documento_soporte'
-            # if not nro_documento_soporte:
-            #     raise Exception("El campo 'nro_documento_soporte' es obligatorio.")
-            
-            # # Validación de 'cod_tipo_comprador'
-            # if not cod_tipo_comprador:
-            #     raise Exception("El campo 'cod_tipo_comprador' es obligatorio.")
-
-            # cod_tipo_comprador = self.validar_cod_tipo_comprador(cod_tipo_comprador)
-
-            # Validación de 'id_persona_proveedor'
-            if not id_persona_proveedor or not Personas.objects.filter(id_persona=id_persona_proveedor).exists():
-                raise Exception("El 'id_persona_proveedor' no es válido.")
-
-            # Validación de 'id_municipio_cacao'
-            if not id_municipio_cacao or not Municipio.objects.filter(cod_municipio=id_municipio_cacao).exists():
-                raise Exception("El 'id_municipio_cacao' no es válido.")
+            # Validación consolidada de entidades
+            try:
+                entidades = self._validar_entidades_consolidadas(data)
+            except Exception as e:
+                # Fallback a validación individual si la consolidada falla
+                print(f"Error en validación consolidada: {str(e)}")
+                entidades = self._validar_entidades_individual(data)
             
             # Validar que el municipio sea cacaotero
-            municipio = Municipio.objects.get(cod_municipio=id_municipio_cacao)
+            municipio = Municipio.objects.get(cod_municipio=entidades['id_municipio_cacao'])
             if not municipio.es_cacaotero:
                 return Response({
                     "success": False,
                     "detail": "El municipio seleccionado no es cacaotero."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Validación de 'id_departamento_cacao'
-            if not id_departamento_cacao or not Departamento.objects.filter(cod_departamento=id_departamento_cacao).exists():
-                raise Exception("El 'id_departamento_cacao' no es válido.")
-
-            # Validación de 'id_porcentaje_cobro'
-            if not id_porcentaje_cobro or not PorcentajesCobro.objects.filter(id_porcentaje_cobro=id_porcentaje_cobro).exists():
-                raise Exception("El 'id_porcentaje_cobro' no es válido.")
-
-            # Validación de 'id_recaudador'
-            if not id_persona_recaudador or not Personas.objects.filter(id_persona=id_persona_recaudador).exists():
-                raise Exception("El 'id_recaudador' no es válido.")
-
-            # # Cálculo de los detalles de la factura
-            # detalles_data =  json.loads(data.get('detalles_factura', []))
-
-            # if not isinstance(detalles_data, list):
-            #     raise Exception("El campo 'detalles_factura' debe ser una lista.")
-            
+            # Procesar detalles de factura
             detalles_factura_raw = data.get('detalles_factura', [])
             if isinstance(detalles_factura_raw, str):
                 detalles_data = json.loads(detalles_factura_raw)
@@ -1095,50 +1270,51 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             else:
                 raise Exception("El campo 'detalles_factura' debe ser una lista o una cadena JSON válida.")
 
-            # Validación para asegurarse de que 'detalles_factura' no esté vacío
             if not detalles_data or not isinstance(detalles_data, list):
                 raise Exception("Debe proporcionar al menos un detalle en 'detalles_factura'.")
 
-            detalles_factura = [] 
+            # Pre-cargar tipos de cacao para optimizar consultas
+            tipos_cacao_map = self._precargar_tipos_cacao(detalles_data)
 
+            # Procesar detalles de manera optimizada
+            detalles_factura = []
             total_kilos = 0
             total_valor_bruto = 0
             total_cuota_fomento = 0
             total_valor_neto = 0
+            tipos_cacao_a_actualizar = []
 
             for detalle in detalles_data:
                 nro_kilos = detalle.get('nro_kilos')
                 valor_kilo = detalle.get('valor_kilo')
                 id_tipo_cacao = detalle.get('id_tipo_cacao')
-
-                # Validación de que el 'id_tipo_cacao' existe
-                if not id_tipo_cacao or not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
-                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no existe.")
-
-                # Validar que el tipo de cacao esté activo
-                tipo_cacao = TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao, activo=True).first()
-                if not tipo_cacao:
-                    raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
-
-                # # Validar rango de valor_kilo según el tipo de cacao
-                # valor_minimo = tipo_cacao.valor_minimo
-                # valor_maximo = tipo_cacao.valor_maximo
-                # if valor_minimo is not None and valor_maximo is not None:
-                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #         raise Exception(
-                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #         )
-
-                if not nro_kilos or not valor_kilo:
-                    raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
-
                 valor_bruto = detalle.get('valor_bruto')
                 cuota_fomento = detalle.get('cuota_fomento')
                 valor_neto = detalle.get('valor_neto')
 
-                # Verificar que los valores no sean nulos
+                # Validaciones básicas
+                if not nro_kilos or not valor_kilo:
+                    raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
                     raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Obtener tipo de cacao del mapa pre-cargado
+                tipo_cacao = tipos_cacao_map[id_tipo_cacao]
+
+                # Validar rango de valor_kilo según el tipo de cacao
+                valor_minimo = tipo_cacao.valor_minimo
+                valor_maximo = tipo_cacao.valor_maximo
+                if valor_minimo is not None and valor_maximo is not None:
+                    if not (valor_minimo <= valor_kilo <= valor_maximo):
+                        data_alerta = {
+                            'cod_clase_alerta': 'Com_ValCom',
+                            'informacion_complemento_mensaje': f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+                        }
+                        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(
+                            cod_clase_alerta=data_alerta['cod_clase_alerta']
+                        ).first()
+                        if configuracion_alerta and configuracion_alerta.activa:
+                            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                 # Acumulación de los totales
                 total_kilos += nro_kilos
@@ -1150,101 +1326,65 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 detalle_factura = DetallesFacturaUnica(
                     nro_kilos=nro_kilos,
                     valor_kilo=valor_kilo,
-                    id_tipo_cacao=TiposCacao.objects.get(id_tipo_cacao=id_tipo_cacao),
+                    id_tipo_cacao=tipo_cacao,
                 )
                 detalles_factura.append(detalle_factura)
 
-                # Actualizar el campo 'item_ya_usado' a True
-                tipo_cacao.item_ya_usado = True
-                tipo_cacao.save()
+                # Marcar para actualización posterior
+                if not tipo_cacao.item_ya_usado:
+                    tipo_cacao.item_ya_usado = True
+                    tipos_cacao_a_actualizar.append(tipo_cacao)
               
 
-            # Crear FacturaUnica con los valores proporcionados
-            nro_factura_unica = FacturaUnica.objects.all().order_by('nro_factura_unica').last()
-            if nro_factura_unica:
-                nro_factura_unica = nro_factura_unica.nro_factura_unica + 1
-            else:
-                nro_factura_unica = 1
+            # Obtener siguiente número de factura de manera optimizada
+            nro_factura_unica = self._obtener_siguiente_numero_factura()
 
-            # Validar que 'fecha_compra' no sea nulo o vacío
+            # Validar y procesar fechas
             fecha_compra = data.get('fecha_compra')
             if not fecha_compra:
                 raise Exception("El campo 'fecha_compra' es obligatorio.")
 
-            # Validar que 'fecha_compra' sea un formato de fecha válido
             try:
                 fecha_compra = pd.to_datetime(fecha_compra).date()
-                # Convertir a datetime si es necesario
                 fecha_compra = datetime.combine(fecha_compra, datetime.min.time())
             except Exception:
                 raise Exception("El formato de 'fecha_compra' no es válido. Formato esperado: YYYY-MM-DD.")
             
-            # Validación de fecha límite para edición basada en la paramétrica 'dias_registro_compra'
-            fecha_creacion = fecha_compra
-            if isinstance(fecha_creacion, datetime):
-                fecha_creacion = fecha_creacion.date()
-
-            # # Obtener el valor parametrizado
-            # dias_registro_compra = FechasCierre.objects.filter(
-            #     cod_tipo_cobro_fecha='CF'
-            # ).values_list('dias_registro_compra', flat=True).first()
-
-            # if dias_registro_compra is None:
-            #     raise Exception("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
-
-            # # Calcular la fecha límite
-            # if fecha_creacion.day <= dias_registro_compra:
-            #     # Si la fecha de creación está antes o en el día límite, la fecha límite es en el mismo mes
-            #     fecha_limite = fecha_creacion.replace(day=dias_registro_compra)
-            # else:
-            #     # Si la fecha de creación está después del día límite, la fecha límite es en el mes siguiente
-            #     mes_siguiente = fecha_creacion + relativedelta(months=1)
-            #     try:
-            #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-            #     except ValueError:
-            #         # Si el día no existe en ese mes (ej. 31 de febrero), usar el último día válido
-            #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-            #         ultima_fecha_mes = primer_dia_siguiente_mes - timedelta(days=1)
-            #         fecha_limite = ultima_fecha_mes.replace(day=dias_registro_compra)
-
-            # # Validación: comparar la fecha actual con la fecha límite
-            # fecha_actual = timezone.now().date()
-            # if fecha_actual > fecha_limite:
-            #     raise Exception(
-            #         f"La factura solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra "
-            #         f"(fecha límite: {fecha_limite})."
-            #     )
-            
-            # Validar que 'fecha_doc_soporte' no sea nulo o vacío
             fecha_doc_soporte = data.get('fecha_doc_soporte')
-            # if not fecha_doc_soporte:
-            #     raise Exception("El campo 'fecha_doc_soporte' es obligatorio.")
-
-            # Validar que 'fecha_doc_soporte' sea un formato de fecha válido
-            try:
-                fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
-                # Convertir a datetime si es necesario
-                fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
-            except Exception:
-                raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+            if fecha_doc_soporte:
+                try:
+                    fecha_doc_soporte = pd.to_datetime(fecha_doc_soporte).date()
+                    fecha_doc_soporte = datetime.combine(fecha_doc_soporte, datetime.min.time())
+                except Exception:
+                    raise Exception("El formato de 'fecha_doc_soporte' no es válido. Formato esperado: YYYY-MM-DD.")
+            
+            # Pre-cargar todas las entidades necesarias en una sola consulta
+            entidades_objetos = {
+                'proveedor': Personas.objects.get(id_persona=entidades['id_persona_proveedor']),
+                'recaudador': Personas.objects.get(id_persona=entidades['id_persona_recaudador']),
+                'municipio': Municipio.objects.get(cod_municipio=entidades['id_municipio_cacao']),
+                'departamento': Departamento.objects.get(cod_departamento=entidades['id_departamento_cacao']),
+                'porcentaje_cobro': PorcentajesCobro.objects.get(id_porcentaje_cobro=entidades['id_porcentaje_cobro']),
+            }
             
             # Crear factura
             factura = FacturaUnica(
                 nro_factura_unica=nro_factura_unica,
                 total_kilos=total_kilos,
-                # cod_tipo_comprador=cod_tipo_comprador,
-                id_persona_proveedor=Personas.objects.get(id_persona=id_persona_proveedor),
-                id_persona_recaudador=Personas.objects.get(id_persona=id_persona_recaudador),
-                id_municipio_cacao=Municipio.objects.get(cod_municipio=id_municipio_cacao),
-                id_departamento_cacao=Departamento.objects.get(cod_departamento=id_departamento_cacao),
-                id_porcentaje_cobro=PorcentajesCobro.objects.get(id_porcentaje_cobro=id_porcentaje_cobro),
+                id_persona_proveedor=entidades_objetos['proveedor'],
+                id_persona_recaudador=entidades_objetos['recaudador'],
+                id_municipio_cacao=entidades_objetos['municipio'],
+                id_departamento_cacao=entidades_objetos['departamento'],
+                id_porcentaje_cobro=entidades_objetos['porcentaje_cobro'],
                 id_persona_crea=request.user.persona,
                 fecha_compra=fecha_compra,
                 fecha_doc_soporte=fecha_doc_soporte,
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
                 valor_neto=total_valor_neto,
-                nro_documento_soporte=nro_documento_soporte,
+                nombre_vereda=data.get('nombre_vereda'),
+                nombre_finca=data.get('nombre_finca'),
+                nro_documento_soporte=data.get('nro_documento_soporte'),
             )
 
             # Manejo de archivos
@@ -1263,46 +1403,58 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
             # Guardar factura
             factura.save()
 
-            # Guardar los detalles de la factura
+            # Asignar factura a todos los detalles y usar bulk_create
             for detalle_factura in detalles_factura:
                 detalle_factura.id_factura_unica = factura 
-                detalle_factura.save()  
+            
+            # Guardar todos los detalles de una vez
+            DetallesFacturaUnica.objects.bulk_create(detalles_factura)
 
-
-            #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
-            template = "compra-factura-unica.html"
-
-            # Obtener el recaudador asociado a la factura
-            recaudador = factura.id_persona_recaudador
-
-            # Formatear los números con separadores de miles
-            nro_kilos_formateado = f"{total_kilos:,}"
-            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
-            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
-
-            # Verificar que el recaudador tenga un correo electrónico registrado
-            if recaudador and recaudador.email:
-                Util.notificacion(
-                    recaudador,
-                    subject,
-                    template,
-                    fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                    nro_factura=nro_factura_unica,
-                    nro_kilos=nro_kilos_formateado,
-                    valor_kilo=valor_kilo_formateado,
-                    cuota_fomento=cuota_fomento_formateado,
-                    nombre_de_usuario=request.user.nombre_de_usuario
+            # Actualizar tipos de cacao en lote
+            if tipos_cacao_a_actualizar:
+                TiposCacao.objects.bulk_update(
+                    tipos_cacao_a_actualizar, 
+                    ['item_ya_usado'], 
+                    batch_size=100
                 )
 
-            # Enviar SMS de notificación
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
-            )
-            telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
-            if telefono_recaudador:
-                Util.send_sms(telefono_recaudador, sms)
+            # Preparar datos para notificaciones (sin enviar aún)
+            recaudador = factura.id_persona_recaudador
+            nro_kilos_formateado = f"{total_kilos:,}"
+            valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.0f}"
+
+            # Enviar notificaciones de manera asíncrona (opcional)
+            # Nota: Para implementar notificaciones asíncronas, se necesitaría Celery o similar
+            try:
+                # Enviar notificación al recaudador    
+                subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
+                template = "compra-factura-unica.html"
+
+                if recaudador and recaudador.email:
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_actual=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        nro_factura=nro_factura_unica,
+                        nro_kilos=nro_kilos_formateado,
+                        valor_kilo=valor_kilo_formateado,
+                        cuota_fomento=cuota_fomento_formateado,
+                        nombre_de_usuario=request.user.nombre_de_usuario
+                    )
+
+                    # Enviar SMS de notificación
+                    telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                    if telefono_recaudador:
+                        sms = (
+                            f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                            f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
+                        )
+                        Util.send_sms(telefono_recaudador, sms)
+            except Exception as e:
+                # Log del error pero no fallar la transacción
+                print(f"Error enviando notificaciones: {str(e)}")
         
             # Respuesta exitosa
             factura_data = FacturaUnicaSerializer(factura).data
@@ -1479,14 +1631,18 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 if not tipo_cacao:
                     raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                 
-                # # Validar rango de valor_kilo según el tipo de cacao
-                # valor_minimo = tipo_cacao.valor_minimo
-                # valor_maximo = tipo_cacao.valor_maximo
-                # if valor_minimo is not None and valor_maximo is not None:
-                #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #         raise Exception(
-                #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #         )
+                # Validar rango de valor_kilo según el tipo de cacao
+                valor_minimo = tipo_cacao.valor_minimo
+                valor_maximo = tipo_cacao.valor_maximo
+                if valor_minimo is not None and valor_maximo is not None:
+                    if not (valor_minimo <= valor_kilo <= valor_maximo):
+                        data_alerta = {}
+                        data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                        data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                        configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                        if configuracion_alerta and configuracion_alerta.activa:
+                            Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                 if not nro_kilos or not valor_kilo:
                     raise Exception("El número de kilos y el valor de kilo son requeridos en los detalles de la factura.")
@@ -1603,6 +1759,8 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 valor_bruto=total_valor_bruto,
                 cuota_fomento=total_cuota_fomento,
                 valor_neto=total_valor_neto,
+                nombre_vereda=data.get('nombre_vereda'),
+                nombre_finca=data.get('nombre_finca'),
                 nro_documento_soporte=nro_documento_soporte,
             )
 
@@ -1628,7 +1786,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 detalle_factura.save()
 
             #Enviar notificación al recaudador    
-            subject = "Factura Unica Registrada"
+            subject = f"Factura Unica Registrada - N° {nro_factura_unica}"
             template = "compra-factura-unica.html"
 
             # Obtener el recaudador asociado a la factura
@@ -1637,7 +1795,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Formatear los números con separadores de miles
             nro_kilos_formateado = f"{total_kilos:,}"
             valor_kilo_formateado = f"{total_valor_bruto / total_kilos if total_kilos > 0 else 0:,.2f}"
-            cuota_fomento_formateado = f"{total_cuota_fomento:,.2f}"
+            cuota_fomento_formateado = f"{total_cuota_fomento:,.0f}"
 
             # Verificar que el recaudador tenga un correo electrónico registrado
             if recaudador and recaudador.email:
@@ -1656,7 +1814,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             # Enviar SMS de notificación
             sms = (
                 f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de {cuota_fomento_formateado}$."
+                f"Factura registrada con el numero {nro_factura_unica}, un total de {nro_kilos_formateado} kilos y una cuota de fomento de ${cuota_fomento_formateado}."
             )
             telefono_recaudador = factura.id_persona_recaudador.telefono_celular or factura.id_persona_recaudador.telefono_empresa
             if telefono_recaudador:
@@ -1666,17 +1824,17 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
             factura_data = FacturaUnicaSerializer(factura).data
             factura_data['detalles'] = DetallesFacturaUnicaSerializer(detalles_factura, many=True).data
 
-            # data_alerta = {}
-            # data_alerta['cod_clase_alerta'] = 'Com_RegCom'
-            # data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
-
-            # # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # # if configuracion_alerta.activa:
-            # #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+            data_alerta = {}
+            data_alerta['cod_clase_alerta'] = 'Com_RegCom'
+            data_alerta['informacion_complemento_mensaje'] = f"Tiene un nuevo registro de compra con el número: {nro_factura_unica} con el número de kilos: {nro_kilos_formateado}"
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-            # if configuracion_alerta and configuracion_alerta.activa:
+            # if configuracion_alerta.activa:
             #     Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+            if configuracion_alerta and configuracion_alerta.activa:
+                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
             # Auditoría
             persona = request.user.persona
@@ -1890,9 +2048,32 @@ class RecaudadoresListView(generics.ListAPIView):
 
 class GetAllFacturasView(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).prefetch_related(
+        'detallesfacturaunica_set__id_tipo_cacao'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        """
+        Serializa las facturas incluyendo sus detalles
+        """
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
 
     def get(self, request, *args, **kwargs):
         usuario = request.user
@@ -1900,7 +2081,30 @@ class GetAllFacturasView(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'I':
             raise PermissionDenied("Solo los usuarios internos o superusuarios pueden acceder a este recurso.")
 
-        facturas = self.queryset
+        facturas = self.get_queryset()
+
+        # Filtro para retornar solo facturas no pagadas si se solicita
+        solo_no_pagadas = request.query_params.get('solo_no_pagadas')
+        if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
+            facturas = facturas.exclude(id_liq_factura_unica__cod_estado="P")
+
+        # Filtro booleano para facturas pagadas o no pagadas (paridad con GetFacturasByRecaudador)
+        pagadas = request.query_params.get('pagadas')
+        if pagadas is not None:
+            if pagadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="P"
+                )
+            elif pagadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'pagadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
@@ -2028,23 +2232,106 @@ class GetAllFacturasView(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': facturas_serializadas
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            paginated_response = self.get_paginated_response(facturas_serializadas)
+            return paginated_response
         
 
-        serializer = self.get_serializer(facturas, many=True)
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': facturas_serializadas
+        }, status=status.HTTP_200_OK)
+
+
+class GetFacturasByCargueUUID(generics.ListAPIView):
+    serializer_class = FacturaUnicaSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(
+                factura.detallesfacturaunica_set.all(), many=True
+            ).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
+
+    def get(self, request, uuid_cargue, *args, **kwargs):
+        try:
+            from uuid import UUID
+            UUID(str(uuid_cargue))
+        except Exception:
+            return Response({
+                'success': False,
+                'detail': 'UUID inválido.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        facturas = (
+            FacturaUnica.objects.select_related(
+                'id_persona_recaudador',
+                'id_persona_proveedor',
+                'id_persona_proveedor__tipo_documento',
+                'id_municipio_cacao',
+                'id_departamento_cacao',
+                'id_liq_factura_unica',
+                'id_liq_factura_unica__doc_pago',
+                'id_porcentaje_cobro'
+            )
+            .prefetch_related('detallesfacturaunica_set__id_tipo_cacao')
+            .filter(uuid_cargue=uuid_cargue)
+            .order_by('-nro_factura_unica')
+        )
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para el UUID indicado.',
+                'data': []
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        page = self.paginate_queryset(facturas)
+        if page is not None:
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            return self.get_paginated_response(facturas_serializadas)
+
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+        return Response({
+            'success': True,
+            'detail': 'Facturas encontradas correctamente.',
+            'data': facturas_serializadas
         }, status=status.HTTP_200_OK)
 
 
 class GetFacturasByRecaudador(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao',
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination  
 
@@ -2065,7 +2352,12 @@ class GetFacturasByRecaudador(generics.ListAPIView):
         liquidadas = request.query_params.get('liquidadas')
 
         # Filtrar las facturas por 'id_persona_recaudador'
-        facturas = self.queryset.filter(id_persona_recaudador=recaudador_id)
+        facturas = self.get_queryset().filter(id_persona_recaudador=recaudador_id)
+
+        # Filtro para retornar solo facturas no pagadas si se solicita
+        solo_no_pagadas = request.query_params.get('solo_no_pagadas')
+        if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
+            facturas = facturas.exclude(id_liq_factura_unica__cod_estado="P")
 
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
@@ -2083,6 +2375,24 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 return Response({
                     'success': False,
                     'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Filtro booleano para facturas pagadas o no pagadas
+        pagadas = request.query_params.get('pagadas')
+        if pagadas is not None:
+            if pagadas.lower() == 'true':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=False,
+                    id_liq_factura_unica__cod_estado="P"
+                )
+            elif pagadas.lower() == 'false':
+                facturas = facturas.filter(
+                    id_liq_factura_unica__isnull=True
+                )
+            else:
+                return Response({
+                    'success': False,
+                    'detail': "El parámetro 'pagadas' debe ser 'true' o 'false'."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
         if nombre_proveedor:
@@ -2107,6 +2417,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'detail': 'No se encontraron facturas para los criterios de búsqueda.',
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar
+            serializer = self.get_serializer(facturas, many=True)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
 
         # Aplicar la paginación
         page = self.paginate_queryset(facturas)
@@ -2207,7 +2528,7 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         data_alerta['informacion_complemento_mensaje'] = f"Se consultaron los detalles de la factura con el número: {factura.nro_factura_unica}"
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta.activa:
+        if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
         return Response({
@@ -2221,9 +2542,32 @@ class GetFacturaDetalles(generics.RetrieveAPIView):
         }, status=status.HTTP_200_OK)
 class GetFacturasByRecaudadorExterno(generics.ListAPIView):
     serializer_class = FacturaUnicaSerializer
-    queryset = FacturaUnica.objects.all().order_by('-nro_factura_unica')
+    queryset = FacturaUnica.objects.select_related(
+        'id_persona_recaudador',
+        'id_persona_proveedor',
+        'id_persona_proveedor__tipo_documento',
+        'id_municipio_cacao', 
+        'id_departamento_cacao',
+        'id_liq_factura_unica',
+        'id_liq_factura_unica__doc_pago',
+        'id_porcentaje_cobro'
+    ).prefetch_related(
+        'detallesfacturaunica_set__id_tipo_cacao'
+    ).all().order_by('-nro_factura_unica')
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
+
+    def _serializar_facturas_con_detalles(self, facturas):
+        """
+        Serializa las facturas incluyendo sus detalles
+        """
+        facturas_serializadas = []
+        for factura in facturas:
+            factura_data = FacturaUnicaSerializer(factura).data
+            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
+            factura_data["detalles"] = detalles_data
+            facturas_serializadas.append(factura_data)
+        return facturas_serializadas
 
     def get(self, request, *args, **kwargs):
         usuario = request.user
@@ -2232,7 +2576,33 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         if not usuario.is_superuser and usuario.tipo_usuario != 'E':
             raise PermissionDenied("Solo los usuarios externos pueden acceder a este recurso.")
 
-        facturas = self.queryset.filter(id_persona_recaudador=persona_logueada)
+        facturas = self.get_queryset().filter(id_persona_recaudador=persona_logueada)
+
+        # Permitir filtrar por otros recaudadores si se proporciona ids_recaudador
+        ids_recaudador = request.query_params.get('ids_recaudador')
+        if ids_recaudador:
+            try:
+                # Convertir string de IDs separados por coma a lista de enteros
+                ids_list = [int(id_rec.strip()) for id_rec in ids_recaudador.split(',') if id_rec.strip()]
+                if ids_list:
+                    # Solo permitir si el usuario actual está en la lista o es superusuario
+                    if usuario.is_superuser or persona_logueada.id_persona in ids_list:
+                        facturas = self.get_queryset().filter(id_persona_recaudador__id_persona__in=ids_list)
+                    else:
+                        return Response({
+                            'success': False,
+                            'detail': 'No tiene permisos para ver facturas de otros recaudadores.'
+                        }, status=status.HTTP_403_FORBIDDEN)
+            except ValueError:
+                return Response({
+                    'success': False,
+                    'detail': 'Formato inválido para ids_recaudador. Use IDs separados por coma.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Filtro para retornar solo facturas no pagadas si se solicita
+        solo_no_pagadas = request.query_params.get('solo_no_pagadas')
+        if solo_no_pagadas is not None and solo_no_pagadas.lower() == 'true':
+            facturas = facturas.exclude(id_liq_factura_unica__cod_estado="P")
 
         # Filtro booleano para facturas liquidadas o no liquidadas
         liquidadas = request.query_params.get('liquidadas')
@@ -2251,7 +2621,7 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                     'success': False,
                     'detail': "El parámetro 'liquidadas' debe ser 'true' o 'false'."
                 }, status=status.HTTP_400_BAD_REQUEST)
-        
+
         # Filtro booleano para facturas pagadas o no pagadas
         pagadas = request.query_params.get('pagadas')
         if pagadas is not None:
@@ -2272,8 +2642,16 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
 
         # Filtros del proveedor
         nombre_proveedor = request.query_params.get('nombre_proveedor')
+        numero_documento_proveedor = request.query_params.get('numero_documento_proveedor')
+        tipo_documento_proveedor = request.query_params.get('tipo_documento_proveedor')
+        
+        # Mantener compatibilidad con nombres anteriores
         numero_documento = request.query_params.get('numero_documento')
         tipo_documento = request.query_params.get('tipo_documento')
+        
+        # Usar los nuevos nombres si están presentes, sino usar los antiguos
+        numero_documento_final = numero_documento_proveedor or numero_documento
+        tipo_documento_final = tipo_documento_proveedor or tipo_documento
 
         if nombre_proveedor:
             facturas = facturas.filter(
@@ -2285,11 +2663,40 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 Q(id_persona_proveedor__nombre_comercial__icontains=nombre_proveedor)
             )
 
-        if numero_documento:
-            facturas = facturas.filter(id_persona_proveedor__numero_documento__icontains=numero_documento)
+        if numero_documento_final:
+            facturas = facturas.filter(id_persona_proveedor__numero_documento=numero_documento_final)
 
-        if tipo_documento:
-            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento)
+        if tipo_documento_final:
+            facturas = facturas.filter(id_persona_proveedor__tipo_documento=tipo_documento_final)
+
+        # Filtros del recaudador (solo disponibles para superusuarios)
+        if usuario.is_superuser:
+            recaudador_nombre = request.query_params.get('recaudador_nombre')
+            recaudador_apellido = request.query_params.get('recaudador_apellido')
+            recaudador_tipo_documento = request.query_params.get('recaudador_tipo_documento')
+            recaudador_numero_documento = request.query_params.get('recaudador_numero_documento')
+            recaudador_razon_social = request.query_params.get('recaudador_razon_social')
+
+            if recaudador_nombre:
+                facturas = facturas.filter(
+                    Q(id_persona_recaudador__primer_nombre__icontains=recaudador_nombre) |
+                    Q(id_persona_recaudador__segundo_nombre__icontains=recaudador_nombre)
+                )
+
+            if recaudador_apellido:
+                facturas = facturas.filter(
+                    Q(id_persona_recaudador__primer_apellido__icontains=recaudador_apellido) |
+                    Q(id_persona_recaudador__segundo_apellido__icontains=recaudador_apellido)
+                )
+
+            if recaudador_tipo_documento:
+                facturas = facturas.filter(id_persona_recaudador__tipo_documento=recaudador_tipo_documento)
+
+            if recaudador_numero_documento:
+                facturas = facturas.filter(id_persona_recaudador__numero_documento=recaudador_numero_documento)
+
+            if recaudador_razon_social:
+                facturas = facturas.filter(id_persona_recaudador__razon_social__icontains=recaudador_razon_social)
 
         # Filtros adicionales
         id_municipio_cacao = request.query_params.get('id_municipio_cacao')
@@ -2332,16 +2739,28 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': facturas_serializadas
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            facturas_serializadas = self._serializar_facturas_con_detalles(page)
+            paginated_response = self.get_paginated_response(facturas_serializadas)
+            return paginated_response
 
-        serializer = self.get_serializer(facturas, many=True)
+        facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': facturas_serializadas
         }, status=status.HTTP_200_OK)
 
 
@@ -2516,6 +2935,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 factura.fecha_compra = data.get('fecha_compra')
             if data.get('fecha_doc_soporte'):
                 factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
+            if data.get('nombre_vereda'):
+                factura.nombre_vereda = data.get('nombre_vereda')
+            if data.get('nombre_finca'):
+                factura.nombre_finca = data.get('nombre_finca')
 
             # Si se sube un nuevo archivo de soporte, eliminar el anterior
             doc_soporte = request.FILES.get('doc_soporte')
@@ -2556,14 +2979,18 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # # Validar rango de valor_kilo según el tipo de cacao
-                    # valor_minimo = tipo_cacao.valor_minimo
-                    # valor_maximo = tipo_cacao.valor_maximo
-                    # if valor_minimo is not None and valor_maximo is not None:
-                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                    #         raise Exception(
-                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                    #         )
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            data_alerta = {}
+                            data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                            data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                            if configuracion_alerta and configuracion_alerta.activa:
+                                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
 
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -2831,6 +3258,10 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 factura.fecha_compra = data.get('fecha_compra')
             if data.get('fecha_doc_soporte'):
                 factura.fecha_doc_soporte = data.get('fecha_doc_soporte')
+            if data.get('nombre_vereda'):
+                factura.nombre_vereda = data.get('nombre_vereda')
+            if data.get('nombre_finca'):
+                factura.nombre_finca = data.get('nombre_finca')
 
             # Archivo soporte
             doc_soporte = request.FILES.get('doc_soporte')
@@ -2870,14 +3301,18 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                     if not tipo_cacao:
                         raise Exception(f"El tipo de cacao con ID {id_tipo_cacao} no está activo.")
                     
-                    # # Validar rango de valor_kilo según el tipo de cacao
-                    # valor_minimo = tipo_cacao.valor_minimo
-                    # valor_maximo = tipo_cacao.valor_maximo
-                    # if valor_minimo is not None and valor_maximo is not None:
-                    #     if not (valor_minimo <= valor_kilo <= valor_maximo):
-                    #         raise Exception(
-                    #             f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                    #         )
+                    # Validar rango de valor_kilo según el tipo de cacao
+                    valor_minimo = tipo_cacao.valor_minimo
+                    valor_maximo = tipo_cacao.valor_maximo
+                    if valor_minimo is not None and valor_maximo is not None:
+                        if not (valor_minimo <= valor_kilo <= valor_maximo):
+                            data_alerta = {}
+                            data_alerta['cod_clase_alerta'] = 'Com_ValCom'
+                            data_alerta['informacion_complemento_mensaje'] = f"Se sobrepasó el rango de valor_kilo para el tipo de cacao '{tipo_cacao.nombre}'. Valor ingresado: {valor_kilo}, Rango: {valor_minimo} - {valor_maximo}."
+
+                            configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
+                            if configuracion_alerta and configuracion_alerta.activa:
+                                Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
                     
                     # Actualizar el campo 'item_ya_usado' a True
                     tipo_cacao.item_ya_usado = True
@@ -3001,6 +3436,442 @@ def normalizar_texto(texto):
 class CargueMasivoFacturaUnicaInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacaoInterno]
 
+    def _calcular_totales_cargue_masivo(self, facturas_creadas):
+        """
+        Calcula los totales consolidados para el cargue masivo
+        """
+        total_kilos = 0
+        valor_total = 0
+        total_cuota_fomento = 0
+        recaudadores_count = {}
+        
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            recaudador = factura.id_persona_recaudador
+            
+            total_kilos += factura.total_kilos
+            valor_total += factura.valor_neto
+            total_cuota_fomento += factura.cuota_fomento
+            
+            # Contar facturas por recaudador
+            if recaudador not in recaudadores_count:
+                recaudadores_count[recaudador] = 0
+            recaudadores_count[recaudador] += 1
+        
+        # Obtener el recaudador con más facturas
+        recaudador_principal = max(recaudadores_count.items(), key=lambda x: x[1])[0] if recaudadores_count else None
+        
+        return {
+            'total_kilos': total_kilos,
+            'valor_total': valor_total,
+            'total_cuota_fomento': total_cuota_fomento,
+            'recaudador_principal': recaudador_principal
+        }
+
+    def _validar_datos_completos(self, df, tiene_datos_recaudador=False):
+        """
+        Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
+        Retorna una lista de errores encontrados.
+        """
+        import time
+        start_total = time.time()
+        print("[VALIDACION] Iniciando _validar_datos_completos")
+
+        errores = []
+        grupo_facturas = df.groupby("nro_factura_unica")
+        print(f"[VALIDACION] Total grupos (nro_factura_unica): {len(grupo_facturas)}")
+
+        # OPTIMIZACIÓN: Pre-cargar datos para evitar consultas N+1
+        print("[VALIDACION] Pre-cargando datos...")
+        t_cache = time.time()
+        
+        # Cache de tipos de cacao (se usa mucho en validación)
+        tipos_cacao_list = TiposCacao.objects.all()
+        tipos_cacao_cache = {normalizar_texto(t.nombre): t for t in tipos_cacao_list}
+        # Cache adicional para validación exacta (case-sensitive)
+        tipos_cacao_exactos = {t.nombre: t for t in tipos_cacao_list}
+        print(f"[VALIDACION] ✅ Cache tipos de cacao: {len(tipos_cacao_cache)} items")
+        
+        # Cache de departamentos
+        departamentos_list = Departamento.objects.all()
+        departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
+        print(f"[VALIDACION] ✅ Cache departamentos: {len(departamentos_cache)} items")
+        
+        # Cache de municipios
+        municipios_list = Municipio.objects.all()
+        municipios_cache = {}
+        for municipio in municipios_list:
+            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
+            municipios_cache[key] = municipio
+        print(f"[VALIDACION] ✅ Cache municipios: {len(municipios_cache)} items")
+        
+        # Cache de personas (NITs únicos del DataFrame)
+        nits_unicos = set()
+        for _, fila in df.iterrows():
+            if not pd.isna(fila["nit_proveedor"]):
+                nits_unicos.add(str(fila["nit_proveedor"]))
+            if tiene_datos_recaudador and not pd.isna(fila.get("nit_recaudador")):
+                nits_unicos.add(str(fila["nit_recaudador"]))
+        
+        personas_cache = {}
+        if nits_unicos:
+            personas_list = Personas.objects.filter(numero_documento__in=nits_unicos)
+            personas_cache = {p.numero_documento: p for p in personas_list}
+        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items de {len(nits_unicos)} NITs")
+        
+        print(f"[VALIDACION] Cache completo en {time.time()-t_cache:.3f}s")
+        
+        # Obtener el porcentaje de cobro una sola vez
+        try:
+            cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+        except PorcentajesCobro.DoesNotExist:
+            errores.append({
+                "error": "No se encontró el porcentaje de cobro 'CF'."
+            })
+            return errores
+
+
+        # Campos clave para verificar inconsistencias (solo campos que deben ser consistentes en toda la factura)
+        campos_clave = [
+            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor",
+            "nit_recaudador", "nombre_recaudador"
+            # NOTA: nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto pueden ser diferentes entre detalles
+        ]
+        
+        t_inconsistencias = time.time()
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            # Validar inconsistencias en campos clave
+            campos_invalidos = {}
+            for campo in campos_clave:
+                if campo in grupo.columns:
+                    valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
+                    if len(valores_unicos) > 1:
+                        campos_invalidos[campo.upper()] = list(valores_unicos)
+            if campos_invalidos:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
+                    "campos_inconsistentes": campos_invalidos
+                })
+        print(f"[VALIDACION] Inconsistencias revisadas en {time.time()-t_inconsistencias:.3f}s")
+
+        # Validar tipos de cacao con coincidencia exacta
+        errores_unicos = set()  
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            for _, fila in grupo.iterrows():
+                # Primero validar coincidencia exacta (case-sensitive)
+                tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                if not tipo_cacao_exacto:
+                    # Si no hay coincidencia exacta, verificar si existe con normalización
+                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                    tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                    if tipo_cacao_normalizado:
+                        # Existe pero no coincide exactamente - dar sugerencia
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                        ))
+                    else:
+                        # No existe en absoluto
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
+                        ))
+                elif not tipo_cacao_exacto.activo:
+                    errores_unicos.add((
+                        int(nro_factura_plantilla),
+                        f"El tipo de cacao '{fila['tipo_cacao']}' está inactivo."
+                    ))
+
+        # Convertir el conjunto de errores únicos en una lista de diccionarios
+        errores.extend([
+            {"nro_factura_plantilla": nro_factura, "error": error}
+            for nro_factura, error in errores_unicos
+        ])
+
+        # Validar cada factura individualmente
+        t_detalle_valid = time.time()
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            fila_referencia = grupo.iloc[0]
+            
+            try:
+                # Validar recaudador solo si vienen los datos en el Excel
+                if tiene_datos_recaudador:
+                    recaudador = personas_cache.get(str(fila_referencia["nit_recaudador"]))
+                    if not recaudador:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe."
+                        })
+                        continue
+
+                    # Comparar nombre del recaudador
+                    nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
+                    if recaudador.tipo_persona == "N":
+                        # Construir el nombre completo del recaudador eliminando valores vacíos
+                        nombre_recaudador_bd = normalizar_texto(
+                            " ".join(filter(None, [
+                                recaudador.primer_nombre,
+                                recaudador.segundo_nombre,
+                                recaudador.primer_apellido,
+                                recaudador.segundo_apellido
+                            ]))
+                        )
+                    else:
+                        # Usar la razón social para personas jurídicas
+                        nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
+
+                    # Comparar los nombres
+                    if nombre_recaudador_excel != nombre_recaudador_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
+                                    f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
+                        })
+                        continue
+                
+                # Validar proveedor
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = personas_cache.get(str(nit_proveedor))
+                if not proveedor:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
+                    })
+                    continue
+
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                if proveedor.tipo_persona == "N":
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
+                else:
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
+
+                # Validar departamento y municipio
+                nombre_departamento = normalizar_texto(fila_referencia["departamento"])
+                nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+
+                departamento = departamentos_cache.get(nombre_departamento)
+                if not departamento:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El departamento '{fila_referencia['departamento']}' no existe."
+                    })
+                    continue
+
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
+                if not municipio:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'."
+                    })
+                    continue
+                
+                if not municipio.es_cacaotero:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{municipio.nombre}' no es cacaotero."
+                    })
+                    continue
+
+                # Validar fecha de compra
+                try:
+                    fecha_raw = fila_referencia["fecha_compra"]
+                    # Intentar diferentes formatos de fecha
+                    if pd.isna(fecha_raw) or str(fecha_raw).strip() == "":
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Factura #{nro_factura_plantilla}: La fecha de compra está vacía o es inválida."
+                        })
+                        continue
+                    
+                    # Convertir a string para validar formato
+                    fecha_str = str(fecha_raw).strip()
+                    
+                    # Validar formato de año (debe tener 4 dígitos)
+                    if len(fecha_str) < 4 or not any(char.isdigit() for char in fecha_str):
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: formato inválido '{fecha_str}'. Debe ser una fecha válida con año de 4 dígitos."
+                        })
+                        continue
+                    
+                    fecha_compra = pd.to_datetime(fecha_raw)
+                    if timezone.is_naive(fecha_compra):
+                        fecha_compra = make_aware(fecha_compra)
+                    if isinstance(fecha_compra, pd.Timestamp):
+                        fecha_compra = fecha_compra.date()
+                        
+                except pd.errors.OutOfBoundsDatetime:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: fecha fuera de rango '{fecha_raw}'. Verifique que el año tenga 4 dígitos y sea una fecha válida."
+                    })
+                    continue
+                except Exception as e:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: '{fecha_raw}' - {str(e)}"
+                    })
+                    continue
+
+                # Validar cada detalle de la factura
+                t_loop_inicio = time.time()
+                for index_df, fila in grupo.iterrows():
+                    try:
+                        # Usar el tipo de cacao ya validado en la sección general
+                        tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
+
+                        # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
+                        campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                        
+                        # Verificar campos vacíos o NaN
+                        for campo in campos_numericos:
+                            valor_campo = fila[campo]
+                            if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El campo '{campo}' no puede estar vacío"
+                                })
+                                continue
+                        
+                        # Si hay errores de campos vacíos en esta fila, continuar
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                        
+                        # Convertir y validar rangos
+                        try:
+                            nro_kilos = float(fila["nro_kilos"])
+                            valor_kilo = float(fila["valor_kilo"])
+                            valor_bruto = float(fila["valor_bruto"])
+                            cuota_fomento = float(fila["cuota_fomento"])
+                            valor_neto = float(fila["valor_neto"])
+                            
+                            # Validaciones de rangos específicos
+                            if nro_kilos <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Los kilos deben ser mayor a 0 (valor: {nro_kilos})"
+                                })
+                                continue
+                                
+                            if valor_kilo <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor por kilo debe ser mayor a 0 (valor: {valor_kilo})"
+                                })
+                                continue
+                                
+                            if valor_bruto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor bruto debe ser mayor a 0 (valor: {valor_bruto})"
+                                })
+                                continue
+                                
+                            if cuota_fomento < 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: La cuota de fomento debe ser mayor o igual a 0 (valor: {cuota_fomento})"
+                                })
+                                continue
+                                
+                            if valor_neto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor neto debe ser mayor a 0 (valor: {valor_neto})"
+                                })
+                                continue
+                                
+                        except (ValueError, TypeError) as conversion_error:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 1}: Error al convertir valores numéricos: {str(conversion_error)}. Verifique que no contengan letras u otros caracteres inválidos"
+                            })
+                            continue
+
+                        # Validar cálculo de cuota de fomento
+                        valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
+                        if round(cuota_fomento, 2) != valor_esperado:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 1}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
+                            })
+
+                    except Exception as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Fila #{index_df + 1}: Error en datos numéricos - {str(e)}"
+                        })
+                print(f"[VALIDACION] Grupo {int(nro_factura_plantilla)}: validación de {len(grupo)} filas en {time.time()-t_loop_inicio:.3f}s")
+
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Error general en factura: {str(e)}"
+                })
+
+        print(f"[VALIDACION] Finalizado _validar_datos_completos en {time.time()-start_total:.3f}s. Errores: {len(errores)}")
+        
+        # Retornar errores y caches para reutilizar en creación
+        return {
+            'errores': errores,
+            'tipos_cacao_cache': tipos_cacao_cache,
+            'tipos_cacao_exactos': tipos_cacao_exactos,
+            'departamentos_cache': departamentos_cache,
+            'municipios_cache': municipios_cache,
+            'personas_cache': personas_cache
+        }
+
     # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
     #     mapa = {
     #         "procesador": "P",
@@ -3022,6 +3893,9 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        import time
+        post_start = time.time()
+        print("[POST] Inicio cargue masivo interno")
         usuario = request.user
 
         archivo = request.FILES.get("archivo")
@@ -3039,23 +3913,37 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            df = pd.read_excel(archivo, header=1)
-            encabezado_fila_2 = df.iloc[0]
-            df.columns = encabezado_fila_2
-            df = df.drop(index=0).reset_index(drop=True)
-        except Exception as e:
+        # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
+        read_error = None
+        df = None
+        t_read_excel = time.time()
+        for hdr in (1, 0):
+            try:
+                df = pd.read_excel(archivo, header=hdr)
+                if hdr == 1 and len(df) > 0:
+                    encabezado = df.iloc[0]
+                    df.columns = encabezado
+                    df = df.drop(index=0).reset_index(drop=True)
+                # Normalizar encabezados a UPPER y sin espacios extras
+                df.columns = df.columns.astype(str).str.strip().str.upper()
+                break
+            except Exception as e:
+                read_error = e
+                df = None
+                continue
+        if df is None:
             return Response({
                 "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
+                "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+        print(f"[POST] Lectura y normalización de Excel en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
         df = df.rename(columns={
             "NIT RECAUDADOR": "nit_recaudador",
             "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
-            "No FACTURA UNICA": "nro_factura_unica",
+            "NO FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
             # "TIPO DE COMPRADOR": "tipo_comprador",
@@ -3071,12 +3959,25 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
         # Validar que las columnas necesarias existan
         columnas_requeridas = [
-            "nit_recaudador","nombre_recaudador", "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
-            "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
-            # "nro_documento_soporte",
-            # "tipo_comprador"
+            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
+            "municipio", "fecha_compra", "nro_kilos", "valor_kilo",
+            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao"
         ]
+        
+        # Campo opcional (puede estar vacío)
+        columnas_opcionales = ["nro_documento_soporte"]
+        
+        # Para cargue interno, las columnas de recaudador son OBLIGATORIAS
+        columnas_requeridas_recaudador = ["nit_recaudador", "nombre_recaudador"]
+        tiene_datos_recaudador = all(col in df.columns for col in columnas_requeridas_recaudador)
+        
+        # Validar que las columnas de recaudador estén presentes
+        if not tiene_datos_recaudador:
+            columnas_faltantes_recaudador = [col for col in columnas_requeridas_recaudador if col not in df.columns]
+            return Response({
+                "success": False,
+                "detail": f"Error: Se está subiendo el formato externo en lugar del interno. Las columnas de recaudador son obligatorias para el cargue interno: {', '.join(columnas_faltantes_recaudador)}. Use el endpoint de cargue externo o incluya las columnas de recaudador en el archivo."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:
@@ -3088,73 +3989,36 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
 
-        errores = []
-        facturas_creadas = []
-        grupo_facturas = df.groupby("nro_factura_unica")
-        total_kilos_reportados = 0
-
-        # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_recaudador", "nombre_recaudador", "nombre_proveedor", "nit_proveedor", "nro_documento_soporte",  
-                        # "tipo_comprador"
-                        ]
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            campos_invalidos = {}
-            for campo in campos_clave:
-                valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
-                if len(valores_unicos) > 1:
-                    campos_invalidos[campo.upper()] = list(valores_unicos)
-            if campos_invalidos:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
-                    "campos_inconsistentes": campos_invalidos
-                })
+        # ELIMINADA validación duplicada de campos vacíos
+        # La validación completa en _validar_datos_completos maneja esto mejor
+        errores_nan = []
         
-        # Validar si el tipo de cacao existe
-        errores_unicos = set()  
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            for _, fila in grupo.iterrows():
-                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
-                if not tipo_cacao:
-                    errores_unicos.add((
-                        int(nro_factura_plantilla),
-                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
-                    ))
-                # else:
-                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                #     valor_kilo = float(fila["valor_kilo"])
-                #     valor_minimo = tipo_cacao.valor_minimo
-                #     valor_maximo = tipo_cacao.valor_maximo
-                #     if valor_minimo is not None and valor_maximo is not None:
-                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #             errores_unicos.add((
-                #                 int(nro_factura_plantilla),
-                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #             ))
-
-        # Convertir el conjunto de errores únicos en una lista de diccionarios
-        errores = [
-            {"nro_factura_plantilla": nro_factura, "error": error}
-            for nro_factura, error in errores_unicos
-        ]
-
-        # # Validación anticipada de tipo_comprador
-        # for nro_factura_plantilla, grupo in grupo_facturas:
-        #     try:
-        #         tipo_comprador_raw = str(grupo.iloc[0]["tipo_comprador"])
-        #         self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
-        #     except Exception as e:
-        #         errores.append({
-        #             "nro_factura_plantilla": int(nro_factura_plantilla),
-        #             "error": str(e)
-        #         })
-
-        if errores:
+        # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
+        t_valid = time.time()
+        validacion_resultado = self._validar_datos_completos(df, tiene_datos_recaudador)
+        
+        # Extraer errores y caches para reutilizar en creación
+        if isinstance(validacion_resultado, dict):
+            errores_validacion = validacion_resultado.get('errores', [])
+            tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
+            tipos_cacao_exactos = validacion_resultado.get('tipos_cacao_exactos', {})
+            departamentos_cache = validacion_resultado.get('departamentos_cache', {})
+            municipios_cache = validacion_resultado.get('municipios_cache', {})
+            personas_cache = validacion_resultado.get('personas_cache', {})
+        else:
+            # Fallback si solo retorna errores
+            errores_validacion = validacion_resultado
+        
+        # CONSOLIDAR todos los errores (NaN + validación completa)
+        errores_consolidados = errores_nan + errores_validacion
+        
+        print(f"[POST] Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
+        
+        if errores_consolidados:
             return Response({
                 "success": False,
-                "detail": "No se procesó ningún registro debido a inconsistencias en los datos.",
-                "errores": errores
+                "detail": "El archivo cargado presenta una estructura de columnas inválidas. Verifique los datos y el orden de los campos.",
+                "errores": errores_consolidados
             }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -3166,127 +4030,47 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
+        grupo_facturas = df.groupby("nro_factura_unica")
+        total_kilos_reportados = 0
+        facturas_creadas = []  # Lista para tracking de facturas creadas
+        errores = []  # Lista para errores durante creación
 
+        # Crear facturas (ya están validadas) - BULK_CREATE VERDADERO
+        t_creacion = time.time()
+        print(f"[POST] Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
+        
+        # Listas para bulk operations
+        facturas_para_bulk = []
+        detalles_para_bulk = []
+        facturas_temp_data = []  # Para tracking y respuesta
+        
+        contador_facturas = 0
         for nro_factura_plantilla, grupo in grupo_facturas:
+            contador_facturas += 1
+            if contador_facturas % 50 == 0:
+                print(f"[POST] Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
+            
             fila_referencia = grupo.iloc[0]
             try:
-                # Validar recaudador
-                recaudador = Personas.objects.filter(numero_documento=str(fila_referencia["nit_recaudador"])).first()
-                if not recaudador:
-                    raise ValueError(f"Recaudador con NIT {fila_referencia['nit_recaudador']} no existe.")
-
-                # Comparar nombre del recaudador
-                nombre_recaudador_excel = normalizar_texto(fila_referencia["nombre_recaudador"])
-                if recaudador.tipo_persona == "N":
-                    # Construir el nombre completo del recaudador eliminando valores vacíos
-                    nombre_recaudador_bd = normalizar_texto(
-                        " ".join(filter(None, [
-                            recaudador.primer_nombre,
-                            recaudador.segundo_nombre,
-                            recaudador.primer_apellido,
-                            recaudador.segundo_apellido
-                        ]))
-                    )
+                # Obtener datos ya validados
+                if tiene_datos_recaudador:
+                    recaudador = personas_cache.get(str(fila_referencia["nit_recaudador"]))
                 else:
-                    # Usar la razón social para personas jurídicas
-                    nombre_recaudador_bd = normalizar_texto(recaudador.razon_social or "")
-
-                # Comparar los nombres
-                if nombre_recaudador_excel != nombre_recaudador_bd:
-                    raise ValueError(
-                        f"El nombre del recaudador no coincide. NIT: {fila_referencia['nit_recaudador']}, "
-                        f"Nombre esperado: '{nombre_recaudador_bd}', Nombre recibido: '{fila_referencia['nombre_recaudador']}'."
-                    )
-                
-                # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
-                if not proveedor:
-                    raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
-
-                # Comparar nombre del proveedor
-                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                if proveedor.tipo_persona == "N":
-                    # Construir el nombre completo del proveedor eliminando valores vacíos
-                    nombre_proveedor_bd = normalizar_texto(
-                        " ".join(filter(None, [
-                            proveedor.primer_nombre,
-                            proveedor.segundo_nombre,
-                            proveedor.primer_apellido,
-                            proveedor.segundo_apellido
-                        ]))
-                    )
-                else:
-                    # Usar la razón social para personas jurídicas
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                # Comparar los nombres
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    raise ValueError(
-                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    )
-                
+                    # Si no vienen datos del recaudador, usar el usuario logueado
+                    recaudador = usuario.persona
+                proveedor = personas_cache.get(str(fila_referencia["nit_proveedor"]))
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
-
-                # Validar si el departamento existe
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
-                if not departamento:
-                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
-
-                # Validar si el municipio existe
-                municipio_existe = next(
-                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio_existe:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
-
-                # Validar si el municipio pertenece al departamento
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
                 
-                # Validar que el municipio sea cacaotero
-                if not municipio.es_cacaotero:
-                    raise ValueError(f"El municipio '{municipio.nombre}' no es cacaotero.")
+                departamento = departamentos_cache.get(nombre_departamento)
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
                 
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.to_pydatetime()
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
-
-                if isinstance(fecha_compra, pd.Timestamp):
-                    fecha_compra = fecha_compra.date()
-
-                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                # if dias_registro_compra is None:
-                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
-
-                # if fecha_compra.day <= dias_registro_compra:
-                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                # else:
-                #     mes_siguiente = fecha_compra + relativedelta(months=1)
-                #     try:
-                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                #     except ValueError:
-                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
-
-                # fecha_actual = timezone.now().date()
-                # if fecha_actual > fecha_limite:
-                #     raise ValueError(
-                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                #     )
-
-                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
-                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
 
                 nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
@@ -3296,22 +4080,76 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 detalles = []
 
                 for index_df, fila in grupo.iterrows():
-                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                    tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
-                    if not tipo_cacao:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' no encontrado.")
-                    if not tipo_cacao.activo:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' está inactivo.")
+                    # Usar validación exacta ya validada
+                    tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
-                    nro_kilos = float(fila["nro_kilos"])
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_bruto = float(fila["valor_bruto"])
-                    cuota_fomento = float(fila["cuota_fomento"])
-                    valor_neto = float(fila["valor_neto"])
-
-                    valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
-                    if round(cuota_fomento, 2) != valor_esperado:
-                        raise ValueError(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
+                    # Validar que los campos numéricos no sean NaN, vacíos o inválidos
+                    campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                    
+                    for campo in campos_numericos:
+                        valor_campo = fila[campo]
+                        
+                        # Verificar si está vacío o es NaN
+                        if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"El campo '{campo}' no puede estar vacío"
+                            })
+                            continue
+                    
+                    if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                        continue  # Saltar al siguiente grupo si ya hay errores
+                    
+                    try:
+                        # Convertir a float y validar
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
+                        
+                        # Validaciones específicas
+                        validaciones = [
+                            (nro_kilos, "nro_kilos", "Los kilos deben ser mayor a 0"),
+                            (valor_kilo, "valor_kilo", "El valor por kilo debe ser mayor a 0"),
+                            (valor_bruto, "valor_bruto", "El valor bruto debe ser mayor a 0"),
+                            (cuota_fomento, "cuota_fomento", "La cuota de fomento debe ser mayor o igual a 0"),
+                            (valor_neto, "valor_neto", "El valor neto debe ser mayor a 0")
+                        ]
+                        
+                        for valor, nombre_campo, mensaje in validaciones:
+                            # Verificar que no sea infinito o NaN
+                            if not math.isfinite(valor):
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"El campo '{nombre_campo}' contiene un valor inválido (infinito o NaN)"
+                                })
+                                continue
+                            
+                            # Verificar rangos específicos
+                            if nombre_campo == "cuota_fomento":
+                                if valor < 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                            else:
+                                if valor <= 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                        
+                        # Si hay errores en esta factura, continuar al siguiente grupo
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                            
+                    except (ValueError, TypeError) as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Error al convertir valores numéricos: {str(e)}. Verifique que no contengan letras u otros caracteres inválidos"
+                        })
+                        continue
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -3327,7 +4165,18 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 ultimo_nro += 1
                 nuevo_nro_factura = ultimo_nro
 
-                factura = FacturaUnica.objects.create(
+                # PREPARAR factura para bulk_create (NO crear todavía)
+                # Generar UUID de cargue si aún no existe en el request
+                if not hasattr(request, "_uuid_cargue"):
+                    import uuid
+                    request._uuid_cargue = uuid.uuid4()
+
+                # Generar UUID de cargue si aún no existe en el request
+                if not hasattr(request, "_uuid_cargue"):
+                    import uuid
+                    request._uuid_cargue = uuid.uuid4()
+
+                factura_obj = FacturaUnica(
                     nro_factura_unica=nuevo_nro_factura,
                     total_kilos=total_kilos,
                     valor_bruto=total_valor_bruto,
@@ -3340,13 +4189,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
-                    nro_documento_soporte=nro_documento_soporte
+                    nro_documento_soporte=nro_documento_soporte,
+                    uuid_cargue=getattr(request, "_uuid_cargue", None)
                 )
-
-                for detalle in detalles:
-                    detalle.id_factura_unica = factura
-                    detalle.save()
+                facturas_para_bulk.append(factura_obj)
                 
+                # Guardar data temporal para tracking
+                facturas_temp_data.append({
+                    'nro_factura_plantilla': int(nro_factura_plantilla),
+                    'nro_factura_nuevo': nuevo_nro_factura,
+                    'index_en_bulk': len(facturas_para_bulk) - 1,
+                    'detalles': detalles.copy()  # guardar detalles para después
+                })
+                
+                # TODO: Auditoría se movió después del bulk_create
+                """
                 #Auditoria 
                 persona = request.user.persona
                 nombre_persona = (
@@ -3392,14 +4249,10 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     "valores_actualizados": json.dumps(valores_actualizados)
                 }
 
-                Util.save_auditoria(auditoria_data)
+                # Util.save_auditoria(auditoria_data)
+                """
 
                 total_kilos_reportados += total_kilos
-
-                facturas_creadas.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "nro_factura_nuevo": nuevo_nro_factura
-                })
 
             except Exception as e:
                 errores.append({
@@ -3408,71 +4261,134 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                 })
                 continue
 
-        if errores:
+        # EJECUTAR BULK_CREATE VERDADERO
+        print(f"[POST] Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
+        t_bulk_facturas = time.time()
+        
+        if facturas_para_bulk:
+            # Crear todas las facturas de una vez
+            facturas_creadas_db = FacturaUnica.objects.bulk_create(facturas_para_bulk)
+            print(f"[POST] ✅ {len(facturas_creadas_db)} facturas creadas en {time.time()-t_bulk_facturas:.3f}s")
+            
+            # Preparar detalles con las facturas recién creadas
+            t_bulk_detalles = time.time()
+            for temp_data in facturas_temp_data:
+                index = temp_data['index_en_bulk']
+                factura_creada = facturas_creadas_db[index]
+                
+                # Asignar factura a todos los detalles de esta factura
+                for detalle in temp_data['detalles']:
+                    detalle.id_factura_unica = factura_creada
+                    detalles_para_bulk.append(detalle)
+            
+            # Bulk create de TODOS los detalles
+            if detalles_para_bulk:
+                DetallesFacturaUnica.objects.bulk_create(detalles_para_bulk)
+                print(f"[POST] ✅ {len(detalles_para_bulk)} detalles creados en {time.time()-t_bulk_detalles:.3f}s")
+            
+            # Crear lista para compatibilidad con el resto del código
+            facturas_creadas = [{
+                "nro_factura_plantilla": temp_data['nro_factura_plantilla'],
+                "nro_factura_nuevo": temp_data['nro_factura_nuevo']
+            } for temp_data in facturas_temp_data]
+
+        # Si no se creó ninguna factura, retornar error y NO enviar notificaciones
+        if not facturas_creadas:
             return Response({
                 "success": False,
-                "detail": "Ocurrieron errores al procesar el archivo.",
+                "detail": "No se creó ninguna factura.",
                 "errores": errores
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
-        recaudadores_kilos = {}
+        print(f"[POST] Creación optimizada completa en {time.time()-t_creacion:.3f}s. Total creadas: {len(facturas_creadas)}")
+        # Calcular totales consolidados para notificaciones
+        totales_consolidados = self._calcular_totales_cargue_masivo(facturas_creadas)
 
         # Obtener la fecha actual
         fecha_actual = datetime.now()
-
-        # Formatear la fecha actual en el formato deseado (por ejemplo, "02-Apr-2025")
         fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
 
-        # Sumar los kilos de las facturas por recaudador
-        for factura_creada in facturas_creadas:
-            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
-            recaudador = factura.id_persona_recaudador
-
-            # Acumular los kilos de las facturas de cada recaudador
-            if recaudador not in recaudadores_kilos:
-                recaudadores_kilos[recaudador] = 0
-            recaudadores_kilos[recaudador] += factura.total_kilos
-
-        # Enviar notificaciones a cada recaudador
-        for recaudador, total_kilos in recaudadores_kilos.items():
-            # Formatear los números con separadores de miles
-            total_kilos_formateado = f"{total_kilos:,.2f}"
-
-            # Asunto del correo
+        facturas_registradas = len(facturas_creadas)
+        total_kilos_consolidado = totales_consolidados['total_kilos']
+        valor_total_consolidado = totales_consolidados['valor_total']
+        total_cuota_fomento_consolidado = totales_consolidados['total_cuota_fomento']
+        
+        # Formatear valores
+        total_kilos_formateado = f"{total_kilos_consolidado:,.0f}"
+        valor_total_formateado = f"{valor_total_consolidado:,.0f}"
+        cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
+        
+    # Obtener el recaudador principal (el que más facturas tiene)
+        recaudador_principal = totales_consolidados['recaudador_principal']
+        # Enviar notificaciones (email y SMS) y medir tiempos
+        if recaudador_principal and recaudador_principal.email:
             subject = "Compra Masiva Registrada"
             template = "compra-masiva-facturas.html"
 
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador.tipo_persona == 'N':  
-                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
-            else:  # Si es persona jurídica
-                nombre_de_usuario = recaudador.razon_social
+            if recaudador_principal.tipo_persona == 'N':
+                nombre_de_usuario = f"{recaudador_principal.primer_nombre} {recaudador_principal.primer_apellido}"
+            else:
+                nombre_de_usuario = recaudador_principal.razon_social
 
-            # Verificar que el recaudador tenga un correo electrónico registrado
-            if recaudador.email:
+            try:
+                t_email0 = time.time()
+                print(f"[POST] Enviando email a recaudador {recaudador_principal.id_persona} ({recaudador_principal.email})...")
                 Util.notificacion(
-                    recaudador,
+                    recaudador_principal,
                     subject,
                     template,
                     fecha_registro=fecha_actual_formateada,
                     total_kilos_reportados=total_kilos_formateado,
+                    facturas_registradas=facturas_registradas,
+                    valor_total_facturas=valor_total_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
+                print(f"[POST] Email enviado en {time.time()-t_email0:.3f}s a {recaudador_principal.email}")
+            except Exception as e:
+                print(f"[POST] Error enviando email: {e}")
 
-            # Enviar SMS de notificación
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
-            )
-
-            # Obtener el teléfono del recaudador, priorizando el celular
-            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+        if recaudador_principal:
+            telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
             if telefono_recaudador:
-                Util.send_sms(telefono_recaudador, sms)
+                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+                factura_min = min(facturas_numeros) if facturas_numeros else 0
+                factura_max = max(facturas_numeros) if facturas_numeros else 0
+
+                sms_recaudador = (
+                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
+                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
+                    f"valor: ${valor_total_formateado}"
+                )
+                try:
+                    t_sms_rec0 = time.time()
+                    print(f"[POST] Enviando SMS a recaudador {recaudador_principal.id_persona} (***{str(telefono_recaudador)[-4:]})...")
+                    Util.send_sms(telefono_recaudador, sms_recaudador)
+                    print(f"[POST] SMS a recaudador enviado en {time.time()-t_sms_rec0:.3f}s")
+                except Exception as e:
+                    print(f"[POST] Error enviando SMS a recaudador: {e}")
+
+        telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
+        if telefono_usuario:
+            facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+            factura_min = min(facturas_numeros) if facturas_numeros else 0
+            factura_max = max(facturas_numeros) if facturas_numeros else 0
+
+            sms_usuario = (
+                f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
+                f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
+                f"Valor: ${valor_total_formateado}"
+            )
+            try:
+                t_sms_usr0 = time.time()
+                print(f"[POST] Enviando SMS a usuario {request.user.id_usuario} (***{str(telefono_usuario)[-4:]})...")
+                Util.send_sms(telefono_usuario, sms_usuario)
+                print(f"[POST] SMS a usuario enviado en {time.time()-t_sms_usr0:.3f}s")
+            except Exception as e:
+                print(f"[POST] Error enviando SMS a usuario: {e}")
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
+        t_serialize = time.time()
         for factura_creada in facturas_creadas:
             factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
             factura_data = FacturaUnicaSerializer(factura).data
@@ -3492,10 +4408,12 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 
             facturas_serializadas.append(factura_data)
 
+        print(f"[POST] Serialización en {time.time()-t_serialize:.3f}s")
+        print(f"[POST] Proceso completo en {time.time()-post_start:.3f}s")
         return Response({
             "success": True,
-            "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_serializadas
+            "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
         }, status=status.HTTP_201_CREATED)
 
 
@@ -3503,67 +4421,490 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
 class CargueMasivoFacturaUnicaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoCrearRegistroCompraCacao ]
 
-    # def convertir_tipo_comprador_a_codigo(self, tipo_raw):
-    #     mapa = {
-    #         "procesador": "P",
-    #         "comerciante": "C",
-    #         "exportador": "E"
-    #     }
-    #     codigos = []
-    #     for tipo in tipo_raw.split(','):
-    #         tipo = tipo.strip().lower()
-    #         if tipo not in mapa:
-    #             raise ValueError(f"Tipo de comprador '{tipo}' no es válido.")
-    #         codigos.append(mapa[tipo])
+    def _calcular_totales_cargue_masivo(self, facturas_creadas):
+        """
+        Calcula los totales consolidados para el cargue masivo
+        """
+        print("[CALCULAR_TOTALES] 🧮 Iniciando cálculo de totales...")
+        total_kilos = 0
+        valor_total = 0
+        total_cuota_fomento = 0
+        recaudadores_count = {}
+        
+        for factura_creada in facturas_creadas:
+            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
+            recaudador = factura.id_persona_recaudador
+            
+            total_kilos += factura.total_kilos
+            valor_total += factura.valor_neto
+            total_cuota_fomento += factura.cuota_fomento
+            
+            # Contar facturas por recaudador
+            if recaudador not in recaudadores_count:
+                recaudadores_count[recaudador] = 0
+            recaudadores_count[recaudador] += 1
+        
+        # Obtener el recaudador con más facturas
+        recaudador_principal = max(recaudadores_count.items(), key=lambda x: x[1])[0] if recaudadores_count else None
+        
+        print(f"[CALCULAR_TOTALES] ✅ Totales calculados: {total_kilos} kilos, ${valor_total}, {total_cuota_fomento} cuota fomento")
+        
+        return {
+            'total_kilos': total_kilos,
+            'valor_total': valor_total,
+            'total_cuota_fomento': total_cuota_fomento,
+            'recaudador_principal': recaudador_principal
+        }
 
-    #     # Validación para evitar repetidos
-    #     if len(set(codigos)) != len(codigos):
-    #         raise ValueError(f"Tipos de comprador repetidos: {tipo_raw}")
+    def _validar_datos_completos(self, df, recaudador):
+        """
+        Valida todos los datos del archivo Excel antes de guardar cualquier cosa.
+        Retorna una lista de errores encontrados.
+        """
+        import time
+        start_total = time.time()
+        print("[VALIDACION] Iniciando _validar_datos_completos")
 
-    #     return "|".join(codigos)
-    
+        errores = []
+        grupo_facturas = df.groupby("nro_factura_unica")
+        print(f"[VALIDACION] Total grupos (nro_factura_unica): {len(grupo_facturas)}")
+
+        # OPTIMIZACIÓN: Pre-cargar datos para evitar consultas N+1
+        print("[VALIDACION] Pre-cargando datos...")
+        t_cache = time.time()
+        
+        # Cache de tipos de cacao (se usa mucho en validación)
+        tipos_cacao_list = TiposCacao.objects.all()
+        tipos_cacao_cache = {normalizar_texto(t.nombre): t for t in tipos_cacao_list}
+        # Cache adicional para validación exacta (case-sensitive)
+        tipos_cacao_exactos = {t.nombre: t for t in tipos_cacao_list}
+        print(f"[VALIDACION] ✅ Cache tipos de cacao: {len(tipos_cacao_cache)} items")
+        
+        # Cache de departamentos
+        departamentos_list = Departamento.objects.all()
+        departamentos_cache = {normalizar_texto(d.nombre): d for d in departamentos_list}
+        print(f"[VALIDACION] ✅ Cache departamentos: {len(departamentos_cache)} items")
+        
+        # Cache de municipios
+        municipios_list = Municipio.objects.all()
+        municipios_cache = {}
+        for municipio in municipios_list:
+            key = (normalizar_texto(municipio.nombre), municipio.cod_departamento_id)
+            municipios_cache[key] = municipio
+        print(f"[VALIDACION] ✅ Cache municipios: {len(municipios_cache)} items")
+        
+        # Cache de personas (NITs únicos del DataFrame)
+        nits_unicos = set()
+        for _, fila in df.iterrows():
+            if not pd.isna(fila["nit_proveedor"]):
+                nits_unicos.add(str(fila["nit_proveedor"]))
+        
+        personas_cache = {}
+        if nits_unicos:
+            personas_list = Personas.objects.filter(numero_documento__in=nits_unicos)
+            personas_cache = {p.numero_documento: p for p in personas_list}
+        print(f"[VALIDACION] ✅ Cache personas: {len(personas_cache)} items de {len(nits_unicos)} NITs")
+        
+        print(f"[VALIDACION] Cache completo en {time.time()-t_cache:.3f}s")
+        
+        # Obtener el porcentaje de cobro una sola vez
+        try:
+            cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+        except PorcentajesCobro.DoesNotExist:
+            errores.append({
+                "error": "No se encontró el porcentaje de cobro 'CF'."
+            })
+            return errores
+
+
+        # Campos clave para verificar inconsistencias (solo campos que deben ser consistentes en toda la factura)
+        campos_clave = [
+            "municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor"
+            # NOTA: nro_kilos, valor_kilo, valor_bruto, cuota_fomento, valor_neto pueden ser diferentes entre detalles
+        ]
+        
+        t_inconsistencias = time.time()
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            # Validar inconsistencias en campos clave
+            campos_invalidos = {}
+            for campo in campos_clave:
+                if campo in grupo.columns:
+                    valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
+                    if len(valores_unicos) > 1:
+                        campos_invalidos[campo.upper()] = list(valores_unicos)
+            if campos_invalidos:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
+                    "campos_inconsistentes": campos_invalidos
+                })
+        print(f"[VALIDACION] Inconsistencias revisadas en {time.time()-t_inconsistencias:.3f}s")
+
+        # Validar tipos de cacao con coincidencia exacta
+        errores_unicos = set()  
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            for _, fila in grupo.iterrows():
+                # Primero validar coincidencia exacta (case-sensitive)
+                tipo_cacao_exacto = tipos_cacao_exactos.get(fila["tipo_cacao"])
+                if not tipo_cacao_exacto:
+                    # Si no hay coincidencia exacta, verificar si existe con normalización
+                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
+                    tipo_cacao_normalizado = tipos_cacao_cache.get(nombre_tipo_cacao)
+                    if tipo_cacao_normalizado:
+                        # Existe pero no coincide exactamente - dar sugerencia
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"Tipo de cacao '{fila['tipo_cacao']}' debe escribirse exactamente como: '{tipo_cacao_normalizado.nombre}'"
+                        ))
+                    else:
+                        # No existe en absoluto
+                        errores_unicos.add((
+                            int(nro_factura_plantilla),
+                            f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
+                        ))
+                elif not tipo_cacao_exacto.activo:
+                    errores_unicos.add((
+                        int(nro_factura_plantilla),
+                        f"El tipo de cacao '{fila['tipo_cacao']}' está inactivo."
+                    ))
+
+        # Convertir el conjunto de errores únicos en una lista de diccionarios
+        errores.extend([
+            {"nro_factura_plantilla": nro_factura, "error": error}
+            for nro_factura, error in errores_unicos
+        ])
+
+        # Validar cada factura individualmente
+        t_detalle_valid = time.time()
+        for nro_factura_plantilla, grupo in grupo_facturas:
+            fila_referencia = grupo.iloc[0]
+            
+            try:
+                # Validar proveedor
+                nit_proveedor = fila_referencia["nit_proveedor"]
+                # Manejar valores NaN de pandas
+                if pd.isna(nit_proveedor):
+                    nit_proveedor_display = "vacío o inválido"
+                else:
+                    nit_proveedor_display = str(nit_proveedor)
+                
+                proveedor = personas_cache.get(str(nit_proveedor))
+                if not proveedor:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Proveedor con NIT {nit_proveedor_display} no existe."
+                    })
+                    continue
+
+                # Comparar nombre del proveedor
+                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
+                if proveedor.tipo_persona == "N":
+                    nombre_proveedor_bd = normalizar_texto(
+                        " ".join(filter(None, [
+                            proveedor.primer_nombre,
+                            proveedor.segundo_nombre,
+                            proveedor.primer_apellido,
+                            proveedor.segundo_apellido
+                        ]))
+                    )
+                    # Para personas naturales, mantener validación estricta
+                    if nombre_proveedor_excel != nombre_proveedor_bd:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
+                else:
+                    # Para personas jurídicas, validar tanto razón social como nombre comercial
+                    razon_social_bd = normalizar_texto(proveedor.razon_social or "")
+                    nombre_comercial_bd = normalizar_texto(proveedor.nombre_comercial or "")
+                    
+                    # Verificar si coincide con alguno de los nombres (más flexible para jurídicas)
+                    coincide = (
+                        nombre_proveedor_excel == razon_social_bd or
+                        nombre_proveedor_excel == nombre_comercial_bd or
+                        (razon_social_bd and razon_social_bd in nombre_proveedor_excel) or
+                        (razon_social_bd and nombre_proveedor_excel in razon_social_bd) or
+                        (nombre_comercial_bd and nombre_comercial_bd in nombre_proveedor_excel) or
+                        (nombre_comercial_bd and nombre_proveedor_excel in nombre_comercial_bd)
+                    )
+                    
+                    if not coincide:
+                        nombres_esperados = []
+                        if razon_social_bd:
+                            nombres_esperados.append(f"'{razon_social_bd}' (razón social)")
+                        if nombre_comercial_bd:
+                            nombres_esperados.append(f"'{nombre_comercial_bd}' (nombre comercial)")
+                        
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
+                                    f"Nombre esperado: {' o '.join(nombres_esperados)}, "
+                                    f"Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
+                        })
+                        continue
+
+                # Validar departamento y municipio
+                nombre_departamento = normalizar_texto(fila_referencia["departamento"])
+                nombre_municipio = normalizar_texto(fila_referencia["municipio"])
+
+                departamento = departamentos_cache.get(nombre_departamento)
+                if not departamento:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El departamento '{fila_referencia['departamento']}' no existe."
+                    })
+                    continue
+
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
+                if not municipio:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'."
+                    })
+                    continue
+                
+                if not municipio.es_cacaotero:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"El municipio '{municipio.nombre}' no es cacaotero."
+                    })
+                    continue
+
+                # Validar fecha de compra
+                try:
+                    fecha_raw = fila_referencia["fecha_compra"]
+                    # Intentar diferentes formatos de fecha
+                    if pd.isna(fecha_raw) or str(fecha_raw).strip() == "":
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Factura #{nro_factura_plantilla}: La fecha de compra está vacía o es inválida."
+                        })
+                        continue
+                    
+                    # Convertir a string para validar formato
+                    fecha_str = str(fecha_raw).strip()
+                    
+                    # Validar formato de año (debe tener 4 dígitos)
+                    if len(fecha_str) < 4 or not any(char.isdigit() for char in fecha_str):
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: formato inválido '{fecha_str}'. Debe ser una fecha válida con año de 4 dígitos."
+                        })
+                        continue
+                    
+                    fecha_compra = pd.to_datetime(fecha_raw)
+                    if timezone.is_naive(fecha_compra):
+                        fecha_compra = make_aware(fecha_compra)
+                    if isinstance(fecha_compra, pd.Timestamp):
+                        fecha_compra = fecha_compra.date()
+                        
+                except pd.errors.OutOfBoundsDatetime:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: fecha fuera de rango '{fecha_raw}'. Verifique que el año tenga 4 dígitos y sea una fecha válida."
+                    })
+                    continue
+                except Exception as e:
+                    errores.append({
+                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                        "error": f"Factura #{nro_factura_plantilla}: Error en fecha de compra: '{fecha_raw}' - {str(e)}"
+                    })
+                    continue
+
+                # Validar cada detalle de la factura
+                t_loop_inicio = time.time()
+                for index_df, fila in grupo.iterrows():
+                    try:
+                        # Usar el tipo de cacao ya validado en la sección general
+                        tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
+
+                        # VALIDAR CAMPOS NUMÉRICOS OBLIGATORIOS
+                        campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                        
+                        # Verificar campos vacíos o NaN
+                        for campo in campos_numericos:
+                            valor_campo = fila[campo]
+                            if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El campo '{campo}' no puede estar vacío"
+                                })
+                                continue
+                        
+                        # Si hay errores de campos vacíos en esta fila, continuar
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                        
+                        # Convertir y validar rangos
+                        try:
+                            nro_kilos = float(fila["nro_kilos"])
+                            valor_kilo = float(fila["valor_kilo"])
+                            valor_bruto = float(fila["valor_bruto"])
+                            cuota_fomento = float(fila["cuota_fomento"])
+                            valor_neto = float(fila["valor_neto"])
+                            
+                            # Validaciones de rangos específicos
+                            if nro_kilos <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: Los kilos deben ser mayor a 0 (valor: {nro_kilos})"
+                                })
+                                continue
+                                
+                            if valor_kilo <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor por kilo debe ser mayor a 0 (valor: {valor_kilo})"
+                                })
+                                continue
+                                
+                            if valor_bruto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor bruto debe ser mayor a 0 (valor: {valor_bruto})"
+                                })
+                                continue
+                                
+                            if cuota_fomento < 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: La cuota de fomento debe ser mayor o igual a 0 (valor: {cuota_fomento})"
+                                })
+                                continue
+                                
+                            if valor_neto <= 0:
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"Fila #{index_df + 1}: El valor neto debe ser mayor a 0 (valor: {valor_neto})"
+                                })
+                                continue
+                                
+                        except (ValueError, TypeError) as conversion_error:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 1}: Error al convertir valores numéricos: {str(conversion_error)}. Verifique que no contengan letras u otros caracteres inválidos"
+                            })
+                            continue
+
+                        # Validar cálculo de cuota de fomento
+                        valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
+                        if round(cuota_fomento, 2) != valor_esperado:
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"Fila #{index_df + 1}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}."
+                            })
+
+                    except Exception as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Fila #{index_df + 1}: Error en datos numéricos - {str(e)}"
+                        })
+                print(f"[VALIDACION] Grupo {int(nro_factura_plantilla)}: validación de {len(grupo)} filas en {time.time()-t_loop_inicio:.3f}s")
+
+            except Exception as e:
+                errores.append({
+                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                    "error": f"Error general en factura: {str(e)}"
+                })
+
+        print(f"[VALIDACION] Finalizado _validar_datos_completos en {time.time()-start_total:.3f}s. Errores: {len(errores)}")
+        
+        # Retornar errores y caches para reutilizar en creación
+        return {
+            'errores': errores,
+            'tipos_cacao_cache': tipos_cacao_cache,
+            'tipos_cacao_exactos': tipos_cacao_exactos,
+            'departamentos_cache': departamentos_cache,
+            'municipios_cache': municipios_cache,
+            'personas_cache': personas_cache
+        }
+
     @transaction.atomic
     def post(self, request):
+        import time
+        post_start = time.time()
+        print(f"[POST] 🚀 Inicio cargue masivo externo - Usuario: {request.user.id_usuario}")
         usuario = request.user
 
+        # Generar UUID de cargue para agrupar todas las facturas de este proceso
+        if not hasattr(request, "_uuid_cargue"):
+            import uuid
+            request._uuid_cargue = uuid.uuid4()
+
         if not hasattr(usuario, 'persona') or not usuario.persona:
+            print("[POST] ❌ Error: Usuario sin persona asociada")
             return Response({
                 "success": False,
                 "detail": "El usuario no tiene persona asociada."
             }, status=status.HTTP_400_BAD_REQUEST)
 
         recaudador = usuario.persona
+        print(f"[POST] ✅ Recaudador identificado: {recaudador.id_persona} - {recaudador.razon_social or recaudador.primer_nombre}")
 
         archivo = request.FILES.get("archivo")
         if not archivo:
+            print("[POST] ❌ Error: No se proporcionó archivo")
             return Response({
                 "success": False,
                 "detail": "Debe adjuntar el archivo Excel."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        print(f"[POST] 📁 Archivo recibido: {archivo.name} - Tamaño: {archivo.size} bytes")
+
         try:
             validate_file(archivo, ALLOWED_EXCEL_EXTENSIONS)
+            print("[POST] ✅ Validación de archivo exitosa")
         except ValidationError as e:
+            print(f"[POST] ❌ Error validación archivo: {str(e)}")
             return Response({
                 "success": False,
                 "detail": str(e)
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            df = pd.read_excel(archivo, header=1)
-            encabezado_fila_2 = df.iloc[0]
-            df.columns = encabezado_fila_2
-            df = df.drop(index=0).reset_index(drop=True)
-        except Exception as e:
+        # Lectura robusta de Excel (intenta header=1 y fallback a header=0)
+        read_error = None
+        df = None
+        t_read_excel = time.time()
+        print("[POST] 📊 Iniciando lectura de archivo Excel...")
+        
+        for hdr in (1, 0):
+            try:
+                print(f"[POST] 🔍 Intentando leer con header={hdr}...")
+                df = pd.read_excel(archivo, header=hdr)
+                if hdr == 1 and len(df) > 0:
+                    print("[POST] 🔄 Procesando encabezado en primera fila...")
+                    encabezado = df.iloc[0]
+                    df.columns = encabezado
+                    df = df.drop(index=0).reset_index(drop=True)
+                # Normalizar encabezados a UPPER y sin espacios extras
+                df.columns = df.columns.astype(str).str.strip().str.upper()
+                print(f"[POST] ✅ Lectura exitosa con header={hdr}. Columnas detectadas: {list(df.columns)}")
+                break
+            except Exception as e:
+                print(f"[POST] ⚠️ Error con header={hdr}: {str(e)}")
+                read_error = e
+                df = None
+                continue
+                
+        if df is None:
+            print(f"[POST] ❌ Error crítico: No se pudo leer el Excel. Último error: {str(read_error)}")
             return Response({
                 "success": False,
-                "detail": f"Error al leer el Excel: {str(e)}"
+                "detail": f"Error al leer el Excel: {str(read_error)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+            
+        print(f"[POST] ✅ Lectura y normalización de Excel completada en {time.time()-t_read_excel:.3f}s. Filas: {len(df)}")
 
+        print("[POST] 🔄 Renombrando columnas...")
         df = df.rename(columns={
+            "NIT RECAUDADOR": "nit_recaudador",
+            "NOMBRE RECAUDADOR": "nombre_recaudador",
             "NIT PROVEEDOR": "nit_proveedor",
             "NOMBRE PROVEEDOR": "nombre_proveedor",
-            "No FACTURA UNICA": "nro_factura_unica",
+            "NO FACTURA UNICA": "nro_factura_unica",
             "DEPARTAMENTO PROCEDENCIA": "departamento",
             "MUNICIPIO PROCEDENCIA": "municipio",
             # "TIPO DE COMPRADOR": "tipo_comprador",
@@ -3576,223 +4917,213 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
             "TIPO DE CACAO": "tipo_cacao",
             "DOCUMENTO SOPORTE": "nro_documento_soporte",
         })
+        print(f"[POST] ✅ Columnas renombradas. Columnas finales: {list(df.columns)}")
 
         # Validar que las columnas necesarias existan
+        print("[POST] 🔍 Validando columnas requeridas...")
         columnas_requeridas = [
-            "nit_proveedor", "nombre_proveedor", "nro_factura_unica", "departamento",
-            "municipio",  "fecha_compra", "nro_kilos", "valor_kilo",
-            "valor_bruto", "cuota_fomento", "valor_neto", "tipo_cacao", 
-            # "nro_documento_soporte",
-            # "tipo_comprador"
+            "nit_proveedor", "nombre_proveedor", "fecha_compra", "nro_factura_unica",
+            "departamento", "municipio", "tipo_cacao", "nro_kilos", "valor_kilo",
+            "valor_bruto", "cuota_fomento", "valor_neto"
         ]
+        
+        # Campo opcional (puede estar vacío)
+        columnas_opcionales = ["nro_documento_soporte"]
         
         columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
         if columnas_faltantes:
+            print(f"[POST] ❌ Columnas faltantes: {columnas_faltantes}")
             return Response({
                 "success": False,
                 "detail": f"El archivo Excel no contiene las columnas requeridas: {', '.join(columnas_faltantes)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        print("[POST] ✅ Todas las columnas requeridas están presentes")
 
+        print("[POST] 🔄 Procesando datos de facturas...")
         df = df[df["nro_factura_unica"].notnull()]
         df["nro_factura_unica"] = df["nro_factura_unica"].astype(int)
+        print(f"[POST] ✅ Datos procesados. Facturas únicas encontradas: {df['nro_factura_unica'].nunique()}")
 
-        errores = []
-        facturas_creadas = []
-        grupo_facturas = df.groupby("nro_factura_unica")
-        total_kilos_reportados = 0
-
-        # Campos clave para verificar inconsistencias
-        campos_clave = ["municipio", "departamento", "fecha_compra", "nit_proveedor", "nombre_proveedor", "nro_documento_soporte",  
-                        # "tipo_comprador"
-                        ]
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            campos_invalidos = {}
-            for campo in campos_clave:
-                valores_unicos = grupo[campo].dropna().astype(str).str.strip().str.lower().unique()
-                if len(valores_unicos) > 1:
-                    campos_invalidos[campo.upper()] = list(valores_unicos)
-            if campos_invalidos:
-                errores.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "error": f"Inconsistencias en campos para No FACTURA UNICA = {nro_factura_plantilla}.",
-                    "campos_inconsistentes": campos_invalidos
-                })
-
-        # Validar si el tipo de cacao existe
-        errores_unicos = set()  
-        for nro_factura_plantilla, grupo in grupo_facturas:
-            for _, fila in grupo.iterrows():
-                tipo_cacao_nombre = fila["tipo_cacao"].strip().lower()
-                tipo_cacao = TiposCacao.objects.filter(nombre__iexact=tipo_cacao_nombre).first()
-                if not tipo_cacao:
-                    errores_unicos.add((
-                        int(nro_factura_plantilla),
-                        f"El tipo de cacao '{fila['tipo_cacao']}' no existe en la base de datos."
-                    ))
-                # else:
-                #     # --- VALIDACIÓN DE RANGO DE VALOR_KILO ---
-                #     valor_kilo = float(fila["valor_kilo"])
-                #     valor_minimo = tipo_cacao.valor_minimo
-                #     valor_maximo = tipo_cacao.valor_maximo
-                #     if valor_minimo is not None and valor_maximo is not None:
-                #         if not (valor_minimo <= valor_kilo <= valor_maximo):
-                #             errores_unicos.add((
-                #                 int(nro_factura_plantilla),
-                #                 f"El valor_kilo ({valor_kilo}) para el tipo de cacao '{tipo_cacao.nombre}' debe estar entre {valor_minimo} y {valor_maximo}."
-                #             ))
-
-        # Convertir el conjunto de errores únicos en una lista de diccionarios
-        errores = [
-            {"nro_factura_plantilla": nro_factura, "error": error}
-            for nro_factura, error in errores_unicos
-        ]
-
-        # # Validación anticipada de tipo_comprador
-        # for nro_factura_plantilla, grupo in grupo_facturas:
-        #     try:
-        #         tipo_comprador_raw = str(grupo.iloc[0]["tipo_comprador"])
-        #         self.convertir_tipo_comprador_a_codigo(tipo_comprador_raw)
-        #     except Exception as e:
-        #         errores.append({
-        #             "nro_factura_plantilla": int(nro_factura_plantilla),
-        #             "error": str(e)
-        #         })
+        # ELIMINADA validación duplicada de campos vacíos
+        # La validación completa en _validar_datos_completos maneja esto mejor
+        errores_nan = []
         
-        if errores:
+        # VALIDACIÓN COMPLETA ANTES DE GUARDAR NADA
+        print("[POST] 🔍 Iniciando validación completa de datos...")
+        t_valid = time.time()
+        validacion_resultado = self._validar_datos_completos(df, recaudador)
+        
+        # Extraer errores y caches para reutilizar en creación
+        if isinstance(validacion_resultado, dict):
+            errores_validacion = validacion_resultado.get('errores', [])
+            tipos_cacao_cache = validacion_resultado.get('tipos_cacao_cache', {})
+            tipos_cacao_exactos = validacion_resultado.get('tipos_cacao_exactos', {})
+            departamentos_cache = validacion_resultado.get('departamentos_cache', {})
+            municipios_cache = validacion_resultado.get('municipios_cache', {})
+            personas_cache = validacion_resultado.get('personas_cache', {})
+            print(f"[POST] ✅ Validación completada con caches. Errores encontrados: {len(errores_validacion)}")
+        else:
+            # Fallback si solo retorna errores
+            errores_validacion = validacion_resultado
+            print(f"[POST] ⚠️ Validación retornó solo errores: {len(errores_validacion)}")
+        
+        # CONSOLIDAR todos los errores (NaN + validación completa)
+        errores_consolidados = errores_nan + errores_validacion
+        
+        print(f"[POST] 📊 Validación completa en {time.time()-t_valid:.3f}s. Errores NaN: {len(errores_nan)}, Errores validación: {len(errores_validacion)}, Total: {len(errores_consolidados)}")
+        
+        if errores_consolidados:
+            print(f"[POST] ❌ Validación falló con {len(errores_consolidados)} errores")
             return Response({
                 "success": False,
-                "detail": "No se procesó ningún registro debido a inconsistencias en los datos.",
-                "errores": errores
+                "detail": "El archivo cargado presenta una estructura de columnas inválidas. Verifique los datos y el orden de los campos.",
+                "errores": errores_consolidados
             }, status=status.HTTP_400_BAD_REQUEST)
+        
+        print("[POST] ✅ Validación exitosa, procediendo con la creación de facturas...")
 
+        print("[POST] 🔍 Obteniendo datos de configuración...")
         try:
             cuota_fomento_obj = PorcentajesCobro.objects.get(cod_tipo_cobro="CF")
+            print(f"[POST] ✅ Cuota fomento obtenida: {cuota_fomento_obj.valor}%")
         except PorcentajesCobro.DoesNotExist:
+            print("[POST] ❌ Error: No se encontró el porcentaje de cobro 'CF'")
             return Response({
                 "success": False,
                 "detail": "No se encontró el porcentaje de cobro 'CF'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        print("[POST] 🔍 Obteniendo último número de factura...")
         ultimo_nro = FacturaUnica.objects.aggregate(ultimo=Max("nro_factura_unica"))["ultimo"] or 0
+        print(f"[POST] ✅ Último número de factura: {ultimo_nro}")
+        
+        grupo_facturas = df.groupby("nro_factura_unica")
+        total_kilos_reportados = 0
+        facturas_creadas = []  # Lista para tracking de facturas creadas
+        errores = []  # Lista para errores durante creación
 
+        # Crear facturas (ya están validadas) - BULK_CREATE VERDADERO
+        print(f"[POST] 🏗️ Iniciando creación de {len(grupo_facturas)} facturas...")
+        t_creacion = time.time()
+        print(f"[POST] 📊 Preparando {len(grupo_facturas)} facturas para bulk_create REAL...")
+        
+        # Listas para bulk operations
+        facturas_para_bulk = []
+        detalles_para_bulk = []
+        facturas_temp_data = []  # Para tracking y respuesta
+        
+        print(f"[POST] 🔄 Iniciando procesamiento de {len(grupo_facturas)} grupos de facturas...")
+        contador_facturas = 0
+        t_procesamiento_total = time.time()
+        
         for nro_factura_plantilla, grupo in grupo_facturas:
+            contador_facturas += 1
+            t_factura_inicio = time.time()
+            
+            if contador_facturas % 100 == 0:  # Solo mostrar cada 100 facturas
+                print(f"[POST] 📊 Procesando factura {contador_facturas}/{len(grupo_facturas)}...")
+            
             fila_referencia = grupo.iloc[0]
             try:
-
-                # Validar proveedor
-                proveedor = Personas.objects.filter(numero_documento=str(fila_referencia["nit_proveedor"])).first()
-                if not proveedor:
-                    raise ValueError(f"Proveedor con NIT {fila_referencia['nit_proveedor']} no existe.")
-
-               # Comparar nombre del proveedor
-                nombre_proveedor_excel = normalizar_texto(fila_referencia["nombre_proveedor"])
-                if proveedor.tipo_persona == "N":
-                    # Construir el nombre completo del proveedor eliminando valores vacíos
-                    nombre_proveedor_bd = normalizar_texto(
-                        " ".join(filter(None, [
-                            proveedor.primer_nombre,
-                            proveedor.segundo_nombre,
-                            proveedor.primer_apellido,
-                            proveedor.segundo_apellido
-                        ]))
-                    )
-                else:
-                    # Usar la razón social para personas jurídicas
-                    nombre_proveedor_bd = normalizar_texto(proveedor.razon_social or "")
-
-                # Comparar los nombres
-                if nombre_proveedor_excel != nombre_proveedor_bd:
-                    raise ValueError(
-                        f"El nombre del proveedor no coincide. NIT: {fila_referencia['nit_proveedor']}, "
-                        f"Nombre esperado: '{nombre_proveedor_bd}', Nombre recibido: '{fila_referencia['nombre_proveedor']}'."
-                    )
-
+                # Obtener datos ya validados usando cache
+                proveedor = personas_cache.get(str(fila_referencia["nit_proveedor"]))
                 nombre_departamento = normalizar_texto(fila_referencia["departamento"])
                 nombre_municipio = normalizar_texto(fila_referencia["municipio"])
-
-                # Validar si el departamento existe
-                departamento = next(
-                    (d for d in Departamento.objects.all() if normalizar_texto(d.nombre) == nombre_departamento),
-                    None
-                )
-                if not departamento:
-                    raise ValueError(f"El departamento '{fila_referencia['departamento']}' no existe.")
-
-                # Validar si el municipio existe
-                municipio_existe = next(
-                    (m for m in Municipio.objects.all() if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio_existe:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no existe.")
-
-                # Validar si el municipio pertenece al departamento
-                municipio = next(
-                    (m for m in Municipio.objects.filter(cod_departamento=departamento) if normalizar_texto(m.nombre) == nombre_municipio),
-                    None
-                )
-                if not municipio:
-                    raise ValueError(f"El municipio '{fila_referencia['municipio']}' no pertenece al departamento '{departamento.nombre}'.")
                 
-                # Validar que el municipio sea cacaotero
-                if not municipio.es_cacaotero:
-                    raise ValueError(f"El municipio '{municipio.nombre}' no es cacaotero.")
-                
+                departamento = departamentos_cache.get(nombre_departamento)
+                municipio_key = (nombre_municipio, departamento.cod_departamento)
+                municipio = municipios_cache.get(municipio_key)
+            
                 fecha_compra = pd.to_datetime(fila_referencia["fecha_compra"])
+                if isinstance(fecha_compra, pd.Timestamp):
+                    fecha_compra = fecha_compra.to_pydatetime()
                 if timezone.is_naive(fecha_compra):
                     fecha_compra = make_aware(fecha_compra)
 
-                if isinstance(fecha_compra, pd.Timestamp):
-                    fecha_compra = fecha_compra.date()
-
-                # dias_registro_compra = FechasCierre.objects.filter(cod_tipo_cobro_fecha='CF').values_list('dias_registro_compra', flat=True).first()
-                # if dias_registro_compra is None:
-                #     raise ValueError("No se encontró la configuración de 'dias_registro_compra' para el tipo de cobro 'CF'.")
-
-                # if fecha_compra.day <= dias_registro_compra:
-                #     fecha_limite = fecha_compra.replace(day=dias_registro_compra)
-                # else:
-                #     mes_siguiente = fecha_compra + relativedelta(months=1)
-                #     try:
-                #         fecha_limite = mes_siguiente.replace(day=dias_registro_compra)
-                #     except ValueError:
-                #         primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
-                #         fecha_limite = primer_dia_siguiente_mes - timedelta(days=1)
-
-                # fecha_actual = timezone.now().date()
-                # if fecha_actual > fecha_limite:
-                #     raise ValueError(
-                #         f"La factura con número {nro_factura_plantilla} solo puede crearse hasta el día {dias_registro_compra} del mes siguiente a su fecha de compra (fecha límite: {fecha_limite})."
-                #     )
-
-                # nro_documento_soporte = fila_referencia["nro_documento_soporte"]
-                # if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                #     raise ValueError("El campo 'DOCUMENTO SOPORTE' no puede estar vacío.")
-
                 nro_documento_soporte = fila_referencia.get("nro_documento_soporte", None)
                 if pd.isna(nro_documento_soporte) or str(nro_documento_soporte).strip() == "":
-                    nro_documento_soporte = None
+                    nro_documento_soporte = None  
 
                 total_kilos = total_valor_bruto = total_cuota_fomento = total_valor_neto = 0
                 detalles = []
 
+                # Solo mostrar detalles para facturas con muchos detalles o cada 50 facturas
+                if len(grupo) > 5 or contador_facturas % 50 == 0:
+                    print(f"[POST] 🔍 Procesando {len(grupo)} detalles para factura {nro_factura_plantilla}...")
+                
+                t_detalles_inicio = time.time()
                 for index_df, fila in grupo.iterrows():
-                    nombre_tipo_cacao = normalizar_texto(fila["tipo_cacao"])
-                    tipo_cacao = next((c for c in TiposCacao.objects.all() if normalizar_texto(c.nombre) == nombre_tipo_cacao), None)
-                    if not tipo_cacao:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' no encontrado.")
-                    if not tipo_cacao.activo:
-                        raise ValueError(f"Tipo de cacao '{fila['tipo_cacao']}' está inactivo.")
+                    # Usar validación exacta ya validada
+                    tipo_cacao = tipos_cacao_exactos.get(fila["tipo_cacao"])
 
-                    nro_kilos = float(fila["nro_kilos"])
-                    valor_kilo = float(fila["valor_kilo"])
-                    valor_bruto = float(fila["valor_bruto"])
-                    cuota_fomento = float(fila["cuota_fomento"])
-                    valor_neto = float(fila["valor_neto"])
-
-                    valor_esperado = round(valor_bruto * float(cuota_fomento_obj.valor), 2)
-                    if round(cuota_fomento, 2) != valor_esperado:
-                        raise ValueError(f"Error en fila #{index_df + 2} de la factura {nro_factura_plantilla}: El valor de la 'CUOTA DE FOMENTO' no coincide. Esperado: {valor_esperado}, recibido: {cuota_fomento}.")
+                    # Validar que los campos numéricos no sean NaN, vacíos o inválidos
+                    campos_numericos = ["nro_kilos", "valor_kilo", "valor_bruto", "cuota_fomento", "valor_neto"]
+                    
+                    for campo in campos_numericos:
+                        valor_campo = fila[campo]
+                        
+                        # Verificar si está vacío o es NaN
+                        if pd.isna(valor_campo) or str(valor_campo).strip() == "":
+                            errores.append({
+                                "nro_factura_plantilla": int(nro_factura_plantilla),
+                                "error": f"El campo '{campo}' no puede estar vacío"
+                            })
+                            continue
+                    
+                    if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                        continue  # Saltar al siguiente grupo si ya hay errores
+                    
+                    try:
+                        # Convertir a float y validar
+                        nro_kilos = float(fila["nro_kilos"])
+                        valor_kilo = float(fila["valor_kilo"])
+                        valor_bruto = float(fila["valor_bruto"])
+                        cuota_fomento = float(fila["cuota_fomento"])
+                        valor_neto = float(fila["valor_neto"])
+                        
+                        # Validaciones específicas
+                        validaciones = [
+                            (nro_kilos, "nro_kilos", "Los kilos deben ser mayor a 0"),
+                            (valor_kilo, "valor_kilo", "El valor por kilo debe ser mayor a 0"),
+                            (valor_bruto, "valor_bruto", "El valor bruto debe ser mayor a 0"),
+                            (cuota_fomento, "cuota_fomento", "La cuota de fomento debe ser mayor o igual a 0"),
+                            (valor_neto, "valor_neto", "El valor neto debe ser mayor a 0")
+                        ]
+                        
+                        for valor, nombre_campo, mensaje in validaciones:
+                            # Verificar que no sea infinito o NaN
+                            if not math.isfinite(valor):
+                                errores.append({
+                                    "nro_factura_plantilla": int(nro_factura_plantilla),
+                                    "error": f"El campo '{nombre_campo}' contiene un valor inválido (infinito o NaN)"
+                                })
+                                continue
+                            
+                            # Verificar rangos específicos
+                            if nombre_campo == "cuota_fomento":
+                                if valor < 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                            else:
+                                if valor <= 0:
+                                    errores.append({
+                                        "nro_factura_plantilla": int(nro_factura_plantilla),
+                                        "error": mensaje
+                                    })
+                        
+                        # Si hay errores en esta factura, continuar al siguiente grupo
+                        if errores and errores[-1]["nro_factura_plantilla"] == int(nro_factura_plantilla):
+                            continue
+                            
+                    except (ValueError, TypeError) as e:
+                        errores.append({
+                            "nro_factura_plantilla": int(nro_factura_plantilla),
+                            "error": f"Error al convertir valores numéricos: {str(e)}. Verifique que no contengan letras u otros caracteres inválidos"
+                        })
+                        continue
 
                     total_kilos += nro_kilos
                     total_valor_bruto += valor_bruto
@@ -3808,7 +5139,8 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 ultimo_nro += 1
                 nuevo_nro_factura = ultimo_nro
 
-                factura = FacturaUnica.objects.create(
+                # PREPARAR factura para bulk_create (NO crear todavía)
+                factura_obj = FacturaUnica(
                     nro_factura_unica=nuevo_nro_factura,
                     total_kilos=total_kilos,
                     valor_bruto=total_valor_bruto,
@@ -3821,67 +5153,25 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                     id_porcentaje_cobro=cuota_fomento_obj,
                     id_persona_crea=request.user.persona,
                     fecha_compra=fecha_compra,
-                    nro_documento_soporte=nro_documento_soporte
+                    nro_documento_soporte=nro_documento_soporte,
+                    uuid_cargue=getattr(request, "_uuid_cargue", None)
                 )
-
-                for detalle in detalles:
-                    detalle.id_factura_unica = factura
-                    detalle.save()
-
-                # Auditoria
-                persona = request.user.persona
-                nombre_persona = (
-                    f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
-                    if persona and persona.tipo_persona == 'N'
-                    else persona.razon_social if persona and persona.tipo_persona == 'J'
-                    else "Usuario desconocido"
-                )
-
-                descripcion = {
-                    "Mensaje": "Factura creada por carga masiva externa",
-                    "NumeroFactura": factura.nro_factura_unica,
-                    "Proveedor": str(proveedor),
-                    "Recaudador": str(recaudador),
-                    "Registrado por": nombre_persona
-                }
-
-                valores_actualizados = {
-                    "create": {
-                        "Nuevo": {
-                            "NroFacturaUnica": factura.nro_factura_unica,
-                            "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                            "TotalKilos": factura.total_kilos,
-                            "ValorBruto": str(factura.valor_bruto),
-                            "CuotaFomento": str(factura.cuota_fomento),
-                            "ValorNeto": str(factura.valor_neto),
-                            "Proveedor": proveedor.id_persona,
-                            "Recaudador": recaudador.id_persona,
-                            "Departamento": departamento.cod_departamento,
-                            "Municipio": municipio.cod_municipio,
-                            "PorcentajeCobro": factura.id_porcentaje_cobro.cod_tipo_cobro
-                        }
-                    }
-                }
-
-                auditoria_data = {
-                    "id_usuario": request.user.id_usuario,
-                    "id_modulo": 9,  
-                    "cod_permiso": "CR",
-                    "subsistema": "RECA",
-                    "dirip": Util.get_client_ip(request),
-                    "descripcion": json.dumps(descripcion),
-                    "valores_actualizados": json.dumps(valores_actualizados)
-                }
-
-                Util.save_auditoria(auditoria_data)
-
+                facturas_para_bulk.append(factura_obj)
+                
+                # Guardar data temporal para tracking
+                facturas_temp_data.append({
+                    'nro_factura_plantilla': int(nro_factura_plantilla),
+                    'nro_factura_nuevo': nuevo_nro_factura,
+                    'index_en_bulk': len(facturas_para_bulk) - 1,
+                    'detalles': detalles.copy()  # guardar detalles para después
+                })
 
                 total_kilos_reportados += total_kilos
 
-                facturas_creadas.append({
-                    "nro_factura_plantilla": int(nro_factura_plantilla),
-                    "nro_factura_nuevo": nuevo_nro_factura
-                })
+                # Mostrar tiempo de procesamiento solo para facturas con muchos detalles o cada 100
+                t_factura_total = time.time() - t_factura_inicio
+                if len(grupo) > 5 or contador_facturas % 100 == 0:
+                    print(f"[POST] ⏱️ Factura {nro_factura_plantilla} procesada en {t_factura_total:.3f}s ({len(grupo)} detalles)")
 
             except Exception as e:
                 errores.append({
@@ -3890,104 +5180,133 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                 })
                 continue
 
-        if errores:
-            return Response({
-                "success": False,
-                "detail": "Ocurrieron errores al procesar el archivo.",
-                "errores": errores
-            }, status=status.HTTP_400_BAD_REQUEST)
-                
-        # Obtener los recaudadores únicos y sus respectivas sumatorias de kilos
-        recaudadores_kilos = {}
+        # Mostrar tiempo total de procesamiento
+        t_procesamiento_total_tiempo = time.time() - t_procesamiento_total
+        print(f"[POST] ⏱️ Procesamiento completo de {len(grupo_facturas)} facturas en {t_procesamiento_total_tiempo:.3f}s")
 
-        # Obtener la fecha actual
-        fecha_actual = datetime.now()
+        # EJECUTAR BULK_CREATE VERDADERO
+        print(f"[POST] 🚀 Ejecutando bulk_create de {len(facturas_para_bulk)} facturas...")
+        t_bulk_facturas = time.time()
+        
+        if facturas_para_bulk:
+            # Crear todas las facturas de una vez
+            print(f"[POST] 💾 Iniciando bulk_create de facturas en base de datos...")
+            facturas_creadas_db = FacturaUnica.objects.bulk_create(facturas_para_bulk)
+            print(f"[POST] ✅ {len(facturas_creadas_db)} facturas creadas en {time.time()-t_bulk_facturas:.3f}s")
+            
+            # Crear detalles usando las facturas creadas
+            print(f"[POST] 🔗 Preparando {len(facturas_temp_data)} grupos de detalles...")
+            t_bulk_detalles = time.time()
+            detalles_para_bulk = []
+            for factura_data in facturas_temp_data:
+                factura_creada = facturas_creadas_db[factura_data['index_en_bulk']]
+                for detalle in factura_data['detalles']:
+                    detalle.id_factura_unica = factura_creada
+                    detalles_para_bulk.append(detalle)
+            
+            if detalles_para_bulk:
+                print(f"[POST] 💾 Iniciando bulk_create de {len(detalles_para_bulk)} detalles...")
+                DetallesFacturaUnica.objects.bulk_create(detalles_para_bulk)
+                print(f"[POST] ✅ {len(detalles_para_bulk)} detalles creados en {time.time()-t_bulk_detalles:.3f}s")
+            else:
+                print("[POST] ⚠️ No hay detalles para crear")
+            
+            # Preparar respuesta con facturas creadas
+            print("[POST] 📋 Preparando respuesta con facturas creadas...")
+            for i, factura_data in enumerate(facturas_temp_data):
+                factura_creada = facturas_creadas_db[factura_data['index_en_bulk']]
+                facturas_creadas.append({
+                    'nro_factura_plantilla': factura_data['nro_factura_plantilla'],
+                    'nro_factura_nuevo': factura_creada.nro_factura_unica,
+                    'total_kilos': factura_creada.total_kilos,
+                    'valor_bruto': factura_creada.valor_bruto,
+                    'cuota_fomento': factura_creada.cuota_fomento,
+                    'valor_neto': factura_creada.valor_neto
+                })
 
-        # Formatear la fecha actual en el formato deseado (por ejemplo, "02-Apr-2025")
-        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
-
-        # Sumar los kilos de las facturas por recaudador
-        for factura_creada in facturas_creadas:
-            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
-            recaudador = factura.id_persona_recaudador
-
-            # Acumular los kilos de las facturas de cada recaudador
-            if recaudador not in recaudadores_kilos:
-                recaudadores_kilos[recaudador] = 0
-            recaudadores_kilos[recaudador] += factura.total_kilos
-
-        # Enviar notificaciones a cada recaudador
-        for recaudador, total_kilos in recaudadores_kilos.items():
-            # Formatear los números con separadores de miles
-            total_kilos_formateado = f"{total_kilos:,.2f}"
-
-            # Asunto del correo
-            subject = "Compra Masiva Registrada"
-            template = "compra-masiva-facturas.html"
-
-            # Asignar nombre de usuario dependiendo si es persona natural o jurídica
-            if recaudador.tipo_persona == 'N':  
-                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
-            else:  # Si es persona jurídica
-                nombre_de_usuario = recaudador.razon_social
-
-            # Verificar que el recaudador tenga un correo electrónico registrado
-            if recaudador.email:
-                Util.notificacion(
-                    recaudador,
-                    subject,
-                    template,
-                    fecha_registro=fecha_actual_formateada,
-                    total_kilos_reportados=total_kilos_formateado,
-                    nombre_de_usuario=nombre_de_usuario
-                )
-
-            # Enviar SMS de notificación
-            sms = (
-                f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                f"Compra masiva registrada con un total de kilos {total_kilos_formateado}."
+            # Auditoria optimizada - una sola auditoría para todo el cargue masivo
+            print("[POST] 📝 Iniciando creación de auditoría consolidada...")
+            print("[POST] 📝 Destino: Tabla 'Auditorias' en base de datos")
+            t_auditoria_total = time.time()
+            
+            persona = request.user.persona
+            nombre_persona = (
+                f"{persona.primer_nombre} {persona.segundo_nombre or ''} {persona.primer_apellido} {persona.segundo_apellido or ''}".strip()
+                if persona and persona.tipo_persona == 'N'
+                else persona.razon_social if persona and persona.tipo_persona == 'J'
+                else "Usuario desconocido"
             )
 
-            # Obtener el teléfono del recaudador, priorizando el celular
-            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-            if telefono_recaudador:
-                Util.send_sms(telefono_recaudador, sms)
+            # Obtener rango de facturas creadas
+            facturas_numeros = [factura.nro_factura_unica for factura in facturas_creadas_db]
+            factura_min = min(facturas_numeros)
+            factura_max = max(facturas_numeros)
+            total_facturas = len(facturas_creadas_db)
+            
+            print(f"[POST] 📝 Creando auditoría consolidada para {total_facturas} facturas (rango: {factura_min} - {factura_max})...")
+            
+            descripcion = {
+                "Mensaje": "Cargue masivo externo de facturas",
+                "TotalFacturas": total_facturas,
+                "RangoFacturas": f"{factura_min} - {factura_max}",
+                "Recaudador": str(recaudador.id_persona),
+                "Registrado por": nombre_persona
+            }
 
-        # Serializar las facturas creadas junto con sus detalles y los datos adicionales
-        facturas_serializadas = []
-        facturas = []
-        for factura_creada in facturas_creadas:
-            factura = FacturaUnica.objects.get(nro_factura_unica=factura_creada["nro_factura_nuevo"])
-            factura_data = FacturaUnicaSerializer(factura).data
-            detalles_data = DetallesFacturaUnicaSerializer(factura.detallesfacturaunica_set.all(), many=True).data
-            factura_data["detalles"] = detalles_data
-            factura_data["nro_factura_plantilla"] = factura_creada["nro_factura_plantilla"]
-            factura_data["nro_factura_nuevo"] = factura_creada["nro_factura_nuevo"]
+            valores_actualizados = {
+                "create": {
+                    "CargueMasivo": {
+                        "TotalFacturas": total_facturas,
+                        "FacturaInicial": factura_min,
+                        "FacturaFinal": factura_max,
+                        "Recaudador": recaudador.id_persona,
+                        "FechaProceso": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                    }
+                }
+            }
 
-            # Calcular el promedio de valor_kilo de los detalles de esta factura
-            if detalles_data:
-                promedio_valor_kilo = round(
-                    sum(float(det["valor_kilo"]) for det in detalles_data if det.get("valor_kilo")) / len(detalles_data), 2
-                )
-            else:
-                promedio_valor_kilo = 0
-            factura_data["promedio_valor_kilo"] = promedio_valor_kilo
+            auditoria_data = {
+                "id_usuario": request.user.id_usuario,
+                "id_modulo": 9,  
+                "cod_permiso": "CR",
+                "subsistema": "RECA",
+                "dirip": Util.get_client_ip(request),
+                "descripcion": json.dumps(descripcion),
+                "valores_actualizados": json.dumps(valores_actualizados)
+            }
 
-            facturas_serializadas.append(factura_data)
+            print(f"[POST] 📝 Guardando auditoría consolidada...")
+            t_guardar_auditoria = time.time()
+            Util.save_auditoria(auditoria_data)
+            t_guardar_auditoria_tiempo = time.time() - t_guardar_auditoria
+            
+            t_auditoria_total_tiempo = time.time() - t_auditoria_total
+            
+            print(f"[POST] ✅ Auditoría consolidada creada exitosamente")
+            print(f"[POST] ⏱️ Tiempo total auditoría: {t_auditoria_total_tiempo:.3f}s")
+            print(f"[POST] ⏱️ Tiempo guardado auditoría: {t_guardar_auditoria_tiempo:.3f}s")
+            print(f"[POST] 📊 Optimización: De {total_facturas} auditorías individuales a 1 auditoría consolidada")
+                
+        # Obtener información básica para respuesta
+        facturas_registradas = len(facturas_creadas)
+        print(f"[POST] ✅ Procesamiento completado: {facturas_registradas} facturas creadas")
 
 
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_CarMas'
-        data_alerta['informacion_complemento_mensaje'] = f"Las facturas son: {', '.join(str(numero) for numero in facturas)}"
+        data_alerta['informacion_complemento_mensaje'] = f"Se crearon {facturas_registradas} facturas exitosamente"
 
         configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
-        if configuracion_alerta.activa:
+        if configuracion_alerta and configuracion_alerta.activa:
             Util.crear_alerta_evento_inmediato(data_alerta, configuracion_alerta)
+
+        print(f"[POST] 🎉 Cargue masivo externo completado en {time.time()-post_start:.3f}s")
+        print(f"[POST] 📊 Resumen final: {facturas_registradas} facturas creadas, {len(errores)} errores")
 
         return Response({
             "success": True,
-            "detail": "Facturas creadas exitosamente.",
-            "facturas_creadas": facturas_serializadas
+            "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
         }, status=status.HTTP_201_CREATED)
     
 
@@ -3995,26 +5314,78 @@ class CreateLiquidacionExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (externo): {str(e)}")
+
     @transaction.atomic  
     def post(self, request, *args, **kwargs):
         usuario = request.user
 
         data = request.data
-
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
@@ -4030,15 +5401,57 @@ class CreateLiquidacionExternoView(APIView):
                 'success': False,
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
+
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+
+        # Paso 2: Verificar si alguna factura genera intereses
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Paso 3: Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
         
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
@@ -4145,7 +5558,7 @@ class CreateLiquidacionExternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -4155,8 +5568,6 @@ class CreateLiquidacionExternoView(APIView):
                 if recaudador.representante_legal:
                     persona_rl = recaudador.representante_legal
                     representante_legal = f"{persona_rl.primer_nombre} {persona_rl.primer_apellido}" if persona_rl else None
-                else:
-                    representante_legal = persona_rl.razon_social
 
             liquidaciones_creadas.append({
                 "id_factura_unica": factura.id_factura_unica,
@@ -4184,11 +5595,20 @@ class CreateLiquidacionExternoView(APIView):
             })
 
         if facturas_no_liquidables:
-                return Response({
-                    "success": False,
-                    "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
-                    "facturas_no_liquidables": facturas_no_liquidables
-                }, status=status.HTTP_400_BAD_REQUEST)
+            detalles = [
+                f"N° Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
+            return Response({
+                "success": False,
+                "detail": mensaje,
+                "facturas_no_liquidables": facturas_no_liquidables
+            }, status=status.HTTP_400_BAD_REQUEST)
         
         # Calcular el valor total a pagar
         valor_a_pagar = cuota_fomento_total + intereses_total
@@ -4202,7 +5622,7 @@ class CreateLiquidacionExternoView(APIView):
                 "fecha_liquidacion": timezone.now(),
             })
 
-        # Paso 4: Crear la liquidación general
+        # Paso 4: Crear o actualizar la liquidación general
         try:
             doc_pago_id = data.get('doc_pago_id')
             doc_pago = DocumentosGenerados.objects.filter(id_documento_generado=doc_pago_id).first()
@@ -4231,81 +5651,68 @@ class CreateLiquidacionExternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
-            
-            
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                # Guardar referencia al documento anterior
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar campos de la liquidación con el nuevo doc_pago
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Ahora sí, borra el documento anterior (ya no está referenciado)
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las facturas para que apunten a la liquidación actualizada
+                facturas_a_reliquidar.update(id_liq_factura_unica=liquidacion)
+                if facturas_nuevas.exists():
+                    facturas_nuevas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
 
-            # Enviar correo y SMS por cada factura ===
-            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
-
+            # Actualizar estado de facturas
             for factura in facturas:
-                recaudador = factura.id_persona_recaudador
-                
-
-                # Nombre del recaudador (natural o jurídico)
-                if recaudador.tipo_persona == 'N':
-                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
-                else:
-                    nombre_de_usuario = recaudador.razon_social
-
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
-
-                # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
-
-                # Enviar email (si tiene correo)
-                if recaudador.email:
-                    Util.notificacion(
-                        recaudador,
-                        subject,
-                        template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
-                        fecha_liquidacion=fecha_actual_formateada,
-                        numero_factura=factura.nro_factura_unica,
-                        cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
-                    )
-
-                # Enviar SMS (si tiene teléfono)
-                sms = (
-                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
-                )
-
-                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-                if telefono_recaudador:
-                    Util.send_sms(telefono_recaudador, sms)
+            # Enviar notificación consolidada de liquidación
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+            self._enviar_notificacion_liquidacion_consolidada(facturas, fecha_actual_formateada)
 
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
-            data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
+            data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {Utils.formato_peso(liquidacion.valor_pagar)}"
 
             configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             if configuracion_alerta and configuracion_alerta.activa:
@@ -4372,26 +5779,78 @@ class CreateLiquidacionInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoACrearLiquidacionCuotaFomento]
     serializer_class = LiquidacionFacturaSerializer
 
+    def _enviar_notificacion_liquidacion_consolidada(self, facturas, fecha_actual_formateada):
+        """
+        Envía una notificación consolidada de liquidación agrupada por recaudador.
+        """
+        try:
+            facturas_por_recaudador = {}
+            for factura in facturas:
+                recaudador = factura.id_persona_recaudador
+                if recaudador not in facturas_por_recaudador:
+                    facturas_por_recaudador[recaudador] = []
+                facturas_por_recaudador[recaudador].append(factura)
+
+            for recaudador, facturas_recaudador in facturas_por_recaudador.items():
+                total_kilos = sum(f.total_kilos for f in facturas_recaudador)
+                total_fomento = sum(f.cuota_fomento for f in facturas_recaudador)
+                total_facturas = len(facturas_recaudador)
+
+                numeros_facturas = sorted([f.nro_factura_unica for f in facturas_recaudador])
+                if len(numeros_facturas) == 1:
+                    rango_facturas = f"Factura N° {numeros_facturas[0]}"
+                elif len(numeros_facturas) == 2:
+                    rango_facturas = f"Facturas N° {numeros_facturas[0]} y {numeros_facturas[1]}"
+                else:
+                    if len(numeros_facturas) <= 5:
+                        facturas_str = ", ".join([f"N° {n}" for n in numeros_facturas])
+                        rango_facturas = f"Facturas {facturas_str}"
+                    else:
+                        primeras = ", ".join([f"N° {n}" for n in numeros_facturas[:3]])
+                        ultimas = ", ".join([f"N° {n}" for n in numeros_facturas[-2:]])
+                        rango_facturas = f"Facturas {primeras}, ..., {ultimas}"
+
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
+                total_kilos_formateado = f"{total_kilos:,.2f}"
+                total_fomento_formateado = f"${total_fomento:,.2f}"
+
+                if recaudador.email:
+                    subject = f"Liquidación Registrada - {rango_facturas}"
+                    template = "liquidacion-factura-unica.html"
+                    Util.notificacion(
+                        recaudador,
+                        subject,
+                        template,
+                        fecha_registro=fecha_actual_formateada,
+                        total_kilos_reportados=total_kilos_formateado,
+                        nombre_de_usuario=nombre_de_usuario,
+                        fecha_liquidacion=fecha_actual_formateada,
+                        numero_factura=rango_facturas,
+                        cantidad_kilos=total_kilos_formateado,
+                        valor_fomento=total_fomento_formateado
+                    )
+
+                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+                if telefono_recaudador:
+                    sms = (
+                        f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
+                        f"{total_facturas} factura{'s' if total_facturas > 1 else ''} liquidada{'s' if total_facturas > 1 else ''} "
+                        f"({rango_facturas}). Total kilos: {total_kilos_formateado}, "
+                        f"Total fomento: {total_fomento_formateado}."
+                    )
+                    Util.send_sms(telefono_recaudador, sms)
+        except Exception as e:
+            print(f"Error enviando notificación consolidada de liquidación (interno): {str(e)}")
+
     @transaction.atomic  
     def post(self, request, *args, **kwargs):
         usuario = request.user
 
         data = request.data
-
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Paso 1: Validar los IDs de facturas
         ids_facturas = data.get('id_facturas', [])
@@ -4400,7 +5859,7 @@ class CreateLiquidacionInternoView(APIView):
                 'success': False,
                 'detail': "Se deben proporcionar IDs de facturas."
             }, status=status.HTTP_400_BAD_REQUEST)
-
+        
         facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
         if not facturas.exists():
             return Response({
@@ -4408,14 +5867,56 @@ class CreateLiquidacionInternoView(APIView):
                 'detail': "No se encontraron las facturas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validación de actualización del Porcentaje de Interés (PI)
+        now_date = timezone.now().date()
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+
+        # Paso 2: Verificar si alguna factura genera intereses
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Paso 3: Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
@@ -4522,7 +6023,7 @@ class CreateLiquidacionInternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -4579,7 +6080,7 @@ class CreateLiquidacionInternoView(APIView):
                 "fecha_liquidacion": timezone.now(),
             })
 
-        # Paso 4: Crear la liquidación general
+        # Paso 4: Crear o actualizar la liquidación general
         try:
             doc_pago_id = data.get('doc_pago_id')
             doc_pago = DocumentosGenerados.objects.filter(id_documento_generado=doc_pago_id).first()
@@ -4595,12 +6096,6 @@ class CreateLiquidacionInternoView(APIView):
                     'detail': "El documento de pago no tiene un consecutivo válido."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
-                return Response({
-                    'success': False,
-                    'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
             codigo_barras = data.get('codigo_barras', None)
             if not codigo_barras:
                 return Response({
@@ -4608,75 +6103,64 @@ class CreateLiquidacionInternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                # Guardar referencia al documento anterior
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar campos de la liquidación con el nuevo doc_pago
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Ahora sí, borra el documento anterior (ya no está referenciado)
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las facturas para que apunten a la liquidación actualizada
+                facturas_a_reliquidar.update(id_liq_factura_unica=liquidacion)
+                if facturas_nuevas.exists():
+                    facturas_nuevas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            
-            
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
-                
-            # Enviar correo y SMS por cada factura
-            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
 
+
+            # Actualizar estado de facturas
             for factura in facturas:
-                recaudador = factura.id_persona_recaudador
-
-                # Nombre del recaudador (natural o jurídico)
-                if recaudador.tipo_persona == 'N':
-                    nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
-                else:
-                    nombre_de_usuario = recaudador.razon_social
-
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
-
-                # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
                 factura.save()
 
-                # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
-
-                # Enviar email (si tiene correo)
-                if recaudador.email:
-                    Util.notificacion(
-                        recaudador,
-                        subject,
-                        template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
-                        fecha_liquidacion=fecha_actual_formateada,
-                        numero_factura=factura.nro_factura_unica,
-                        cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
-                    )
-
-                # Enviar SMS (si tiene teléfono)
-                sms = (
-                    f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
-                )
-
-                telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
-                if telefono_recaudador:
-                    Util.send_sms(telefono_recaudador, sms)
+            # Enviar notificación consolidada de liquidación
+            fecha_actual_formateada = timezone.now().strftime('%d-%b-%Y')
+            self._enviar_notificacion_liquidacion_consolidada(facturas, fecha_actual_formateada)
 
             # Auditoria
             persona = request.user.persona
@@ -4784,14 +6268,40 @@ class GetLiquidacionDocumentoView(APIView):
             5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
+        # Paso 1: Verificar si alguna factura genera intereses o ya está liquidada
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        alguna_ya_liquidada = False
+
+        for factura in facturas:
+            # Marcar si la factura ya tiene una liquidación asociada
+            if getattr(factura, 'id_liq_factura_unica', None):
+                alguna_ya_liquidada = True
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+
+        # Validar PI actualizado si alguna factura tiene intereses o ya está liquidada
+        if alguna_tiene_intereses or alguna_ya_liquidada:
+            now_date = timezone.now().date()
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
@@ -4825,14 +6335,19 @@ class GetLiquidacionDocumentoView(APIView):
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
         print(f"Facturas obtenidas: {facturas_ids}") 
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -4909,7 +6424,7 @@ class GetLiquidacionDocumentoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -4965,9 +6480,18 @@ class GetLiquidacionDocumentoView(APIView):
             })
 
         if facturas_no_liquidables:
+            detalles = [
+                f"N° Factura {f['nro_factura_unica']} (fecha límite: {f['fecha_limite_pago_interes'].strftime('%d-%m-%Y') if hasattr(f['fecha_limite_pago_interes'], 'strftime') else f['fecha_limite_pago_interes']})"
+                for f in facturas_no_liquidables
+            ]
+            mensaje = (
+                "No se puede generar la liquidación de la Cuota de Fomento Cacaotero para las siguientes facturas: "
+                + ", ".join(detalles) +
+                ". La fecha límite de liquidación ha expirado."
+            )
             return Response({
                 "success": False,
-                "detail": "No se puede generar la liquidación de la Cuota de Fomento Cacaotero de las siguientes facturas.",
+                "detail": mensaje,
                 "facturas_no_liquidables": facturas_no_liquidables
             }, status=status.HTTP_400_BAD_REQUEST)
         
@@ -5081,15 +6605,37 @@ class GetLiquidacionDocumentoInternoView(APIView):
             5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # Paso 1: Verificar si alguna factura genera intereses
 
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        now_date = timezone.now().date()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            now_date = timezone.now().date()
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
         # --- VALIDACIÓN ASOCIACIÓN A SOLICITUD O PLAN DE PAGO ---
         # Validar si alguna factura está asociada a una solicitud de acuerdo de pago
         facturas_con_solicitud = DetalleAcuerdoPago.objects.filter(
@@ -5122,14 +6668,19 @@ class GetLiquidacionDocumentoInternoView(APIView):
         facturas_ids = list(facturas.values_list('id_factura_unica', flat=True))
         print(f"Facturas obtenidas: {facturas_ids}") 
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -5206,7 +6757,7 @@ class GetLiquidacionDocumentoInternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -5445,7 +6996,12 @@ class FacturasNoPagadasView(APIView):
                 if factura.estado_factura else None
             )
 
-            if cod_estado == 'P':
+            # Validar estado en FacturaUnica y LiquidacionesFacturaUnica
+            cod_estado_liq = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
+            estado_factura = factura.estado_factura
+
+            # Excluir facturas pagadas (en liquidación o factura)
+            if cod_estado_liq == 'P' or estado_factura == 'PA':
                 continue
 
             dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
@@ -5479,6 +7035,10 @@ class FacturasNoPagadasView(APIView):
             fecha_actual = timezone.now().date()
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Solo incluir si tiene al menos 1 día de mora
+            if dias_mora <= 1:
+                continue
 
             intereses = Decimal("0")
             if fecha_actual > fecha_limite_pago.date():
@@ -5895,8 +7455,8 @@ class CreateSolicitudAcuerdoPagoView(APIView):
             else:
                 nombre_de_usuario = recaudador.razon_social
 
-            total_kilos_formateado = f"{total_kilos:,.2f}"
-            total_pago_formateado = f"{valor_total_pagar:,.2f}"
+            total_kilos_formateado = f"{total_kilos:,.0f}"
+            total_pago_formateado = f"{valor_total_pagar:,.0f}"
 
             subject = "Solicitud de Acuerdo de Pago Registrada"
             template = "solicitud-acuerdo-pago.html"
@@ -6370,6 +7930,63 @@ class ConsultaDetallesAcuerdoPagoInterno(APIView):
 class InfoVentanaEmergenteConsultaExternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAdministracionAcuerdosDePago]
 
+    def _calcular_totales(self, obj):
+        cuota_fomento_total = Decimal("0")
+        intereses_total = Decimal("0")
+        dias_mora_max = 0
+        fecha_actual = now().date()
+
+        factura_ids = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=obj
+        ).values_list('id_factura_unica', flat=True)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=factura_ids)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago_interes', flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        if dias_pago is None or dias_pago_interes is None:
+            return {
+                "cuota_fomento_total": Decimal("0"),
+                "valor_total_pagar": Decimal("0"),
+                "intereses_total": Decimal("0"),
+                "dias_mora": 0
+            }
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+
+            intereses = Decimal("0")
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            intereses_total += intereses
+
+        valor_total_pagar = cuota_fomento_total + intereses_total
+
+        return {
+            "cuota_fomento_total": round(cuota_fomento_total, 5),
+            "valor_total_pagar": round(valor_total_pagar, 5),
+            "intereses_total": round(intereses_total, 5),
+            "dias_mora": dias_mora_max
+        }
+
     def get_doc_soporte_url(self, obj):
         # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
@@ -6434,7 +8051,9 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-            valor_total += factura.valor_neto + intereses
+            totales = self._calcular_totales(solicitud)
+            valor_total_sin_intereses = totales["cuota_fomento_total"]
+            valor_total = totales["valor_total_pagar"]
 
         data = {
             "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
@@ -6442,6 +8061,8 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
             "fecha_solicitud": solicitud.fecha_solicitud,
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "valor_total_facturas": round(valor_total, 2),
+            "valor_total_sin_intereses": round(valor_total_sin_intereses, 2),
+            "dias_mora": totales["dias_mora"],
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
@@ -6559,6 +8180,63 @@ class InfoVentanaEmergenteConsultaExternoView(APIView):
 class InfoVentanaEmergenteConsultaInternoView(APIView):
     permission_classes = [IsAuthenticated, PermisoConsultarAcuerdosDePago]
 
+    def _calcular_totales(self, obj):
+        cuota_fomento_total = Decimal("0")
+        intereses_total = Decimal("0")
+        dias_mora_max = 0
+        fecha_actual = now().date()
+
+        factura_ids = DetalleAcuerdoPago.objects.filter(
+            id_Solicitud_acuerdo_pago=obj
+        ).values_list('id_factura_unica', flat=True)
+
+        facturas = FacturaUnica.objects.filter(id_factura_unica__in=factura_ids)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago', flat=True).first()
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
+            .values_list('dias_pago_interes', flat=True).first()
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
+
+        if dias_pago is None or dias_pago_interes is None:
+            return {
+                "cuota_fomento_total": Decimal("0"),
+                "valor_total_pagar": Decimal("0"),
+                "intereses_total": Decimal("0"),
+                "dias_mora": 0
+            }
+
+        for factura in facturas:
+            cuota_fomento_total += factura.cuota_fomento
+
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            dias_mora_max = max(dias_mora_max, dias_mora)
+
+            intereses = Decimal("0")
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
+
+            intereses_total += intereses
+
+        valor_total_pagar = cuota_fomento_total + intereses_total
+
+        return {
+            "cuota_fomento_total": round(cuota_fomento_total, 5),
+            "valor_total_pagar": round(valor_total_pagar, 5),
+            "intereses_total": round(intereses_total, 5),
+            "dias_mora": dias_mora_max
+        }
+
     def get_doc_soporte_url(self, obj):
         # obj puede ser SolicitudAcuerdosPago, DocumentosGenerados o entidad con un FileField
         if hasattr(obj, "doc_solicitud") and obj.doc_solicitud:
@@ -6625,7 +8303,9 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             if dias_mora > 0 and tasa_interes_dian:
                 intereses = (cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal("365")
 
-            valor_total += factura.valor_neto + intereses
+            totales = self._calcular_totales(solicitud)
+            valor_total_sin_intereses = totales["cuota_fomento_total"]
+            valor_total = totales["valor_total_pagar"]
 
         response_data = {
             "id_solicitud_acuerdo_pago": solicitud.id_solicitud_acuerdo_pago,
@@ -6633,6 +8313,8 @@ class InfoVentanaEmergenteConsultaInternoView(APIView):
             "fecha_solicitud": solicitud.fecha_solicitud,
             "documento_asociado": self.get_doc_soporte_url(solicitud),
             "valor_total_facturas": round(valor_total, 2),
+            "valor_total_sin_intereses": round(valor_total_sin_intereses, 2),
+            "dias_mora": totales["dias_mora"],
             "estado_solicitud": solicitud.get_estado_display() if hasattr(solicitud, "get_estado_display") else solicitud.estado,
             "observaciones": solicitud.observaciones,
             "doc_acuerdo_plan_pago": self.get_doc_soporte_url(plan_pago) if plan_pago else None,
@@ -10439,7 +12121,7 @@ class AprobacionAcuerdoDireccionView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Plan de pago aprobado por dirección correctamente.",
+            "detail": "Plan de pago aprobado por gerencia correctamente.",
             "data": {
                 "id_plan_pago": plan_pago.id_plan_pago,
                 "estado": plan_pago.estado,
@@ -10743,9 +12425,9 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     subject,
                     template,
                     fecha_registro=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    nsolicitud=solicitud.id_solicitud_acuerdo_pago,
+                    nsolicitud=solicitud.nro_solicitud,
                     faprobada=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    valortotalcuota=plan_pago.valor_total_pagar
+                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))
                 )
 
                 # Enviar SMS de notificación al recaudador
@@ -10754,7 +12436,7 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     mensaje_sms = (
                         f"Fedecacao - Fondo Nacional del Cacao: Acuerdo de Pago aprobado. "
                         f"Solicitud N° {solicitud.nro_solicitud}, "
-                        f"Valor total a pagar: {plan_pago.valor_total_pagar}."
+                        f"Valor total a pagar: {Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))}."
                     )
                     Util.send_sms(telefono_a_usar, mensaje_sms)
 
@@ -11351,7 +13033,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
 
         # Obtener el archivo asociado a la factura
         if persona.tipo_persona == 'N':
-            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PN"
+            nombre_plantilla = "Notificación Acuerdo Pago Persona Natural"
             variables = {
                 **variables_comunes,
                 "nombrerecaudador": recaudador['nombre'],
@@ -11362,7 +13044,7 @@ class DocumentoDescargableAcuerdoPagoView(APIView):
                 "emailrecaudador": recaudador['email']
             }
         elif persona.tipo_persona == 'J':
-            nombre_plantilla = "Plantilla Notificación Acuerdo Pago PJ"
+            nombre_plantilla = "Notificación Acuerdo Pago Persona Juridica"
             variables = {
                 **variables_comunes,
                 "razonsocial": recaudador['nombre'],
@@ -11450,15 +13132,6 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Paso 1: Validar el arreglo de cuotas
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
             return Response({
@@ -11466,7 +13139,6 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'detail': "Se debe proporcionar un arreglo de IDs de cuotas en el campo 'id_cuotas'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Buscar todas las cuotas y validar que todas pertenezcan a un plan en estado "RA"
         cuotas = CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).select_related('id_plan_pago')
         if cuotas.count() != len(ids_cuotas):
             return Response({
@@ -11474,6 +13146,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -11491,14 +13164,45 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
 
         # Paso 2: Calcular los valores globales
@@ -11511,7 +13215,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -11519,7 +13223,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -11579,7 +13283,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
             detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -11665,27 +13369,52 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar la liquidación con el nuevo doc_pago y datos
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Eliminar el documento anterior si es diferente al nuevo
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las cuotas y facturas para que apunten a la liquidación actualizada
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            # Asociar la liquidación a las cuotas seleccionadas
-            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
-            
-
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
 
             # Enviar correo y SMS por cada factura ===
@@ -11701,16 +13430,16 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                 else:
                     nombre_de_usuario = recaudador.razon_social
 
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+                total_kilos_formateado = f"{factura.total_kilos:,.0f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.0f}"
 
                 # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -11718,21 +13447,24 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"${cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
+
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
                 if telefono_recaudador:
@@ -11741,7 +13473,7 @@ class CreateLiquidacionAcuerdoPagoExternoView(APIView):
 
             data_alerta = {}
             data_alerta['cod_clase_alerta'] = 'Com_LiqCoF'
-            data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {liquidacion.valor_pagar}"
+            data_alerta['informacion_complemento_mensaje'] = f"La liquidación tiene las siguiente caracteristicas: Número de pago: {liquidacion.nro_doc_pago} y valor a pagar: {Utils.formato_peso(liquidacion.valor_pagar)}"
 
             # configuracion_alerta = ConfiguracionClaseAlerta.objects.filter(cod_clase_alerta=data_alerta['cod_clase_alerta']).first()
             # if configuracion_alerta.activa:
@@ -11834,6 +13566,14 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+        now_date = timezone.now().date()
+
         ids_cuotas = data.get('id_cuotas', [])
         doc_pago_id = data.get('doc_pago_id')
         codigo_barras = data.get('codigo_barras')
@@ -11850,21 +13590,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'success': False,
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
+
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
@@ -11885,31 +13611,62 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna cuota tiene todas sus facturas liquidadas
-        cuotas_con_facturas_liquidadas = []
-        for cuota in cuotas:
-            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
-            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
-            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
-                cuotas_con_facturas_liquidadas.append({
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "nro_cuota": cuota.nro_cuota
-                })
-        if cuotas_con_facturas_liquidadas:
-            return Response({
-                'success': False,
-                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
-                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
+
+        # # Validar si alguna cuota tiene todas sus facturas liquidadas
+        # cuotas_con_facturas_liquidadas = []
+        # for cuota in cuotas:
+        #     detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+        #     facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+        #     if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+        #         cuotas_con_facturas_liquidadas.append({
+        #             "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+        #             "nro_cuota": cuota.nro_cuota
+        #         })
+        # if cuotas_con_facturas_liquidadas:
+        #     return Response({
+        #         'success': False,
+        #         'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+        #         'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+        #     }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -11918,14 +13675,14 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -11962,7 +13719,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -12204,7 +13961,7 @@ class GetLiquidacionDocumentoAcuerdoPagoExternoView(APIView):
 #             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
 #             recaudador = factura.id_persona_recaudador
 #             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
 #             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
 #             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
 #             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -12373,7 +14130,7 @@ class ConsultaSolicitudesLiquidacionExternoGet(APIView):
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -12555,7 +14312,7 @@ class ConsultadDetallesPlanesPagoLiquidacionExternoGet(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -12740,7 +14497,7 @@ class DocumentoDetallesPlanesPagoLiquidacionExterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -12856,7 +14613,7 @@ class ConsultaSolicitudesLiquidacionInternoView(APIView):
         data = []
         tasa_interes_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes = tasa_interes_dian.valor if tasa_interes_dian else Decimal("0")
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         fecha_actual = timezone.now().date()
 
@@ -13047,7 +14804,7 @@ class ConsultadDetallesPlanesPagoLiquidacionInternoView(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -13234,7 +14991,7 @@ class DocumentoDetallesPlanesPagoLiquidacionInterno(APIView):
         detalle_plan_pago = []
         valor_total = Decimal("0")
         fecha_actual = now().date()
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
         tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal("0")
@@ -13313,15 +15070,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
         }
         now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        # Paso 1: Validar los IDs de cuotas
+        
         ids_cuotas = data.get('id_cuotas', [])
         if not ids_cuotas or not isinstance(ids_cuotas, list):
             return Response({
@@ -13329,7 +15078,6 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'detail': "Se debe proporcionar un arreglo de IDs de cuotas en el campo 'id_cuotas'."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Buscar todas las cuotas y validar que todas pertenezcan a un plan en estado "RA"
         cuotas = CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).select_related('id_plan_pago')
         if cuotas.count() != len(ids_cuotas):
             return Response({
@@ -13337,6 +15085,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
             if not cuota.id_plan_pago or cuota.id_plan_pago.estado != "RA":
                 return Response({
@@ -13354,14 +15103,45 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
 
         # Paso 2: Calcular los valores globales
         cuota_fomento_total = 0
@@ -13373,7 +15153,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             cuota_fomento_total += factura.cuota_fomento
 
             # Obtener el valor de 'dias_pago_interes' desde la tabla FechasCierre
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
@@ -13381,7 +15161,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             # Obtener el valor de 'dias_pago' desde la tabla FechasCierre
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -13437,7 +15217,7 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
             recaudador = factura.id_persona_recaudador
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular if recaudador and recaudador.telefono_celular else recaudador.telefono_empresa if recaudador else None
@@ -13523,26 +15303,52 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                     'detail': "El código de barras es obligatorio."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            liquidacion = LiquidacionesFacturaUnica.objects.create(
-                cod_estado="L",
-                nro_doc_pago=doc_pago.consecutivo,
-                fecha_pago=None,
-                valor_pagar=valor_a_pagar,
-                valor_intereses=intereses_total,
-                fecha_liquidacion=timezone.now(),
-                id_persona_liquida=request.user.persona,
-                doc_pago=doc_pago,
-                codigo_barras=codigo_barras,
-            )
+            # Si hay facturas a reliquidar, actualizar la liquidación existente
+            if facturas_a_reliquidar.exists():
+                liquidacion = facturas_a_reliquidar.first().id_liq_factura_unica
+                doc_anterior = liquidacion.doc_pago
+                # Actualizar la liquidación con el nuevo doc_pago y datos
+                liquidacion.doc_pago = doc_pago
+                liquidacion.nro_doc_pago = doc_pago.consecutivo
+                liquidacion.valor_pagar = valor_a_pagar
+                liquidacion.valor_intereses = intereses_total
+                liquidacion.fecha_liquidacion = timezone.now()
+                liquidacion.id_persona_liquida = request.user.persona
+                liquidacion.codigo_barras = codigo_barras
+                liquidacion.save()
+                # Eliminar el documento anterior si es diferente al nuevo
+                if doc_anterior and doc_anterior != doc_pago:
+                    doc_anterior.delete()
+                # Actualizar las cuotas y facturas para que apunten a la liquidación actualizada
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
+            else:
+                # Crear una nueva liquidación si todas son nuevas
+                if LiquidacionesFacturaUnica.objects.filter(nro_doc_pago=doc_pago.consecutivo).exists():
+                    return Response({
+                        'success': False,
+                        'detail': f"El número de documento de pago '{doc_pago.consecutivo}' ya existe en otra liquidación."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                liquidacion = LiquidacionesFacturaUnica.objects.create(
+                    cod_estado="L",
+                    nro_doc_pago=doc_pago.consecutivo,
+                    fecha_pago=None,
+                    valor_pagar=valor_a_pagar,
+                    valor_intereses=intereses_total,
+                    fecha_liquidacion=timezone.now(),
+                    id_persona_liquida=request.user.persona,
+                    doc_pago=doc_pago,
+                    codigo_barras=codigo_barras,
+                )
+                CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
+                facturas.update(id_liq_factura_unica=liquidacion)
+                nro_doc_pago = doc_pago.consecutivo
 
-            # Asociar la liquidación a las cuotas seleccionadas
-            CuotasAcuerdoPago.objects.filter(id_cuota_acuerdo_pago__in=ids_cuotas).update(id_liquidacion=liquidacion)
-
-            facturas.update(id_liq_factura_unica=liquidacion)
             # Actualizar los valores globales en cada factura con el número de documento de pago
             for liquidacion_creada in liquidaciones_creadas:
                 liquidacion_creada.update({
-                    "nro_doc_pago": doc_pago.consecutivo,
+                    "nro_doc_pago": nro_doc_pago,
                 })
                 
             # Enviar correo y SMS por cada factura
@@ -13557,16 +15363,16 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                 else:
                     nombre_de_usuario = recaudador.razon_social
 
-                total_kilos_formateado = f"{factura.total_kilos:,.2f}"
-                valor_fomento_formateado = f"${factura.cuota_fomento:,.2f}"
+                total_kilos_formateado = f"{factura.total_kilos:,.0f}"
+                valor_fomento_formateado = f"${factura.cuota_fomento:,.0f}"
 
                 # Actualizar las facturas con la liquidación creada
                 factura.estado_factura = "LQ"
                 factura.save()
 
                 # Asunto del correo
-                subject = "Liquidación Interno Registrada"
-                template = "liquidacion-factura-unica.html"
+                subject = f"Liquidación Cuota Acuerdo Pago Registrada - Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago}"
+                template = "liquidacion-acuerdo-pago.html"
 
                 # Enviar email (si tiene correo)
                 if recaudador.email:
@@ -13574,20 +15380,22 @@ class CreateLiquidacionAcuerdoPagoInternoView(APIView):
                         recaudador,
                         subject,
                         template,
-                        fecha_registro=fecha_actual_formateada,
-                        total_kilos_reportados=total_kilos_formateado,
-                        nombre_de_usuario=nombre_de_usuario,
                         fecha_liquidacion=fecha_actual_formateada,
+                        nro_solicitud=cuota.id_plan_pago.id_solicitud_acuerdo_pago.nro_solicitud,
+                        nro_plan_pago=cuota.id_plan_pago.nro_plan_pago,
+                        nro_cuota=cuota.nro_cuota,
                         numero_factura=factura.nro_factura_unica,
                         cantidad_kilos=total_kilos_formateado,
-                        valor_fomento=valor_fomento_formateado
+                        valor_cuota_formateado = f"{cuota.valor_cuota:,.0f}",
+                        nombre_de_usuario=nombre_de_usuario
                     )
 
                 # Enviar SMS (si tiene teléfono)
                 sms = (
                     f"Portal de recaudo de Fedecacao - Fondo Nacional de Cacao: "
-                    f"Factura {factura.nro_factura_unica} liquidada. "
-                    f"Kilos: {total_kilos_formateado}, Fomento: {valor_fomento_formateado}."
+                    f"Plan de Pago N° {cuota.id_plan_pago.nro_plan_pago} liquidado. "
+                    f"N° de Cuota: {cuota.nro_cuota}. "
+                    f"Valor cuota: ${cuota.valor_cuota:,.0f}."
                 )
 
                 telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
@@ -13676,6 +15484,14 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
     def post(self, request, *args, **kwargs):
         data = getattr(request, '_full_data', request.data)
 
+        # Validación de actualización del Porcentaje de Interés (PI)
+        MESES_ES = {
+            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
+            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
+            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+        }
+        now_date = timezone.now().date()
+
         ids_cuotas = data.get('id_cuotas', [])
         doc_pago_id = data.get('doc_pago_id')
         codigo_barras = data.get('codigo_barras')
@@ -13693,20 +15509,6 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'detail': "Alguna de las cuotas no existe."
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validación de actualización del Porcentaje de Interés (PI)
-        MESES_ES = {
-            1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-            5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-            9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
-        }
-        now_date = timezone.now().date()
-        historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
-        mes_actual = MESES_ES[now_date.month]
-        if historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
-            return Response({
-                "success": False,
-                "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
-            }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que todas las cuotas pertenezcan a un plan en estado "RA"
         for cuota in cuotas:
@@ -13727,31 +15529,62 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
                 'detail': "No se encontraron facturas asociadas a las cuotas proporcionadas."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Validar si alguna factura ya tiene una liquidación
+        # Verificar si alguna factura genera intereses
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        fecha_actual = now_date
+        alguna_tiene_intereses = False
+        for factura in facturas:
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except Exception:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            if fecha_actual > fecha_limite_pago_date:
+                alguna_tiene_intereses = True
+                break
+
+        # Solo si alguna factura tiene intereses, validar PI actualizado
+        if alguna_tiene_intereses:
+            historial_pi = HistorialPorcentajesCobro.objects.filter(cod_tipo_cobro="PI").order_by('-fecha_actualizacion').first()
+            mes_actual = MESES_ES[now_date.month]
+            if not historial_pi or historial_pi.fecha_actualizacion.month != now_date.month or historial_pi.fecha_actualizacion.year != now_date.year:
+                return Response({
+                    "success": False,
+                    "detail": f"El Porcentaje de Interés (PI) no ha sido actualizado en el mes actual ({mes_actual}). Por favor, se debe actualizar por parte de un administrador."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar si alguna factura ya tiene una liquidación PAGADA
         facturas_liquidadas = facturas.filter(id_liq_factura_unica__isnull=False)
-        if facturas_liquidadas.exists():
-            facturas_liquidadas_numeros = facturas_liquidadas.values_list('nro_factura_unica', flat=True)
+        facturas_pagadas = facturas_liquidadas.filter(id_liq_factura_unica__cod_estado="P")
+        if facturas_pagadas.exists():
+            facturas_pagadas_numeros = facturas_pagadas.values_list('nro_factura_unica', flat=True)
             return Response({
                 'success': False,
-                'detail': f"Las siguientes facturas ya tienen una liquidación asociada: {list(facturas_liquidadas_numeros)}"
+                'detail': f"Las siguientes facturas ya tienen una liquidación en estado PAGADO y no pueden liquidarse: {list(facturas_pagadas_numeros)}"
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar si alguna cuota tiene todas sus facturas liquidadas
-        cuotas_con_facturas_liquidadas = []
-        for cuota in cuotas:
-            detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
-            facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
-            if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
-                cuotas_con_facturas_liquidadas.append({
-                    "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
-                    "nro_cuota": cuota.nro_cuota
-                })
-        if cuotas_con_facturas_liquidadas:
-            return Response({
-                'success': False,
-                'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
-                'cuotas_liquidadas': cuotas_con_facturas_liquidadas
-            }, status=status.HTTP_400_BAD_REQUEST)
+        # Si hay facturas liquidadas pero NO pagadas, se deben reliquidar
+        facturas_a_reliquidar = facturas_liquidadas.exclude(id_liq_factura_unica__cod_estado="P")
+        facturas_nuevas = facturas.filter(id_liq_factura_unica__isnull=True)
+
+        # # Validar si alguna cuota tiene todas sus facturas liquidadas
+        # cuotas_con_facturas_liquidadas = []
+        # for cuota in cuotas:
+        #     detalles_cuota = detalles.filter(id_cuota_acuerdo_pago=cuota)
+        #     facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+        #     if facturas_cuota.exists() and facturas_cuota.filter(id_liq_factura_unica__isnull=False).count() == facturas_cuota.count():
+        #         cuotas_con_facturas_liquidadas.append({
+        #             "id_cuota_acuerdo_pago": cuota.id_cuota_acuerdo_pago,
+        #             "nro_cuota": cuota.nro_cuota
+        #         })
+        # if cuotas_con_facturas_liquidadas:
+        #     return Response({
+        #         'success': False,
+        #         'detail': "Las siguientes cuotas tienen todas sus facturas liquidadas.",
+        #         'cuotas_liquidadas': cuotas_con_facturas_liquidadas
+        #     }, status=status.HTTP_400_BAD_REQUEST)
 
         cuota_fomento_total = 0
         intereses_total = 0
@@ -13760,14 +15593,14 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
         for factura in facturas:
             cuota_fomento_total += factura.cuota_fomento
 
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago_interes', flat=True).first()
+            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
             if dias_pago_interes is None:
                 return Response({
                     'success': False,
                     'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
                 }, status=status.HTTP_400_BAD_REQUEST)
             
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list('dias_pago', flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
             if dias_pago is None:
                 return Response({
                     'success': False,
@@ -13804,7 +15637,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
             recaudador = factura.id_persona_recaudador
             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+            recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -14046,7 +15879,7 @@ class GetLiquidacionDocumentoAcuerdoPagoInternoView(APIView):
 #             detalles_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
 #             recaudador = factura.id_persona_recaudador
 #             proveedor_documento = factura.id_persona_proveedor.numero_documento if factura.id_persona_proveedor else None
-#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.primer_apellido}" if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
+#             recaudador_nombre = f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip() if recaudador and recaudador.tipo_persona == "N" else recaudador.razon_social if recaudador else None
 #             tipo_documento_recaudador = str(recaudador.tipo_documento) if recaudador and recaudador.tipo_documento else None
 #             numero_documento_recaudador = recaudador.numero_documento if recaudador else None
 #             telefono = recaudador.telefono_celular or recaudador.telefono_empresa if recaudador else None
@@ -14306,7 +16139,7 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
 
             # Calcular intereses_total y dias_mora (máximo de las facturas)
             fecha_actual = timezone.now().date()
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA").values_list("dias_pago", flat=True).first()
+            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list("dias_pago", flat=True).first()
             porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
             tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else 0
 
@@ -14332,11 +16165,57 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                     doc_pago = factura.id_liq_factura_unica.doc_pago
                     if hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
                         doc_pago_url = Util.obtener_archivos(doc_pago.documento_generado.name)
+                
+                #Buscar documento de liquidacion asociado a la factura
+                doc_liquidacion_url = None
+                for factura in facturas:
+                    if factura.id_liq_factura_unica and factura.id_liq_factura_unica.doc_pago:
+                        doc_pago = factura.id_liq_factura_unica.doc_pago
+                        if hasattr(doc_pago, "documento_generado") and doc_pago.documento_generado:
+                            doc_liquidacion_url = Util.obtener_archivos(doc_pago.documento_generado.name)
 
                 facturas_info.append({
                     "id_factura_unica": factura.id_factura_unica,
                     "nro_factura_unica": factura.nro_factura_unica,
-                    "doc_pago_url": doc_pago_url
+                    "doc_pago_url": doc_pago_url,
+                    # "doc_liquidacion_url": doc_liquidacion_url
+
+                })
+
+            # Agregar arreglo de cuotas liquidadas asociadas a este plan de pago, ordenadas ascendentemente
+            cuotas_liquidadas_qs = (
+                CuotasAcuerdoPago.objects.filter(
+                    id_plan_pago=plan,
+                    detalleacuerdopago__id_factura_unica__id_liq_factura_unica__isnull=False
+                )
+                .distinct()
+                .order_by('nro_cuota')
+            )
+            cuotas_liquidadas = []
+            for cuota in cuotas_liquidadas_qs:
+                # Todas las facturas asociadas a la cuota
+                detalles_cuota = DetalleAcuerdoPago.objects.filter(id_cuota_acuerdo_pago=cuota)
+                facturas_cuota = FacturaUnica.objects.filter(id_factura_unica__in=detalles_cuota.values_list('id_factura_unica', flat=True))
+                # Está liquidada si todas las facturas asociadas tienen id_liq_factura_unica no nulo
+                liquidada = facturas_cuota.exists() and not facturas_cuota.filter(id_liq_factura_unica__isnull=True).exists()
+                cuotas_liquidadas.append({
+                    'id_solicitud_acuerdo_pago': solicitud.id_solicitud_acuerdo_pago if solicitud else None,
+                    'id_plan_pago': plan.id_plan_pago,
+                    'nro_solicitud': solicitud.nro_solicitud if solicitud else None,
+                    'nro_plan_pago': plan.nro_plan_pago,
+                    'id_cuota_acuerdo_pago': cuota.id_cuota_acuerdo_pago,
+                    'nro_cuota': cuota.nro_cuota,
+                    'fecha_vencimiento': cuota.fecha_vencimiento,
+                    'fecha_pago': cuota.fecha_pago,
+                    'fecha_vencimiento': cuota.fecha_vencimiento,
+                    'valor_cuota': cuota.valor_cuota,
+                    'pagada': getattr(cuota, 'pagada', None),
+                    'liquidada': liquidada,
+                    'id_liquidacion': factura.id_liq_factura_unica.id_liq_factura_unica if factura.id_liq_factura_unica else None,
+                    'id_factura_unica': [f.id_factura_unica for f in facturas_cuota],
+                    'nro_factura_unica': [f.nro_factura_unica for f in facturas_cuota],
+                    'fecha_compra': [f.fecha_compra for f in facturas_cuota],
+                    'fecha_liquidacion': [f.id_liq_factura_unica.fecha_liquidacion if f.id_liq_factura_unica else None for f in facturas_cuota],
                 })
 
             resultado.append({
@@ -14358,13 +16237,15 @@ class ConsultaPlanesAcuerdosPagoPSEExternoGet(APIView):
                 "id_recaudador": persona.id_persona if persona else None,
                 "tipo_documento": str(persona.tipo_documento) if persona and persona.tipo_documento else None,
                 "numero_documento": persona.numero_documento if persona else None,
+                "doc_liquidacion_url": doc_liquidacion_url,
                 "nombre_recaudador": (
                     f"{persona.primer_nombre or ''} {persona.segundo_nombre or ''} "
                     f"{persona.primer_apellido or ''} {persona.segundo_apellido or ''}".strip()
                     if persona and persona.tipo_persona == 'N' else persona.razon_social if persona else None
                 ),
                 "facturas_asociadas": "-".join(str(f.nro_factura_unica) for f in facturas),
-                "facturas_info": facturas_info  
+                "facturas_info": facturas_info,
+                "cuotas_liquidadas": cuotas_liquidadas
             })
 
         return paginator.get_paginated_response({
@@ -14418,7 +16299,7 @@ class ConsultadDetallesPlanesPagoPSEExternoGet(APIView):
         resultado = []
         fecha_actual = now().date()
 
-        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CA")\
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF")\
             .values_list("dias_pago", flat=True).first()
 
         porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
@@ -14606,7 +16487,10 @@ class InfoRecaudadorCuotaPlanPagoPSEView(APIView):
             },
             "facturas": facturas_arr,
             "valor_total": round(valor_total, 2),
-            "dias_mora_max": dias_mora_max
+            "dias_mora_max": dias_mora_max,
+            "cuota_fomento_total": round(sum(f["cuota_fomento"] for f in facturas_arr), 2),
+            "interes_mora_total": round(sum(f["intereses"] for f in facturas_arr), 2),
+            "valor_total_general": round(sum(f["valor_total_factura"] for f in facturas_arr), 2),
         }
         return Response(response, status=status.HTTP_200_OK)
 
@@ -14672,6 +16556,12 @@ class ConsultarCuotasPagadasInternoView(APIView):
 
         cuotas_pagadas_qs = CuotasAcuerdoPago.objects.filter(pagada=True).select_related(
             'id_plan_pago', 'id_plan_pago__id_solicitud_acuerdo_pago'
+        )
+
+        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
+        cuotas_pagadas = cuotas_pagadas_qs.order_by(
+            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
+            'nro_cuota'
         )
 
         if id_persona:
@@ -14816,11 +16706,8 @@ class ConsultarCuotasPagadasExternoView(APIView):
                 "cuotas_pagadas": []
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Ordenar por id_solicitud_acuerdo_pago y nro_cuota de forma ascendente
-        cuotas_pagadas = cuotas_pagadas.order_by(
-            'id_plan_pago__id_solicitud_acuerdo_pago__id_solicitud_acuerdo_pago',
-            'nro_cuota'
-        )
+        # Ordenar por id_cuota_acuerdo_pago y nro_cuota de forma descendente
+        cuotas_pagadas = cuotas_pagadas.order_by('-id_cuota_acuerdo_pago', '-nro_cuota')
 
         cuotas_data = []
         for cuota in cuotas_pagadas:

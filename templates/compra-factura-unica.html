@@ -25,15 +25,14 @@
                             <table width="100%" border="0" cellspacing="0" cellpadding="10" bgcolor="#ffffff">
                                 <tr>
                                     <td style="color: #562707; font-family: sans-serif; font-size: 22px; line-height: 25px; text-align: center; font-weight: bold;">
-                                        Detalles de la Factura Unica
+                                        COMPRA DE CACAO REGISTRADA
                                     </td>
                                 </tr>
                                 <tr>
                                     <td style="color: #562707; font-family: sans-serif; font-size: 17px; line-height: 25px; text-align: left;">
-                                        Estimado(a) {{ nombre_de_usuario }},
+                                        Señor(a) RECAUDADOR(A) {{ nombre_de_usuario }},
                                         <br><br>
-                                        Te informamos que tu factura ha sido generada correctamente en el portal de Fedecacao - Fondo Nacional del Cacao.
-                                        A continuación, se detallan los datos de la factura:
+                                        Se ha registrado exitosamente la informacion de la compra de cacao.
                                     </td>
                                 </tr>
 
@@ -44,11 +43,11 @@
                                         <table width="100%" cellpadding="15" cellspacing="0" style="background-color: #562707; border-radius: 10px;">
                                             <tr>
                                                 <td style="color: #ffffff; font-family: sans-serif; font-size: 16px; line-height: 24px; text-align: center;">
-                                                    <span style="color: #FFFFFF;">Fecha actual:</span> <strong style="color: #FFFFFF;">{{ fecha_actual }}</strong><br>
-                                                    <span style="color: #FFFFFF;">Número de Factura:</span> <strong style="color: #FFFFFF;">{{ nro_factura }}</strong><br>
-                                                    <span style="color: #FFFFFF;">Número de Kilos:</span> <strong style="color: #FFFFFF;">{{ nro_kilos }}</strong><br>
+                                                    <span style="color: #FFFFFF;">Fecha de Registro:</span> <strong style="color: #FFFFFF;">{{ fecha_actual }}</strong><br>
+                                                    <span style="color: #FFFFFF;">Factura Unica Nacional:</span> <strong style="color: #FFFFFF;">{{ nro_factura }}</strong><br>
+                                                    <span style="color: #FFFFFF;">Kilos Reportados:</span> <strong style="color: #FFFFFF;">{{ nro_kilos }}</strong><br>
                                                     <!-- <span style="color: #FFFFFF;">Valor por Kilo:</span> <strong style="color: #FFFFFF;">{{ valor_kilo }}</strong><br> -->
-                                                    <span style="color: #FFFFFF;">Valor Cuota Fomento a Pagar:</span> <strong style="color: #FFFFFF;">{{ cuota_fomento }}$</strong>
+                                                    <span style="color: #FFFFFF;">Valor Cuota Fomento:</span> <strong style="color: #FFFFFF;">${{ cuota_fomento }}</strong>
                                                 </td>
                                             </tr>
                                         </table>

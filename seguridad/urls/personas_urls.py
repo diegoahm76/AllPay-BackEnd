@@ -60,6 +60,7 @@ urlpatterns = [
 
     # Historico Direcciones
     path('historico-direccion/<int:pk>/', views.HistoricoDireccionByIdPersona.as_view(), name="historico-direcciones"),
+    path('historico-direccion-create/<int:pk>/', views.HistoricoDireccionByIdPersonaCreate.as_view(), name="historico-direcciones-create"),
 
     # Historico Representante Legal
     path('historico-representante-legal/<int:id_persona_empresa>/', views.HistoricoRepresentLegalView.as_view(), name="historico-representante"),
@@ -90,5 +91,12 @@ urlpatterns = [
     path('persona-firma-documento/', views.PersonaFirmanDocumentosView.as_view(), name='persona-firma-documento'),
 
     path('obtener-datos-persona-pago/', views.ObtenerDatosPersonaPagoView.as_view(), name='obtener-datos-persona-pago'),
+    path('obtener-tipo-comprador-usuario/', views.ObtenerTipoCompradorUsuarioView.as_view(), name='obtener-tipo-comprador-usuario'),
+    path('actualizar-tipo-comprador-usuario/', views.ActualizarTipoCompradorUsuarioView.as_view(), name='actualizar-tipo-comprador-usuario'),
+
+    # CRUD Municipios
+    path('municipios/', views.MunicipioListCreateView.as_view(), name='municipios-list-create'),
+    path('municipios/<str:cod_municipio>/', views.MunicipioRetrieveUpdateDestroyView.as_view(), name='municipios-retrieve-update-destroy'),
+    path('municipios/departamento/<str:cod_departamento>/', views.MunicipioByDepartamentoView.as_view(), name='municipios-by-departamento'),
 
 ]

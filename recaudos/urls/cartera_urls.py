@@ -21,6 +21,7 @@ urlpatterns = [
     # Cartera
     path('cartera-consulta-interno/', views.CarteraInternoView.as_view(), name='cartera-consulta-interno'),
     path('cartera-consulta-externo/', views.CarteraExternoView.as_view(), name='cartera-consulta-externo'),
+    path('cartera-consulta-totales/', views.CarteraTotalesView.as_view(), name='cartera-consulta-totales'),
     path('cartera-consulta-download/<int:factura_id>/<int:user_id>/', views.CarteraDownloadView.as_view(), name='cartera-consulta-download'),
 
     # Puertos de exportación
@@ -36,6 +37,7 @@ urlpatterns = [
     path('acciones-cobro-persuasivo/detalle/<int:pk>/', views.AccionesCobroPersuasivoDetailView.as_view(), name='acciones-cobro-persuasivo-detail'),
     path('acciones-cobro-persuasivo/update/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-update'),
     path('acciones-cobro-persuasivo/delete/<int:pk>/', views.AccionesCobroPersuasivoView.as_view(), name='acciones-cobro-persuasivo-delete'),
+    path('acciones-cobro-persuasivo/simple/', views.AccionesCobroPersuasivoSimpleView.as_view(), name='acciones-cobro-persuasivo-simple'),
 
     # Paz y Salvo
     path('consecutivo-paz-salvo/', views.ConsecutivoPazySalvoView.as_view(), name='consecutivo-paz-salvo'),
@@ -67,5 +69,39 @@ urlpatterns = [
     path('persuasivo-facturas/create/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-create'),
     path('persuasivo-facturas/cobro/<int:cobro_id>/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-by-cobro'),
     path('persuasivo-facturas/<int:pk>/delete/', views.PersuasivoFacturasView.as_view(), name='persuasivo-facturas-delete'),
+
+    # ================== URLs PARA COBRO COACTIVO ==================
+    
+    # Cobros Coactivos
+    path('cobros-coactivos/', views.CobroCoactivoView.as_view(), name='cobros-coactivos-list'),
+    path('cobros-coactivos/create/', views.CobroCoactivoView.as_view(), name='cobros-coactivos-create'),
+    path('cobros-coactivos/detalle/<int:pk>/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-detail'),
+    path('cobros-coactivos/<int:pk>/update/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-update'),
+    path('cobros-coactivos/<int:pk>/delete/', views.CobroCoactivoDetailView.as_view(), name='cobros-coactivos-delete'),
+
+    # Facturas y Cobros Coactivos
+    path('cobros-coactivos/<int:factura_id>/', views.FacturaCobroCoactivoView.as_view(), name='factura-cobros-coactivos'),
+
+    # Coactivo Facturas (relaciones)
+    path('coactivo-facturas/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-list'),
+    path('coactivo-facturas/create/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-create'),
+    path('coactivo-facturas/cobro/<int:cobro_coactivo_id>/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-by-cobro'),
+    path('coactivo-facturas/<int:pk>/delete/', views.CoactivoFacturasView.as_view(), name='coactivo-facturas-delete'),
+
+    # Conversión de cobros persuasivos a coactivos
+    path('convertir-persuasivo-a-coactivo/', views.ConvertirPersuasivoACoactivoView.as_view(), name='convertir-persuasivo-coactivo'),
+    
+    # ================== GESTIÓN AVANZADA DE COBRO COACTIVO ==================
+    path('cartera-consulta-coactivo/', views.CarteraCoactivoView.as_view(), name='cartera-consulta-coactivo'),
+    path('acciones-cobro-coactivo/simple/', views.AccionesCobroCoactivoSimpleView.as_view(), name='acciones-cobro-coactivo-simple'),
+    path('acciones-cobro-coactivo/', views.AccionesCobroCoactivoView.as_view(), name='acciones-cobro-coactivo'),
+    path('acciones-cobro-coactivo/<int:pk>/', views.AccionesCobroCoactivoView.as_view(), name='acciones-cobro-coactivo-detail'),
+    path('convertir-multiple-persuasivo-coactivo/', views.ConvertirMultiplePersuasivoACoactivoView.as_view(), name='convertir-multiple-persuasivo-coactivo'),
+
+    # ================== ELIMINACIÓN MASIVA ==================
+    
+    # Eliminación masiva de facturas por rango
+    path('eliminacion-masiva-facturas/', views.EliminacionMasivaFacturasView.as_view(), name='eliminacion-masiva-facturas'),
+    path('eliminacion-masiva-facturas/preview/', views.EliminacionMasivaFacturasView.as_view(), name='eliminacion-masiva-preview'),
 
 ]

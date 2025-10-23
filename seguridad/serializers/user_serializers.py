@@ -15,6 +15,37 @@ from seguridad.utils import Util
 from django.contrib.auth.hashers import check_password
 from rest_framework.serializers import Serializer, CharField, ValidationError
 
+def validate_password_requirements(value):
+    """
+    Valida que la contraseña cumpla con los requisitos:
+    - Mínimo 8 caracteres
+    - Al menos 1 carácter en mayúscula
+    - Al menos 1 carácter numérico
+    - Al menos 1 carácter simbólico (#*%.)
+    """
+    errors = []
+    
+    # Validar longitud mínima
+    if len(value) < 8:
+        errors.append('La contraseña debe tener mínimo 8 caracteres.')
+    
+    # Validar al menos una mayúscula
+    if not re.search(r'[A-Z]', value):
+        errors.append('La contraseña debe contener al menos una letra mayúscula.')
+    
+    # Validar al menos un número
+    if not re.search(r'\d', value):
+        errors.append('La contraseña debe contener al menos un número.')
+    
+    # Validar al menos un carácter simbólico específico (#*%.)
+    if not re.search(r'[#*%.]', value):
+        errors.append('La contraseña debe contener al menos un carácter simbólico (#*%.).')
+    
+    if errors:
+        raise ValidationError(errors)
+    
+    return value
+
 class HistoricoActivacionSerializers(serializers.ModelSerializer):
     nombre_operador = serializers.SerializerMethodField()
     
@@ -128,16 +159,10 @@ class UserSerializer(serializers.ModelSerializer):
         
 
 class UserPutSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(required=False)
+    password = serializers.CharField(required=False, min_length=8)
 
     def validate_password(self, value):
-        if not re.search(r'[A-Z]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos una letra mayúscula.')
-        if not re.search(r'\d', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un número.')
-        if not re.search(r'[^A-Za-z0-9]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un .')
-        return value
+        return validate_password_requirements(value)
     
     def validate(self, data):
         password = data.get('password')
@@ -209,17 +234,11 @@ class RegisterSerializer(serializers.ModelSerializer):
         fields = ['persona', 'nombre_de_usuario', 'tipo_usuario', 'id_usuario_creador']
 
 class RegisterExternoSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(max_length= 68, min_length = 8, write_only=True)
+    password = serializers.CharField(max_length=68, min_length=8, write_only=True)
     redirect_url=serializers.CharField(max_length=500, read_only=True)
     
     def validate_password(self, value):
-        if not re.search(r'[A-Z]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos una letra mayúscula.')
-        if not re.search(r'\d', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un número.')
-        if not re.search(r'[^A-Za-z0-9]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un caracter especial.')
-        return value
+        return validate_password_requirements(value)
 
     def validate(self, attrs):
         nombre_de_usuario=attrs.get('nombre_de_usuario', '')
@@ -386,12 +405,7 @@ class SetNewPasswordSerializer(serializers.Serializer):
         user = User.objects.get(id_usuario=id)
         
         # VALIDACIONES PASSWORD
-        if not re.search(r'[A-Z]', password):
-            raise serializers.ValidationError('La contraseña debe contener al menos una letra mayúscula.')
-        if not re.search(r'\d', password):
-            raise serializers.ValidationError('La contraseña debe contener al menos un número.')
-        if not re.search(r'[^A-Za-z0-9]', password):
-            raise serializers.ValidationError('La contraseña debe contener al menos un caracter especial.')
+        validate_password_requirements(password)
         
         # VALIDACIONES LINK
         if not PasswordResetTokenGenerator().check_token(user,token):
@@ -428,13 +442,7 @@ class SetNewPasswordUnblockUserSerializer(serializers.Serializer):
         fields = ['password', 'token', 'uidb64']
         
     def validate_password(self, value):
-        if not re.search(r'[A-Z]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos una letra mayúscula.')
-        if not re.search(r'\d', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un número.')
-        if not re.search(r'[^A-Za-z0-9]', value):
-            raise serializers.ValidationError('La contraseña debe contener al menos un caracter especial.')
-        return value
+        return validate_password_requirements(value)
     
     def validate(self, attrs):
             password = attrs.get('password')
@@ -679,15 +687,11 @@ class ChangePasswordSerializer(Serializer):
         if new_password != confirm_new_password:
             raise ValidationError({"confirm_new_password": "Las contraseñas nuevas no coinciden."})
 
-        # Validar seguridad de la nueva contraseña (mínimo 8 caracteres, una mayúscula, un número)
-        if len(new_password) < 8:
-            raise ValidationError({"new_password": "La nueva contraseña debe tener al menos 8 caracteres."})
-        
-        if not re.search(r'[A-Z]', new_password):
-            raise ValidationError({"new_password": "La nueva contraseña debe contener al menos una letra mayúscula."})
-        
-        if not re.search(r'\d', new_password):
-            raise ValidationError({"new_password": "La nueva contraseña debe contener al menos un número."})
+        # Validar seguridad de la nueva contraseña
+        try:
+            validate_password_requirements(new_password)
+        except ValidationError as e:
+            raise ValidationError({"new_password": e.detail})
 
         return data
     

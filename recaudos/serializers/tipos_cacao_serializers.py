@@ -3,13 +3,13 @@ from requests import request
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 from rest_framework import serializers
-from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas, AccionesCobroPersuasivo
+from recaudos.models.recaudos_models import DetallesFacturaUnica, FacturaUnica, FechasCierre, FechasVigencia, HistorialPorcentajesCobro, LiquidacionesFacturaUnica, PorcentajesCobro, TiposCacao, CargueSicex, PazYSalvo, PazYSalvoFacturas, PuertosExportacion, DocumentosGenerados, CobroPersuasivo, PersuasivoFacturas, AccionesCobroPersuasivo, CobroCoactivo, CoactivoFacturas
 from recaudos.models.acuerdos_pago_models import SolicitudAcuerdosPago, DetalleAcuerdoPago, PlanesPago, CuotasAcuerdoPago
 from seguridad.models.transversal_models import Municipio, Personas
 from seguridad.choices.cod_tipo_comprador import cod_tipo_comprador_CHOICES
 from decimal import Decimal
-from datetime import timedelta, datetime
-from django.utils import timezone
+from datetime import timedelta, datetime, timezone
+from django.utils import timezone as django_timezone
 from dateutil.relativedelta import relativedelta
 from django.utils.timezone import now
 from django.db.models import Sum
@@ -67,6 +67,7 @@ class PersonaSerializer(serializers.ModelSerializer):
         
 class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_persona_recaudador = serializers.SerializerMethodField()
+    nro_documento_recaudador = serializers.SerializerMethodField()
     direccion_contacto_recaudador = serializers.SerializerMethodField()
     telefono_contacto_recaudador = serializers.SerializerMethodField()
     email_contacto_recaudador = serializers.SerializerMethodField()
@@ -84,6 +85,7 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
     nombres_tipo_comprador = serializers.SerializerMethodField() 
     doc_soporte_url = serializers.SerializerMethodField()
     doc_pago_liquidacion = serializers.SerializerMethodField()
+    fecha_pago_liquidacion = serializers.SerializerMethodField()
     estado_factura_display = serializers.CharField(source='get_estado_factura_display', read_only=True)
 
     class Meta:
@@ -107,6 +109,9 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
             return f"{recaudador.primer_nombre} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido} {recaudador.segundo_apellido or ''}".strip()
         else:
             return recaudador.razon_social or recaudador.nombre_comercial
+    
+    def get_nro_documento_recaudador(self, obj):
+        return obj.id_persona_recaudador.numero_documento if obj.id_persona_recaudador else None
     
     def get_telefono_contacto_recaudador(self, obj):
         recaudador = obj.id_persona_recaudador
@@ -168,21 +173,30 @@ class FacturaUnicaSerializer(serializers.ModelSerializer):
                 return Util.obtener_archivos(doc_pago.documento_generado.name) if doc_pago.documento_generado.name else None
         return None
     
+    def get_fecha_pago_liquidacion(self, obj):
+        if obj.id_liq_factura_unica and obj.id_liq_factura_unica.fecha_pago:
+            return obj.id_liq_factura_unica.fecha_pago
+        return None
+    
     def get_nombres_tipo_comprador(self, obj):
-
         cod_tipo_comprador = obj.id_persona_recaudador.cod_tipo_comprador if hasattr(obj.id_persona_recaudador, 'cod_tipo_comprador') else None
         if not cod_tipo_comprador:
             return None
 
-        from seguridad.models.transversal_models import TipoComprador
+        # Cache para evitar consultas repetidas
+        if not hasattr(self, '_tipos_comprador_cache'):
+            from seguridad.models.transversal_models import TipoComprador
+            self._tipos_comprador_cache = {
+                tc.cod_tipo_comprador: tc.nombre 
+                for tc in TipoComprador.objects.all()
+            }
+
         nombres_tipo_comprador = []
         codigos = cod_tipo_comprador.split('|') 
         for codigo in codigos:
-            try:
-                tipo_comprador = TipoComprador.objects.get(cod_tipo_comprador=codigo.strip())
-                nombres_tipo_comprador.append(tipo_comprador.nombre)
-            except TipoComprador.DoesNotExist:
-                nombres_tipo_comprador.append(f"Desconocido ({codigo.strip()})")
+            codigo = codigo.strip()
+            nombre = self._tipos_comprador_cache.get(codigo, f"Desconocido ({codigo})")
+            nombres_tipo_comprador.append(nombre)
 
         return " | ".join(nombres_tipo_comprador)
     
@@ -199,6 +213,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
     nombre_tipo_cacao = serializers.ReadOnlyField(source='id_tipo_cacao.nombre')
     nombre_municipio_cacao = serializers.StringRelatedField(source='id_factura_unica.id_municipio_cacao.nombre')
     nombre_departamento_cacao = serializers.StringRelatedField(source='id_factura_unica.id_departamento_cacao.nombre')
+    nombre_vereda = serializers.ReadOnlyField(source='id_factura_unica.nombre_vereda')
+    nombre_finca = serializers.ReadOnlyField(source='id_factura_unica.nombre_finca')
     nro_documento_soporte = serializers.ReadOnlyField(source='id_factura_unica.nro_documento_soporte')
     estado_factura = serializers.ReadOnlyField(source='id_factura_unica.estado_factura')
     doc_soporte = serializers.FileField(source='id_factura_unica.doc_soporte', allow_null=True, required=False)
@@ -226,6 +242,8 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'nombre_tipo_cacao',
             'nombre_municipio_cacao',
             'nombre_departamento_cacao',
+            'nombre_vereda',
+            'nombre_finca',
             'valor_kilo',
             'valor_bruto',
             'cuota_fomento',
@@ -346,7 +364,7 @@ class DetallesFacturaUnicaSerializer(serializers.ModelSerializer):
             'nombre_completo_o_comercial': self.get_nombre_completo_o_comercial(recaudador),
             'telefono': recaudador.telefono_celular if recaudador.telefono_celular else recaudador.telefono_celular_empresa if recaudador.telefono_celular_empresa else None,
             'email': recaudador.email if recaudador.email else None,
-            'direccion_notificaciones': recaudador.direccion_notificaciones if recaudador.direccion_notificaciones else None,
+            'direccion_notificaciones': recaudador.direccion_residencia if recaudador.direccion_residencia else None,
             'municipio': recaudador.cod_municipio_expedicion_id.nombre if recaudador.cod_municipio_expedicion_id else None,
             'departamento': recaudador.cod_municipio_expedicion_id.cod_departamento.nombre if recaudador.cod_municipio_expedicion_id and recaudador.cod_municipio_expedicion_id.cod_departamento else None,
             'nro_factura_unica': obj.id_factura_unica.nro_factura_unica,
@@ -382,6 +400,7 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
     cod_departamento_residencial_laboral = serializers.SerializerMethodField()
     nombre_departamento_residencial_laboral = serializers.SerializerMethodField()
     tipo_persona_display = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+    direccion_notificaciones = serializers.SerializerMethodField()
 
     class Meta:
         model = Personas
@@ -451,6 +470,12 @@ class PersonaProveedorSerializer(serializers.ModelSerializer):
             return obj.municipio_residencia.cod_departamento.nombre
         return None
     
+    def get_direccion_notificaciones(self, obj):
+        """
+        Devuelve la dirección de residencia en el campo direccion_notificaciones
+        """
+        return obj.direccion_residencia if obj.direccion_residencia else None
+    
 
 class HistorialPorcentajesCobroSerializer(serializers.ModelSerializer):
     nombre_persona_crea = serializers.SerializerMethodField()
@@ -502,39 +527,6 @@ class CargueSicexSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
-class FacturasCarteraTotalSerializer(serializers.ModelSerializer):
-    dias_mora = serializers.SerializerMethodField()
-    valor_intereses = serializers.SerializerMethodField()
-
-    class Meta:
-        model = FacturaUnica
-        fields = ['id_factura_unica','fecha_compra', 'total_kilos',
-                  'cuota_fomento','dias_mora', 'valor_intereses']
-
-    
-    def get_dias_mora(self, obj):
-        mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
-        anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
-        dias_mora = (now().date() - fecha_limite_pago.date()).days
-        if dias_mora < 0:
-            dias_mora = 0
-        return dias_mora
-
-    def get_valor_intereses(self, obj):
-        tasa_dian = '22.89'
-        dias_mora = self.get_dias_mora(obj)
-        valor_intereses = 0.00
-        if dias_mora is None:
-            return valor_intereses
-        else:
-            cuota_fomento = obj.cuota_fomento
-            if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('36500')
-                return round(valor_intereses, 2)
-            else:
-                return valor_intereses
-
 class FacturasCarteraSerializer(serializers.ModelSerializer):
     nro_documento_recaudador = serializers.ReadOnlyField(source='id_persona_recaudador.numero_documento')
     razon_social_recaudador = serializers.SerializerMethodField()
@@ -573,15 +565,42 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             return proveedor.razon_social or proveedor.nombre_comercial
     
     def get_dias_mora(self, obj):
+        # Usar datos pre-cargados del contexto si están disponibles
+        context = self.context
+        if context.get('optimize_for_bulk') and context.get('fecha_cierre'):
+            fecha_cierre = context.get('fecha_cierre')
+        else:
+            fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+            
         mes_fecha_compra = obj.fecha_compra.month + 1 if obj.fecha_compra.month < 12 else 1
         anio_fecha_compra = obj.fecha_compra.year if mes_fecha_compra > 1 else obj.fecha_compra.year + 1
-        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, 10)
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+        fecha_limite_pago = datetime(anio_fecha_compra, mes_fecha_compra, dia_limite)
         dias_mora = (now().date() - fecha_limite_pago.date()).days
         if dias_mora < 0:
             dias_mora = 0
         return dias_mora
     
     def get_nro_acuerdo_pago(self, obj):
+        # Usar prefetch_related si está disponible
+        if hasattr(obj, 'detalleacuerdopago_set'):
+            try:
+                # Usar los datos pre-cargados con prefetch_related
+                detalle = obj.detalleacuerdopago_set.all()
+                if detalle:
+                    # Buscar la solicitud más reciente
+                    solicitudes_ids = [d.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago for d in detalle if d.id_Solicitud_acuerdo_pago]
+                    if solicitudes_ids:
+                        solicitud = SolicitudAcuerdosPago.objects.filter(
+                            id_solicitud_acuerdo_pago__in=solicitudes_ids
+                        ).order_by('-fecha_solicitud').first()
+                        if solicitud:
+                            return solicitud.nro_solicitud
+            except:
+                # Fallback al método original si falla
+                pass
+        
+        # Método original como fallback
         id_factura = obj.id_factura_unica
         acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
 
@@ -589,12 +608,18 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
             if solicitudes:
                 return solicitudes.nro_solicitud
-        else:
-            return None
+        return None
 
     def get_valor_intereses(self, obj):
-        tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
-        tasa_dian = tasa_dian.valor if tasa_dian else 0
+        # Usar datos pre-cargados del contexto si están disponibles
+        context = self.context
+        if context.get('optimize_for_bulk') and context.get('tasa_dian'):
+            tasa_dian = context.get('tasa_dian')
+            tasa_dian_valor = tasa_dian.valor if tasa_dian else 0
+        else:
+            tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+            tasa_dian_valor = tasa_dian.valor if tasa_dian else 0
+            
         dias_mora = self.get_dias_mora(obj)
         valor_intereses = 0.00
         if dias_mora is None:
@@ -602,12 +627,31 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
         else:
             cuota_fomento = obj.cuota_fomento
             if cuota_fomento > 0:
-                valor_intereses = (cuota_fomento * Decimal(tasa_dian) * dias_mora) / Decimal('365')
+                valor_intereses = (cuota_fomento * Decimal(tasa_dian_valor) * dias_mora) / Decimal('365')
                 return round(valor_intereses, 2)
             else:
                 return valor_intereses
     
     def get_estado_acuerdo_pago(self, obj):
+        # Usar prefetch_related si está disponible
+        if hasattr(obj, 'detalleacuerdopago_set'):
+            try:
+                # Usar los datos pre-cargados con prefetch_related
+                detalle = obj.detalleacuerdopago_set.all()
+                if detalle:
+                    # Buscar la solicitud más reciente
+                    solicitudes_ids = [d.id_Solicitud_acuerdo_pago.id_solicitud_acuerdo_pago for d in detalle if d.id_Solicitud_acuerdo_pago]
+                    if solicitudes_ids:
+                        solicitud = SolicitudAcuerdosPago.objects.filter(
+                            id_solicitud_acuerdo_pago__in=solicitudes_ids
+                        ).order_by('-fecha_solicitud').first()
+                        if solicitud:
+                            return solicitud.estado
+            except:
+                # Fallback al método original si falla
+                pass
+        
+        # Método original como fallback
         id_factura = obj.id_factura_unica
         acuerdo_pago = DetalleAcuerdoPago.objects.filter(id_factura_unica=id_factura).values('id_Solicitud_acuerdo_pago')
 
@@ -615,8 +659,7 @@ class FacturasCarteraSerializer(serializers.ModelSerializer):
             solicitudes = SolicitudAcuerdosPago.objects.filter(id_solicitud_acuerdo_pago__in=acuerdo_pago).order_by('-fecha_solicitud').first()
             if solicitudes:
                 return solicitudes.estado
-        else:
-            return None
+        return None
         
     def get_archivo(self, obj):
         request = self.context.get('request')
@@ -635,15 +678,18 @@ class LiquidacionFacturaSerializer(serializers.ModelSerializer):
 
 class LiquidacionFacturaPagadasSerializer(serializers.ModelSerializer):
     archivo = serializers.SerializerMethodField()
+
     class Meta:
         model = LiquidacionesFacturaUnica
-        fields = '__all__'
+        fields = '__all__'  # Considera especificar los campos si no necesitas todos
 
     def get_archivo(self, obj):
-        if obj.doc_pago:
-            documento = DocumentosGenerados.objects.filter(id_documento_generado=obj.doc_pago.id_documento_generado).first()
-            if documento and documento.documento_generado:
-                return Util.obtener_archivos(documento.documento_generado.name) if len(documento.documento_generado.name) > 0 else None
+        documento = obj.doc_pago  # Ya tienes acceso directo al modelo DocumentosGenerados
+
+        if documento and documento.documento_generado:
+            return Util.obtener_archivos(documento.documento_generado.name)
+        return None
+
 
 
 class DatosRecaudadorSerializer (serializers.ModelSerializer):
@@ -653,7 +699,7 @@ class DatosRecaudadorSerializer (serializers.ModelSerializer):
     nombre_recaudador = serializers.SerializerMethodField()
     class Meta:
         model = Personas
-        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'nombre_comercial', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
+        fields = ['id_persona', 'nombre_recaudador', 'numero_documento', 'razon_social', 'email', 'direccion_notificaciones', 'nombre_municipio', 'tipo_documento', 'nombre_documento']
 
     def get_nombre_recaudador(self, obj):
         recaudador = Personas.objects.filter(id_persona=obj.id_persona).first()
@@ -975,9 +1021,9 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += detalle.nro_kilos*porcentaje_cacao.valor
+                    total_kilos_certificados += int(detalle.nro_kilos*porcentaje_cacao.valor)
                 else:
-                    total_kilos_certificados += detalle.nro_kilos
+                    total_kilos_certificados += int(detalle.nro_kilos)
         return total_kilos_certificados
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):
@@ -1083,6 +1129,7 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
     factura_asociada = serializers.SerializerMethodField()
     doc_persuasivo_url = serializers.SerializerMethodField()
     accion_cobro_persuasivo_info = serializers.SerializerMethodField()
+    fecha_registro = serializers.DateTimeField(format='%Y-%m-%dT%H:%M:%SZ', input_formats=['%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%dT%H:%M:%S.%fZ'])
     
     class Meta:
         model = CobroPersuasivo
@@ -1117,6 +1164,38 @@ class CobroPersuasivoSerializer(serializers.ModelSerializer):
                 'activo': accion.activo
             }
         return None
+    
+    def to_representation(self, instance):
+        """Personalizar la representación para manejar fechas sin conversión de zona horaria"""
+        data = super().to_representation(instance)
+        
+        # Convertir fecha_registro a UTC para evitar conversión de zona horaria
+        if instance.fecha_registro:
+            # Convertir a UTC y formatear sin conversión de zona horaria
+            if instance.fecha_registro.tzinfo is None:
+                # Si no tiene zona horaria, asumir que es UTC
+                data['fecha_registro'] = instance.fecha_registro.strftime('%Y-%m-%dT%H:%M:%SZ')
+            else:
+                # Convertir a UTC y formatear
+                utc_date = instance.fecha_registro.astimezone(timezone.utc)
+                data['fecha_registro'] = utc_date.strftime('%Y-%m-%dT%H:%M:%SZ')
+        
+        return data
+    
+    def to_internal_value(self, data):
+        """Personalizar la conversión de datos de entrada para manejar fechas UTC"""
+        if 'fecha_registro' in data and data['fecha_registro']:
+            # Si viene con Z al final, es UTC, mantenerla como está
+            if data['fecha_registro'].endswith('Z'):
+                # Remover la Z y parsear como UTC
+                fecha_str = data['fecha_registro'].rstrip('Z')
+                try:
+                    fecha_utc = datetime.fromisoformat(fecha_str).replace(tzinfo=timezone.utc)
+                    data['fecha_registro'] = fecha_utc
+                except ValueError:
+                    pass  # Dejar que Django maneje el error
+        
+        return super().to_internal_value(data)
     
     def get_factura_asociada(self, obj):
         """Obtener la factura asociada a este cobro persuasivo"""
@@ -1348,3 +1427,460 @@ class CobroPersuasivoListSerializer(serializers.ModelSerializer):
                 'fecha_compra': factura.fecha_compra
             }
         return None
+
+
+# ================== SERIALIZERS PARA COBRO COACTIVO ==================
+
+class CobroCoactivoSerializer(serializers.ModelSerializer):
+    """Serializer completo para CobroCoactivo"""
+    
+    # Campos calculados
+    cobro_persuasivo_info = serializers.SerializerMethodField()
+    accion_cobro_info = serializers.SerializerMethodField()
+    facturas_asociadas = serializers.SerializerMethodField()
+    persona_crea_info = serializers.SerializerMethodField()
+    valor_total_calculado = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'id_cobro_coactivo', 'cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 
+            'consecutivo', 'estado', 'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago',
+            'id_accion_cobro_persuasivo', 'nombre_recaudador', 'email_recaudador', 'celular_recaudador',
+            'valor_total_deuda', 'valor_intereses', 'valor_costas_procesales', 'aplicar_plantilla',
+            'documento_adjunto', 'doc_coactivo', 'fecha_creacion', 'fecha_actualizacion', 'id_persona_crea',
+            # Campos calculados
+            'cobro_persuasivo_info', 'accion_cobro_info', 'facturas_asociadas', 'persona_crea_info', 'valor_total_calculado'
+        ]
+        read_only_fields = ['id_cobro_coactivo', 'fecha_creacion', 'fecha_actualizacion']
+
+    def get_cobro_persuasivo_info(self, obj):
+        """Obtener información del cobro persuasivo asociado"""
+        if obj.cobro_persuasivo:
+            persuasivo = obj.cobro_persuasivo
+            return {
+                'id_cobro_persuasivo': persuasivo.id_cobro_persuasivo,
+                'consecutivo': persuasivo.consecutivo,
+                'descripcion': persuasivo.descripcion,
+                'fecha_registro': persuasivo.fecha_registro
+            }
+        return None
+
+    def get_accion_cobro_info(self, obj):
+        """Obtener información de la acción de cobro"""
+        if obj.id_accion_cobro_persuasivo:
+            accion = obj.id_accion_cobro_persuasivo
+            return {
+                'id_accion': accion.id_accion_cobro_persuasivo,
+                'nombre': accion.nombre,
+                'descripcion': accion.descripcion,
+                'tipo_cobro': accion.tipo_cobro
+            }
+        return None
+
+    def get_facturas_asociadas(self, obj):
+        """Obtener las facturas asociadas a este cobro coactivo"""
+        coactivo_facturas = CoactivoFacturas.objects.filter(cobro_coactivo=obj).select_related('factura')
+        facturas = []
+        for cf in coactivo_facturas:
+            facturas.append({
+                'id_factura': cf.factura.id_factura_unica,
+                'nro_factura': cf.factura.nro_factura_unica,
+                'valor_capital': cf.valor_capital,
+                'valor_intereses': cf.valor_intereses,
+                'fecha_inclusion': cf.fecha_inclusion
+            })
+        return facturas
+
+    def get_persona_crea_info(self, obj):
+        """Obtener información de la persona que crea"""
+        if obj.id_persona_crea:
+            persona = obj.id_persona_crea
+            
+            # Construir nombre completo manualmente
+            if persona.razon_social:
+                nombre_completo = persona.razon_social
+            else:
+                nombres = [
+                    persona.primer_nombre,
+                    persona.segundo_nombre,
+                    persona.primer_apellido, 
+                    persona.segundo_apellido
+                ]
+                nombre_completo = ' '.join(filter(None, nombres))
+            
+            return {
+                'id_persona': persona.id_persona,
+                'nombre_completo': nombre_completo,
+                'numero_documento': persona.numero_documento
+            }
+        return None
+
+    def get_valor_total_calculado(self, obj):
+        """Calcular el valor total incluyendo intereses y costas procesales"""
+        total = (obj.valor_total_deuda or 0) + (obj.valor_intereses or 0) + (obj.valor_costas_procesales or 0)
+        return total
+
+
+class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
+    """Serializer específico para crear cobros coactivos"""
+    
+    facturas = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        help_text="Lista de IDs de facturas a asociar con el cobro coactivo"
+    )
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'cobro_persuasivo', 'cod_accion_registrada', 'descripcion', 'consecutivo', 'estado',
+            'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago', 'id_accion_cobro_persuasivo',
+            'nombre_recaudador', 'email_recaudador', 'celular_recaudador', 'valor_total_deuda',
+            'valor_intereses', 'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto',
+            'facturas'
+        ]
+
+    def _generar_codigo_accion(self):
+        """Generar código de acción automático"""
+        try:
+            ultimo_cobro = CobroCoactivo.objects.filter(
+                cod_accion_registrada__isnull=False
+            ).order_by('-id_cobro_coactivo').first()
+            
+            if ultimo_cobro and ultimo_cobro.cod_accion_registrada:
+                try:
+                    ultimo_numero = int(ultimo_cobro.cod_accion_registrada.split('-')[-1])
+                    nuevo_numero = ultimo_numero + 1
+                except (ValueError, IndexError):
+                    nuevo_numero = 1
+            else:
+                nuevo_numero = 1
+            
+            return f"COAC-{nuevo_numero:06d}"
+        except Exception:
+            return f"COAC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+
+    def _generar_consecutivo(self):
+        """Generar consecutivo automático"""
+        try:
+            ultimo_cobro = CobroCoactivo.objects.filter(
+                consecutivo__isnull=False
+            ).order_by('-id_cobro_coactivo').first()
+            
+            if ultimo_cobro and ultimo_cobro.consecutivo:
+                try:
+                    ultimo_numero = int(ultimo_cobro.consecutivo)
+                    nuevo_numero = ultimo_numero + 1
+                except ValueError:
+                    nuevo_numero = 1
+            else:
+                nuevo_numero = 1
+            
+            return f"{nuevo_numero:06d}"
+        except Exception:
+            return datetime.now().strftime('%Y%m%d%H%M%S')
+
+    def _construir_nombre_completo(self, persona):
+        """Construir nombre completo de una persona"""
+        if not persona:
+            return None
+            
+        if persona.razon_social:
+            return persona.razon_social
+        else:
+            nombres = [
+                persona.primer_nombre,
+                persona.segundo_nombre,
+                persona.primer_apellido, 
+                persona.segundo_apellido
+            ]
+            return ' '.join(filter(None, nombres))
+
+    def _obtener_datos_factura(self, factura_id):
+        """Obtener datos del recaudador desde la factura"""
+        try:
+            factura = FacturaUnica.objects.select_related('id_persona_recaudador').get(
+                id_factura_unica=factura_id
+            )
+            
+            if factura.id_persona_recaudador:
+                return {
+                    'nombre_recaudador': self._construir_nombre_completo(factura.id_persona_recaudador),
+                    'email_recaudador': getattr(factura.id_persona_recaudador, 'email', None),
+                    'celular_recaudador': getattr(factura.id_persona_recaudador, 'telefono_movil', None),
+                }
+        except FacturaUnica.DoesNotExist:
+            return {}
+        except Exception:
+            return {}
+
+    def _copiar_datos_de_persuasivo(self, cobro_persuasivo):
+        """Copiar datos relevantes del cobro persuasivo"""
+        return {
+            'nombre_recaudador': cobro_persuasivo.nombre_recaudador,
+            'email_recaudador': cobro_persuasivo.email_recaudador,
+            'celular_recaudador': cobro_persuasivo.celular_recaudador,
+        }
+
+    def create(self, validated_data):
+        print("[SERIALIZER] Iniciando creación de cobro coactivo")
+        print(f"[SERIALIZER] Datos validados recibidos: {validated_data}")
+        
+        facturas_ids = validated_data.pop('facturas', [])
+        print(f"[SERIALIZER] IDs de facturas a asociar: {facturas_ids}")
+        
+        # Verificar si hay archivo en los datos validados
+        if 'documento_adjunto' in validated_data:
+            print(f"[SERIALIZER] Archivo encontrado en datos validados: {validated_data['documento_adjunto']}")
+        else:
+            print("[SERIALIZER] No se encontró archivo en datos validados")
+        
+        # Generar códigos automáticamente si no se proporcionan
+        if not validated_data.get('cod_accion_registrada'):
+            validated_data['cod_accion_registrada'] = self._generar_codigo_accion()
+            
+        if not validated_data.get('consecutivo'):
+            validated_data['consecutivo'] = self._generar_consecutivo()
+
+        # Si hay cobro persuasivo asociado, copiar datos del recaudador
+        if validated_data.get('cobro_persuasivo') and not validated_data.get('nombre_recaudador'):
+            datos_persuasivo = self._copiar_datos_de_persuasivo(validated_data['cobro_persuasivo'])
+            for campo, valor in datos_persuasivo.items():
+                if not validated_data.get(campo) and valor:
+                    validated_data[campo] = valor
+
+        # Si no hay datos del recaudador y hay facturas, obtener de la primera factura
+        if facturas_ids and not validated_data.get('nombre_recaudador'):
+            datos_recaudador = self._obtener_datos_factura(facturas_ids[0])
+            for campo, valor in datos_recaudador.items():
+                if not validated_data.get(campo) and valor:
+                    validated_data[campo] = valor
+        
+        # Asignar persona que crea
+        validated_data['id_persona_crea'] = self.context['request'].user.persona
+        
+        print(f"[SERIALIZER] Datos finales para crear cobro: {validated_data}")
+        
+        # Crear el cobro coactivo
+        cobro_coactivo = CobroCoactivo.objects.create(**validated_data)
+        print(f"[SERIALIZER] Cobro coactivo creado con ID: {cobro_coactivo.id_cobro_coactivo}")
+        print(f"[SERIALIZER] Archivo en cobro creado: {cobro_coactivo.documento_adjunto}")
+        
+        # Asociar las facturas
+        for factura_id in facturas_ids:
+            try:
+                factura = FacturaUnica.objects.get(id_factura_unica=factura_id)
+                CoactivoFacturas.objects.create(
+                    cobro_coactivo=cobro_coactivo,
+                    factura=factura,
+                    valor_capital=factura.valor_neto,  # Valor inicial como capital
+                    valor_intereses=0  # Los intereses se calcularán después
+                )
+            except FacturaUnica.DoesNotExist:
+                # Si alguna factura no existe, eliminar el cobro coactivo creado
+                cobro_coactivo.delete()
+                raise serializers.ValidationError(f"La factura con ID {factura_id} no existe.")
+        
+        return cobro_coactivo
+
+
+class CobroCoactivoListSerializer(serializers.ModelSerializer):
+    """Serializer optimizado para listado de cobros coactivos"""
+    
+    cobro_persuasivo_consecutivo = serializers.CharField(source='cobro_persuasivo.consecutivo', read_only=True)
+    accion_cobro_nombre = serializers.CharField(source='id_accion_cobro_persuasivo.nombre', read_only=True)
+    persona_crea_nombre = serializers.CharField(source='id_persona_crea.nombre_completo', read_only=True)
+    total_facturas = serializers.SerializerMethodField()
+    valor_total_calculado = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'id_cobro_coactivo', 'consecutivo', 'descripcion', 'estado', 'fecha_registro', 
+            'fecha_inicio_coactivo', 'fecha_limite_pago', 'valor_total_deuda', 'valor_intereses',
+            'valor_costas_procesales', 'fecha_creacion', 'cobro_persuasivo_consecutivo',
+            'accion_cobro_nombre', 'persona_crea_nombre', 'total_facturas', 'valor_total_calculado'
+        ]
+
+    def get_total_facturas(self, obj):
+        """Obtener el total de facturas asociadas"""
+        return CoactivoFacturas.objects.filter(cobro_coactivo=obj).count()
+
+    def get_valor_total_calculado(self, obj):
+        """Calcular el valor total"""
+        total = (obj.valor_total_deuda or 0) + (obj.valor_intereses or 0) + (obj.valor_costas_procesales or 0)
+        return total
+
+
+class CoactivoFacturasSerializer(serializers.ModelSerializer):
+    """Serializer para la relación CoactivoFacturas"""
+    
+    factura_info = serializers.SerializerMethodField()
+    cobro_coactivo_consecutivo = serializers.CharField(source='cobro_coactivo.consecutivo', read_only=True)
+    
+    class Meta:
+        model = CoactivoFacturas
+        fields = [
+            'id_coactivo_facturas', 'factura', 'cobro_coactivo', 'valor_capital',
+            'valor_intereses', 'fecha_inclusion', 'factura_info', 'cobro_coactivo_consecutivo'
+        ]
+        read_only_fields = ['id_coactivo_facturas', 'fecha_inclusion']
+
+    def get_factura_info(self, obj):
+        """Obtener información de la factura"""
+        if obj.factura:
+            factura = obj.factura
+            return {
+                'id_factura': factura.id_factura_unica,
+                'nro_factura': factura.nro_factura_unica,
+                'valor_neto': factura.valor_neto,
+                'fecha_compra': factura.fecha_compra,
+                'nombre_comprador': factura.id_persona_comprador.nombre_completo if factura.id_persona_comprador else None
+            }
+        return None
+
+
+class CobroCoactivoUpdateSerializer(serializers.ModelSerializer):
+    """Serializer específico para actualizar cobros coactivos (acciones)"""
+    
+    class Meta:
+        model = CobroCoactivo
+        fields = [
+            'cod_accion_registrada', 'descripcion', 'consecutivo', 'estado',
+            'fecha_registro', 'fecha_inicio_coactivo', 'fecha_limite_pago',
+            'id_accion_cobro_persuasivo', 'nombre_recaudador', 'email_recaudador',
+            'celular_recaudador', 'valor_total_deuda', 'valor_intereses',
+            'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto'
+        ]
+        read_only_fields = ['id_cobro_coactivo', 'fecha_creacion', 'fecha_actualizacion', 'id_persona_crea']
+
+    def validate_id_accion_cobro_persuasivo(self, value):
+        """Validar que la acción sea de tipo COACTIVO"""
+        if value:
+            # Si el valor es un objeto AccionesCobroPersuasivo, obtener su ID
+            if hasattr(value, 'id_accion_cobro_persuasivo'):
+                value = value.id_accion_cobro_persuasivo
+            
+            try:
+                accion = AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=value)
+                if accion.tipo_cobro != 'COACTIVO':
+                    raise serializers.ValidationError("La acción debe ser de tipo COACTIVO.")
+                if not accion.activo:
+                    raise serializers.ValidationError("La acción debe estar activa.")
+                # Retornar la instancia del modelo, no el ID
+                return accion
+            except AccionesCobroPersuasivo.DoesNotExist:
+                raise serializers.ValidationError("La acción de cobro no existe.")
+        return value
+
+    def validate_fecha_registro(self, value):
+        """Validar la fecha de registro"""
+        if value:
+            from datetime import datetime
+            # Permitir fechas pasadas y futuras para flexibilidad en edición
+            if isinstance(value, str):
+                try:
+                    # Intentar parsear la fecha si viene como string
+                    from django.utils.dateparse import parse_datetime
+                    parsed_date = parse_datetime(value)
+                    if parsed_date:
+                        return parsed_date
+                except:
+                    pass
+        return value
+
+    def validate_estado(self, value):
+        """Validar el estado del cobro coactivo"""
+        estados_validos = ['ACTIVO', 'FINALIZADO', 'SUSPENDIDO']
+        if value not in estados_validos:
+            raise serializers.ValidationError(f"El estado debe ser uno de: {', '.join(estados_validos)}")
+        return value
+
+    def validate_documento_adjunto(self, value):
+        """Validar el archivo adjunto"""
+        if value:
+            nombre_archivo = getattr(value, 'name', '')
+            tamaño_archivo = getattr(value, 'size', 0)
+            extension = nombre_archivo.split('.')[-1].lower() if '.' in nombre_archivo else ''
+            extensiones_permitidas = {'pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'}
+            tamaño_maximo = 10 * 1024 * 1024  # 10 MB
+
+            if extension not in extensiones_permitidas:
+                raise serializers.ValidationError("Formato de archivo no permitido. Use PDF, DOC, DOCX, JPG, JPEG o PNG.")
+
+            if tamaño_archivo > tamaño_maximo:
+                raise serializers.ValidationError("El archivo supera el tamaño máximo permitido de 10MB.")
+        
+        return value
+
+    def update(self, instance, validated_data):
+        """Actualizar la instancia del cobro coactivo"""
+        # Usar el método update por defecto de ModelSerializer
+        return super().update(instance, validated_data)
+
+
+class ConvertirPersuasivoACoactivoSerializer(serializers.Serializer):
+    """Serializer para convertir cobros persuasivos a coactivos"""
+    
+    cobros_persuasivos = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Lista de IDs de cobros persuasivos a convertir"
+    )
+    descripcion = serializers.CharField(
+        max_length=500,
+        required=False,
+        help_text="Descripción adicional para el cobro coactivo"
+    )
+    id_accion_cobro_persuasivo = serializers.IntegerField(
+        required=True,
+        help_text="ID de la acción de cobro coactivo a aplicar"
+    )
+    fecha_limite_pago = serializers.DateTimeField(
+        required=False,
+        help_text="Fecha límite para el pago"
+    )
+    valor_intereses = serializers.DecimalField(
+        max_digits=15, 
+        decimal_places=2, 
+        required=False,
+        help_text="Valor de intereses a aplicar"
+    )
+    valor_costas_procesales = serializers.DecimalField(
+        max_digits=15, 
+        decimal_places=2, 
+        required=False,
+        help_text="Valor de costas procesales"
+    )
+
+    def validate_cobros_persuasivos(self, value):
+        """Validar que los cobros persuasivos existan y no tengan ya cobros coactivos"""
+        if not value:
+            raise serializers.ValidationError("Debe proporcionar al menos un cobro persuasivo.")
+        
+        # Verificar que existan los cobros persuasivos
+        cobros_existentes = CobroPersuasivo.objects.filter(id_cobro_persuasivo__in=value)
+        if cobros_existentes.count() != len(value):
+            ids_no_encontrados = set(value) - set(cobros_existentes.values_list('id_cobro_persuasivo', flat=True))
+            raise serializers.ValidationError(f"Los siguientes IDs de cobros persuasivos no existen: {list(ids_no_encontrados)}")
+        
+        # Verificar que no tengan ya cobros coactivos activos
+        cobros_con_coactivos = CobroCoactivo.objects.filter(
+            cobro_persuasivo__id_cobro_persuasivo__in=value,
+            estado__in=['ACTIVO', 'SUSPENDIDO']
+        ).values_list('cobro_persuasivo__id_cobro_persuasivo', flat=True)
+        
+        if cobros_con_coactivos:
+            raise serializers.ValidationError(f"Los siguientes cobros persuasivos ya tienen cobros coactivos activos: {list(cobros_con_coactivos)}")
+        
+        return value
+
+    def validate_id_accion_cobro_persuasivo(self, value):
+        """Validar que la acción sea de tipo COACTIVO"""
+        try:
+            accion = AccionesCobroPersuasivo.objects.get(id_accion_cobro_persuasivo=value)
+            if accion.tipo_cobro != 'COACTIVO':
+                raise serializers.ValidationError("La acción debe ser de tipo COACTIVO.")
+        except AccionesCobroPersuasivo.DoesNotExist:
+            raise serializers.ValidationError("La acción de cobro especificada no existe.")
+        return value

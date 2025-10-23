@@ -1855,22 +1855,63 @@ class PazYSalvoGenerarDocumentoView(APIView):
         for factura in facturas:
             id_factura = factura.get('id_factura')
             kilos_reportados = factura.get('kilos_reportar')
+            
+            print(f"\n🔍 DEBUG PAZ Y SALVO - Procesando factura:")
+            print(f"   ID Factura: {id_factura}")
+            print(f"   Kilos a reportar: {kilos_reportados}")
+            
             if id_factura and kilos_reportados:
                 factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
                 if not factura_obj:
                     raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
+                
+                print(f"   ✅ Factura encontrada:")
+                print(f"      Nro factura: {factura_obj.nro_factura_unica}")
+                print(f"      Total kilos (BD): {factura_obj.total_kilos} (tipo: {type(factura_obj.total_kilos).__name__})")
+                print(f"      Cuota fomento: {factura_obj.cuota_fomento}")
+                print(f"      Valor bruto: {factura_obj.valor_bruto}")
+                
                 if kilos_reportados <= 0:
                     raise ValidationError(f"Los kilos reportados deben ser mayores a cero para la factura {factura_obj.nro_factura_unica}.")
+                
+                # Validar que total_kilos sea mayor a cero para evitar división por cero
+                if not factura_obj.total_kilos or factura_obj.total_kilos <= 0:
+                    print(f"   ❌ ERROR: total_kilos es cero o None")
+                    raise ValidationError(f"La factura {factura_obj.nro_factura_unica} no tiene kilos totales válidos (total_kilos = {factura_obj.total_kilos}). No se puede generar el Paz y Salvo.")
+                
+                print(f"   📊 Calculando cuota de fomento proporcional:")
+                print(f"      cuota_fomento: {factura_obj.cuota_fomento}")
+                print(f"      kilos_reportados: {kilos_reportados}")
+                print(f"      total_kilos: {factura_obj.total_kilos}")
+                print(f"      Fórmula: ({factura_obj.cuota_fomento} * {kilos_reportados}) / {factura_obj.total_kilos}")
+                
                 total_kilos_paz += kilos_reportados
-                cuota_fomento += ((factura_obj.cuota_fomento * kilos_reportados) / factura_obj.total_kilos) if factura_obj.total_kilos else 0
+                cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados) / factura_obj.total_kilos
+                cuota_fomento += cuota_proporcional
+                
+                print(f"      Cuota proporcional: {cuota_proporcional}")
+                print(f"      Cuota acumulada: {cuota_fomento}")
+                
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
+        print(f"\n📝 DEBUG - Preparando variables del documento:")
+        print(f"   fecha_generacion: {fecha_generacion}")
+        print(f"   mes_actual_letra...")
+        
         mes_actual_letra = Utils.mes_en_letras(fecha_generacion)
+        print(f"   ✅ mes_actual_letra: {mes_actual_letra}")
+        
+        print(f"   Buscando FechasVigencia...")
         fecha = FechasVigencia.objects.filter(cod_tipo_fecha='PS').first()
         if not fecha:
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
+        print(f"   ✅ dia_valido: {dia_valido}")
+        
+        print(f"   Convirtiendo cuota a letras: {cuota_fomento}")
+        print(f"   int(cuota_fomento): {int(cuota_fomento)}")
         valor_letras = Utils.convertir_numeros_a_letras(int(cuota_fomento))
+        print(f"   ✅ valor_letras: {valor_letras}")
 
         contenido_qr = request.build_absolute_uri(
                     f"/apii/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
@@ -1902,19 +1943,56 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "qrimagen": contenido_qr
         }
 
-        # Obtener el archivo asociado a la factura 
+        # Obtener el archivo asociado a la factura
+        print(f"\n📄 DEBUG - Preparando plantilla:")
+        print(f"   tipo_paz_y_salvo: {tipo_paz_y_salvo}")
+        
+        # Buscar la plantilla según el tipo
         if tipo_paz_y_salvo == 'PP':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Propio").first()
+            nombre_plantilla = "Paz Y Salvo Propio"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PT':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
             variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
             variables['documentotercero'] = str(data['documento_tercero'])
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Tercero").first()
+            nombre_plantilla = "Paz Y Salvo Tercero"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Venta Nacional").first()
+            nombre_plantilla = "Paz Y Salvo Venta Nacional"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
+        else:
+            raise ValidationError(f"Tipo de Paz y Salvo '{tipo_paz_y_salvo}' no válido.")
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        # Validar que la plantilla existe
+        if not id_plantilla:
+            print(f"   ❌ ERROR: Plantilla '{nombre_plantilla}' NO encontrada en la BD")
+            print(f"   📋 Plantillas disponibles en BD:")
+            plantillas_disponibles = PlantillasDoc.objects.all().values_list('nombre', flat=True)
+            for p in plantillas_disponibles:
+                print(f"      - '{p}'")
+            raise ValidationError(f"La plantilla '{nombre_plantilla}' no existe en la base de datos. Verifica que el nombre sea exacto (respetando mayúsculas, espacios y tildes).")
+        
+        print(f"   ✅ Plantilla encontrada: ID={id_plantilla.id_plantilla_doc}, Nombre='{id_plantilla.nombre}'")
+
+        print(f"\n🎯 DEBUG - Variables completas para el documento:")
+        for key, value in variables.items():
+            print(f"   {key}: {value} (tipo: {type(value).__name__})")
+        
+        print(f"\n📝 DEBUG - Llamando a obtener_url_documento...")
+        try:
+            url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+            print(f"   ✅ Documento generado: {url_documento}")
+        except Exception as e:
+            print(f"   ❌ ERROR al generar documento:")
+            print(f"      Tipo: {e.__class__.__name__}")
+            print(f"      Mensaje: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            raise
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")

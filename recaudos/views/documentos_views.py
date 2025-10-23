@@ -751,7 +751,11 @@ class GeneradorDocumentosView(APIView):
                 t_render = time.perf_counter() - t_r0
                 
                 num_items = len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 0
-                print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms ({num_items} items, {t_render/num_items*1000:.2f}ms/item)", flush=True)
+                # Proteger contra división por cero en el logging
+                if num_items > 0:
+                    print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms ({num_items} items, {t_render/num_items*1000:.2f}ms/item)", flush=True)
+                else:
+                    print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms (sin items)", flush=True)
                 logger.info("[generar_documento] render: %.1f ms (%d items, %.2fms/item)", t_render*1000, num_items, t_render/num_items*1000 if num_items > 0 else 0)
 
                 file_uuid = uuid.uuid4()

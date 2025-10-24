@@ -1298,6 +1298,13 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
                     raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
 
+                # Convertir a Decimal para evitar errores de tipo
+                nro_kilos = Decimal(str(nro_kilos))
+                valor_kilo = Decimal(str(valor_kilo))
+                valor_bruto = Decimal(str(valor_bruto))
+                cuota_fomento = Decimal(str(cuota_fomento))
+                valor_neto = Decimal(str(valor_neto))
+
                 # Obtener tipo de cacao del mapa pre-cargado
                 tipo_cacao = tipos_cacao_map[id_tipo_cacao]
 
@@ -1482,7 +1489,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                     "Nuevo": {
                         "NroFacturaUnica": factura.nro_factura_unica,
                         "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                        "TotalKilos": factura.total_kilos,
+                        "TotalKilos": str(factura.total_kilos),
                         "ValorBruto": str(factura.valor_bruto),
                         "CuotaFomento": str(factura.cuota_fomento),
                         "ValorNeto": str(factura.valor_neto),
@@ -1654,6 +1661,13 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 # Verificar que los valores no sean nulos
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
                     raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Convertir a Decimal para evitar errores de tipo
+                nro_kilos = Decimal(str(nro_kilos))
+                valor_kilo = Decimal(str(valor_kilo))
+                valor_bruto = Decimal(str(valor_bruto))
+                cuota_fomento = Decimal(str(cuota_fomento))
+                valor_neto = Decimal(str(valor_neto))
 
                 # Acumulación de los totales
                 total_kilos += nro_kilos
@@ -1858,7 +1872,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                     "Nuevo": {
                         "NroFacturaUnica": factura.nro_factura_unica,
                         "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                        "TotalKilos": factura.total_kilos,
+                        "TotalKilos": str(factura.total_kilos),
                         "ValorBruto": str(factura.valor_bruto),
                         "CuotaFomento": str(factura.cuota_fomento),
                         "ValorNeto": str(factura.valor_neto),
@@ -3127,6 +3141,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
                         raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
 
+                    # Convertir a Decimal para el modelo
+                    nro_kilos = Decimal(str(nro_kilos))
+                    valor_kilo = Decimal(str(valor_kilo))
+
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
                         raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
                     
@@ -3448,6 +3466,10 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
 
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
                         raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+
+                    # Convertir a Decimal para el modelo
+                    nro_kilos = Decimal(str(nro_kilos))
+                    valor_kilo = Decimal(str(valor_kilo))
 
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
                         raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
@@ -4306,14 +4328,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         })
                         continue
 
-                    total_kilos += nro_kilos
-                    total_valor_bruto += valor_bruto
-                    total_cuota_fomento += cuota_fomento
-                    total_valor_neto += valor_neto
+                    # Convertir a Decimal para el modelo
+                    nro_kilos_decimal = Decimal(str(nro_kilos))
+                    valor_kilo_decimal = Decimal(str(valor_kilo))
+                    valor_bruto_decimal = Decimal(str(valor_bruto))
+                    cuota_fomento_decimal = Decimal(str(cuota_fomento))
+                    valor_neto_decimal = Decimal(str(valor_neto))
+
+                    total_kilos += nro_kilos_decimal
+                    total_valor_bruto += valor_bruto_decimal
+                    total_cuota_fomento += cuota_fomento_decimal
+                    total_valor_neto += valor_neto_decimal
 
                     detalles.append(DetallesFacturaUnica(
-                        nro_kilos=nro_kilos,
-                        valor_kilo=valor_kilo,
+                        nro_kilos=nro_kilos_decimal,
+                        valor_kilo=valor_kilo_decimal,
                         id_tipo_cacao=tipo_cacao
                     ))
 
@@ -5276,14 +5305,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         })
                         continue
 
-                    total_kilos += nro_kilos
-                    total_valor_bruto += valor_bruto
-                    total_cuota_fomento += cuota_fomento
-                    total_valor_neto += valor_neto
+                    # Convertir a Decimal para el modelo
+                    nro_kilos_decimal = Decimal(str(nro_kilos))
+                    valor_kilo_decimal = Decimal(str(valor_kilo))
+                    valor_bruto_decimal = Decimal(str(valor_bruto))
+                    cuota_fomento_decimal = Decimal(str(cuota_fomento))
+                    valor_neto_decimal = Decimal(str(valor_neto))
+
+                    total_kilos += nro_kilos_decimal
+                    total_valor_bruto += valor_bruto_decimal
+                    total_cuota_fomento += cuota_fomento_decimal
+                    total_valor_neto += valor_neto_decimal
 
                     detalles.append(DetallesFacturaUnica(
-                        nro_kilos=nro_kilos,
-                        valor_kilo=valor_kilo,
+                        nro_kilos=nro_kilos_decimal,
+                        valor_kilo=valor_kilo_decimal,
                         id_tipo_cacao=tipo_cacao
                     ))
 

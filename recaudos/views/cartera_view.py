@@ -1909,8 +1909,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
         print(f"   ✅ dia_valido: {dia_valido}")
         
         print(f"   Convirtiendo cuota a letras: {cuota_fomento}")
-        print(f"   int(cuota_fomento): {int(cuota_fomento)}")
-        valor_letras = Utils.convertir_numeros_a_letras(int(cuota_fomento))
+        print(f"   round(cuota_fomento): {round(cuota_fomento)}")
+        valor_letras = Utils.convertir_numeros_a_letras(round(cuota_fomento))
         print(f"   ✅ valor_letras: {valor_letras}")
 
         contenido_qr = request.build_absolute_uri(

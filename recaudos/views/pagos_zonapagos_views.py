@@ -600,7 +600,8 @@ def _finalizar_documentos(pago: Pagos):
 class NotificarPagoRESTView(generics.GenericAPIView):
     """
     Callback GET de ZonaPagos tras el retorno del pagador.
-    Acepta 'id_comercio' (oficial) o 'idcomercio' (compat), y 'id_pago'.
+    Acepta únicamente 'id_pago' como parámetro.
+    El id_comercio se toma de la configuración ZPAGOS_ID_COMERCIO.
     """
     permission_classes = []  # público, pero filtramos por IP
     authentication_classes = []
@@ -641,19 +642,18 @@ class NotificarPagoRESTView(generics.GenericAPIView):
         
         print(f"   ✅ IP PERMITIDA: {ip}")
 
-        # Obtener parámetros
-        id_comercio = request.query_params.get("id_comercio") or request.query_params.get("idcomercio")
+        # Obtener parámetros (solo id_pago, id_comercio viene de config)
         id_pago = request.query_params.get("id_pago")
         
         print(f"\n📦 PARÁMETROS RECIBIDOS:")
-        print(f"   id_comercio: {id_comercio}")
+        print(f"   id_comercio (config): {ID_COMERCIO}")
         print(f"   id_pago: {id_pago}")
         print(f"   Query params completos: {dict(request.query_params)}")
         
-        if not id_comercio or not id_pago:
-            print(f"   ❌ FALTAN PARÁMETROS REQUERIDOS")
+        if not id_pago:
+            print(f"   ❌ FALTA PARÁMETRO REQUERIDO: id_pago")
             print("="*80 + "\n")
-            raise ValidationError("id_comercio y id_pago son requeridos")
+            raise ValidationError("id_pago es requerido")
 
         try:
             # Usar SOAP para verificar el pago

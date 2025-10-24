@@ -20,7 +20,7 @@ from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
-from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
+from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, PlantillasDocSerializerGetConVariables, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
 from django.core.files.uploadedfile import InMemoryUploadedFile
@@ -423,7 +423,15 @@ class PlantillasDocGetDetalleById(generics.ListAPIView):
         if not plantilla:
             raise NotFound("No existe registro.")
         
-        serializador = self.serializer_class(plantilla).data
+        # Verificar si se solicitan las variables explícitamente
+        incluir_variables = request.query_params.get('incluir_variables', 'false').lower() == 'true'
+        
+        if incluir_variables:
+            # Usar el serializer con variables (descarga y procesa el archivo)
+            serializador = PlantillasDocSerializerGetConVariables(plantilla).data
+        else:
+            serializador = self.serializer_class(plantilla).data
+            
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador},status=status.HTTP_200_OK)
         
 
@@ -441,23 +449,13 @@ class PlantillasDocGet(generics.ListAPIView):
         if not plantillas:
             raise NotFound("No existen registros.")
         
-        # Procesar las plantillas para incluir información del tipo de archivo
-        plantillas_procesadas = []
-        for plantilla in plantillas:
-            plantilla_data = self.serializer_class(plantilla).data
-            if plantilla.doc_plantilla:
-                tipo_archivo = detectar_tipo_archivo(plantilla.doc_plantilla.name)
-                plantilla_data['tipo_archivo'] = tipo_archivo
-                plantilla_data['extension'] = os.path.splitext(plantilla.doc_plantilla.name)[1] if plantilla.doc_plantilla.name else None
-            else:
-                plantilla_data['tipo_archivo'] = None
-                plantilla_data['extension'] = None
-            plantillas_procesadas.append(plantilla_data)
+        # Serializar directamente sin procesamiento adicional (el serializer ya incluye tipo_archivo y extension)
+        serializador = self.serializer_class(plantillas, many=True)
         
         return Response({
             'success': True,
             'detail': 'Se encontraron los siguientes registros.',
-            'data': plantillas_procesadas
+            'data': serializador.data
         }, status=status.HTTP_200_OK)
     
 

@@ -88,23 +88,88 @@ class PlantillasDocSerializer(serializers.ModelSerializer):
 
 
 class PlantillasDocSerializerGet(serializers.ModelSerializer):
+    """Serializer ligero para listar plantillas SIN extraer variables (optimizado para velocidad)"""
+    ruta_documento = serializers.SerializerMethodField()
+    tipo_archivo = serializers.SerializerMethodField()
+    extension = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = PlantillasDoc
+        fields = '__all__'
+        
+    def get_ruta_documento(self, obj):
+        return Util.obtener_archivos(obj.doc_plantilla.name) if obj.doc_plantilla and len(obj.doc_plantilla.name) > 0 else None
+    
+    def get_tipo_archivo(self, obj):
+        """Detecta el tipo de archivo sin descargarlo"""
+        if not obj.doc_plantilla or not obj.doc_plantilla.name:
+            return None
+        nombre_lower = obj.doc_plantilla.name.lower()
+        if nombre_lower.endswith(('.docx', '.doc')):
+            return 'word'
+        elif nombre_lower.endswith(('.xlsx', '.xls')):
+            return 'excel'
+        elif nombre_lower.endswith('.pdf'):
+            return 'pdf'
+        else:
+            return 'otro'
+    
+    def get_extension(self, obj):
+        """Obtiene la extensión sin descargar el archivo"""
+        if obj.doc_plantilla and obj.doc_plantilla.name:
+            return os.path.splitext(obj.doc_plantilla.name)[1]
+        return None
+
+
+class PlantillasDocSerializerGetConVariables(serializers.ModelSerializer):
+    """Serializer completo con variables (SOLO usar para detalle de UNA plantilla específica)"""
     variables = serializers.SerializerMethodField()
     ruta_documento = serializers.SerializerMethodField()
+    tipo_archivo = serializers.SerializerMethodField()
+    extension = serializers.SerializerMethodField()
+    
     class Meta:
         model = PlantillasDoc
         fields = '__all__'
         
     def get_variables(self, obj):
-        
         if Utils.archivo_existe_en_s3(obj.doc_plantilla.name):
-            doc = DocxTemplate(obj.doc_plantilla)
-            variables = doc.get_undeclared_template_variables()
-            return variables
+            # Solo intentar obtener variables si es un archivo Word
+            nombre_archivo = obj.doc_plantilla.name.lower()
+            if nombre_archivo.endswith(('.docx', '.doc')):
+                try:
+                    doc = DocxTemplate(obj.doc_plantilla)
+                    variables = doc.get_undeclared_template_variables()
+                    return variables
+                except Exception as e:
+                    # Si hay algún error al abrir el documento, retornar None
+                    return None
+            else:
+                # Para archivos Excel u otros, no hay variables de plantilla
+                return None
         else:
             return None
         
     def get_ruta_documento(self, obj):
-        return Util.obtener_archivos(obj.doc_plantilla.name) if len(obj.doc_plantilla.name) > 0 else None
+        return Util.obtener_archivos(obj.doc_plantilla.name) if obj.doc_plantilla and len(obj.doc_plantilla.name) > 0 else None
+    
+    def get_tipo_archivo(self, obj):
+        if not obj.doc_plantilla or not obj.doc_plantilla.name:
+            return None
+        nombre_lower = obj.doc_plantilla.name.lower()
+        if nombre_lower.endswith(('.docx', '.doc')):
+            return 'word'
+        elif nombre_lower.endswith(('.xlsx', '.xls')):
+            return 'excel'
+        elif nombre_lower.endswith('.pdf'):
+            return 'pdf'
+        else:
+            return 'otro'
+    
+    def get_extension(self, obj):
+        if obj.doc_plantilla and obj.doc_plantilla.name:
+            return os.path.splitext(obj.doc_plantilla.name)[1]
+        return None
     
 
 class DocumentosGeneradosSerializer(serializers.ModelSerializer):
@@ -119,11 +184,19 @@ class DocumentosGeneradosSerializer(serializers.ModelSerializer):
     
     def get_variables_por_llenar(self, obj):
         if Utils.archivo_existe_en_s3(obj.documento_generado.name):
-            if obj.documento_generado.name.endswith('.pdf'):
+            # Solo intentar obtener variables si es un archivo Word
+            nombre_archivo = obj.documento_generado.name.lower()
+            if nombre_archivo.endswith(('.docx', '.doc')):
+                try:
+                    doc = DocxTemplate(obj.documento_generado)
+                    variables = doc.get_undeclared_template_variables()
+                    return variables
+                except Exception as e:
+                    # Si hay algún error al abrir el documento, retornar None
+                    return None
+            else:
+                # Para PDFs, Excel u otros archivos, no hay variables de plantilla
                 return None
-            doc = DocxTemplate(obj.documento_generado)
-            variables = doc.get_undeclared_template_variables()
-            return variables
         else:
             return None
         

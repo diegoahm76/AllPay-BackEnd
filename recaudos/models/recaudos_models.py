@@ -69,7 +69,7 @@ class FacturaUnica(models.Model):
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
     fecha_compra = models.DateTimeField(db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
-    total_kilos = models.BigIntegerField(db_column='totalKilos')
+    total_kilos = models.DecimalField(max_digits=12, decimal_places=2, db_column='totalKilos')
     valor_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorBruto')
     cuota_fomento = models.DecimalField(max_digits=30, decimal_places=2, db_column='cuotaFomento')
     valor_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorNeto')
@@ -119,7 +119,7 @@ class DetallesFacturaUnica(models.Model):
     id_detalle_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdDetalle_FacturaUnica')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_FacturaUnica')
     id_tipo_cacao = models.ForeignKey(TiposCacao, on_delete=models.CASCADE, db_column='Id_TipoCacao')
-    nro_kilos = models.BigIntegerField(db_column='nroKilos')
+    nro_kilos = models.DecimalField(max_digits=12, decimal_places=2, db_column='nroKilos')
     valor_kilo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorKilo')
 
     def __str__(self):

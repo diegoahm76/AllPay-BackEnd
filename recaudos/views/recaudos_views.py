@@ -1906,7 +1906,7 @@ class ProveedoresListView(generics.ListAPIView):
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)
-        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        cod_tipo_documento = self.request.query_params.get('cod_tipo_documento', None)
         numero_documento = self.request.query_params.get('numero_documento', None)
         razon_social = self.request.query_params.get('razon_social', None)
 
@@ -1920,11 +1920,11 @@ class ProveedoresListView(generics.ListAPIView):
                 Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
             )
 
-        if tipo_documento:
-            queryset = queryset.filter(tipo_documento=tipo_documento)
+        if cod_tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
 
         if numero_documento:
-            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+            queryset = queryset.filter(numero_documento=numero_documento)
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
@@ -1966,7 +1966,7 @@ class RecaudadoresListView(generics.ListAPIView):
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)
-        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        cod_tipo_documento = self.request.query_params.get('cod_tipo_documento', None)
         numero_documento = self.request.query_params.get('numero_documento', None)
         razon_social = self.request.query_params.get('razon_social', None)
         municipio = self.request.query_params.get('municipio', None)
@@ -1982,11 +1982,11 @@ class RecaudadoresListView(generics.ListAPIView):
                 Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
             )
 
-        if tipo_documento:
-            queryset = queryset.filter(tipo_documento=tipo_documento)
+        if cod_tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
 
         if numero_documento:
-            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+            queryset = queryset.filter(numero_documento=numero_documento)
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)

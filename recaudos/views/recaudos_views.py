@@ -1976,7 +1976,8 @@ class RecaudadoresListView(generics.ListAPIView):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        queryset = Personas.objects.filter(proveedor=False)
+        queryset = Personas.objects.filter(proveedor=True)
+        print(f"DEBUG: Total proveedores (proveedor=True): {queryset.count()}")
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)
@@ -1985,6 +1986,8 @@ class RecaudadoresListView(generics.ListAPIView):
         razon_social = self.request.query_params.get('razon_social', None)
         municipio = self.request.query_params.get('municipio', None)
         departamento = self.request.query_params.get('departamento', None)
+
+        print(f"DEBUG: Parámetros recibidos - cod_tipo_documento: {cod_tipo_documento}, numero_documento: {numero_documento}")
 
         if nombre:
             queryset = queryset.filter(
@@ -1998,9 +2001,11 @@ class RecaudadoresListView(generics.ListAPIView):
 
         if cod_tipo_documento:
             queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
+            print(f"DEBUG: Después de filtrar por tipo_documento: {queryset.count()}")
 
         if numero_documento:
             queryset = queryset.filter(numero_documento=numero_documento)
+            print(f"DEBUG: Después de filtrar por numero_documento: {queryset.count()}")
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
@@ -2011,6 +2016,10 @@ class RecaudadoresListView(generics.ListAPIView):
         if departamento:
             queryset = queryset.filter(municipio_residencia__cod_departamento__cod_departamento__icontains=departamento)
 
+        print(f"DEBUG: Total resultados finales: {queryset.count()}")
+        if queryset.exists():
+            for p in queryset:
+                print(f"DEBUG: Encontrado - ID: {p.id_persona}, Tipo: {p.tipo_documento.cod_tipo_documento}, Num: {p.numero_documento}, Proveedor: {p.proveedor}")
 
         return queryset
 

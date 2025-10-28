@@ -246,7 +246,7 @@ class Util:
     def change_token_expire_externo(user):
         token = RefreshToken.for_user(user)
         access_token = token.access_token
-        access_token.set_exp(lifetime=timedelta(minutes=30))
+        access_token.set_exp(lifetime=timedelta(hours=2))
         return {
             "refresh": str(token),
             "access": str(access_token),

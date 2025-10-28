@@ -1298,6 +1298,13 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
                     raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
 
+                # Convertir a Decimal para evitar errores de tipo
+                nro_kilos = Decimal(str(nro_kilos))
+                valor_kilo = Decimal(str(valor_kilo))
+                valor_bruto = Decimal(str(valor_bruto))
+                cuota_fomento = Decimal(str(cuota_fomento))
+                valor_neto = Decimal(str(valor_neto))
+
                 # Obtener tipo de cacao del mapa pre-cargado
                 tipo_cacao = tipos_cacao_map[id_tipo_cacao]
 
@@ -1482,7 +1489,7 @@ class CreateFacturaUnicaAndDetallesInterno(generics.CreateAPIView):
                     "Nuevo": {
                         "NroFacturaUnica": factura.nro_factura_unica,
                         "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                        "TotalKilos": factura.total_kilos,
+                        "TotalKilos": str(factura.total_kilos),
                         "ValorBruto": str(factura.valor_bruto),
                         "CuotaFomento": str(factura.cuota_fomento),
                         "ValorNeto": str(factura.valor_neto),
@@ -1654,6 +1661,13 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                 # Verificar que los valores no sean nulos
                 if valor_bruto is None or cuota_fomento is None or valor_neto is None:
                     raise Exception("Los valores 'valor_bruto', 'cuota_fomento' y 'valor_neto' son requeridos en los detalles.")
+
+                # Convertir a Decimal para evitar errores de tipo
+                nro_kilos = Decimal(str(nro_kilos))
+                valor_kilo = Decimal(str(valor_kilo))
+                valor_bruto = Decimal(str(valor_bruto))
+                cuota_fomento = Decimal(str(cuota_fomento))
+                valor_neto = Decimal(str(valor_neto))
 
                 # Acumulación de los totales
                 total_kilos += nro_kilos
@@ -1858,7 +1872,7 @@ class CreateFacturaUnicaAndDetallesExterno(generics.CreateAPIView):
                     "Nuevo": {
                         "NroFacturaUnica": factura.nro_factura_unica,
                         "FechaCompra": factura.fecha_compra.strftime('%Y-%m-%d'),
-                        "TotalKilos": factura.total_kilos,
+                        "TotalKilos": str(factura.total_kilos),
                         "ValorBruto": str(factura.valor_bruto),
                         "CuotaFomento": str(factura.cuota_fomento),
                         "ValorNeto": str(factura.valor_neto),
@@ -1906,7 +1920,7 @@ class ProveedoresListView(generics.ListAPIView):
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)
-        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        cod_tipo_documento = self.request.query_params.get('cod_tipo_documento', None)
         numero_documento = self.request.query_params.get('numero_documento', None)
         razon_social = self.request.query_params.get('razon_social', None)
 
@@ -1920,11 +1934,11 @@ class ProveedoresListView(generics.ListAPIView):
                 Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
             )
 
-        if tipo_documento:
-            queryset = queryset.filter(tipo_documento=tipo_documento)
+        if cod_tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
 
         if numero_documento:
-            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+            queryset = queryset.filter(numero_documento=numero_documento)
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
@@ -1962,15 +1976,28 @@ class RecaudadoresListView(generics.ListAPIView):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        queryset = Personas.objects.filter(proveedor=False)
+        # Leer el parámetro proveedor del query string
+        proveedor_param = self.request.query_params.get('proveedor', None)
+        
+        # Si proveedor=true, filtrar por proveedor=True, sino por proveedor=False (recaudadores)
+        if proveedor_param and proveedor_param.lower() == 'true':
+            queryset = Personas.objects.filter(proveedor=True)
+            print(f"DEBUG: Filtrando por proveedores (proveedor=True)")
+        else:
+            queryset = Personas.objects.filter(proveedor=False)
+            print(f"DEBUG: Filtrando por recaudadores (proveedor=False)")
+        
+        print(f"DEBUG: Total registros iniciales: {queryset.count()}")
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)
-        tipo_documento = self.request.query_params.get('tipo_documento', None)
+        cod_tipo_documento = self.request.query_params.get('cod_tipo_documento', None)
         numero_documento = self.request.query_params.get('numero_documento', None)
         razon_social = self.request.query_params.get('razon_social', None)
         municipio = self.request.query_params.get('municipio', None)
         departamento = self.request.query_params.get('departamento', None)
+
+        print(f"DEBUG: Parámetros recibidos - cod_tipo_documento: {cod_tipo_documento}, numero_documento: {numero_documento}")
 
         if nombre:
             queryset = queryset.filter(
@@ -1982,11 +2009,13 @@ class RecaudadoresListView(generics.ListAPIView):
                 Q(primer_apellido__icontains=apellido) | Q(segundo_apellido__icontains=apellido)
             )
 
-        if tipo_documento:
-            queryset = queryset.filter(tipo_documento=tipo_documento)
+        if cod_tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
+            print(f"DEBUG: Después de filtrar por tipo_documento: {queryset.count()}")
 
         if numero_documento:
-            queryset = queryset.filter(numero_documento__icontains=numero_documento)
+            queryset = queryset.filter(numero_documento=numero_documento)
+            print(f"DEBUG: Después de filtrar por numero_documento: {queryset.count()}")
 
         if razon_social:
             queryset = queryset.filter(razon_social__icontains=razon_social)
@@ -1997,6 +2026,10 @@ class RecaudadoresListView(generics.ListAPIView):
         if departamento:
             queryset = queryset.filter(municipio_residencia__cod_departamento__cod_departamento__icontains=departamento)
 
+        print(f"DEBUG: Total resultados finales: {queryset.count()}")
+        if queryset.exists():
+            for p in queryset:
+                print(f"DEBUG: Encontrado - ID: {p.id_persona}, Tipo: {p.tipo_documento.cod_tipo_documento}, Num: {p.numero_documento}, Proveedor: {p.proveedor}")
 
         return queryset
 
@@ -2307,6 +2340,17 @@ class GetFacturasByCargueUUID(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Verificar si se solicita sin paginación
+        sin_paginacion = request.query_params.get('sin_paginacion')
+        if sin_paginacion is not None and sin_paginacion.lower() == 'true':
+            # Retornar todos los datos sin paginar con detalles
+            facturas_serializadas = self._serializar_facturas_con_detalles(facturas)
+            return Response({
+                'success': True,
+                'detail': 'Facturas encontradas correctamente.',
+                'data': facturas_serializadas
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(facturas)
         if page is not None:
             facturas_serializadas = self._serializar_facturas_con_detalles(page)
@@ -2418,6 +2462,17 @@ class GetFacturasByRecaudador(generics.ListAPIView):
                 'data': []
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Calcular totales globales del queryset filtrado
+        from decimal import Decimal
+        totales = facturas.aggregate(
+            total_cuota_fomento=Sum('cuota_fomento'),
+            total_kilos=Sum('total_kilos'),
+            total_valor_bruto=Sum('valor_bruto')
+        )
+        total_cuota_fomento = totales.get('total_cuota_fomento') or Decimal('0.00')
+        total_kilos = totales.get('total_kilos') or Decimal('0.00')
+        total_valor_bruto = totales.get('total_valor_bruto') or Decimal('0.00')
+
         # Verificar si se solicita sin paginación
         sin_paginacion = request.query_params.get('sin_paginacion')
         if sin_paginacion is not None and sin_paginacion.lower() == 'true':
@@ -2426,21 +2481,38 @@ class GetFacturasByRecaudador(generics.ListAPIView):
             return Response({
                 'success': True,
                 'detail': 'Facturas encontradas correctamente.',
-                'data': serializer.data
+                'data': serializer.data,
+                'totales': {
+                    'total_cuota_fomento': float(total_cuota_fomento),
+                    'total_kilos': float(total_kilos),
+                    'total_valor_bruto': float(total_valor_bruto)
+                }
             }, status=status.HTTP_200_OK)
 
         # Aplicar la paginación
         page = self.paginate_queryset(facturas)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            paginated_response = self.get_paginated_response(serializer.data)
+            # Agregar totales a la respuesta paginada
+            paginated_response.data['totales'] = {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
+            return paginated_response
 
         # Si no se aplica paginación, devolver todos los resultados
         serializer = self.get_serializer(facturas, many=True)
         return Response({
             'success': True,
             'detail': 'Facturas encontradas correctamente.',
-            'data': serializer.data
+            'data': serializer.data,
+            'totales': {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_kilos': float(total_kilos),
+                'total_valor_bruto': float(total_valor_bruto)
+            }
         }, status=status.HTTP_200_OK)
     
 
@@ -2764,6 +2836,122 @@ class GetFacturasByRecaudadorExterno(generics.ListAPIView):
         }, status=status.HTTP_200_OK)
 
 
+class ComprasTotalesView(APIView):
+    """Vista para obtener totales de compras de cacao (interno y externo)"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        usuario = request.user
+        
+        # Obtener parámetros de filtro
+        id_departamento_cacao = request.query_params.get('id_departamento_cacao')
+        id_municipio_cacao = request.query_params.get('id_municipio_cacao')
+        nro_documento_soporte = request.query_params.get('nro_documento_soporte')
+        nro_factura_unica = request.query_params.get('nro_factura_unica')
+        fecha_desde = request.query_params.get('fecha_desde')
+        fecha_hasta = request.query_params.get('fecha_hasta')
+        
+        # Base queryset
+        facturas = FacturaUnica.objects.all()
+        
+        # Si es usuario externo, filtrar solo sus facturas
+        if not usuario.is_superuser and usuario.tipo_usuario == 'E':
+            persona = Personas.objects.filter(id_persona=usuario.persona.id_persona).first()
+            if persona:
+                facturas = facturas.filter(id_persona_recaudador=persona.id_persona)
+            else:
+                return Response({
+                    'success': False,
+                    'detail': 'No se encontró información del recaudador.',
+                    'data': {}
+                }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Aplicar filtros
+        if id_municipio_cacao:
+            facturas = facturas.filter(id_municipio_cacao__cod_municipio=id_municipio_cacao)
+
+        if id_departamento_cacao:
+            facturas = facturas.filter(id_departamento_cacao__cod_departamento=id_departamento_cacao)
+
+        if nro_documento_soporte:
+            facturas = facturas.filter(nro_documento_soporte__icontains=nro_documento_soporte)
+
+        if nro_factura_unica:
+            facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
+
+        if fecha_desde:
+            try:
+                facturas = facturas.filter(fecha_compra__date__gte=parse_date(fecha_desde))
+            except Exception:
+                return Response({
+                    "success": False, 
+                    "detail": "Formato inválido para 'fecha_desde'. Formato esperado: YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if fecha_hasta:
+            try:
+                facturas = facturas.filter(fecha_compra__date__lte=parse_date(fecha_hasta))
+            except Exception:
+                return Response({
+                    "success": False, 
+                    "detail": "Formato inválido para 'fecha_hasta'. Formato esperado: YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not facturas.exists():
+            return Response({
+                'success': False,
+                'detail': 'No se encontraron facturas para los criterios de búsqueda.',
+                'data': {
+                    'total_cuota_fomento': 0.0,
+                    'total_intereses': 0.0
+                }
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Obtener configuración para cálculo de intereses
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_interes_dian = porcentaje_cobro.valor if porcentaje_cobro else Decimal('0.00')
+        
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dias_pago = fecha_cierre.dias_pago if fecha_cierre else 10
+        
+        fecha_actual = now().date()
+        
+        # Calcular totales iterando sobre las facturas
+        total_cuota_fomento = Decimal('0.00')
+        total_intereses = Decimal('0.00')
+        
+        for factura in facturas:
+            total_cuota_fomento += factura.cuota_fomento
+            
+            # Calcular fecha límite de pago (mes siguiente al de compra, día especificado)
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                # Si el día no existe en el mes (ej: día 31 en febrero)
+                primer_dia_mes_siguiente = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_mes_siguiente - timedelta(days=1)
+            
+            # Convertir a date si es datetime
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            
+            # Calcular días de mora
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+            
+            # Calcular intereses solo si hay mora
+            if fecha_actual > fecha_limite_pago_date and tasa_interes_dian and factura.cuota_fomento > 0:
+                intereses = (factura.cuota_fomento * tasa_interes_dian * Decimal(dias_mora)) / Decimal('365')
+                total_intereses += intereses
+
+        return Response({
+            'success': True,
+            'detail': 'Totales calculados correctamente.',
+            'data': {
+                'total_cuota_fomento': float(total_cuota_fomento),
+                'total_intereses': float(total_intereses)
+            }
+        }, status=status.HTTP_200_OK)
+
 
 class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
     serializer_class = FacturaUnicaSerializer
@@ -2971,6 +3159,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
 
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
                         raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+
+                    # Convertir a Decimal para el modelo
+                    nro_kilos = Decimal(str(nro_kilos))
+                    valor_kilo = Decimal(str(valor_kilo))
 
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
                         raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
@@ -3293,6 +3485,10 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
 
                     if None in (nro_kilos, valor_kilo, id_tipo_cacao):
                         raise Exception("Los campos 'nro_kilos', 'valor_kilo', 'id_tipo_cacao' son obligatorios.")
+
+                    # Convertir a Decimal para el modelo
+                    nro_kilos = Decimal(str(nro_kilos))
+                    valor_kilo = Decimal(str(valor_kilo))
 
                     if not TiposCacao.objects.filter(id_tipo_cacao=id_tipo_cacao).exists():
                         raise Exception(f"Tipo de cacao con ID {id_tipo_cacao} no existe.")
@@ -4151,14 +4347,21 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                         })
                         continue
 
-                    total_kilos += nro_kilos
-                    total_valor_bruto += valor_bruto
-                    total_cuota_fomento += cuota_fomento
-                    total_valor_neto += valor_neto
+                    # Convertir a Decimal para el modelo
+                    nro_kilos_decimal = Decimal(str(nro_kilos))
+                    valor_kilo_decimal = Decimal(str(valor_kilo))
+                    valor_bruto_decimal = Decimal(str(valor_bruto))
+                    cuota_fomento_decimal = Decimal(str(cuota_fomento))
+                    valor_neto_decimal = Decimal(str(valor_neto))
+
+                    total_kilos += nro_kilos_decimal
+                    total_valor_bruto += valor_bruto_decimal
+                    total_cuota_fomento += cuota_fomento_decimal
+                    total_valor_neto += valor_neto_decimal
 
                     detalles.append(DetallesFacturaUnica(
-                        nro_kilos=nro_kilos,
-                        valor_kilo=valor_kilo,
+                        nro_kilos=nro_kilos_decimal,
+                        valor_kilo=valor_kilo_decimal,
                         id_tipo_cacao=tipo_cacao
                     ))
 
@@ -4320,6 +4523,11 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         
     # Obtener el recaudador principal (el que más facturas tiene)
         recaudador_principal = totales_consolidados['recaudador_principal']
+        
+        # Variables para tracking de notificaciones enviadas
+        email_enviado = False
+        sms_enviado = False
+        
         # Enviar notificaciones (email y SMS) y medir tiempos
         if recaudador_principal and recaudador_principal.email:
             subject = "Compra Masiva Registrada"
@@ -4343,48 +4551,31 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
                     valor_total_facturas=valor_total_formateado,
                     nombre_de_usuario=nombre_de_usuario
                 )
+                email_enviado = True
                 print(f"[POST] Email enviado en {time.time()-t_email0:.3f}s a {recaudador_principal.email}")
             except Exception as e:
                 print(f"[POST] Error enviando email: {e}")
 
-        if recaudador_principal:
-            telefono_recaudador = recaudador_principal.telefono_celular or recaudador_principal.telefono_empresa
-            if telefono_recaudador:
-                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
-                factura_min = min(facturas_numeros) if facturas_numeros else 0
-                factura_max = max(facturas_numeros) if facturas_numeros else 0
-
-                sms_recaudador = (
-                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
-                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
-                    f"valor: ${valor_total_formateado}"
-                )
-                try:
-                    t_sms_rec0 = time.time()
-                    print(f"[POST] Enviando SMS a recaudador {recaudador_principal.id_persona} (***{str(telefono_recaudador)[-4:]})...")
-                    Util.send_sms(telefono_recaudador, sms_recaudador)
-                    print(f"[POST] SMS a recaudador enviado en {time.time()-t_sms_rec0:.3f}s")
-                except Exception as e:
-                    print(f"[POST] Error enviando SMS a recaudador: {e}")
-
+        # Enviar UN SOLO SMS al usuario que hizo el cargue
         telefono_usuario = request.user.persona.telefono_celular or request.user.persona.telefono_empresa
         if telefono_usuario:
             facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
             factura_min = min(facturas_numeros) if facturas_numeros else 0
             factura_max = max(facturas_numeros) if facturas_numeros else 0
 
-            sms_usuario = (
+            sms_mensaje = (
                 f"Fedecacao - Cargue masivo completado: {facturas_registradas} facturas "
                 f"(#{factura_min}-#{factura_max}), Kilos: {total_kilos_formateado}, "
                 f"Valor: ${valor_total_formateado}"
             )
             try:
-                t_sms_usr0 = time.time()
+                t_sms0 = time.time()
                 print(f"[POST] Enviando SMS a usuario {request.user.id_usuario} (***{str(telefono_usuario)[-4:]})...")
-                Util.send_sms(telefono_usuario, sms_usuario)
-                print(f"[POST] SMS a usuario enviado en {time.time()-t_sms_usr0:.3f}s")
+                Util.send_sms(telefono_usuario, sms_mensaje)
+                sms_enviado = True
+                print(f"[POST] SMS enviado en {time.time()-t_sms0:.3f}s")
             except Exception as e:
-                print(f"[POST] Error enviando SMS a usuario: {e}")
+                print(f"[POST] Error enviando SMS: {e}")
 
         # Serializar las facturas creadas junto con sus detalles y los datos adicionales
         facturas_serializadas = []
@@ -4413,7 +4604,15 @@ class CargueMasivoFacturaUnicaInternoView(APIView):
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", "")),
+            "notificaciones": {
+                "email_enviado": email_enviado,
+                "email_destinatario": recaudador_principal.email if recaudador_principal and recaudador_principal.email else None,
+                "sms_enviado": sms_enviado,
+                "facturas_registradas": facturas_registradas,
+                "total_kilos": total_kilos_formateado,
+                "valor_total": valor_total_formateado
+            }
         }, status=status.HTTP_201_CREATED)
 
 
@@ -5125,14 +5324,21 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
                         })
                         continue
 
-                    total_kilos += nro_kilos
-                    total_valor_bruto += valor_bruto
-                    total_cuota_fomento += cuota_fomento
-                    total_valor_neto += valor_neto
+                    # Convertir a Decimal para el modelo
+                    nro_kilos_decimal = Decimal(str(nro_kilos))
+                    valor_kilo_decimal = Decimal(str(valor_kilo))
+                    valor_bruto_decimal = Decimal(str(valor_bruto))
+                    cuota_fomento_decimal = Decimal(str(cuota_fomento))
+                    valor_neto_decimal = Decimal(str(valor_neto))
+
+                    total_kilos += nro_kilos_decimal
+                    total_valor_bruto += valor_bruto_decimal
+                    total_cuota_fomento += cuota_fomento_decimal
+                    total_valor_neto += valor_neto_decimal
 
                     detalles.append(DetallesFacturaUnica(
-                        nro_kilos=nro_kilos,
-                        valor_kilo=valor_kilo,
+                        nro_kilos=nro_kilos_decimal,
+                        valor_kilo=valor_kilo_decimal,
                         id_tipo_cacao=tipo_cacao
                     ))
 
@@ -5291,6 +5497,79 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         facturas_registradas = len(facturas_creadas)
         print(f"[POST] ✅ Procesamiento completado: {facturas_registradas} facturas creadas")
 
+        # Calcular totales consolidados para notificaciones
+        totales_consolidados = {
+            'total_kilos': sum(f['total_kilos'] for f in facturas_creadas),
+            'total_valor': sum(f['valor_neto'] for f in facturas_creadas),
+            'total_cuota_fomento': sum(f['cuota_fomento'] for f in facturas_creadas)
+        }
+
+        # Obtener la fecha actual
+        fecha_actual = datetime.now()
+        fecha_actual_formateada = fecha_actual.strftime('%d-%b-%Y')
+
+        total_kilos_consolidado = totales_consolidados['total_kilos']
+        valor_total_consolidado = totales_consolidados['total_valor']
+        total_cuota_fomento_consolidado = totales_consolidados['total_cuota_fomento']
+
+        # Formatear valores
+        total_kilos_formateado = f"{total_kilos_consolidado:,.0f}"
+        valor_total_formateado = f"{valor_total_consolidado:,.0f}"
+        cuota_fomento_formateado = f"{total_cuota_fomento_consolidado:,.0f}"
+
+        # Variables para tracking de notificaciones enviadas
+        email_enviado = False
+        sms_enviado = False
+
+        # Enviar notificaciones al recaudador (usuario logueado externo)
+        if recaudador and recaudador.email:
+            subject = "Compra Masiva Registrada"
+            template = "compra-masiva-facturas.html"
+
+            if recaudador.tipo_persona == 'N':
+                nombre_de_usuario = f"{recaudador.primer_nombre} {recaudador.primer_apellido}"
+            else:
+                nombre_de_usuario = recaudador.razon_social
+
+            try:
+                t_email0 = time.time()
+                print(f"[POST] 📧 Enviando email a recaudador {recaudador.id_persona} ({recaudador.email})...")
+                Util.notificacion(
+                    recaudador,
+                    subject,
+                    template,
+                    fecha_registro=fecha_actual_formateada,
+                    total_kilos_reportados=total_kilos_formateado,
+                    facturas_registradas=facturas_registradas,
+                    valor_total_facturas=valor_total_formateado,
+                    nombre_de_usuario=nombre_de_usuario
+                )
+                email_enviado = True
+                print(f"[POST] ✅ Email enviado en {time.time()-t_email0:.3f}s a {recaudador.email}")
+            except Exception as e:
+                print(f"[POST] ❌ Error enviando email: {e}")
+
+        # Enviar UN SOLO SMS al recaudador
+        if recaudador:
+            telefono_recaudador = recaudador.telefono_celular or recaudador.telefono_empresa
+            if telefono_recaudador:
+                facturas_numeros = [f["nro_factura_nuevo"] for f in facturas_creadas]
+                factura_min = min(facturas_numeros) if facturas_numeros else 0
+                factura_max = max(facturas_numeros) if facturas_numeros else 0
+
+                sms_mensaje = (
+                    f"Fedecacao - Compra masiva registrada: {facturas_registradas} facturas "
+                    f"(#{factura_min}-#{factura_max}), {total_kilos_formateado} kilos, "
+                    f"valor: ${valor_total_formateado}"
+                )
+                try:
+                    t_sms0 = time.time()
+                    print(f"[POST] 📱 Enviando SMS a recaudador {recaudador.id_persona} (***{str(telefono_recaudador)[-4:]})...")
+                    Util.send_sms(telefono_recaudador, sms_mensaje)
+                    sms_enviado = True
+                    print(f"[POST] ✅ SMS enviado en {time.time()-t_sms0:.3f}s")
+                except Exception as e:
+                    print(f"[POST] ❌ Error enviando SMS: {e}")
 
         data_alerta = {}
         data_alerta['cod_clase_alerta'] = 'Com_CarMas'
@@ -5306,7 +5585,15 @@ class CargueMasivoFacturaUnicaExternoView(APIView):
         return Response({
             "success": True,
             "detail": "Facturas creadas exitosamente (carga parcial si aplica).",
-            "uuid_cargue": str(getattr(request, "_uuid_cargue", ""))
+            "uuid_cargue": str(getattr(request, "_uuid_cargue", "")),
+            "notificaciones": {
+                "email_enviado": email_enviado,
+                "email_destinatario": recaudador.email if recaudador and recaudador.email else None,
+                "sms_enviado": sms_enviado,
+                "facturas_registradas": facturas_registradas,
+                "total_kilos": total_kilos_formateado,
+                "valor_total": valor_total_formateado
+            }
         }, status=status.HTTP_201_CREATED)
     
 
@@ -7078,7 +7365,8 @@ class FacturasNoPagadasView(APIView):
                 "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
-                "total_kilos": factura.total_kilos,
+                # Asegurar que los kilos se envíen con decimales (numérico con 2 decimales)
+                "total_kilos": round(float(factura.total_kilos), 2),
                 "cuota_fomento": float(factura.cuota_fomento),
                 "promedio_valor_kilo": promedio_valor_kilo,
                 "valor_bruto": float(factura.valor_bruto),

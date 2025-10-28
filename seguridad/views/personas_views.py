@@ -59,7 +59,10 @@ from seguridad.models.transversal_models import (
 from seguridad.models.seguridad_models import (
     User,
     UsuariosRol,
-    Roles
+    Roles,
+    Modulos,
+    Permisos,
+    Auditorias,
 )
 
 from seguridad.serializers.transversal_serializers import (
@@ -2024,9 +2027,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if not data.get('cod_tipo_comprador'):
             raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
-        
-        if not data.get('proveedor'):
-            data['proveedor'] = True
+
 
         if coordenada_x is not None and coordenada_y is not None:
             try:
@@ -2883,23 +2884,29 @@ class ProovedorCreateView(generics.CreateAPIView):
         tipo_persona = data.get("tipo_persona")
         tipo_documento = data.get("tipo_documento")
         numero_documento = data.get("numero_documento")
-        email = data.get("email")
-        direccion_notificaciones = data.get("direccion_notificaciones")
-        coordenada_x = data.get("coordenada_x")
-        coordenada_y = data.get("coordenada_y")
-        cod_municipio_expedicion_id = data.get("cod_municipio_expedicion_id")
+        # Sanitizar opcionales (vacío -> None)
+        def _none_if_empty(v):
+            return None if v is None or (isinstance(v, str) and v.strip() == "") else v
 
-        # Validar existencia de municipio
-        try:
-            municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
-        except Municipio.DoesNotExist:
-            return Response({'success': False, 'detail': 'El municipio de expedición no existe.'}, status=status.HTTP_400_BAD_REQUEST)
+        email = _none_if_empty(data.get("email"))
+        direccion_notificaciones = _none_if_empty(data.get("direccion_notificaciones"))
+        coordenada_x = _none_if_empty(data.get("coordenada_x"))
+        coordenada_y = _none_if_empty(data.get("coordenada_y"))
+        cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
+
+        # Resolver municipio de expedición (opcional). Si no existe, ignorar (no obligatorio)
+        municipio_expedicion = None
+        if cod_municipio_expedicion_id:
+            try:
+                municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
+            except Municipio.DoesNotExist:
+                municipio_expedicion = None
 
         if not tipo_persona:
             return Response({'success': False, 'detail': 'Debe enviar el tipo de persona (N o J).'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not all([tipo_documento, numero_documento, email, direccion_notificaciones, cod_municipio_expedicion_id]):
-            return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not all([tipo_documento, numero_documento]):
+            return Response({'success': False, 'detail': 'Faltan campos obligatorios: tipo_documento y numero_documento.'}, status=status.HTTP_400_BAD_REQUEST)
 
         persona_existente = Personas.objects.filter(
             numero_documento=numero_documento,
@@ -2930,17 +2937,19 @@ class ProovedorCreateView(generics.CreateAPIView):
 
             primer_nombre = data.get("primer_nombre")
             primer_apellido = data.get("primer_apellido")
-            telefono_celular = data.get("telefono_celular")
-            municipio_residencia = data.get("municipio_residencia")
+            telefono_celular = _none_if_empty(data.get("telefono_celular"))  # opcional
+            municipio_residencia_id = _none_if_empty(data.get("municipio_residencia"))
+            municipio_residencia = None
+            if municipio_residencia_id:
+                try:
+                    municipio_residencia = Municipio.objects.get(pk=municipio_residencia_id)
+                except Municipio.DoesNotExist:
+                    # Municipio residencia opcional; si no existe, lo dejamos en None
+                    municipio_residencia = None
 
-            # Validar existencia de municipio
-            try:
-                municipio_residencia = Municipio.objects.get(pk=municipio_residencia)
-            except Municipio.DoesNotExist:
-                return Response({'success': False, 'detail': 'El municipio de residencia es obligatorio para la persona Natural.'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if not all([primer_nombre, primer_apellido, telefono_celular]):
-                return Response({'success': False, 'detail': 'Faltan datos de persona natural: nombre, apellido o teléfono celular.'}, status=status.HTTP_400_BAD_REQUEST)
+            # Requeridos mínimos para PN: nombre y apellido
+            if not all([primer_nombre, primer_apellido]):
+                return Response({'success': False, 'detail': 'Faltan datos de persona natural: primer nombre y primer apellido son obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
 
             if data.get("nombre_comercial") or data.get("razon_social") or data.get("telefono_celular_empresa"):
                 return Response({'success': False, 'detail': 'No debe enviar nombre_comercial, razon_social ni teléfono empresa en persona natural.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -2949,17 +2958,15 @@ class ProovedorCreateView(generics.CreateAPIView):
         elif tipo_persona == "J":
             nombre_comercial = data.get("nombre_comercial")
             razon_social = data.get("razon_social")
-            telefono_celular_empresa = data.get("telefono_celular_empresa")
-            cod_municipio_laboral_nal = data.get("cod_municipio_laboral_nal")
-
-            if not cod_municipio_laboral_nal:
-                return Response({'success': False, 'detail': 'El municipio laboral nacional es obligatorio para persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
+            telefono_celular_empresa = _none_if_empty(data.get("telefono_celular_empresa"))  # opcional
+            cod_municipio_laboral_nal = _none_if_empty(data.get("cod_municipio_laboral_nal"))
 
             if tipo_documento != "NT":
                 return Response({'success': False, 'detail': 'El tipo de documento para persona jurídica debe ser NT.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            if not all([nombre_comercial, razon_social, telefono_celular_empresa]):
-                return Response({'success': False, 'detail': 'Debe enviar nombre comercial, razón social y teléfono empresa para persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
+            # Requeridos mínimos para PJ: nombre comercial y razón social
+            if not all([nombre_comercial, razon_social]):
+                return Response({'success': False, 'detail': 'Debe enviar nombre comercial y razón social para persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
 
             if data.get("primer_nombre") or data.get("primer_apellido") or data.get("telefono_celular"):
                 return Response({'success': False, 'detail': 'No debe enviar nombres o teléfono personal en persona jurídica.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -2967,42 +2974,50 @@ class ProovedorCreateView(generics.CreateAPIView):
         else:
             return Response({'success': False, 'detail': 'Tipo de persona inválido. Use "N" o "J".'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar coordenadas
-        try:
-            if coordenada_x is not None:
-                coordenada_x = float(coordenada_x)
-            if coordenada_y is not None:
-                coordenada_y = float(coordenada_y)
-        except ValueError:
-            return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Validar coordenadas (si se proporcionan)
+        if coordenada_x is not None or coordenada_y is not None:
+            try:
+                if coordenada_x is not None:
+                    coordenada_x = float(coordenada_x)
+                    if not (-180 <= coordenada_x <= 180):
+                        return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+                if coordenada_y is not None:
+                    coordenada_y = float(coordenada_y)
+                    if not (-90 <= coordenada_y <= 90):
+                        return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+            except ValueError:
+                return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not (-180 <= coordenada_x <= 180):
-            return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not (-90 <= coordenada_y <= 90):
-            return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Resolver municipio laboral (opcional)
+        municipio_laboral = None
+        if tipo_persona == "J" and cod_municipio_laboral_nal:
+            try:
+                municipio_laboral = Municipio.objects.get(pk=cod_municipio_laboral_nal)
+            except Municipio.DoesNotExist:
+                municipio_laboral = None
 
         # Crear proveedor
         proveedor = Personas.objects.create(
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
-            cod_municipio_expedicion_id=municipio_expedicion,
+            cod_municipio_expedicion_id=(municipio_expedicion.cod_municipio if municipio_expedicion else None),
             municipio_residencia=municipio_residencia if tipo_persona == "N" else None,
-            cod_municipio_laboral_nal_id=data.get("cod_municipio_laboral_nal") if tipo_persona == "J" else None,
+            cod_municipio_laboral_nal_id=(municipio_laboral.cod_municipio if municipio_laboral else None) if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
             direccion_notificaciones=direccion_notificaciones,
-            coordenada_x=coordenada_x,
-            coordenada_y=coordenada_y,
+            coordenada_x=coordenada_x if coordenada_x is not None else None,
+            coordenada_y=coordenada_y if coordenada_y is not None else None,
             email=email,
             proveedor=True,
             primer_nombre=data.get("primer_nombre") if tipo_persona == "N" else None,
             segundo_nombre=data.get("segundo_nombre") if tipo_persona == "N" else None,
             primer_apellido=data.get("primer_apellido") if tipo_persona == "N" else None,
             segundo_apellido=data.get("segundo_apellido") if tipo_persona == "N" else None,
-            telefono_celular=data.get("telefono_celular") if tipo_persona == "N" else None,
+            telefono_celular=telefono_celular if tipo_persona == "N" else None,
             nombre_comercial=data.get("nombre_comercial") if tipo_persona == "J" else None,
             razon_social=data.get("razon_social") if tipo_persona == "J" else None,
-            telefono_celular_empresa=data.get("telefono_celular_empresa") if tipo_persona == "J" else None,
+            telefono_celular_empresa=telefono_celular_empresa if tipo_persona == "J" else None,
   
         )
 

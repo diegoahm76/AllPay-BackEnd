@@ -717,6 +717,9 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
                 'detail': 'No se encontró un usuario asociado a esta persona'
             }, status=status.HTTP_404_NOT_FOUND)
 
+        # Guardar el tipo de usuario anterior para gestionar roles después
+        tipo_usuario_anterior = usuario.tipo_usuario
+
         # Si el tipo de usuario es 'E' y ya es 'E', no hacer cambios
         if tipo_usuario == 'E' and usuario.tipo_usuario == 'E':
             return Response({
@@ -764,9 +767,21 @@ class UpdateUserTipoUsuario(generics.GenericAPIView):
             persona.fecha_inicio_cargo_actual = None
             persona.fecha_a_finalizar_cargo_actual = None
             persona.id_cargo = None
-
+        
         # Asignar el nuevo tipo de usuario
         usuario.tipo_usuario = tipo_usuario
+
+        # Gestión del rol de "usuario web" (id_rol = 2)
+        # Si cambia de Externo a Interno: eliminar rol de usuario web
+        if tipo_usuario_anterior == 'E' and tipo_usuario == 'I':
+            UsuariosRol.objects.filter(id_usuario=usuario, id_rol=2).delete()
+        
+        # Si cambia de Interno a Externo: agregar rol de usuario web
+        elif tipo_usuario_anterior == 'I' and tipo_usuario == 'E':
+            # Verificar si ya tiene el rol antes de agregarlo
+            if not UsuariosRol.objects.filter(id_usuario=usuario, id_rol=2).exists():
+                rol_usuario_web = Roles.objects.get(id_rol=2)
+                UsuariosRol.objects.create(id_usuario=usuario, id_rol=rol_usuario_web)
 
         # Guardar los cambios
         persona.save()

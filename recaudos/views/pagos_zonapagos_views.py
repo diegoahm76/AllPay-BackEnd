@@ -30,19 +30,29 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         data = self.serializer_class(data=request.data)
         data.is_valid(raise_exception=True)
         id_liq = data.validated_data["id_liquidacion"]
-        id_per = data.validated_data["id_persona_pago"]
+        id_per = data.validated_data.get("id_persona_pago")
 
         liq = get_object_or_404(LiquidacionesFacturaUnica, pk=id_liq)
-        per = get_object_or_404(Personas, pk=id_per)
-
-        with transaction.atomic():
-            pago = Pagos.objects.create(
-                id_liquidacion_pago=liq,
-                cod_estado_pago="PE",
-                fecha_estado_pago=timezone.now(),
-                cod_medio_pago="bank_account",
-                cod_pago_realizado=f"ZONAPAGOS-{liq.id_liq_factura_unica}"
-            )
+        
+        # Crear objeto persona temporal o buscar en BD
+        if id_per:
+            # Opción 1: Usar persona de la BD
+            per = get_object_or_404(Personas, pk=id_per)
+        else:
+            # Opción 2: Crear objeto temporal con los datos enviados
+            class PersonaTemporal:
+                def __init__(self, data):
+                    self.numero_documento = data.get('numero_documento', '')
+                    self.primer_nombre = data.get('primer_nombre', '')
+                    self.razon_social = data.get('razon_social', '')
+                    self.primer_apellido = data.get('primer_apellido', '')
+                    self.email = data.get('email', '')
+                    self.telefono = data.get('telefono', '')
+                    # Crear objeto tipo_documento temporal
+                    tipo_doc = data.get('tipo_documento', 'CC')
+                    self.tipo_documento = type('obj', (object,), {'cod_tipo_documento': tipo_doc})()
+            
+            per = PersonaTemporal(data.validated_data)
 
         # Helpers
         def _fmt_amount_str(x):
@@ -152,7 +162,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         info_pago = {
             "flt_total_con_iva": total_con_iva,  # como string con punto y 2 decimales
             "flt_valor_iva": valor_iva,          # como string con punto y 2 decimales
-            "str_id_pago": str(pago.id_pago),  # solo dígitos para V1 (no letras)
+            "str_id_pago": str(liq.id_liq_factura_unica),  # ID temporal basado en liquidación
             "str_descripcion_pago": desc,
             "str_email": getattr(per, "email", "no-reply@fedecacao.org") or "no-reply@fedecacao.org",
             "str_id_cliente": id_cliente,
@@ -360,7 +370,9 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                     cod_medio_pago="bank_account",
                     cod_pago_realizado=f"ZONAPAGOS-{identificador}",
                     # Guardar el identificador de ZonaPagos para tracking
-                    int_no_pago=identificador
+                    int_no_pago=identificador,
+                    # Guardar el ID que enviamos a ZonaPagos (para buscar en verificación)
+                    str_id_pago_zp=str(id_pago_numerico)
                 )
             
             print(f"✅ Registro de Pago creado: ID={pago.id_pago}\n")
@@ -436,7 +448,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
     def _asentar(self, id_pago, pagos):
         """Asienta los pagos verificados"""
         print(f"\n🔄 ASENTANDO PAGO:")
-        print(f"  id_pago: {id_pago}")
+        print(f"  id_pago recibido: {id_pago}")
         print(f"  cantidad de pagos recibidos: {len(pagos) if pagos else 0}")
         
         if not pagos:
@@ -449,31 +461,58 @@ class VerificarPagoRESTView(generics.CreateAPIView):
         estado = str(p0.get("int_estado_pago")).strip()
         print(f"  estado extraído: '{estado}'")
         
-        obj = Pagos.objects.filter(id_pago=id_pago).select_for_update().first()
+        # BUSCAR EL PAGO CON PRIORIDADES (fix para matching correcto)
+        obj = None
+        
+        # 1. Buscar por str_id_pago_zp (el que enviamos a ZonaPagos)
+        print(f"  🔍 Buscando por str_id_pago_zp={id_pago}...")
+        obj = Pagos.objects.filter(str_id_pago_zp=str(id_pago)).order_by('-id_pago').first()
+        
+        # 2. Fallback: buscar por int_no_pago si coincide con el identificador de ZP
+        if not obj and p0.get('int_n_pago'):
+            int_n_pago = str(p0.get('int_n_pago')).strip()
+            print(f"  🔍 No encontrado. Intentando por int_no_pago={int_n_pago}...")
+            obj = Pagos.objects.filter(int_no_pago=int_n_pago).order_by('-id_pago').first()
+        
+        # 3. Fallback final: buscar por id_pago autoincremental (legacy)
         if not obj:
-            print(f"  ❌ No se encontró el pago con ID={id_pago}")
+            print(f"  🔍 No encontrado. Intentando por id_pago={id_pago}...")
+            try:
+                obj = Pagos.objects.filter(id_pago=int(id_pago)).select_for_update().first()
+            except (ValueError, TypeError):
+                pass
+        
+        if not obj:
+            print(f"  ❌ No se encontró el pago con ningún criterio. Valores buscados:")
+            print(f"     - str_id_pago_zp: {id_pago}")
+            print(f"     - int_n_pago: {p0.get('int_n_pago')}")
+            print(f"     - id_pago (PK): {id_pago}")
             return
         
-        print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago})")
+        print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago}, str_id_pago_zp: {obj.str_id_pago_zp})")
         
         obj.cod_estado_pago = estado
         obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))
         obj.fecha_estado_pago = timezone.now()
         obj.cod_medio_pago = _medio(str(p0.get("int_id_forma_pago")))
-        # Persistir trazabilidad
+        
+        # Persistir trazabilidad Zonapagos
         obj.int_no_pago = str(p0.get("int_n_pago") or "").strip()
         obj.int_estado_pago = estado
         obj.int_id_forma_pago = str(p0.get("int_id_forma_pago") or "").strip()
         
-        # Campos adicionales PSE
-        obj.cus = p0.get("str_ticketID") or obj.cus
-        obj.ticket_id = p0.get("str_codigo_transaccion") or obj.ticket_id
+        # Campos adicionales PSE (CORREGIDOS: CUS y Ticket estaban intercambiados)
+        obj.ticket_id = p0.get("str_ticketID") or obj.ticket_id  # ej: 8365100007
+        obj.cus = p0.get("str_codigo_transaccion") or obj.cus    # ej: 5084156 (CUS correcto)
         
         print(f"  📝 Actualizando:")
         print(f"    cod_estado_pago: {obj.cod_estado_pago}")
         print(f"    valor_pagado: {obj.valor_pagado}")
         print(f"    int_estado_pago: {obj.int_estado_pago}")
+        print(f"    int_no_pago: {obj.int_no_pago}")
+        print(f"    ticket_id: {obj.ticket_id}")
         print(f"    cus: {obj.cus}")
+        print(f"    cod_medio_pago: {obj.cod_medio_pago}")
             
         if estado in ESTADOS_FINALES:
             print(f"  ✅ Estado FINAL detectado ({estado}), finalizando documentos...")
@@ -510,46 +549,119 @@ def _finalizar_documentos(pago: Pagos):
     - actualizar planes de pago, etc.
     Debe ser idempotente.
     """
+    from recaudos.models.recaudos_models import FacturaUnica
+    
     try:
         liq = pago.id_liquidacion_pago
-        if liq:
-            # Actualizar estado de liquidación
-            liq.cod_estado = 'P'  # Pagado
-            liq.save()
+        if not liq:
+            print(f"  ⚠️  Pago {pago.id_pago} no tiene liquidación asociada")
+            return
             
-            # Actualizar estado de facturas
-            facturas = liq.faturaunica_set.all()
+        print(f"  📄 Finalizando documentos para liquidación {liq.id_liq_factura_unica}...")
+        
+        # Actualizar estado de liquidación
+        liq.cod_estado = 'P'  # Pagado
+        liq.fecha_pago = pago.fecha_pago or timezone.now()
+        liq.save()
+        print(f"    ✅ Liquidación {liq.id_liq_factura_unica} actualizada a estado 'P'")
+        
+        # Actualizar estado de facturas (CORREGIDO: facturaunica_set, no faturaunica_set)
+        facturas = None
+        try:
+            # Intenta con el related_name por defecto
+            facturas = liq.facturaunica_set.all()
+        except AttributeError:
+            # Fallback: consulta directa
+            print(f"    ⚠️  related_name no disponible, usando consulta directa")
+            facturas = FacturaUnica.objects.filter(id_liq_factura_unica=liq)
+        
+        if facturas:
+            count = 0
             for factura in facturas:
                 factura.estado_factura = 'PA'  # Pagado
                 factura.save()
-                
-            # TODO: Aquí puedes agregar la generación de PDF y otras lógicas
-            # servicios.recaudo.generar_recibo_pdf(liq, pago)
-            
+                count += 1
+            print(f"    ✅ {count} factura(s) actualizadas a estado 'PA'")
+        else:
+            print(f"    ⚠️  No se encontraron facturas asociadas a la liquidación")
+        
+        # TODO: Aquí puedes agregar la generación de PDF y otras lógicas
+        # from services.reportes import generar_recibo_pdf
+        # generar_recibo_pdf(liq, pago)
+        
+        print(f"  ✅ Finalización de documentos completada para pago {pago.id_pago}")
+        
     except Exception as e:
-        # Log del error pero no fallar
-        print(f"Error al finalizar documentos: {e}")
+        # Log del error pero no fallar (para no bloquear el asentamiento)
+        print(f"  ❌ Error al finalizar documentos: {e}")
+        import traceback
+        traceback.print_exc()
 
 class NotificarPagoRESTView(generics.GenericAPIView):
     """
     Callback GET de ZonaPagos tras el retorno del pagador.
-    Acepta 'id_comercio' (oficial) o 'idcomercio' (compat), y 'id_pago'.
+    Acepta únicamente 'id_pago' como parámetro.
+    El id_comercio se toma de la configuración ZPAGOS_ID_COMERCIO.
     """
     permission_classes = []  # público, pero filtramos por IP
     authentication_classes = []
 
     def get(self, request, *args, **kwargs):
-        ip = request.META.get("REMOTE_ADDR", "")
+        # ===== LOG INICIO DE CALLBACK =====
+        print("\n" + "="*80)
+        print("🔔 CALLBACK ZONAPAGOS RECIBIDO")
+        print("="*80)
+        print(f"⏰ Timestamp: {timezone.now()}")
+        
+        # Obtener IP (considerando proxy)
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip = x_forwarded_for.split(',')[0].strip()
+            print(f"🌐 IP (X-Forwarded-For): {ip}")
+            print(f"   Cadena completa: {x_forwarded_for}")
+        else:
+            ip = request.META.get("REMOTE_ADDR", "")
+            print(f"🌐 IP (REMOTE_ADDR): {ip}")
+        
+        # Log de headers importantes
+        print(f"\n📋 HEADERS:")
+        print(f"   Host: {request.META.get('HTTP_HOST', 'N/A')}")
+        print(f"   User-Agent: {request.META.get('HTTP_USER_AGENT', 'N/A')}")
+        print(f"   Referer: {request.META.get('HTTP_REFERER', 'N/A')}")
+        
+        # Validar IP
+        print(f"\n🔒 VALIDACIÓN DE IP:")
+        from django.conf import settings
+        ips_permitidas = settings.ZPAGOS.get("IPS_PERMITIDAS", [])
+        print(f"   IPs configuradas: {ips_permitidas}")
+        
         if not ip_permitida(ip):
+            print(f"   ❌ IP NO PERMITIDA: {ip}")
+            print("="*80 + "\n")
             return Response({"detail": "IP no permitida"}, status=403)
+        
+        print(f"   ✅ IP PERMITIDA: {ip}")
 
-        id_comercio = request.query_params.get("id_comercio") or request.query_params.get("idcomercio")
+        # Obtener parámetros (solo id_pago, id_comercio viene de config)
         id_pago = request.query_params.get("id_pago")
-        if not id_comercio or not id_pago:
-            raise ValidationError("id_comercio y id_pago son requeridos")
+        
+        print(f"\n📦 PARÁMETROS RECIBIDOS:")
+        print(f"   id_comercio (config): {ID_COMERCIO}")
+        print(f"   id_pago: {id_pago}")
+        print(f"   Query params completos: {dict(request.query_params)}")
+        
+        if not id_pago:
+            print(f"   ❌ FALTA PARÁMETRO REQUERIDO: id_pago")
+            print("="*80 + "\n")
+            raise ValidationError("id_pago es requerido")
 
         try:
             # Usar SOAP para verificar el pago
+            print(f"\n🔍 VERIFICANDO PAGO CON ZONAPAGOS...")
+            print(f"   ID Comercio: {ID_COMERCIO}")
+            print(f"   Usuario: {USR}")
+            print(f"   ID Pago: {id_pago}")
+            
             resp = verificacion_pago_soap(
                 int_id_comercio=str(ID_COMERCIO),
                 str_usr_comercio=USR,
@@ -558,18 +670,36 @@ class NotificarPagoRESTView(generics.GenericAPIView):
                 int_no_pago=-1
             )
             
+            print(f"\n📨 RESPUESTA DE ZONAPAGOS:")
+            print(f"   Success: {resp.get('success')}")
+            print(f"   Cantidad pagos: {resp.get('cantidad_pagos', '0')}")
+            
             if not resp["success"]:
+                print(f"   ❌ Error: {resp.get('error', 'Error desconocido')}")
+                print("="*80 + "\n")
                 return Response({"success": False, "detail": resp.get("error", "Error al verificar")}, status=400)
             
             # Los pagos ya vienen parseados en la respuesta SOAP
             pagos = resp.get("res_pago", [])
+            print(f"   Pagos encontrados: {len(pagos)}")
+            if pagos:
+                print(f"   Estado primer pago: {pagos[0].get('int_estado_pago')}")
+                print(f"   Valor pagado: {pagos[0].get('dbl_valor_pagado')}")
             
             # Asentar (idempotente)
+            print(f"\n💾 ASENTANDO PAGO EN BASE DE DATOS...")
             VerificarPagoRESTView()._asentar(id_pago, pagos)
             
+            print(f"\n✅ CALLBACK PROCESADO EXITOSAMENTE")
+            print("="*80 + "\n")
             return Response({"success": True, "detail": "OK", "cantidad_pagos": resp.get("cantidad_pagos", "0")})
+            
         except Exception as e:
-            print(f"❌ ERROR en NotificarPago: {e}")
+            print(f"\n❌ ERROR EN CALLBACK ZONAPAGOS:")
+            print(f"   Tipo: {e.__class__.__name__}")
+            print(f"   Mensaje: {str(e)}")
             import traceback
+            print(f"\n📜 TRACEBACK:")
             traceback.print_exc()
+            print("="*80 + "\n")
             return Response({"success": False, "detail": str(e)}, status=500) 

@@ -647,7 +647,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'fecha_inicio_cargo_rep_legal': {'required':True,'allow_null':False},
             'acepta_notificacion_sms': {'required':True,'allow_null':False},
             'acepta_notificacion_email': {'required':True,'allow_null':False},
-            'proveedor': {'required':True,'allow_null': True},
+            'proveedor': {'required': False, 'allow_null': True},
         }
 
     def get_nombre_municipio_notificacion_nal(self, obj):
@@ -1408,7 +1408,7 @@ class ProveedorSerializer(serializers.ModelSerializer):
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 
             'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
             'razon_social', 'nombre_comercial', 'cod_municipio_expedicion_id',
-            'direccion_residencia', 'coordenada_x','proveedor',
+            'direccion_residencia', 'direccion_notificaciones', 'coordenada_x','proveedor',
             'coordenada_y', 'municipio_residencia', 'cod_municipio_laboral_nal',
         ]
         extra_kwargs = {
@@ -1416,14 +1416,14 @@ class ProveedorSerializer(serializers.ModelSerializer):
         }
 
     def validate_email(self, value):
-        """ Validación: El email no debe estar registrado previamente """
-        if Personas.objects.filter(email=value).exists():
+        """ Validación: El email no debe estar registrado previamente (solo si se proporciona) """
+        if value and Personas.objects.filter(email=value).exists():
             raise serializers.ValidationError("El correo electrónico ya está en uso.")
         return value
 
     def validate_numero_documento(self, value):
-        """ Validación: El documento no debe estar registrado previamente """
-        if Personas.objects.filter(numero_documento=value).exists():
+        """ Validación: El documento no debe estar registrado previamente (solo si se proporciona) """
+        if value and Personas.objects.filter(numero_documento=value).exists():
             raise serializers.ValidationError("El número de documento ya existe.")
         return value
     

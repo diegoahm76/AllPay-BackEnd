@@ -558,10 +558,28 @@ class SiesaComprobanteView(APIView):
                 })
 
             # 4) Armar Movimientocontable: un item por factura
+            # Helper: calcular mes_recaudo igual a ConsultaFacturasUnicas
+            def calcular_mes_recaudo(factura: FacturaUnica) -> str:
+                # Preferir fecha de pago de la liquidación, de lo contrario fecha_compra
+                fecha = None
+                if getattr(factura, 'id_liq_factura_unica', None) and getattr(factura.id_liq_factura_unica, 'fecha_pago', None):
+                    fecha = factura.id_liq_factura_unica.fecha_pago
+                else:
+                    fecha = factura.fecha_compra
+
+                meses = [
+                    'ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO',
+                    'JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'
+                ]
+                # Regla 11 al 10: si el día es <= 10, corresponde al mes anterior
+                mes_idx = fecha.month if fecha.day >= 11 else (12 if fecha.month == 1 else fecha.month - 1)
+                return meses[mes_idx - 1]
+
             movimientos = []
             for f in qs.iterator():
                 cuota = f.cuota_fomento if f.cuota_fomento is not None else Decimal('0')
                 tercero_doc = getattr(f.id_persona_recaudador, 'numero_documento', None)
+                mes_recaudo = calcular_mes_recaudo(f)
                 movimientos.append({
                     'COMPAÑIA': siesa.compania,
                     'TIPO DE DOCUMENTO': siesa.tipo_documento,
@@ -576,6 +594,7 @@ class SiesaComprobanteView(APIView):
                     'Valor crédito libro 2': cuota,
                     'Valor debito libro 3': Decimal('0'),
                     'Valor crédito libro 3': cuota,
+                    'mes_pago': mes_recaudo,
                 })
 
             # 5) Armar MovimientoCxC: un item por factura
@@ -594,6 +613,7 @@ class SiesaComprobanteView(APIView):
                 fecha_compra_norm = fecha_yyyymmdd_from_datetime(f.fecha_compra)
                 # Mes que se está pagando
                 mes_txt = mes_nombre_es(f.fecha_compra) if f.fecha_compra else mes_nombre_es(datetime.now())
+                mes_recaudo = calcular_mes_recaudo(f)
 
                 movimiento_cxc.append({
                     'Compañía': siesa.compania,
@@ -609,6 +629,7 @@ class SiesaComprobanteView(APIView):
                     'Valor debito libro 2': cuota,
                     'Valor crédito libro 2': Decimal('0'),
                     'Observaciones del movimiento': mes_txt,
+                    'mes_recaudo': mes_recaudo,
                     'Sucursal cliente': siesa.sucursal,
                     'Numero de documento de cruce': str(f.nro_factura_unica),
                     'Fecha de vencimiento del documento': fecha_compra_norm,

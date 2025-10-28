@@ -40,6 +40,7 @@ import qrcode
 from io import BytesIO
 from functools import lru_cache
 from django.core.files.storage import default_storage
+from decimal import Decimal
 
 # Jinja2 environment con bytecode cache para reusar compilaciones de plantillas
 _bytecode_cache = FileSystemBytecodeCache(directory=tempfile.gettempdir())
@@ -83,6 +84,36 @@ def detectar_tipo_archivo(nombre_archivo):
         return 'pdf'
     else:
         return 'otro'
+
+
+# --- Utilidades de formateo numérico para documentos ---
+def _format_number_es(value: Decimal | float, decimals: int = 2) -> str:
+    """Formatea un número con miles por punto y decimales con coma (ej: 1.234,56)."""
+    try:
+        if isinstance(value, Decimal):
+            q = Decimal(10) ** -decimals
+            value = value.quantize(q)
+        # Usar formato con separadores estilo en-US y luego intercambiar
+        txt = f"{value:,.{decimals}f}"
+        # 1,234.56 -> 1.234,56
+        return txt.replace(',', 'X').replace('.', ',').replace('X', '.')
+    except Exception:
+        return str(value)
+
+def _finalize_es(value):
+    """Finalizador Jinja: al emitir valores, formatea Decimals/floats como ES.
+    Mantiene InlineImage y otros tipos sin cambios.
+    """
+    try:
+        # Evitar tocar imágenes embebidas
+        if isinstance(value, InlineImage):
+            return value
+    except Exception:
+        # InlineImage puede no estar definido en algún contexto de importación
+        pass
+    if isinstance(value, (Decimal, float)):
+        return _format_number_es(value)
+    return value
 
 
 class ConfiguracionConsecutivoView(APIView):
@@ -816,10 +847,11 @@ class GeneradorDocumentosView(APIView):
                     trim_blocks=True, 
                     lstrip_blocks=True,
                     bytecode_cache=_bytecode_cache,
-                    undefined=Undefined  # Evita chequeos costosos de variables no definidas
+                    undefined=Undefined,  # Evita chequeos costosos de variables no definidas
+                    finalize=_finalize_es
                 )
                 
-                # Renderizar con ambiente optimizado
+                # Renderizar con ambiente optimizado y finalizador ES
                 doc.render(new_payload, jinja_env=jinja_env_fast)
                 t_render = time.perf_counter() - t_r0
                 
@@ -920,7 +952,16 @@ class GeneradorDocumentosView(APIView):
                             documento.variables.update(data_in['variables'])
                         else:
                             documento.variables = data_in['variables']
-                doc.render(data_in['variables'])
+                # Usar el mismo entorno optimizado con finalizador ES
+                jinja_env_fast = Environment(
+                    autoescape=False,
+                    trim_blocks=True,
+                    lstrip_blocks=True,
+                    bytecode_cache=_bytecode_cache,
+                    undefined=Undefined,
+                    finalize=_finalize_es
+                )
+                doc.render(data_in['variables'], jinja_env=jinja_env_fast)
                 archivo = self.document_to_inmemory_uploadedfile(doc, documento.documento_generado.name)
                 documento.documento_generado = archivo
                 documento.save()

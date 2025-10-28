@@ -2027,9 +2027,7 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         if not data.get('cod_tipo_comprador'):
             raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
-        
-        if not data.get('proveedor'):
-            data['proveedor'] = True
+
 
         if coordenada_x is not None and coordenada_y is not None:
             try:

@@ -647,7 +647,7 @@ class PersonaJuridicaPostSerializer(serializers.ModelSerializer):
             'fecha_inicio_cargo_rep_legal': {'required':True,'allow_null':False},
             'acepta_notificacion_sms': {'required':True,'allow_null':False},
             'acepta_notificacion_email': {'required':True,'allow_null':False},
-            'proveedor': {'required':True,'allow_null': True},
+            'proveedor': {'required': False, 'allow_null': True},
         }
 
     def get_nombre_municipio_notificacion_nal(self, obj):

@@ -2914,6 +2914,7 @@ VALUES
 (29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
 (30, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
 (31, 'Consulta Facturas Pagadas Internos', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/PSE/consultar_interno', 'test', 't', 3, 9),
+(77, 'Integracion Sistema Contable', 'Modulo para realizar la integracion con el sistema contable', 'GERE', '/recaudadores/consultar_sieza', 'test', 't', 3, 10),
 
 -- GESTOR DEUDORES
 
@@ -3151,6 +3152,12 @@ INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Per
 
 -- Módulo "Consulta de Facturas pagadas"
 INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (69, 31, 'CO');
+
+-- Módulo "Integracion Sistema Contable"
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (172, 77, 'CR');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (173, 77, 'AC');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (174, 77, 'CO');
+INSERT INTO public."Permisos_Modulo" ("IdPermisos_Modulo", "Id_Modulo", "Cod_Permiso") OVERRIDING SYSTEM VALUE VALUES (175, 77, 'BO');
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DEUDORES
@@ -3533,6 +3540,11 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (68, 1, 68);
 
+-- Módulo "Integracion sistema contable"
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (172, 1, 172);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (173, 1, 173);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (174, 1, 174);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (175, 1, 175);
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DEUDORES
 ----------------------------------------------------------------------------------------------------------------------------------------------------------

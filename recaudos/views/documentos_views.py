@@ -596,7 +596,7 @@ class ConvertWordToPdfView(APIView):
             raise ValidationError(f'Error en el proceso de conversión: {detail}')
         
         finally:
-            # Limpiar archivos temporales
+            # Limpiar archivos temporales Se
             import shutil
             shutil.rmtree(temp_dir, ignore_errors=True)
 

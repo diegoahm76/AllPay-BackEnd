@@ -23,6 +23,7 @@ from recaudos.models.recaudos_models import ConfiguracionConsecutivo
 from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, PlantillasDocSerializerGetConVariables, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
+import shutil
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment, FileSystemBytecodeCache, Undefined
@@ -462,6 +463,59 @@ class PlantillasDocGet(generics.ListAPIView):
 
 class ConvertWordToPdfView(APIView):
     serializer_class = DocumentosGeneradosPdfSerializer
+
+    def _resolve_soffice_path(self):
+        """Intenta resolver la ruta del ejecutable de LibreOffice/soffice.
+        Prioriza settings/env y luego ubicaciones comunes según SO.
+        Retorna la ruta (str) o None si no se encuentra.
+        """
+        # 1) Settings
+        try:
+            cfg_path = getattr(settings, 'LIBREOFFICE_PATH', None)
+            if cfg_path:
+                # Acepta tanto ruta completa como nombre si está en PATH
+                if os.path.isfile(cfg_path):
+                    return cfg_path
+                found = shutil.which(cfg_path)
+                if found:
+                    return found
+        except Exception:
+            pass
+
+        # 2) Variable de entorno
+        env_path = os.environ.get('LIBREOFFICE_PATH')
+        if env_path:
+            if os.path.isfile(env_path):
+                return env_path
+            found = shutil.which(env_path)
+            if found:
+                return found
+
+        # 3) which estándar
+        for candidate in ('soffice', 'libreoffice'):
+            found = shutil.which(candidate)
+            if found:
+                return found
+
+        # 4) rutas comunes por SO
+        common_paths = [
+            # Windows
+            r"C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+            r"C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
+            r"C:\\Program Files\\LibreOffice\\program\\soffice.com",
+            r"C:\\Program Files (x86)\\LibreOffice\\program\\soffice.com",
+            # Linux/Unix
+            "/usr/bin/soffice",
+            "/usr/local/bin/soffice",
+            "/snap/bin/libreoffice",
+            "/usr/bin/libreoffice",
+        ]
+        for p in common_paths:
+            if os.path.isfile(p):
+                return p
+
+        return None
+
     def post(self, request):
         documento_generado = request.data.get('documento_generado')
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
@@ -489,8 +543,22 @@ class ConvertWordToPdfView(APIView):
                 local_word_path
             )
             
-            # 2. Convertir a PDF
-            command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            # 2. Convertir a PDF (resolver binario de LibreOffice/soffice)
+            soffice_bin = self._resolve_soffice_path()
+            if not soffice_bin:
+                raise RuntimeError(
+                    "No se encontró LibreOffice/soffice para convertir a PDF. "
+                    "Instala LibreOffice y configura la variable de entorno LIBREOFFICE_PATH con la ruta de 'soffice.exe' (Windows) o agrega 'soffice' al PATH."
+                )
+
+            command = [
+                soffice_bin,
+                '--headless',
+                '--convert-to', 'pdf:writer_pdf_Export',
+                '--outdir', temp_dir,
+                local_word_path
+            ]
+
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             
             if result.returncode != 0:
@@ -518,7 +586,14 @@ class ConvertWordToPdfView(APIView):
             return Response({'success':True,'detail':'Se creó el registro correctamente', 'data': serializer.data},status=status.HTTP_201_CREATED)
         
         except Exception as e:
-            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
+            # Agregar detalle de depuración si existe salida de LibreOffice
+            detail = str(e)
+            try:
+                if 'result' in locals() and result.stderr:
+                    detail += f" | stderr: {result.stderr.decode('utf-8', errors='ignore')}"
+            except Exception:
+                pass
+            raise ValidationError(f'Error en el proceso de conversión: {detail}')
         
         finally:
             # Limpiar archivos temporales

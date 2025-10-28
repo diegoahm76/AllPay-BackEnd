@@ -17,16 +17,20 @@ from rest_framework import generics
 from rest_framework.views import APIView
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.pagination import PageNumberPagination
 from recaudos.models.documento_models import AsignacionDocs, DocumentosGenerados, PlantillasDoc
 from recaudos.models.recaudos_models import ConfiguracionConsecutivo
-from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
+from recaudos.serializers.documentos_serializers import AsignacionDocsCreateSerializer, AsignacionDocsSerializer, DocumentosGeneradosPdfSerializer, DocumentosGeneradosSerializer, PlantillasDocSerializerGet, PlantillasDocSerializerGetConVariables, ConfiguracionConsecutivoSerializer, PlantillasDocBusquedaAvanzadaSerializer, PlantillasDocCreateSerializer, PlantillasDocGetSeriallizer, PlantillasDocSerializer, PlantillasDocUpdateSerializer
 from rest_framework.exceptions import ValidationError,NotFound,PermissionDenied
 import os
+import shutil
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment, FileSystemBytecodeCache, Undefined
 from rest_framework.permissions import IsAuthenticated
 import json
+import math
+from reportes.utils import CustomPagination
 
 from recaudos.utils import Utils
 import time
@@ -85,20 +89,44 @@ class ConfiguracionConsecutivoView(APIView):
     queryset = ConfiguracionConsecutivo.objects.all()
     serializer_class = ConfiguracionConsecutivoSerializer
     permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
 
     def get(self, request, pk=None):
         if not pk:
-            configuracion_consecutivo = self.queryset.all()
-            if not configuracion_consecutivo:
+            # Listar todos con paginación
+            configuracion_consecutivo = self.queryset.all().order_by('-fecha_configuracion')
+            if not configuracion_consecutivo.exists():
                 raise NotFound("No existen registros.")
-            serializador = self.serializer_class(configuracion_consecutivo, many=True)
+            
+            # Verificar si se solicita sin paginación
+            sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() == 'true'
+            
+            if sin_paginacion:
+                # Sin paginación
+                serializador = self.serializer_class(configuracion_consecutivo, many=True)
+                return Response({
+                    'success': True, 
+                    'detail': 'Se encontraron los siguientes registros.', 
+                    'data': serializador.data
+                }, status=status.HTTP_200_OK)
+            else:
+                # Con paginación
+                paginator = self.pagination_class()
+                page = paginator.paginate_queryset(configuracion_consecutivo, request)
+                if page is not None:
+                    serializador = self.serializer_class(page, many=True)
+                    return paginator.get_paginated_response(serializador.data)
+                
+                # Fallback sin paginación
+                serializador = self.serializer_class(configuracion_consecutivo, many=True)
+                return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
         else:
+            # Obtener un registro específico
             configuracion_consecutivo = self.queryset.filter(id_config_consecutivo=pk).first()
             if not configuracion_consecutivo:
                 raise NotFound("No existe la configuración de consecutivo.")
             serializador = self.serializer_class(configuracion_consecutivo)
-
-        return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
+            return Response({'success': True, 'detail': 'Se encontraron los siguientes registros.', 'data': serializador.data}, status=status.HTTP_200_OK)
    
     def post(self, request):
         usuario = request.user.persona.id_persona
@@ -225,26 +253,89 @@ class PlantillasDocView(APIView):
             "data": serializer.data
         }, status=status.HTTP_200_OK)
 
-    def patch(self, request, pk):
+    def put(self, request, pk):
+        """
+        Actualiza completamente una plantilla de documento.
+        Si se proporciona un nuevo archivo, elimina automáticamente el archivo anterior de S3.
+        """
         instance = self.queryset.filter(id_plantilla_doc=pk).first()
         if not instance:
             raise NotFound("No existe registro.")
         
         data_in = request.data.copy()
-        data_in['id_persona_modifica_plantilla'] = request.user.persona.id_persona
-        data_in['fecha_modificacion'] = datetime.now()
         
+        # Si se está actualizando el archivo de la plantilla
         if 'doc_plantilla' in data_in:
             archivo = request.data.get('doc_plantilla')
             if not archivo:
                 raise ValidationError("No se ha proporcionado ningún archivo.")
-            nombre=archivo.name
+            nombre = archivo.name
             
             _, extension = os.path.splitext(nombre)
             extension_sin_punto = extension[1:] if extension.startswith('.') else extension
-            extensiones = ['docx','doc','xlsx','xls']  # Agregar extensiones de Excel
+            extensiones = ['docx','doc','xlsx','xls']
             if not extension_sin_punto or extension_sin_punto not in extensiones:
                 raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
+            
+            # Eliminar el archivo anterior de S3 antes de subir el nuevo
+            if instance.doc_plantilla:
+                try:
+                    archivo_anterior = instance.doc_plantilla.name
+                    instance.doc_plantilla.delete(save=False)
+                    print(f"[console.log] Archivo anterior eliminado: {archivo_anterior}", flush=True)
+                    logger.info(f"Archivo anterior eliminado: {archivo_anterior}")
+                except Exception as e:
+                    print(f"[console.log] Error al eliminar archivo anterior: {str(e)}", flush=True)
+                    logger.warning(f"Error al eliminar archivo anterior: {str(e)}")
+        
+        # Actualizar usuario y fecha de creación
+        data_in['id_persona_crea_plantilla'] = request.user.persona.id_persona
+        data_in['fecha_creacion'] = datetime.now()
+        
+        serializer = self.serializer_class(instance, data=data_in)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response({
+            "success": True,
+            "detail": "Se actualizó la plantilla correctamente. El archivo anterior fue eliminado.",
+            "data": serializer.data
+        }, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        """
+        Actualiza parcialmente una plantilla de documento.
+        Si se proporciona un nuevo archivo, elimina automáticamente el archivo anterior de S3.
+        """
+        instance = self.queryset.filter(id_plantilla_doc=pk).first()
+        if not instance:
+            raise NotFound("No existe registro.")
+        
+        data_in = request.data.copy()
+        
+        # Si se está actualizando el archivo de la plantilla
+        if 'doc_plantilla' in data_in:
+            archivo = request.data.get('doc_plantilla')
+            if not archivo:
+                raise ValidationError("No se ha proporcionado ningún archivo.")
+            nombre = archivo.name
+            
+            _, extension = os.path.splitext(nombre)
+            extension_sin_punto = extension[1:] if extension.startswith('.') else extension
+            extensiones = ['docx','doc','xlsx','xls']
+            if not extension_sin_punto or extension_sin_punto not in extensiones:
+                raise ValidationError("Solo se pueden agregar archivos Word (.docx, .doc) o Excel (.xlsx, .xls)")
+            
+            # Eliminar el archivo anterior de S3 antes de subir el nuevo
+            if instance.doc_plantilla:
+                try:
+                    archivo_anterior = instance.doc_plantilla.name
+                    instance.doc_plantilla.delete(save=False)
+                    print(f"[console.log] Archivo anterior eliminado: {archivo_anterior}", flush=True)
+                    logger.info(f"Archivo anterior eliminado: {archivo_anterior}")
+                except Exception as e:
+                    print(f"[console.log] Error al eliminar archivo anterior: {str(e)}", flush=True)
+                    logger.warning(f"Error al eliminar archivo anterior: {str(e)}")
             
         serializer = self.serializer_class(instance, data=data_in, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -252,7 +343,7 @@ class PlantillasDocView(APIView):
 
         return Response({
             "success": True,
-            "detail": "Se actualizó el registro correctamente",
+            "detail": "Se actualizó la plantilla correctamente. El archivo anterior fue eliminado.",
             "data": serializer.data
         }, status=status.HTTP_200_OK)
         
@@ -333,7 +424,15 @@ class PlantillasDocGetDetalleById(generics.ListAPIView):
         if not plantilla:
             raise NotFound("No existe registro.")
         
-        serializador = self.serializer_class(plantilla).data
+        # Verificar si se solicitan las variables explícitamente
+        incluir_variables = request.query_params.get('incluir_variables', 'false').lower() == 'true'
+        
+        if incluir_variables:
+            # Usar el serializer con variables (descarga y procesa el archivo)
+            serializador = PlantillasDocSerializerGetConVariables(plantilla).data
+        else:
+            serializador = self.serializer_class(plantilla).data
+            
         return Response({'success':True,'detail':'Se encontraron los siguientes registros.','data':serializador},status=status.HTTP_200_OK)
         
 
@@ -351,29 +450,72 @@ class PlantillasDocGet(generics.ListAPIView):
         if not plantillas:
             raise NotFound("No existen registros.")
         
-        # Procesar las plantillas para incluir información del tipo de archivo
-        plantillas_procesadas = []
-        for plantilla in plantillas:
-            plantilla_data = self.serializer_class(plantilla).data
-            if plantilla.doc_plantilla:
-                tipo_archivo = detectar_tipo_archivo(plantilla.doc_plantilla.name)
-                plantilla_data['tipo_archivo'] = tipo_archivo
-                plantilla_data['extension'] = os.path.splitext(plantilla.doc_plantilla.name)[1] if plantilla.doc_plantilla.name else None
-            else:
-                plantilla_data['tipo_archivo'] = None
-                plantilla_data['extension'] = None
-            plantillas_procesadas.append(plantilla_data)
+        # Serializar directamente sin procesamiento adicional (el serializer ya incluye tipo_archivo y extension)
+        serializador = self.serializer_class(plantillas, many=True)
         
         return Response({
             'success': True,
             'detail': 'Se encontraron los siguientes registros.',
-            'data': plantillas_procesadas
+            'data': serializador.data
         }, status=status.HTTP_200_OK)
     
 
 
 class ConvertWordToPdfView(APIView):
     serializer_class = DocumentosGeneradosPdfSerializer
+
+    def _resolve_soffice_path(self):
+        """Intenta resolver la ruta del ejecutable de LibreOffice/soffice.
+        Prioriza settings/env y luego ubicaciones comunes según SO.
+        Retorna la ruta (str) o None si no se encuentra.
+        """
+        # 1) Settings
+        try:
+            cfg_path = getattr(settings, 'LIBREOFFICE_PATH', None)
+            if cfg_path:
+                # Acepta tanto ruta completa como nombre si está en PATH
+                if os.path.isfile(cfg_path):
+                    return cfg_path
+                found = shutil.which(cfg_path)
+                if found:
+                    return found
+        except Exception:
+            pass
+
+        # 2) Variable de entorno
+        env_path = os.environ.get('LIBREOFFICE_PATH')
+        if env_path:
+            if os.path.isfile(env_path):
+                return env_path
+            found = shutil.which(env_path)
+            if found:
+                return found
+
+        # 3) which estándar
+        for candidate in ('soffice', 'libreoffice'):
+            found = shutil.which(candidate)
+            if found:
+                return found
+
+        # 4) rutas comunes por SO
+        common_paths = [
+            # Windows
+            r"C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+            r"C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
+            r"C:\\Program Files\\LibreOffice\\program\\soffice.com",
+            r"C:\\Program Files (x86)\\LibreOffice\\program\\soffice.com",
+            # Linux/Unix
+            "/usr/bin/soffice",
+            "/usr/local/bin/soffice",
+            "/snap/bin/libreoffice",
+            "/usr/bin/libreoffice",
+        ]
+        for p in common_paths:
+            if os.path.isfile(p):
+                return p
+
+        return None
+
     def post(self, request):
         documento_generado = request.data.get('documento_generado')
         documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_generado).first()
@@ -401,8 +543,22 @@ class ConvertWordToPdfView(APIView):
                 local_word_path
             )
             
-            # 2. Convertir a PDF
-            command = ['libreoffice', '--headless', '--convert-to', 'pdf:writer_pdf_Export', '--outdir', temp_dir, local_word_path]
+            # 2. Convertir a PDF (resolver binario de LibreOffice/soffice)
+            soffice_bin = self._resolve_soffice_path()
+            if not soffice_bin:
+                raise RuntimeError(
+                    "No se encontró LibreOffice/soffice para convertir a PDF. "
+                    "Instala LibreOffice y configura la variable de entorno LIBREOFFICE_PATH con la ruta de 'soffice.exe' (Windows) o agrega 'soffice' al PATH."
+                )
+
+            command = [
+                soffice_bin,
+                '--headless',
+                '--convert-to', 'pdf:writer_pdf_Export',
+                '--outdir', temp_dir,
+                local_word_path
+            ]
+
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             
             if result.returncode != 0:
@@ -430,10 +586,17 @@ class ConvertWordToPdfView(APIView):
             return Response({'success':True,'detail':'Se creó el registro correctamente', 'data': serializer.data},status=status.HTTP_201_CREATED)
         
         except Exception as e:
-            raise ValidationError(f'Error en el proceso de conversión: {str(e)}')
+            # Agregar detalle de depuración si existe salida de LibreOffice
+            detail = str(e)
+            try:
+                if 'result' in locals() and result.stderr:
+                    detail += f" | stderr: {result.stderr.decode('utf-8', errors='ignore')}"
+            except Exception:
+                pass
+            raise ValidationError(f'Error en el proceso de conversión: {detail}')
         
         finally:
-            # Limpiar archivos temporales
+            # Limpiar archivos temporales Se
             import shutil
             shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -661,7 +824,11 @@ class GeneradorDocumentosView(APIView):
                 t_render = time.perf_counter() - t_r0
                 
                 num_items = len(new_payload.get('items', [])) if isinstance(new_payload, dict) else 0
-                print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms ({num_items} items, {t_render/num_items*1000:.2f}ms/item)", flush=True)
+                # Proteger contra división por cero en el logging
+                if num_items > 0:
+                    print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms ({num_items} items, {t_render/num_items*1000:.2f}ms/item)", flush=True)
+                else:
+                    print(f"[console.log][generar_documento] render: {t_render*1000:.1f} ms (sin items)", flush=True)
                 logger.info("[generar_documento] render: %.1f ms (%d items, %.2fms/item)", t_render*1000, num_items, t_render/num_items*1000 if num_items > 0 else 0)
 
                 file_uuid = uuid.uuid4()

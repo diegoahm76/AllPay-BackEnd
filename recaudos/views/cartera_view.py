@@ -1401,6 +1401,10 @@ class CarteraInternoView(generics.ListAPIView):
         return FacturaUnica.objects.filter(id_liq_factura_unica__in=liquidaciones).values_list('id_factura_unica', flat=True)
 
     def get(self, request):
+        # Imports necesarios para el procesamiento
+        from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
+        from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
+        
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
@@ -1437,7 +1441,6 @@ class CarteraInternoView(generics.ListAPIView):
             if solo_mora_sin_acuerdo:
                 Utils.validador_dato_tipo("booleano", solo_mora_sin_acuerdo)
                 if solo_mora_sin_acuerdo.lower() == 'true':
-                    from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
                     # Excluir facturas con acuerdos de pago
                     facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
                     facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
@@ -1472,10 +1475,6 @@ class CarteraInternoView(generics.ListAPIView):
         # Lógica condicional para paginación
         if sin_paginacion:
             # Sin paginación: optimizar para grandes volúmenes de datos
-            # Pre-cargar datos para optimizar consultas en el serializer
-            from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
-            from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
-            
             # Pre-cargar datos que se usan en los métodos del serializer
             fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
             tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
@@ -1560,24 +1559,51 @@ class CarteraExternoView(APIView):
         if not facturas.exists():
             return Response({"success": False, "detail": "No se encontraron registros."}, status=status.HTTP_404_NOT_FOUND)
 
-        # serializer_totales = self.serializer_class_totales(facturas, many=True)
+        # Calcular totales del queryset filtrado
+        from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
+        from decimal import Decimal
+        
+        # Obtener tasa de interés y fecha de cierre
+        porcentaje = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
+        tasa_dian = Decimal(porcentaje.valor) if porcentaje else Decimal('0.00')
+        fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
+        dia_limite = fecha_cierre.dias_pago if fecha_cierre else 10
+        hoy = now().date()
+        
+        # Calcular totales
+        total_kilos = Decimal('0.00')
+        total_cuota_fomento = Decimal('0.00')
+        total_interes = Decimal('0.00')
+        
+        for factura in facturas:
+            total_kilos += factura.total_kilos or Decimal('0.00')
+            total_cuota_fomento += factura.cuota_fomento or Decimal('0.00')
+            
+            # Calcular intereses
+            if factura.cuota_fomento and factura.cuota_fomento > 0:
+                mes = factura.fecha_compra.month + 1 if factura.fecha_compra.month < 12 else 1
+                anio = factura.fecha_compra.year if mes > 1 else factura.fecha_compra.year + 1
+                fecha_limite_pago = datetime(anio, mes, dia_limite).date()
+                dias_mora = max((hoy - fecha_limite_pago).days, 0)
+                interes = (Decimal(str(factura.cuota_fomento)) * tasa_dian * Decimal(dias_mora)) / Decimal('365')
+                total_interes += interes
+        
+        totales = {
+            'total_kilos': float(total_kilos),
+            'total_cuota_fomento': float(total_cuota_fomento),
+            'total_interes': round(float(total_interes), 2)
+        }
 
         # Lógica condicional para paginación
         if sin_paginacion:
             # Sin paginación: optimizar para grandes volúmenes de datos
-            # Pre-cargar datos para optimizar consultas en el serializer
-            from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
             from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
-            
-            # Pre-cargar datos que se usan en los métodos del serializer
-            fecha_cierre = FechasCierre.objects.filter(cod_tipo_cobro_fecha='PI').first()
-            tasa_dian = PorcentajesCobro.objects.filter(cod_tipo_cobro='PI').first()
             
             # Añadir estos datos al contexto del serializer para evitar consultas repetidas
             context = {
                 'request': request,
                 'fecha_cierre': fecha_cierre,
-                'tasa_dian': tasa_dian,
+                'tasa_dian': porcentaje,
                 'optimize_for_bulk': True
             }
             
@@ -1585,7 +1611,8 @@ class CarteraExternoView(APIView):
             return Response({
                 "success": True,
                 "detail": "Se encontraron las siguientes facturas", 
-                "data": serializer.data
+                "data": serializer.data,
+                "totales": totales
             })
         else:
             # Con paginación: usar PageNumberPagination
@@ -1599,11 +1626,14 @@ class CarteraExternoView(APIView):
             serializer = self.serializer_class(paginated_facturas, many=True, context={'request': request})
             data = serializer.data
 
-            return paginator.get_paginated_response({
+            response = paginator.get_paginated_response({
                 "success": True,
                 "detail": "Se encontraron las siguientes facturas", 
                 "data": data
             })
+            # Agregar totales a la respuesta paginada
+            response.data['totales'] = totales
+            return response
     
 
 class PuertosExportacionView(APIView):
@@ -1793,8 +1823,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
-        total_kilos_paz = 0
-        cuota_fomento = 0
+        total_kilos_paz = 0.0
+        cuota_fomento = Decimal(0)  # Inicializar como Decimal para mantener consistencia de tipos
         grupo_departamento = ""
         fecha_generacion = now().date()
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
@@ -1825,22 +1855,67 @@ class PazYSalvoGenerarDocumentoView(APIView):
         for factura in facturas:
             id_factura = factura.get('id_factura')
             kilos_reportados = factura.get('kilos_reportar')
+            
+            print(f"\n🔍 DEBUG PAZ Y SALVO - Procesando factura:")
+            print(f"   ID Factura: {id_factura}")
+            print(f"   Kilos a reportar: {kilos_reportados}")
+            
             if id_factura and kilos_reportados:
                 factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
                 if not factura_obj:
                     raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
+                
+                print(f"   ✅ Factura encontrada:")
+                print(f"      Nro factura: {factura_obj.nro_factura_unica}")
+                print(f"      Total kilos (BD): {factura_obj.total_kilos} (tipo: {type(factura_obj.total_kilos).__name__})")
+                print(f"      Cuota fomento: {factura_obj.cuota_fomento}")
+                print(f"      Valor bruto: {factura_obj.valor_bruto}")
+                
                 if kilos_reportados <= 0:
                     raise ValidationError(f"Los kilos reportados deben ser mayores a cero para la factura {factura_obj.nro_factura_unica}.")
-                total_kilos_paz += kilos_reportados
-                cuota_fomento += (factura_obj.cuota_fomento* kilos_reportados) / factura_obj.total_kilos if factura_obj.total_kilos else 0
+                
+                # Validar que total_kilos sea mayor a cero para evitar división por cero
+                if not factura_obj.total_kilos or factura_obj.total_kilos <= 0:
+                    print(f"   ❌ ERROR: total_kilos es cero o None")
+                    raise ValidationError(f"La factura {factura_obj.nro_factura_unica} no tiene kilos totales válidos (total_kilos = {factura_obj.total_kilos}). No se puede generar el Paz y Salvo.")
+                
+                print(f"   📊 Calculando cuota de fomento proporcional:")
+                print(f"      cuota_fomento: {factura_obj.cuota_fomento}")
+                print(f"      kilos_reportados: {kilos_reportados}")
+                print(f"      total_kilos: {factura_obj.total_kilos}")
+                print(f"      Fórmula: ({factura_obj.cuota_fomento} * {kilos_reportados}) / {factura_obj.total_kilos}")
+                
+                # Convertir kilos_reportados a Decimal para evitar errores de tipo
+                kilos_reportados_decimal = Decimal(str(kilos_reportados))
+                total_kilos_paz += float(kilos_reportados)
+                
+                cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados_decimal) / factura_obj.total_kilos
+                cuota_fomento += cuota_proporcional
+                
+                print(f"      Cuota proporcional: {cuota_proporcional}")
+                print(f"      Cuota acumulada: {cuota_fomento}")
+                
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
+        print(f"\n📝 DEBUG - Preparando variables del documento:")
+        print(f"   fecha_generacion: {fecha_generacion}")
+        print(f"   mes_actual_letra...")
+        
         mes_actual_letra = Utils.mes_en_letras(fecha_generacion)
+        print(f"   ✅ mes_actual_letra: {mes_actual_letra}")
+        
+        print(f"   Buscando FechasVigencia...")
         fecha = FechasVigencia.objects.filter(cod_tipo_fecha='PS').first()
         if not fecha:
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
-        valor_letras = Utils.convertir_numeros_a_letras(int(cuota_fomento))
+        print(f"   ✅ dia_valido: {dia_valido}")
+        
+        print(f"   Convirtiendo cuota a letras: {cuota_fomento}")
+        cuota_rounded = float(cuota_fomento)  # Convertir Decimal a float para round()
+        print(f"   round(cuota_rounded): {round(cuota_rounded)}")
+        valor_letras = Utils.convertir_numeros_a_letras(round(cuota_rounded))
+        print(f"   ✅ valor_letras: {valor_letras}")
 
         contenido_qr = request.build_absolute_uri(
                     f"/apii/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
@@ -1872,19 +1947,56 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "qrimagen": contenido_qr
         }
 
-        # Obtener el archivo asociado a la factura 
+        # Obtener el archivo asociado a la factura
+        print(f"\n📄 DEBUG - Preparando plantilla:")
+        print(f"   tipo_paz_y_salvo: {tipo_paz_y_salvo}")
+        
+        # Buscar la plantilla según el tipo
         if tipo_paz_y_salvo == 'PP':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Propio").first()
+            nombre_plantilla = "Paz Y Salvo Propio"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PT':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
             variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
             variables['documentotercero'] = str(data['documento_tercero'])
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Tercero").first()
+            nombre_plantilla = "Paz Y Salvo Tercero"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Venta Nacional").first()
+            nombre_plantilla = "Paz Y Salvo Venta Nacional"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
+        else:
+            raise ValidationError(f"Tipo de Paz y Salvo '{tipo_paz_y_salvo}' no válido.")
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        # Validar que la plantilla existe
+        if not id_plantilla:
+            print(f"   ❌ ERROR: Plantilla '{nombre_plantilla}' NO encontrada en la BD")
+            print(f"   📋 Plantillas disponibles en BD:")
+            plantillas_disponibles = PlantillasDoc.objects.all().values_list('nombre', flat=True)
+            for p in plantillas_disponibles:
+                print(f"      - '{p}'")
+            raise ValidationError(f"La plantilla '{nombre_plantilla}' no existe en la base de datos. Verifica que el nombre sea exacto (respetando mayúsculas, espacios y tildes).")
+        
+        print(f"   ✅ Plantilla encontrada: ID={id_plantilla.id_plantilla_doc}, Nombre='{id_plantilla.nombre}'")
+
+        print(f"\n🎯 DEBUG - Variables completas para el documento:")
+        for key, value in variables.items():
+            print(f"   {key}: {value} (tipo: {type(value).__name__})")
+        
+        print(f"\n📝 DEBUG - Llamando a obtener_url_documento...")
+        try:
+            url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+            print(f"   ✅ Documento generado: {url_documento}")
+        except Exception as e:
+            print(f"   ❌ ERROR al generar documento:")
+            print(f"      Tipo: {e.__class__.__name__}")
+            print(f"      Mensaje: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            raise
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
@@ -2234,13 +2346,15 @@ class PazySalvoCreateView(APIView):
         except Exception as e:
             raise ValidationError(f"Error al buscar el Paz y Salvo: {str(e)}")
         
-        if not kilos_reportar:
+        if kilos_reportar is None:
             raise ValidationError("Los kilos a reportar son obligatorios.")
-        
+
+        # Aceptar decimales para kilos
         try:
-            Utils.validador_dato_tipo("entero", kilos_reportar)
+            Utils.validador_dato_tipo("decimal", kilos_reportar)
+            kilos_reportar = float(kilos_reportar)
         except ValueError:
-            raise ValidationError("Los kilos a reportar deben ser un número entero.")
+            raise ValidationError("Los kilos a reportar deben ser un número válido.")
         
         # Obtener kilos reportados de la factura
         paz_y_salvo_registrados = PazYSalvoFacturas.objects.filter(
@@ -2250,9 +2364,9 @@ class PazySalvoCreateView(APIView):
             detalle.kilos_reportados for detalle in paz_y_salvo_registrados
         )
 
-        if kilos_reportar > kilos_factura_pendientes:
+        if float(kilos_reportar) > float(kilos_factura_pendientes):
             raise ValidationError(f"Los kilos a reportar no deben superar los {kilos_factura_pendientes} kilos restantes de la factura.")
-       
+
         try:
             detalle = self.serializer_class_detalle(data={
                 'id_factura_unica': factura.id_factura_unica,
@@ -2278,16 +2392,16 @@ class PazySalvoCreateView(APIView):
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
         data['fecha_generacion'] = now()
-        if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['nro_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-
-        if data['id_tipo_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El tipo de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['tipo_paz_y_salvo'] != 'PT':
+        # Reglas: Para PT y PV se requieren los datos de tercero
+        if data['tipo_paz_y_salvo'] in ['PT', 'PV']:
+            if data.get('razon_social_tercero', '') == '':
+                raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo seleccionado.")
+            if data.get('nro_doc_tercero', '') == '':
+                raise ValidationError("El número de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+            if data.get('id_tipo_doc_tercero', '') == '':
+                raise ValidationError("El tipo de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+        else:
+            # Para tipos distintos a PT/PV, limpiar campos de tercero
             data['razon_social_tercero'] = None
             data['nro_doc_tercero'] = None
             data['id_tipo_doc_tercero'] = None
@@ -2298,12 +2412,14 @@ class PazySalvoCreateView(APIView):
         if not consecutivo:
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
+        
         data['nro_paz_y_salvo'] = consecutivo
 
         request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
-        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        # Pasar datos de tercero a la generación del documento cuando sea PT o PV
+        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
+        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
 
         print('data: ', data)
 
@@ -2804,8 +2920,8 @@ class PazySalvoAprobarView(APIView):
             request.data["fecha_generacion"] = now().date()
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
             request.data["facturas"] = facturas
 
             # Generar el documento de Paz y Salvo
@@ -3292,15 +3408,15 @@ class CobroPersuasivoView(APIView):
                             # Verificar si existe la plantilla
                             plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Mensaje").first()
                             if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 100")
+                                print(f"ERROR: No existe la plantilla 'Accion Enviar Mensaje'")
                                 continue
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
-                            # Generar documento usando la plantilla con id_plantilla_doc = 100
+                            # Generar documento usando la plantilla encontrada
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 100")
-                                id_documento_generado = obtener_url_documento(request, 100, variables, True)  # Cambiar True a False
+                                print(f"DEBUG: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -3478,15 +3594,15 @@ class CobroPersuasivoView(APIView):
                             # Verificar si existe la plantilla
                             plantilla = PlantillasDoc.objects.filter(nombre="Accion Cartera Persuasivo").first()
                             if not plantilla:
-                                print(f"ERROR: No existe la plantilla con ID 106")
+                                print(f"ERROR: No existe la plantilla 'Accion Cartera Persuasivo'")
                                 continue  # Saltar a la siguiente iteración
                             else:
                                 print(f"DEBUG: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                             
-                            # Generar documento usando la plantilla con id_plantilla_doc = 106
+                            # Generar documento usando la plantilla encontrada
                             try:
-                                print(f"DEBUG: Intentando generar documento con plantilla ID 106")
-                                id_documento_generado = obtener_url_documento(request, 106, variables, True)
+                                print(f"DEBUG: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -3814,16 +3930,16 @@ class CobroPersuasivoView(APIView):
                                 # Verificar si existe la plantilla
                                 plantilla = PlantillasDoc.objects.filter(nombre="Accion Enviar Oficio").first()
                                 if not plantilla:
-                                    print(f"ERROR ID3: No existe la plantilla con ID 108")
+                                    print(f"ERROR ID3: No existe la plantilla 'Accion Enviar Oficio'")
                                     continue  # Saltar a la siguiente iteración
                                 else:
                                     print(f"DEBUG ID3: Plantilla encontrada - ID: {plantilla.id_plantilla_doc}, Nombre: {plantilla.nombre}")
                                     print(f"DEBUG ID3: Archivo plantilla: {plantilla.doc_plantilla.name if plantilla.doc_plantilla else 'Sin archivo'}")
                                 
-                                # Generar documento usando la plantilla con id_plantilla_doc = 108
-                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID 108")
+                                # Generar documento usando la plantilla encontrada
+                                print(f"DEBUG ID3: Intentando generar documento con plantilla ID {plantilla.id_plantilla_doc}")
                                 print(f"DEBUG ID3: Variables que se enviarán a la plantilla: {variables}")
-                                id_documento_generado = obtener_url_documento(request, 108, variables, True)
+                                id_documento_generado = obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
                                 print(f"DEBUG ID3: Resultado de obtener_url_documento: {id_documento_generado}")
                                 
                                 if id_documento_generado and id_documento_generado != "No se generó el documento":
@@ -5737,38 +5853,48 @@ class EliminacionMasivaFacturasView(APIView):
                     print(f"   {tipo}: {cantidad}")
             
             # FASE 1 y verificaciones ya ejecutadas arriba
-            # FASE 2 modificada: excluir IDs con referencias Coactivo antes de intentar borrar
+            # FASE 2 modificada: Primero eliminar referencias en Coactivo_Facturas, luego las facturas
             coactivos_persistentes = list(CoactivoFacturas.objects.filter(factura_id__in=facturas_ids).values_list('factura_id', flat=True).distinct())
-            ids_seguro_borrar = [fid for fid in facturas_ids if fid not in set(coactivos_persistentes)]
-            ids_pendientes_fk = [fid for fid in facturas_ids if fid in set(coactivos_persistentes)]
+            
+            print(f"🔎 Verificación previa a borrado: {len(facturas_ids)} facturas totales, {len(coactivos_persistentes)} con referencias en Coactivo_Facturas")
 
-            print(f"🔎 Verificación previa a borrado: {len(ids_seguro_borrar)} sin coactivo, {len(ids_pendientes_fk)} con coactivo")
-
-            # Borrar solo las facturas sin referencias en una transacción
+            # Borrar TODAS las facturas, incluyendo las que tienen referencias en Coactivo_Facturas
             from django.db import connection
             inicio_eliminacion = now()
-            if ids_seguro_borrar:
-                with transaction.atomic():
-                    # 1) eliminar detalles/persuasivos/pazysalvo de este subconjunto por seguridad
-                    DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
-                    PersuasivoFacturas.objects.filter(factura_id__in=ids_seguro_borrar).delete()
-                    PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_seguro_borrar).delete()
-                    # 2) borrar facturas seguras
-                    ids_str_seguro = ','.join(map(str, ids_seguro_borrar))
-                    with connection.cursor() as cursor:
-                        cursor.execute(f'DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" IN ({ids_str_seguro})')
+            
+            with transaction.atomic():
+                # 1) Eliminar referencias en Coactivo_Facturas PRIMERO
+                if coactivos_persistentes:
+                    coactivos_eliminados = CoactivoFacturas.objects.filter(factura_id__in=coactivos_persistentes).delete()
+                    print(f"🗑️ Referencias eliminadas en Coactivo_Facturas: {coactivos_eliminados[0]}")
+                
+                # 2) Eliminar referencias en DetallesAcuerdoPago (acuerdos de pago)
+                from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                detalles_acuerdo = DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).count()
+                if detalles_acuerdo > 0:
+                    DetalleAcuerdoPago.objects.filter(id_factura_unica__in=facturas_ids).delete()
+                    print(f"🗑️ Referencias eliminadas en DetallesAcuerdoPago: {detalles_acuerdo}")
+                
+                # 3) Eliminar detalles/persuasivos/pazysalvo
+                DetallesFacturaUnica.objects.filter(id_factura_unica__in=facturas_ids).delete()
+                PersuasivoFacturas.objects.filter(factura_id__in=facturas_ids).delete()
+                PazYSalvoFacturas.objects.filter(id_factura_unica__in=facturas_ids).delete()
+                
+                # 4) Borrar todas las facturas
+                ids_str_todas = ','.join(map(str, facturas_ids))
+                with connection.cursor() as cursor:
+                    cursor.execute(f'DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" IN ({ids_str_todas})')
                 
                 fin_eliminacion = now()
-            duracion = (fin_eliminacion - inicio_eliminacion).total_seconds() if ids_seguro_borrar else 0
-            if ids_seguro_borrar and duracion > 0:
-                print(f"✅ ELIMINACIÓN COMPLETADA en {duracion:.2f} segundos")
-                print(f"📈 Velocidad: {len(ids_seguro_borrar)/duracion:.1f} facturas/segundo")
+            
+            duracion = (fin_eliminacion - inicio_eliminacion).total_seconds()
+            print(f"✅ ELIMINACIÓN COMPLETADA en {duracion:.2f} segundos")
+            print(f"📈 Velocidad: {len(facturas_ids)/duracion:.1f} facturas/segundo")
 
-                username = getattr(request.user, 'username', 
-                    getattr(request.user, 'email', 
-                        getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
-            if ids_seguro_borrar:
-                print(f"📝 ELIMINACIÓN MASIVA: Usuario {username} eliminó {len(ids_seguro_borrar)} facturas - {criterio_busqueda}. Motivo: {motivo}")
+            username = getattr(request.user, 'username', 
+                getattr(request.user, 'email', 
+                    getattr(request.user, 'id_persona', 'Usuario_sin_identificar')))
+            print(f"📝 ELIMINACIÓN MASIVA: Usuario {username} eliminó {len(facturas_ids)} facturas - {criterio_busqueda}. Motivo: {motivo}")
 
             # Preparar datos de respuesta según el método usado
             criterio_eliminacion = {}
@@ -5786,23 +5912,12 @@ class EliminacionMasivaFacturasView(APIView):
                     'anio_eliminado': anio
                 }
 
-            # Si quedaron pendientes por FK, reportar 409
-            if ids_pendientes_fk:
-                print(f"🚫 Facturas pendientes por FK en Coactivo_Facturas: {ids_pendientes_fk[:10]} (total {len(ids_pendientes_fk)})")
-                return Response({
-                    'success': False,
-                    'data': {
-                        'eliminadas': len(ids_seguro_borrar),
-                        'pendientes_por_fk': ids_pendientes_fk,
-                        'criterio_eliminacion': criterio_eliminacion
-                    },
-                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
-                }, status=status.HTTP_409_CONFLICT)
-
-            # Caso éxito total
+            # Éxito total - todas las facturas fueron eliminadas incluyendo sus referencias
             print(f"\n🎉 OPERACIÓN COMPLETADA EXITOSAMENTE")
             print(f"📊 Estadísticas finales:")
-            print(f"   Facturas eliminadas: {len(ids_seguro_borrar)}")
+            print(f"   Facturas eliminadas: {len(facturas_ids)}")
+            if coactivos_persistentes:
+                print(f"   Referencias en Coactivo_Facturas eliminadas: {len(coactivos_persistentes)}")
             print(f"   Valor total eliminado: ${total_valor_eliminado:,.2f}")
             print(f"   Criterio: {criterio_busqueda}")
             print(f"   Usuario: {username}")
@@ -5811,7 +5926,8 @@ class EliminacionMasivaFacturasView(APIView):
             return Response({
                 'success': True,
                 'data': {
-                    'facturas_eliminadas': len(ids_seguro_borrar),
+                    'facturas_eliminadas': len(facturas_ids),
+                    'referencias_coactivo_eliminadas': len(coactivos_persistentes),
                     'criterio_busqueda': criterio_busqueda,
                     'criterio_eliminacion': criterio_eliminacion,
                     'valor_total_eliminado': str(total_valor_eliminado),
@@ -5821,7 +5937,7 @@ class EliminacionMasivaFacturasView(APIView):
                     'usuario_elimino': username,
                     'fecha_eliminacion': now().strftime('%Y-%m-%d %H:%M:%S')
                 },
-                'message': f'Se eliminaron exitosamente {len(ids_seguro_borrar)} facturas del {criterio_busqueda}.'
+                'message': f'Se eliminaron exitosamente {len(facturas_ids)} facturas del {criterio_busqueda}, incluyendo {len(coactivos_persistentes)} referencias en cobros coactivos.'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:
@@ -6023,80 +6139,51 @@ class EliminacionMasivaFacturasView(APIView):
             ids_facturas = list(facturas_preview.values_list('id_factura_unica', flat=True))
             total_eliminadas = 0
 
-            # FASE 1: eliminar relaciones hijas y confirmar en una transacción independiente
-            with transaction.atomic():
-                # Eliminar relaciones hijo primero
-                # Conteos informativos y eliminación ORM
-                coactivos_qs = CoactivoFacturas.objects.filter(factura_id__in=ids_facturas)
-                persuasivos_qs = PersuasivoFacturas.objects.filter(factura_id__in=ids_facturas)
-                pazysalvo_qs = PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas)
-                detalles_qs = DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas)
-
-                coactivos_count = coactivos_qs.count()
-                persuasivos_count = persuasivos_qs.count()
-                pazysalvo_count = pazysalvo_qs.count()
-                detalles_count = detalles_qs.count()
-
-                if coactivos_count:
-                    print(f"  🗑️ Eliminando {coactivos_count} coactivos-facturas...")
-                if persuasivos_count:
-                    print(f"  🗑️ Eliminando {persuasivos_count} persuasivos-facturas...")
-                if pazysalvo_count:
-                    print(f"  🗑️ Eliminando {pazysalvo_count} paz y salvo-facturas...")
-                if detalles_count:
-                    print(f"  🗑️ Eliminando {detalles_count} detalles de facturas...")
-
-                coactivos_qs.delete()
-                persuasivos_qs.delete()
-                PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas).delete()
-                DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas).delete()
-
-                # Fallback defensivo: si quedaran coactivos por mapeos/constraints, borrar vía SQL crudo en trozos
-                coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
-                if coactivos_restantes:
-                    from django.db import connection
-                    CHUNK = 500
-                    print(f"  ⚠️ Aún hay coactivos vinculados a {len(coactivos_restantes)} facturas. Eliminando por trozos...")
-                    with connection.cursor() as cursor:
-                        for i in range(0, len(ids_facturas), CHUNK):
-                            chunk = ids_facturas[i:i+CHUNK]
-                            ids_str = ','.join(map(str, chunk))
-                            cursor.execute(f'DELETE FROM "Coactivo_Facturas" WHERE "Id_FacturaUnica" IN ({ids_str})')
-
-            # Verificación final (fuera de la transacción anterior ya confirmada): abortar si aún quedan referencias
-            coactivos_restantes = list(CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).values_list('factura_id', flat=True).distinct())
-            if coactivos_restantes:
-                ejemplos = coactivos_restantes[:10]
-                return Response({
-                    'success': False,
-                    'data': {
-                        'facturas_persistentes_en_coactivo': ejemplos,
-                        'total_persistentes': len(coactivos_restantes)
-                    },
-                    'message': 'No se pueden eliminar facturas: persisten referencias en Coactivo_Facturas.'
-                }, status=status.HTTP_409_CONFLICT)
-
-            # FASE 2: eliminar facturas individualmente para aislar problemáticas
+            # FASE 1: Eliminar todas las referencias y facturas en una transacción
             from django.db import IntegrityError, connection
             eliminadas_ok = []
             saltadas_fk = []
+            
+            with transaction.atomic():
+                # Primero, obtener conteos informativos
+                from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                coactivos_count = CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).count()
+                persuasivos_count = PersuasivoFacturas.objects.filter(factura_id__in=ids_facturas).count()
+                pazysalvo_count = PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas).count()
+                detalles_count = DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas).count()
+                acuerdos_count = DetalleAcuerdoPago.objects.filter(id_factura_unica__in=ids_facturas).count()
+
+                if coactivos_count:
+                    print(f"  🗑️ Eliminando {coactivos_count} referencias en coactivos-facturas...")
+                if persuasivos_count:
+                    print(f"  🗑️ Eliminando {persuasivos_count} referencias en persuasivos-facturas...")
+                if pazysalvo_count:
+                    print(f"  🗑️ Eliminando {pazysalvo_count} referencias en paz y salvo-facturas...")
+                if detalles_count:
+                    print(f"  🗑️ Eliminando {detalles_count} detalles de facturas...")
+                if acuerdos_count:
+                    print(f"  🗑️ Eliminando {acuerdos_count} referencias en detalles de acuerdos de pago...")
+
+                # Eliminar todas las referencias en las tablas relacionadas
+                CoactivoFacturas.objects.filter(factura_id__in=ids_facturas).delete()
+                PersuasivoFacturas.objects.filter(factura_id__in=ids_facturas).delete()
+                PazYSalvoFacturas.objects.filter(id_factura_unica__in=ids_facturas).delete()
+                DetallesFacturaUnica.objects.filter(id_factura_unica__in=ids_facturas).delete()
+                DetalleAcuerdoPago.objects.filter(id_factura_unica__in=ids_facturas).delete()
+                
+                print(f"  ✅ Referencias eliminadas exitosamente")
+
+            # FASE 2: Eliminar facturas individualmente para identificar problemas específicos
             for fid in ids_facturas:
                 try:
                     with transaction.atomic():
-                        # limpiar hijos por si reaparecieron
-                        CoactivoFacturas.objects.filter(factura_id=fid).delete()
-                        PersuasivoFacturas.objects.filter(factura_id=fid).delete()
-                        PazYSalvoFacturas.objects.filter(id_factura_unica=fid).delete()
-                        DetallesFacturaUnica.objects.filter(id_factura_unica=fid).delete()
-                        # verificación
-                        if CoactivoFacturas.objects.filter(factura_id=fid).exists():
-                            saltadas_fk.append(fid)
-                            continue
-                        # borrar factura (SQL directo para evitar cascadas inesperadas)
+                        # Borrar factura (SQL directo para evitar cascadas inesperadas)
                         with connection.cursor() as cursor:
                             cursor.execute('DELETE FROM "FacturaUnica" WHERE "IdFacturaUnica" = %s', [fid])
                         eliminadas_ok.append(fid)
-                except IntegrityError:
+                except IntegrityError as e:
+                    # Si aún hay alguna referencia que no pudimos eliminar
+                    print(f"⚠️ Error de integridad al eliminar factura {fid}: {str(e)}")
                     saltadas_fk.append(fid)
 
             total_eliminadas = len(eliminadas_ok)
@@ -6109,7 +6196,7 @@ class EliminacionMasivaFacturasView(APIView):
                         'total_eliminadas': total_eliminadas,
                         'total_pendientes': len(saltadas_fk)
                     },
-                    'message': 'Algunas facturas no se eliminaron por referencias en Coactivo_Facturas.'
+                    'message': f'Se eliminaron {total_eliminadas} facturas. {len(saltadas_fk)} facturas no se pudieron eliminar por referencias externas.'
                 }, status=status.HTTP_409_CONFLICT)
 
             return Response({
@@ -6119,7 +6206,7 @@ class EliminacionMasivaFacturasView(APIView):
                     'criterio': criterio_respuesta,
                     'ids_facturas': ids_facturas
                 },
-                'message': f'Eliminación completada para el {criterio_busqueda}. Motivo: {motivo}'
+                'message': f'Eliminación completada exitosamente para el {criterio_busqueda}. Se eliminaron {total_eliminadas} facturas. Motivo: {motivo}'
             }, status=status.HTTP_200_OK)
 
         except Exception as error:

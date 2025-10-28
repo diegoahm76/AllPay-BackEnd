@@ -253,7 +253,8 @@ class PazYSalvo (models.Model):
     fecha_generacion = models.DateTimeField(db_column='fechaGeneracion')
     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
-    total_kilos_paz_y_salvo = models.BigIntegerField(db_column='totalKilosPazYSalvo')
+    # Permitimos decimales en los kilos reportados en el Paz y Salvo
+    total_kilos_paz_y_salvo = models.DecimalField(max_digits=12, decimal_places=2, db_column='totalKilosPazYSalvo')
     id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
     id_persona_genera = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaGenera')
     razon_social_tercero = models.CharField(null=True, blank=True,max_length=255, db_column='razonSocialTercero')
@@ -270,7 +271,8 @@ class PazYSalvoFacturas(models.Model):
     id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
     id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
-    kilos_reportados = models.BigIntegerField(db_column='kilosReportados')
+    # Permitimos decimales en los kilos reportados por factura
+    kilos_reportados = models.DecimalField(max_digits=12, decimal_places=2, db_column='kilosReportados')
 
     class Meta:
         db_table = 'PazYSalvo_Facturas'

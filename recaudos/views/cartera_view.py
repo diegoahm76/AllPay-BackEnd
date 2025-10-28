@@ -1823,7 +1823,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
-        total_kilos_paz = 0
+        total_kilos_paz = 0.0
         cuota_fomento = Decimal(0)  # Inicializar como Decimal para mantener consistencia de tipos
         grupo_departamento = ""
         fecha_generacion = now().date()
@@ -2346,13 +2346,15 @@ class PazySalvoCreateView(APIView):
         except Exception as e:
             raise ValidationError(f"Error al buscar el Paz y Salvo: {str(e)}")
         
-        if not kilos_reportar:
+        if kilos_reportar is None:
             raise ValidationError("Los kilos a reportar son obligatorios.")
-        
+
+        # Aceptar decimales para kilos
         try:
-            Utils.validador_dato_tipo("entero", kilos_reportar)
+            Utils.validador_dato_tipo("decimal", kilos_reportar)
+            kilos_reportar = float(kilos_reportar)
         except ValueError:
-            raise ValidationError("Los kilos a reportar deben ser un número entero.")
+            raise ValidationError("Los kilos a reportar deben ser un número válido.")
         
         # Obtener kilos reportados de la factura
         paz_y_salvo_registrados = PazYSalvoFacturas.objects.filter(
@@ -2362,9 +2364,9 @@ class PazySalvoCreateView(APIView):
             detalle.kilos_reportados for detalle in paz_y_salvo_registrados
         )
 
-        if kilos_reportar > kilos_factura_pendientes:
+        if float(kilos_reportar) > float(kilos_factura_pendientes):
             raise ValidationError(f"Los kilos a reportar no deben superar los {kilos_factura_pendientes} kilos restantes de la factura.")
-       
+
         try:
             detalle = self.serializer_class_detalle(data={
                 'id_factura_unica': factura.id_factura_unica,

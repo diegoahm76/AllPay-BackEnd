@@ -28,7 +28,10 @@ SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
+ALLOWED_HOSTS = ['allpayfedecacao.com']
+
 ALLOWED_HOSTS = ['*']
+CSRF_TRUSTED_ORIGINS = ['https://allpayfedecacao.com']
 
 CORS_ALLOW_CREDENTIALS = True
 

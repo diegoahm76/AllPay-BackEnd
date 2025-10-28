@@ -43,6 +43,7 @@ class ReportePagosEnLineaView(APIView):
     def get(self, request):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() == 'true'
 
         facturas_pagas = FacturaUnica.objects.filter(estado_factura='PA').select_related(
             'id_liq_factura_unica', 'id_persona_recaudador'
@@ -93,14 +94,27 @@ class ReportePagosEnLineaView(APIView):
             v_totalcuota += factura.cuota_fomento
             v_totalinteres += factura.id_liq_factura_unica.valor_intereses or 0
 
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(facturas_pagas, request)
-        serializer = self.serializer_class(page, many=True)
-        return paginator.get_paginated_response({
-            'pagos': serializer.data,
-            "total_cuota": Utils.formato_peso(v_totalcuota),
-            "total_interes": Utils.formato_peso(v_totalinteres)
-        })
+        # Verificar si se solicita sin paginación
+        if sin_paginacion:
+            serializer = self.serializer_class(facturas_pagas, many=True)
+            return Response({
+                "success": True,
+                "detail": "Registros obtenidos correctamente.",
+                "data": {
+                    'pagos': serializer.data,
+                    "total_cuota": Utils.formato_peso(v_totalcuota),
+                    "total_interes": Utils.formato_peso(v_totalinteres)
+                }
+            }, status=status.HTTP_200_OK)
+        else:
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(facturas_pagas, request)
+            serializer = self.serializer_class(page, many=True)
+            return paginator.get_paginated_response({
+                'pagos': serializer.data,
+                "total_cuota": Utils.formato_peso(v_totalcuota),
+                "total_interes": Utils.formato_peso(v_totalinteres)
+            })
     
 class DescargarReportePagosEnLineaView(APIView):
     permission_classes = [IsAuthenticated]

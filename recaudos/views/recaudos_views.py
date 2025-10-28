@@ -1976,8 +1976,18 @@ class RecaudadoresListView(generics.ListAPIView):
     pagination_class = CustomPagination
 
     def get_queryset(self):
-        queryset = Personas.objects.filter(proveedor=True)
-        print(f"DEBUG: Total proveedores (proveedor=True): {queryset.count()}")
+        # Leer el parámetro proveedor del query string
+        proveedor_param = self.request.query_params.get('proveedor', None)
+        
+        # Si proveedor=true, filtrar por proveedor=True, sino por proveedor=False (recaudadores)
+        if proveedor_param and proveedor_param.lower() == 'true':
+            queryset = Personas.objects.filter(proveedor=True)
+            print(f"DEBUG: Filtrando por proveedores (proveedor=True)")
+        else:
+            queryset = Personas.objects.filter(proveedor=False)
+            print(f"DEBUG: Filtrando por recaudadores (proveedor=False)")
+        
+        print(f"DEBUG: Total registros iniciales: {queryset.count()}")
 
         nombre = self.request.query_params.get('nombre', None)
         apellido = self.request.query_params.get('apellido', None)

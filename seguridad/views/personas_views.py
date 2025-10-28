@@ -2889,17 +2889,19 @@ class ProovedorCreateView(generics.CreateAPIView):
         coordenada_y = data.get("coordenada_y")
         cod_municipio_expedicion_id = data.get("cod_municipio_expedicion_id")
 
-        # Validar existencia de municipio
-        try:
-            municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
-        except Municipio.DoesNotExist:
-            return Response({'success': False, 'detail': 'El municipio de expedición no existe.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Validar existencia de municipio de expedición (si se proporciona)
+        municipio_expedicion = None
+        if cod_municipio_expedicion_id:
+            try:
+                municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
+            except Municipio.DoesNotExist:
+                return Response({'success': False, 'detail': 'El municipio de expedición no existe.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if not tipo_persona:
             return Response({'success': False, 'detail': 'Debe enviar el tipo de persona (N o J).'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not all([tipo_documento, numero_documento, email, direccion_notificaciones, cod_municipio_expedicion_id]):
-            return Response({'success': False, 'detail': 'Faltan campos obligatorios.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not all([tipo_documento, numero_documento]):
+            return Response({'success': False, 'detail': 'Faltan campos obligatorios: tipo_documento y numero_documento.'}, status=status.HTTP_400_BAD_REQUEST)
 
         persona_existente = Personas.objects.filter(
             numero_documento=numero_documento,
@@ -2967,19 +2969,19 @@ class ProovedorCreateView(generics.CreateAPIView):
         else:
             return Response({'success': False, 'detail': 'Tipo de persona inválido. Use "N" o "J".'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar coordenadas
-        try:
-            if coordenada_x is not None:
-                coordenada_x = float(coordenada_x)
-            if coordenada_y is not None:
-                coordenada_y = float(coordenada_y)
-        except ValueError:
-            return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if not (-180 <= coordenada_x <= 180):
-            return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not (-90 <= coordenada_y <= 90):
-            return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+        # Validar coordenadas (si se proporcionan)
+        if coordenada_x is not None or coordenada_y is not None:
+            try:
+                if coordenada_x is not None:
+                    coordenada_x = float(coordenada_x)
+                    if not (-180 <= coordenada_x <= 180):
+                        return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+                if coordenada_y is not None:
+                    coordenada_y = float(coordenada_y)
+                    if not (-90 <= coordenada_y <= 90):
+                        return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+            except ValueError:
+                return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Crear proveedor
         proveedor = Personas.objects.create(
@@ -2990,10 +2992,10 @@ class ProovedorCreateView(generics.CreateAPIView):
             cod_municipio_laboral_nal_id=data.get("cod_municipio_laboral_nal") if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
-            direccion_notificaciones=direccion_notificaciones,
-            coordenada_x=coordenada_x,
-            coordenada_y=coordenada_y,
-            email=email,
+            direccion_notificaciones=direccion_notificaciones if direccion_notificaciones else None,
+            coordenada_x=coordenada_x if coordenada_x is not None else None,
+            coordenada_y=coordenada_y if coordenada_y is not None else None,
+            email=email if email else None,
             proveedor=True,
             primer_nombre=data.get("primer_nombre") if tipo_persona == "N" else None,
             segundo_nombre=data.get("segundo_nombre") if tipo_persona == "N" else None,

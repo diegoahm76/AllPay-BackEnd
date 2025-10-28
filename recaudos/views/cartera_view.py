@@ -1824,7 +1824,7 @@ class PazYSalvoGenerarDocumentoView(APIView):
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
         total_kilos_paz = 0
-        cuota_fomento = 0
+        cuota_fomento = Decimal(0)  # Inicializar como Decimal para mantener consistencia de tipos
         grupo_departamento = ""
         fecha_generacion = now().date()
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
@@ -1885,8 +1885,11 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 print(f"      total_kilos: {factura_obj.total_kilos}")
                 print(f"      Fórmula: ({factura_obj.cuota_fomento} * {kilos_reportados}) / {factura_obj.total_kilos}")
                 
-                total_kilos_paz += kilos_reportados
-                cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados) / factura_obj.total_kilos
+                # Convertir kilos_reportados a Decimal para evitar errores de tipo
+                kilos_reportados_decimal = Decimal(str(kilos_reportados))
+                total_kilos_paz += float(kilos_reportados)
+                
+                cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados_decimal) / factura_obj.total_kilos
                 cuota_fomento += cuota_proporcional
                 
                 print(f"      Cuota proporcional: {cuota_proporcional}")
@@ -1909,8 +1912,9 @@ class PazYSalvoGenerarDocumentoView(APIView):
         print(f"   ✅ dia_valido: {dia_valido}")
         
         print(f"   Convirtiendo cuota a letras: {cuota_fomento}")
-        print(f"   round(cuota_fomento): {round(cuota_fomento)}")
-        valor_letras = Utils.convertir_numeros_a_letras(round(cuota_fomento))
+        cuota_rounded = float(cuota_fomento)  # Convertir Decimal a float para round()
+        print(f"   round(cuota_rounded): {round(cuota_rounded)}")
+        valor_letras = Utils.convertir_numeros_a_letras(round(cuota_rounded))
         print(f"   ✅ valor_letras: {valor_letras}")
 
         contenido_qr = request.build_absolute_uri(
@@ -2386,16 +2390,16 @@ class PazySalvoCreateView(APIView):
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
         data['fecha_generacion'] = now()
-        if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['nro_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-
-        if data['id_tipo_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El tipo de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['tipo_paz_y_salvo'] != 'PT':
+        # Reglas: Para PT y PV se requieren los datos de tercero
+        if data['tipo_paz_y_salvo'] in ['PT', 'PV']:
+            if data.get('razon_social_tercero', '') == '':
+                raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo seleccionado.")
+            if data.get('nro_doc_tercero', '') == '':
+                raise ValidationError("El número de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+            if data.get('id_tipo_doc_tercero', '') == '':
+                raise ValidationError("El tipo de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+        else:
+            # Para tipos distintos a PT/PV, limpiar campos de tercero
             data['razon_social_tercero'] = None
             data['nro_doc_tercero'] = None
             data['id_tipo_doc_tercero'] = None
@@ -2406,12 +2410,14 @@ class PazySalvoCreateView(APIView):
         if not consecutivo:
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
+        
         data['nro_paz_y_salvo'] = consecutivo
 
         request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
-        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        # Pasar datos de tercero a la generación del documento cuando sea PT o PV
+        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
+        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
 
         print('data: ', data)
 
@@ -2912,8 +2918,8 @@ class PazySalvoAprobarView(APIView):
             request.data["fecha_generacion"] = now().date()
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
             request.data["facturas"] = facturas
 
             # Generar el documento de Paz y Salvo

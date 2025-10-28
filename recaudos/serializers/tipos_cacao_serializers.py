@@ -973,6 +973,8 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
     precio_kilo = serializers.SerializerMethodField()
     kilos_paz_y_salvo = serializers.SerializerMethodField()
     total_kilos_certificados = serializers.SerializerMethodField()
+    # Forzar salida de total_kilos con dos decimales
+    total_kilos = serializers.SerializerMethodField()
 
     class Meta:
         model = FacturaUnica
@@ -1005,26 +1007,39 @@ class FacturasPagadasSerializer(serializers.ModelSerializer):
             precio_kilo = precio_kilo / detalle_factura.count()
         return precio_kilo
     
+    def _fmt2(self, value):
+        # Devuelve string con dos decimales, manejando None/enteros/Decimal
+        from decimal import Decimal, ROUND_HALF_UP
+        if value is None:
+            value = Decimal('0')
+        value = Decimal(str(value))
+        return str(value.quantize(Decimal('0.00'), rounding=ROUND_HALF_UP))
+
+    def get_total_kilos(self, obj):
+        return self._fmt2(obj.total_kilos)
+
     def get_kilos_paz_y_salvo(self, obj):
         detalle_factura = PazYSalvoFacturas.objects.filter(id_factura_unica=obj.id_factura_unica)
         kilos_paz_y_salvo = 0
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 kilos_paz_y_salvo += detalle.kilos_reportados
-        return kilos_paz_y_salvo
+        return self._fmt2(kilos_paz_y_salvo)
     
     def get_total_kilos_certificados(self, obj):
         detalle_factura = DetallesFacturaUnica.objects.filter(id_factura_unica=obj.id_factura_unica)
         porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
-        total_kilos_certificados = 0
+        from decimal import Decimal, ROUND_HALF_UP
+        total_kilos_certificados = Decimal('0')
         
         if detalle_factura.exists():
             for detalle in detalle_factura:
                 if detalle.id_tipo_cacao.nombre == 'Cacao en baba':
-                    total_kilos_certificados += int(detalle.nro_kilos*porcentaje_cacao.valor)
+                    total_kilos_certificados += (Decimal(str(detalle.nro_kilos)) * Decimal(str(porcentaje_cacao.valor)))
                 else:
-                    total_kilos_certificados += int(detalle.nro_kilos)
-        return total_kilos_certificados
+                    total_kilos_certificados += Decimal(str(detalle.nro_kilos))
+        # Formatear a dos decimales
+        return str(total_kilos_certificados.quantize(Decimal('0.00'), rounding=ROUND_HALF_UP))
 
 class PuertosExportacionSerializer(serializers.ModelSerializer):
     class Meta:
@@ -1062,10 +1077,12 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
     departamento = serializers.ReadOnlyField(source='id_factura_unica.id_departamento_cacao.nombre')
     municipio = serializers.ReadOnlyField(source='id_factura_unica.id_municipio_cacao.nombre')
     fecha_compra = serializers.ReadOnlyField(source='id_factura_unica.fecha_compra')
-    kilos_reportados = serializers.ReadOnlyField(source='id_factura_unica.total_kilos')
+    # Forzar dos decimales para los kilos de la factura
+    kilos_reportados = serializers.SerializerMethodField()
     cuota_fomento = serializers.ReadOnlyField(source='id_factura_unica.cuota_fomento')
     kilos_con_paz_y_salvo = serializers.SerializerMethodField()
-    kilos_a_reportar = serializers.ReadOnlyField(source='kilos_reportados')
+    # Forzar dos decimales para los kilos a reportar
+    kilos_a_reportar = serializers.SerializerMethodField()
     razon_social_tercero = serializers.ReadOnlyField(source='id_paz_y_salvo.razon_social_tercero')
     tipo_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.id_tipo_doc_tercero.cod_tipo_documento')
     numero_documento = serializers.ReadOnlyField(source='id_paz_y_salvo.nro_doc_tercero')
@@ -1101,14 +1118,28 @@ class DetallePazYSalvoSerializer(serializers.ModelSerializer):
             return nombre_tipo_paz_y_salvo
         return None
     
+    def _fmt2(self, value):
+        from decimal import Decimal, ROUND_HALF_UP
+        if value is None:
+            value = Decimal('0')
+        value = Decimal(str(value))
+        return str(value.quantize(Decimal('0.00'), rounding=ROUND_HALF_UP))
+
+    def get_kilos_reportados(self, obj):
+        # total_kilos de la factura asociada
+        return self._fmt2(obj.id_factura_unica.total_kilos)
+
     def get_kilos_con_paz_y_salvo(self, obj):
-        # Obtener los kilos reportados en el Paz y Salvo
-        facturas_paz_y_salvo = PazYSalvoFacturas.objects.filter(id_factura_unica=obj.id_factura_unica)
-        kilos_con_paz_y_salvo = 0
-        if facturas_paz_y_salvo.exists():
-            for factura in facturas_paz_y_salvo:
-                kilos_con_paz_y_salvo += factura.kilos_reportados
-        return kilos_con_paz_y_salvo
+        facturas = PazYSalvoFacturas.objects.filter(id_factura_unica=obj.id_factura_unica)
+        total = 0
+        if facturas.exists():
+            for factura in facturas:
+                total += factura.kilos_reportados
+        return self._fmt2(total)
+
+    def get_kilos_a_reportar(self, obj):
+        return self._fmt2(obj.kilos_reportados)
+
 
 class UpdatePazYSalvoSerializer(serializers.ModelSerializer):
     class Meta:
@@ -1539,7 +1570,7 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
             'nombre_recaudador', 'email_recaudador', 'celular_recaudador', 'valor_total_deuda',
             'valor_intereses', 'valor_costas_procesales', 'aplicar_plantilla', 'documento_adjunto',
             'facturas'
-        ]
+               ]
 
     def _generar_codigo_accion(self):
         """Generar código de acción automático"""
@@ -1620,7 +1651,7 @@ class CobroCoactivoCreateSerializer(serializers.ModelSerializer):
         return {
             'nombre_recaudador': cobro_persuasivo.nombre_recaudador,
             'email_recaudador': cobro_persuasivo.email_recaudador,
-            'celular_recaudador': cobro_persuasivo.celular_recaudador,
+            'celular_recaudor': cobro_persuasivo.celular_recaudador,
         }
 
     def create(self, validated_data):

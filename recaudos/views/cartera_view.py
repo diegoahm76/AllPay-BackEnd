@@ -1965,6 +1965,10 @@ class PazYSalvoGenerarDocumentoView(APIView):
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
+            # En Venta Nacional, el documento debe reflejar los datos del tercero
+            # y no los del recaudador.
+            variables['razonsocial'] = str(data["razon_social_tercero"]).upper()
+            variables['documento'] = str(data['documento_tercero'])
             nombre_plantilla = "Paz Y Salvo Venta Nacional"
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()

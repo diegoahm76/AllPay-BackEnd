@@ -2569,6 +2569,8 @@ class PazySalvoGetView(APIView):
         fecha_fin = request.query_params.get('fecha_fin')
 
         paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if fecha_inicio and fecha_fin:
@@ -2650,6 +2652,8 @@ class PazySalvoInternoView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio') if request.query_params.get('fecha_inicio') != '' else None
         fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None   
         paz_y_salvo = PazYSalvo.objects.all().order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if nro_documento:

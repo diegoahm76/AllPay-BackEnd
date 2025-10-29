@@ -1192,6 +1192,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             persona = request.data
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
+            # Forzar que en el registro jurídico por admin NO se marque como proveedor
+            persona['proveedor'] = False
 
             # Validación: documento ya registrado
             tipo_documento = persona.get('tipo_documento')
@@ -2004,10 +2006,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         data = request.data
         request.POST._mutable = True
-        # Asegurar que proveedor no quede True por defecto si no lo envían
-        # Respetar el valor enviado explícitamente; si no está presente o es None, dejarlo en False
-        if 'proveedor' not in data or data.get('proveedor') is None:
-            data['proveedor'] = False
+        # Forzar que en el registro jurídico NO se marque como proveedor
+        data['proveedor'] = False
         # Validación: número de documento ya registrado
         tipo_documento = data.get('tipo_documento')
         numero_documento = data.get('numero_documento')

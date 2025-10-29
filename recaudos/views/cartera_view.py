@@ -1823,7 +1823,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
-        total_kilos_paz = 0.0
+        # Usar Decimal para evitar artefactos binarios y permitir formateo correcto en documento
+        total_kilos_paz = Decimal('0')
         cuota_fomento = Decimal(0)  # Inicializar como Decimal para mantener consistencia de tipos
         grupo_departamento = ""
         fecha_generacion = now().date()
@@ -1887,7 +1888,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
                 
                 # Convertir kilos_reportados a Decimal para evitar errores de tipo
                 kilos_reportados_decimal = Decimal(str(kilos_reportados))
-                total_kilos_paz += float(kilos_reportados)
+                # Acumular como Decimal (no float) para preservar precisión y permitir formateo ES
+                total_kilos_paz += kilos_reportados_decimal
                 
                 cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados_decimal) / factura_obj.total_kilos
                 cuota_fomento += cuota_proporcional
@@ -1938,7 +1940,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
-            "totalkilospaz": str(total_kilos_paz),
+            # Enviar como float (JSON válido) y dejar que el finalizador ES lo formatee a es-CO con 2 decimales
+            "totalkilospaz": float(total_kilos_paz),
             "gruponombredepartamento": grupo_departamento,
             "dia": str(fecha_generacion.day),
             "mes": mes_actual_letra,
@@ -1965,6 +1968,10 @@ class PazYSalvoGenerarDocumentoView(APIView):
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
+            # En Venta Nacional, el documento debe reflejar los datos del tercero
+            # y no los del recaudador.
+            variables['razonsocial'] = str(data["razon_social_tercero"]).upper()
+            variables['documento'] = str(data['documento_tercero'])
             nombre_plantilla = "Paz Y Salvo Venta Nacional"
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()

@@ -21,7 +21,7 @@ from recaudos.utils import Utils
 #from seguridad.permissions.permissions_transversal import PermisoActualizarAdministracionPersonas, PermisoActualizarCargos, PermisoActualizarDatosPersonalesModificacionRestringida, PermisoBorrarCargos, PermisoCrearAdministracionPersonas, PermisoCrearCargos
 from seguridad.serializers.user_serializers import RegisterExternoSerializer
 from rest_framework import generics
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from seguridad.utils import Util
 from rest_framework import status
@@ -255,7 +255,7 @@ class GetDepartamentoCacaotero(generics.GenericAPIView):
 # Views for Tipo Documento
 class GetTipoDocumento(generics.GenericAPIView):
     serializer_class = TipoDocumentoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
         active = request.query_params.get('activo')
@@ -2004,6 +2004,10 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         data = request.data
         request.POST._mutable = True
+        # Asegurar que proveedor no quede True por defecto si no lo envían
+        # Respetar el valor enviado explícitamente; si no está presente o es None, dejarlo en False
+        if 'proveedor' not in data or data.get('proveedor') is None:
+            data['proveedor'] = False
         # Validación: número de documento ya registrado
         tipo_documento = data.get('tipo_documento')
         numero_documento = data.get('numero_documento')

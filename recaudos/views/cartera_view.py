@@ -2082,14 +2082,45 @@ class LiquidacionesPagadasView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         liquidaciones = self.get_queryset(persona, es_usuario_interno)
+        # Optimizar: filtrar en BD las liquidaciones con kilos pendientes > 0 usando subconsulta
+        from django.db.models import Sum, Case, When, F, Value, DecimalField, OuterRef, Exists
+        from django.db.models.functions import Coalesce, Cast
+        from decimal import Decimal
+        porcentaje_valor = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').values_list('valor', flat=True).first()
+        try:
+            porcentaje_valor = Decimal(str(porcentaje_valor)) if porcentaje_valor is not None else Decimal('1')
+        except Exception:
+            porcentaje_valor = Decimal('1')
 
-        if not liquidaciones.exists():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron liquidaciones pagadas."
-            }, status=status.HTTP_404_NOT_FOUND)
+        cert_expr = Coalesce(
+            Sum(
+                Case(
+                    When(
+                        detallesfacturaunica__id_tipo_cacao__nombre='Cacao en baba',
+                        then=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)) * Value(porcentaje_valor, output_field=DecimalField(max_digits=20, decimal_places=2))
+                    ),
+                    default=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)),
+                    output_field=DecimalField(max_digits=20, decimal_places=2)
+                ),
+                output_field=DecimalField(max_digits=20, decimal_places=2)
+            ),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
 
-        # Paginación y serialización
+        rep_expr = Coalesce(
+            Sum('pazysalvofacturas__kilos_reportados', output_field=DecimalField(max_digits=20, decimal_places=2)),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
+
+        facturas_sub = (
+            FacturaUnica.objects.filter(id_liq_factura_unica=OuterRef('pk'))
+            .annotate(cert=cert_expr, rep=rep_expr)
+            .filter(cert__gt=F('rep'))
+        )
+
+        liquidaciones = liquidaciones.annotate(tiene_pendientes=Exists(facturas_sub)).filter(tiene_pendientes=True)
+
+        # Paginación y serialización sobre queryset filtrado en BD
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(liquidaciones, request)
         serializer = self.serializer_class(page, many=True)
@@ -2189,6 +2220,7 @@ class FacturasPagadasView(APIView):
         return getattr(user, 'persona', None)
 
     def obtener_facturas_pagadas(self, liquidacion_ids):
+        print(f"[FacturasPagadasView] obtener_facturas_pagadas() -> liquidacion_ids: {liquidacion_ids}")
         porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
         fecha_vigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
         dias_pagados = fecha_vigencia.dias_vigencia if fecha_vigencia else 0
@@ -2201,6 +2233,8 @@ class FacturasPagadasView(APIView):
             Prefetch('pazysalvofacturas_set')
         ).order_by('-fecha_creacion')
 
+        print(f"[FacturasPagadasView] Facturas candidates count: {facturas.count()}")
+
         facturas_validas = []
 
         for factura in facturas:
@@ -2210,10 +2244,12 @@ class FacturasPagadasView(APIView):
             kilos_reportados = factura.pazysalvofacturas_set.aggregate(
                 total=Sum('kilos_reportados')
             )['total'] or 0
-
-            if kilos_certificados > kilos_reportados:
+            print(f"[FacturasPagadasView] Factura {factura.id_factura_unica} -> kilos_certificados={kilos_certificados}, kilos_reportados={kilos_reportados}, liq_estado={getattr(factura.id_liq_factura_unica, 'cod_estado', None)}")
+            # Incluir facturas sin kilos disponibles (kilos_certificados == kilos_reportados)
+            if kilos_certificados >= kilos_reportados:
                 facturas_validas.append(factura)
 
+        print(f"[FacturasPagadasView] Facturas válidas (certificados>reportados): {len(facturas_validas)}")
         return facturas_validas
 
     def validar_fechas(self, fecha_inicio, fecha_fin):
@@ -2238,14 +2274,22 @@ class FacturasPagadasView(APIView):
 
     def get(self, request):
         ids_param = request.query_params.get('ids_liquidacion')
+        print(f"[FacturasPagadasView] GET ids_liquidacion raw: {ids_param}")
         if not ids_param:
             return Response({"success": False, "detail": "No se proporcionaron IDs de liquidación."}, status=400)
 
-        liquidacion_ids = [int(i) for i in ids_param.split(',') if i.isdigit()]
+        try:
+            liquidacion_ids = [int(i) for i in ids_param.split(',') if str(i).strip().isdigit()]
+        except Exception as e:
+            print(f"[FacturasPagadasView] Error parsing ids_liquidacion: {e}")
+            return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
+
+        print(f"[FacturasPagadasView] liquidacion_ids parsed: {liquidacion_ids}")
         if not liquidacion_ids:
             return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
 
         persona = self.get_persona(request.user)
+        print(f"[FacturasPagadasView] persona: {getattr(persona, 'id_persona', None)}")
         if not persona:
             return Response({"success": False, "detail": "No se encontraron datos del recaudador."}, status=404)
 
@@ -2254,15 +2298,26 @@ class FacturasPagadasView(APIView):
             cod_estado='P'
         )
 
-        if not liquidaciones.exists() or liquidaciones.count() != len(liquidacion_ids):
-            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas."}, status=404)
+        found_count = liquidaciones.count()
+        print(f"[FacturasPagadasView] Liquidaciones pagadas encontradas: {found_count} de {len(liquidacion_ids)}")
+        if not liquidaciones.exists() or found_count != len(liquidacion_ids):
+            faltantes = set(liquidacion_ids) - set(liquidaciones.values_list('id_liq_factura_unica', flat=True))
+            print(f"[FacturasPagadasView] IDs faltantes (no pagadas o inexistentes): {sorted(list(faltantes))}")
+            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas.", "faltantes": sorted(list(faltantes))}, status=404)
 
         facturas_pagadas = self.obtener_facturas_pagadas(liquidacion_ids)
         if not facturas_pagadas:
-            return Response({"success": False, "detail": "No se encontraron registros."}, status=404)
+            print(f"[FacturasPagadasView] No se encontraron facturas pagadas para las liquidaciones {liquidacion_ids}")
+            # Responder 200 con lista vacía para no confundir con Not Found
+            return Response({
+                "success": True,
+                "detail": "No hay facturas pagadas para los criterios indicados.",
+                "data": []
+            }, status=200)
 
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        print(f"[FacturasPagadasView] filtros -> fecha_inicio={fecha_inicio}, fecha_fin={fecha_fin}")
 
         if fecha_inicio and fecha_fin:
             try:
@@ -2270,11 +2325,13 @@ class FacturasPagadasView(APIView):
                 facturas_pagadas = self.filtrar_por_fechas(facturas_pagadas, fi, ff)
 
                 if not facturas_pagadas:
+                    print(f"[FacturasPagadasView] Sin resultados tras filtrar por fechas {fi} a {ff}")
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
                     }, status=404)
             except ValidationError as e:
+                print(f"[FacturasPagadasView] Error de validación de fechas: {e}")
                 return Response({"success": False, "detail": str(e)}, status=400)
 
         paginator = self.pagination_class()

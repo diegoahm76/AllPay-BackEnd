@@ -1940,8 +1940,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
-            # Enviar como Decimal para que el finalizador ES en el generador de documentos lo formatee (2 decimales, es-CO)
-            "totalkilospaz": total_kilos_paz,
+            # Enviar como float (JSON válido) y dejar que el finalizador ES lo formatee a es-CO con 2 decimales
+            "totalkilospaz": float(total_kilos_paz),
             "gruponombredepartamento": grupo_departamento,
             "dia": str(fecha_generacion.day),
             "mes": mes_actual_letra,

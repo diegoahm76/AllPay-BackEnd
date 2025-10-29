@@ -28,14 +28,15 @@ SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['allpayfedecacao.com']
+ALLOWED_HOSTS = ['recaudosfondonacionaldelcacao.com']
 
 ALLOWED_HOSTS = ['*']
-CSRF_TRUSTED_ORIGINS = ['https://allpayfedecacao.com']
+CSRF_TRUSTED_ORIGINS = ["https://recaudosfondonacionaldelcacao.com", "https://www.recaudosfondonacionaldelcacao.com"]
 
 CORS_ALLOW_CREDENTIALS = True
-
-
+USE_X_FORWARDED_HOST = True
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CORS_ALLOWED_ORIGINS = ["https://recaudosfondonacionaldelcacao.com"]
 # Application definition
 
 INSTALLED_APPS = [

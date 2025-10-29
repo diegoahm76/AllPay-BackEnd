@@ -52,7 +52,7 @@
                                             </tr>
                                             <tr>
                                                 <td style="color: #562707;"><strong>Kilos reportados</strong></td>
-                                                <td style="color: #562707;">{{kilosreportados}}</td>
+                                                <td style="color: #562707;">{% load format_es %}{{ kilosreportados|numero_es }}</td>
                                             </tr>
                                             <tr>
                                                 <td style="color: #562707;"><strong>Puerto</strong></td>

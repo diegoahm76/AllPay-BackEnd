@@ -324,10 +324,77 @@ INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUE
 (1,  'Rol Super Usuario', 'Rol exclusivo para creación y administración de usuarios', TRUE),
 (2,  'Rol Usuarios Web', 'Usuarios externos con acceso limitado', TRUE);
 
+-- Insertar la Persona del superusuario ANTES de crear el Usuario (para cumplir FK Usuarios.Id_Persona -> Personas.IdPersona)
+-- Insertar datos necesarios antes de Personas (si no existen)
+
+-- 1. Insertar Sexo antes de Personas (con ON CONFLICT para evitar duplicados)
+INSERT INTO public."Sexo" ("CodSexo", nombre) VALUES
+('H', 'HOMBRE'),
+('M', 'MUJER'),
+('O', 'OTROS')
+ON CONFLICT ("CodSexo") DO NOTHING;
+
+-- 2. Insertar TiposDocumentoID antes de Personas (necesario para Cod_TipoDocumentoID='CC')
+INSERT INTO public."TiposDocumentoID" ("CodTipoDocumentoID", nombre, "registroPrecargado", activo, "itemYaUsado") VALUES
+('TI', 'Tarjeta de Identidad', true, true, false),
+('RC', 'Registro Civil', true, true, false),
+('NU', 'NUIP', true, true, false),
+('PA', 'Pasaporte', true, true, false),
+('PE', 'Permiso Especial de Permanencia', true, true, false),
+('NR', 'Nombre Regional', false, true, true),
+('CC', 'Cédula de Ciudadanía', true, true, true),
+('NT', 'NIT', true, true, true),
+('TP', 'Tarjeta Prueba', false, true, true),
+('CE', 'Cédula de Extranjería', true, true, true)
+ON CONFLICT ("CodTipoDocumentoID") DO NOTHING;
+
+-- 3. Insertar departamento y municipios necesarios antes de Personas
+INSERT INTO public."DepartamentosPais" ("CodDepartamento", nombre, "Cod_Pais")
+SELECT '50', 'META', 'CO'
+WHERE NOT EXISTS (SELECT 1 FROM public."DepartamentosPais" WHERE "CodDepartamento" = '50');
+
+INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero")
+SELECT '50001', 'VILLAVICENCIO', '50', true
+WHERE NOT EXISTS (SELECT 1 FROM public."MunicipiosDepartamento" WHERE "CodMunicipio" = '50001');
+
+INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero")
+SELECT '50006', 'ACACÍAS', '50', true
+WHERE NOT EXISTS (SELECT 1 FROM public."MunicipiosDepartamento" WHERE "CodMunicipio" = '50006');
+
+-- Data for Name: Personas; Type: TABLE DATA; Schema: public; Owner: postgress
+INSERT INTO public."Personas" 
+(
+  "IdPersona", "nroDocumentoID", "esProveedor", "digitoVerificacion", "TipoPersona", "codNaturalezaEmpresa", 
+  "primerNombre", "segundoNombre", "primerApellido", "segundoApellido", "razonSocial", "nombreComercial", 
+  "dirResidencia", "dirLaboralNal", "dirNotificacionNal", "dirNotificacionNalReferencia", "emailNotificacion", 
+  "emailEmpresarial", "telFijoResidencial", "telCelularPersona", "telEmpresa", "telCelularEmpresa", "telEmpresa2", 
+  "fechaCambioRepLegal", "fechaInicioCargoRepLegal", "fechaNacimiento", "fechaInicioCargoActual", "fechaAFinalizarCargoActual", 
+  "aceptaNotificacionSMS", "aceptaNotificacionEMail", "fechaUltActuaAutorizaciones", "aceptaTratamientoDeDatos", 
+  "fechaCreacion", "fechaUltActuaDifCrea", "docRut", "docCamaraComercio", "docDocumentoRep", "Cod_MunicipioExpID", 
+  "Cod_MunicipioLaboralNal", "Cod_MunicipioNotificacionNal", "Cod_PaisNacionalidadDeEmpresa", "Id_CargoActual", 
+  "Id_PersonaCrea", "Id_PersonaUltActuaDifCrea", "Cod_MunicipioResidenciaNal", "Cod_PaisNacimiento", "Id_PersonaRepLegal", 
+  "Cod_Sexo", "Cod_TipoDocumentoID", "coordenadaX", "coordenadaY", "codTipoComprador"
+)
+VALUES 
+(
+  1, '0', false, NULL, 'N', NULL,
+  'SUPER', 'USUARIO', 'ALL', 'PAY', 'ALLPAY', 'superuser',
+  NULL, NULL, 'URB CALLE 1 A 1 b 1', NULL, 'infofedecacao@gmail.com',
+  NULL, NULL, '3204030369', '3204030369', '3204030369', '3204030369',
+  NULL, NULL, NULL, NULL, NULL,
+  false, false, NULL, NULL,
+  '2025-02-01 00:00:01.59-05', '2025-07-24 07:58:40.2911-05', 
+  'archivos_rut/381a2295-c972-497d-8718-5b34f28138d8.pdf', 'camara_comercio/1494eb9e-b219-4906-8d81-ee0a77329ba4.pdf', 'documento_representante/e12eb487-f6e2-42f7-be14-2e7b91fa7d8e.pdf', 
+  50001, 50006, 50001, 'CO', 
+  NULL, NULL, NULL, 50001, 'CO', NULL, 
+  'M', 'CC', NULL, NULL, 'C|E'
+)
+ON CONFLICT ("IdPersona") DO NOTHING;
+
 INSERT INTO public."Usuarios" 
 ("IdUsuario", "nombreUsuario", contrasegna, activo, "superUser", staff, bloqueado, "creadoPorPortal", "fechaCreacion", "fechaActivacionInicial", "tipoUsuario", "tiene2FA", "fechaUltimoLogin", "Id_UsuarioCreador", "Id_Persona", image_profile, firma_usuario)
 VALUES
-(1, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 0, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
+(1, 'superusuario', 'pbkdf2_sha256$870000$bHCkYdNT83MzeALD2lcgES$6OxqjhLYrnTYBMLFQj014QT1wPAQE/YtJVqDEzRS8lA=', true, true, true, false, false, '2022-09-30 19:00:00-05', NULL, 'I', true, NULL, NULL, 1, 'image_profile/3c497f3d-1bb4-46e5-8879-5bc253850537.jpeg', 'firma_usuario/af6f7d51-5392-4c26-be65-ffbe1e65b36b.png');
 
 
 INSERT INTO public."Usuarios_Rol" ("Id_Rol","Id_Usuario")
@@ -1013,10 +1080,10 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (68, 1, 68);
 
 -- Módulo "Integracion sistema contable"
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (172, 1, 172);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (173, 1, 173);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (174, 1, 174);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (175, 1, 175);
+-- Nota: El permiso para (Id_Rol=1, Id_Permisos_Modulo=172) ya está insertado en la línea 1316
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 -- GESTOR DEUDORES
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1272,16 +1339,16 @@ INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id
 
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (164, 1, 164);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (165, 1, 165);
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (165, 1, 165);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (166, 1, 166);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (167, 1, 167);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (168, 1, 168);
 
 -- Módulo "Configuración de Departamento Produccion Cacao".
 
-INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (168, 1, 168);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (169, 1, 169);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (170, 1, 170);
 INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (171, 1, 171);
+INSERT INTO public."Permisos_Modulo_Rol" ("IdPermisos_Modulo_Rol", "Id_Rol", "Id_Permisos_Modulo") OVERRIDING SYSTEM VALUE VALUES (172, 1, 172);
 
 --
 -- TOC entry 5179 (class 0 OID 19056)
@@ -1828,8 +1895,10 @@ INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Depa
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('47798', 'TENERIFE', '47', true);
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('47960', 'ZAPAYÁN', '47', true);
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('47980', 'ZONA BANANERA', '47', true);
-INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50001', 'VILLAVICENCIO', '50', true);
-INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50006', 'ACACÍAS', '50', true);
+INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50001', 'VILLAVICENCIO', '50', true)
+ON CONFLICT ("CodMunicipio") DO NOTHING;
+INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50006', 'ACACÍAS', '50', true)
+ON CONFLICT ("CodMunicipio") DO NOTHING;
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50110', 'BARRANCA DE UPÍA', '50', true);
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50124', 'CABUYARO', '50', true);
 INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Departamento", "es_cacaotero") VALUES ('50150', 'CASTILLA LA NUEVA', '50', true);
@@ -2416,39 +2485,6 @@ INSERT INTO public."MunicipiosDepartamento" ("CodMunicipio", "nombre", "Cod_Depa
 
 
 --
--- TOC entry 5187 (class 0 OID 19087)
--- Dependencies: 263
--- Data for Name: Personas; Type: TABLE DATA; Schema: public; Owner: postgres
---
-
-INSERT INTO public."Personas" 
-(
-  "IdPersona", "nroDocumentoID", "esProveedor", "digitoVerificacion", "TipoPersona", "codNaturalezaEmpresa", 
-  "primerNombre", "segundoNombre", "primerApellido", "segundoApellido", "razonSocial", "nombreComercial", 
-  "dirResidencia", "dirLaboralNal", "dirNotificacionNal", "dirNotificacionNalReferencia", "emailNotificacion", 
-  "emailEmpresarial", "telFijoResidencial", "telCelularPersona", "telEmpresa", "telCelularEmpresa", "telEmpresa2", 
-  "fechaCambioRepLegal", "fechaInicioCargoRepLegal", "fechaNacimiento", "fechaInicioCargoActual", "fechaAFinalizarCargoActual", 
-  "aceptaNotificacionSMS", "aceptaNotificacionEMail", "fechaUltActuaAutorizaciones", "aceptaTratamientoDeDatos", 
-  "fechaCreacion", "fechaUltActuaDifCrea", "docRut", "docCamaraComercio", "docDocumentoRep", "Cod_MunicipioExpID", 
-  "Cod_MunicipioLaboralNal", "Cod_MunicipioNotificacionNal", "Cod_PaisNacionalidadDeEmpresa", "Id_CargoActual", 
-  "Id_PersonaCrea", "Id_PersonaUltActuaDifCrea", "Cod_MunicipioResidenciaNal", "Cod_PaisNacimiento", "Id_PersonaRepLegal", 
-  "Cod_Sexo", "Cod_TipoDocumentoID", "coordenadaX", "coordenadaY", "codTipoComprador"
-)
-VALUES 
-(
-  1, '0', false, NULL, 'N', NULL,
-  'SUPER', 'USUARIO', 'ALL', 'PAY', 'ALLPAY', 'superuser',
-  NULL, NULL, 'URB CALLE 1 A 1 b 1', NULL, 'infofedecacao@gmail.com',
-  NULL, NULL, '3204030369', '3204030369', '3204030369', '3204030369',
-  NULL, NULL, NULL, NULL, NULL,
-  false, false, NULL, NULL,
-  '2025-02-01 00:00:01.59-05', '2025-07-24 07:58:40.2911-05', 
-  'archivos_rut/381a2295-c972-497d-8718-5b34f28138d8.pdf', 'camara_comercio/1494eb9e-b219-4906-8d81-ee0a77329ba4.pdf', 'documento_representante/e12eb487-f6e2-42f7-be14-2e7b91fa7d8e.pdf', 
-  50001, 50006, 50001, 'CO', 
-  NULL, 576, 47, 50001, 'CO', 1, 
-  'M', 'CC', NULL, NULL, 'C|E'
-);
---
 -- TOC entry 5210 (class 0 OID 19500)
 -- Dependencies: 286
 -- Data for Name: PorcentajesCobro; Type: TABLE DATA; Schema: public; Owner: postgres
@@ -2467,18 +2503,18 @@ INSERT INTO public."PorcentajesCobro" ("IdPorcentajeCobro", "CodTipoCobro", valo
 
 INSERT INTO public."PuertosExportacion" 
 ("IdPuertoExportacion", nombre, descripcion, "fechaCreacion", "Id_PersonaCrea", activo, "itemYaUsado") VALUES
-(28, 'Puerto de Mamonal', 'Terminal especializado en cargas a granel y carbón, con altos estándares ambientales.', '2025-05-13 17:09:37.316218-05', 0, true, true),
-(37, 'Aeropuerto José María Córdova', 'Puerto de exportación Aeropuerto  José María Córdova', '2025-06-26 15:57:44.745512-05', 47, true, true),
-(16, 'Puerto de Barranquilla', 'Situado sobre el río Magdalena, destaca por su capacidad de almacenamiento de petróleo y productos industriales.', '2025-05-13 13:37:47.761857-05', 0, true, true),
-(36, 'Aeropuerto el Dorado', 'Puerto de exportación Aeropuerto el Dorado', '2025-06-26 15:56:59.350808-05', 47, true, true),
-(32, 'Puerto de Cartagena', 'Ubicado en el Caribe, es líder en exportaciones y turismo de cruceros, con una infraestructura moderna y conexiones internacionales.', '2025-05-17 12:05:23.796756-05', 0, true, true),
-(24, 'Puerto de Coveñas', 'Terminal petrolero clave en la Costa Caribe, utilizado para la exportación de crudo.', '2025-05-13 15:01:01.123029-05', 0, true, true),
-(2, 'Puerto de Turbo (Puerto Antioquia)', 'En desarrollo en el Urabá antioqueño, busca mejorar la competitividad internacional y reducir costos logísticos.', '2025-05-11 00:00:00-05', 0, true, true),
-(20, 'Puerto de Buenaventura', 'Principal puerto del país en el océano Pacífico, moviliza más del 60% de la carga marítima nacional.', '2025-05-13 13:38:23.636828-05', 0, true, true),
-(34, 'Puerto de Santa Marta', 'Conformado por siete muelles, maneja carga de combustibles, grano y aceite de palma, y cuenta con servicios ferroviarios exclusivos.', '2025-05-17 12:05:41.318473-05', 0, true, true),
-(35, 'Puerto de Pozos Colorados', 'Ubicado en Santa Marta, operado por Ecopetrol, maneja productos petroleros.', '2025-05-17 12:05:48.619737-05', 0, true, true),
-(31, 'Puerto de Tumaco', 'Ubicado en la costa pacífica, especializado en la exportación de crudo y banano, con infraestructura para granel líquido y seco.', '2025-05-17 12:05:13.02199-05', 0, true, true),
-(30, 'Puerto Bolívar', 'Localizado en La Guajira, es el mayor puerto de exportación de carbón de Latinoamérica, conectado directamente con las minas del Cerrejón.', '2025-05-14 10:47:13.220613-05', 0, true, true);
+(28, 'Puerto de Mamonal', 'Terminal especializado en cargas a granel y carbón, con altos estándares ambientales.', '2025-05-13 17:09:37.316218-05', 1, true, true),
+(37, 'Aeropuerto José María Córdova', 'Puerto de exportación Aeropuerto  José María Córdova', '2025-06-26 15:57:44.745512-05', 1, true, true),
+(16, 'Puerto de Barranquilla', 'Situado sobre el río Magdalena, destaca por su capacidad de almacenamiento de petróleo y productos industriales.', '2025-05-13 13:37:47.761857-05', 1, true, true),
+(36, 'Aeropuerto el Dorado', 'Puerto de exportación Aeropuerto el Dorado', '2025-06-26 15:56:59.350808-05', 1, true, true),
+(32, 'Puerto de Cartagena', 'Ubicado en el Caribe, es líder en exportaciones y turismo de cruceros, con una infraestructura moderna y conexiones internacionales.', '2025-05-17 12:05:23.796756-05', 1, true, true),
+(24, 'Puerto de Coveñas', 'Terminal petrolero clave en la Costa Caribe, utilizado para la exportación de crudo.', '2025-05-13 15:01:01.123029-05', 1, true, true),
+(2, 'Puerto de Turbo (Puerto Antioquia)', 'En desarrollo en el Urabá antioqueño, busca mejorar la competitividad internacional y reducir costos logísticos.', '2025-05-11 00:00:00-05', 1, true, true),
+(20, 'Puerto de Buenaventura', 'Principal puerto del país en el océano Pacífico, moviliza más del 60% de la carga marítima nacional.', '2025-05-13 13:38:23.636828-05', 1, true, true),
+(34, 'Puerto de Santa Marta', 'Conformado por siete muelles, maneja carga de combustibles, grano y aceite de palma, y cuenta con servicios ferroviarios exclusivos.', '2025-05-17 12:05:41.318473-05', 1, true, true),
+(35, 'Puerto de Pozos Colorados', 'Ubicado en Santa Marta, operado por Ecopetrol, maneja productos petroleros.', '2025-05-17 12:05:48.619737-05', 1, true, true),
+(31, 'Puerto de Tumaco', 'Ubicado en la costa pacífica, especializado en la exportación de crudo y banano, con infraestructura para granel líquido y seco.', '2025-05-17 12:05:13.02199-05', 1, true, true),
+(30, 'Puerto Bolívar', 'Localizado en La Guajira, es el mayor puerto de exportación de carbón de Latinoamérica, conectado directamente con las minas del Cerrejón.', '2025-05-14 10:47:13.220613-05', 1, true, true);
 
 
 --
@@ -2490,7 +2526,8 @@ INSERT INTO public."PuertosExportacion"
 INSERT INTO public."Sexo" ("CodSexo", nombre) VALUES
 ('H', 'HOMBRE'),
 ('M', 'MUJER'),
-('O', 'OTROS');
+('O', 'OTROS')
+ON CONFLICT ("CodSexo") DO NOTHING;
 
 
 --
@@ -2500,11 +2537,11 @@ INSERT INTO public."Sexo" ("CodSexo", nombre) VALUES
 --
 
 INSERT INTO public."TiposCacao" ("IdTipoCacao", nombre, activo, "itemYaUsado", "fechaCreacion", "Id_PersonaCrea", "valorMaximo", "valorMinimo", "fechaActualizacion") VALUES
-(6, 'Pasilla', true, true, '2025-03-04 00:42:37.588983-05', 0, 23000.00, 20000.00, '2025-07-01 17:02:56.581494-05'),
-(3, 'Cacao en grano - Premium', true, true, '2025-03-01 08:46:57.463456-05', 0, 34000.00, 32000.00, NULL),
-(1, 'Cacao en baba', true, true, '2025-03-01 08:43:52.37846-05', 0, 10000.00, 9000.00, NULL),
-(2, 'Nibs', true, true, '2025-03-01 08:46:49.885742-05', 0, 50000.00, 46000.00, NULL),
-(4, 'Cacao en grano - Corriente', true, true, '2025-03-02 21:13:51.981607-05', 0, 32000.00, 28000.00, NULL);
+(6, 'Pasilla', true, true, '2025-03-04 00:42:37.588983-05', 1, 23000.00, 20000.00, '2025-07-01 17:02:56.581494-05'),
+(3, 'Cacao en grano - Premium', true, true, '2025-03-01 08:46:57.463456-05', 1, 34000.00, 32000.00, NULL),
+(1, 'Cacao en baba', true, true, '2025-03-01 08:43:52.37846-05', 1, 10000.00, 9000.00, NULL),
+(2, 'Nibs', true, true, '2025-03-01 08:46:49.885742-05', 1, 50000.00, 46000.00, NULL),
+(4, 'Cacao en grano - Corriente', true, true, '2025-03-02 21:13:51.981607-05', 1, 32000.00, 28000.00, NULL);
 
 
 --
@@ -2536,7 +2573,8 @@ INSERT INTO public."TiposDocumentoID" ("CodTipoDocumentoID", nombre, "registroPr
 ('CC', 'Cédula de Ciudadanía', true, true, true),
 ('NT', 'NIT', true, true, true),
 ('TP', 'Tarjeta Prueba', false, true, true),
-('CE', 'Cédula de Extranjería', true, true, true);
+('CE', 'Cédula de Extranjería', true, true, true)
+ON CONFLICT ("CodTipoDocumentoID") DO NOTHING;
 
 
 --
@@ -2548,26 +2586,26 @@ INSERT INTO public."TiposDocumentoID" ("CodTipoDocumentoID", nombre, "registroPr
 INSERT INTO public."ConfiguracionClasesAlerta"
 ("CodClaseAlerta", "nombreClaseAlerta", "descripcionClaseAlerta", "codTipoClaseAlerta", "codCategoriaClaseAlerta", "ctdadDiasAlertasPrevias", "frecuenciaAlertasPrevias", "ctdadRepeticionesPost", "frecuenciaRepeticionesPost", "envioSimultaneoEmail", "nivelPrioridad", activa, "mensajeBaseDelDia", "mensajeBasePrevio", "mensajeBaseVencido", "asignarResponsableDirEnConfig", "nombreFuncionParaCompleAMensaje", "Id_ModuloDestino", "Id_ModuloGenerador")
 VALUES
-('Com_AdmUsu', 'Administración de usuarios', 'Alerta para comunicar a usuario administrador una actualización de un usuario', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una actualizacion de un usuario:', '', '', FALSE, '', 0, 0),
-('Com_CobPer', 'Cobro persuasivo', 'Alerta para comunicar a usuario administrador cuando un usuario interno realiza un registro de Acción de Cobro Persuasivo', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado un registro de Acción de Cobro Persuasivo:', '', '', FALSE, '', 0, 0),
-('Com_CarSic', 'Cargue Sicex', 'Alerta para comunicar a usuario administrador cuando un usuario interno genera un cargue de los Datos del Sistema SICEX', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado un cargue sicex:', '', '', FALSE, '', 0, 0),
-('Com_Aud', 'Auditoria', 'Alerta para comunicar a usuario administrador una descarga de los registros de auditoria', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una descarga de los registros de auditoria:', '', '', FALSE, '', 0, 0),
-('Com_AprAcP', 'Aprobar acuerdo de pago', 'Alerta para comunicar a usuario recaudador cuando un usuario interno aprueba un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha aprobado un acuerdo de pago:', '', '', FALSE, '', 0, 0),
-('Com_ConCar', 'Consulta cartera', 'Alerta para comunicar a usuario administrador cuando un usuario recaudador genera la descarga del estado de cuenta de una cuota de fomento cacaotero', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una consulta en cartera:', '', '', FALSE, '', 0, 0),
-('Com_ConCom', 'Consulta compra de cacao', 'Alerta para comunicar a usuario administrador cuando un usuario realiza el descargue del archivo de la factura unica nacional', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una consulta de una compra de cacao:', '', '', FALSE, '', 0, 0),
-('Com_SolAcP', 'Solicitud Acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando se realice una solicitud acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha solicitado un acuerdo de pago:', '', '', FALSE, '', 0, 0),
-('Com_IdeRec', 'Identificacion de recaudador', 'Alerta para comunicar a usuario administrador que se registro un nuevo usuario recaudador.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', TRUE, 'Se ha realizado la identificación de un recaudador:', '', '', FALSE, '', 17, 0),
-('Com_RegCom', 'Registro de compras de cacao', 'Alerta para comunicar que se registro de una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado el registro de una compra de cacao:', '', '', FALSE, '', 20, 0),
-('Com_LiqCoF', 'Liquidacion de cuota de fomento', 'Alerta para comunicar que se realizo la liquidacion de la cuota de fomento.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', TRUE, 'Se ha realizado la liquidacion de la cuota de fomento:', '', '', FALSE, '', 0, 0),
-('Com_CarMas', 'Cargue masivo de compras de cacao', 'Alerta para comunicar que se realizo un cargue masivo de compras de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', FALSE, 'Se ha realizado un cargue masivo de compras de cacao:', '', '', FALSE, '', 20, 0),
-('Ale_RegCom', 'Limite para el registro de compras de cacao', 'Alerta para recordar a usuario que debe registrar sus compras de cacao antes del dia 10.', 'FF', 'Ale', 0, 0, 0, 0, FALSE, '1', TRUE, 'Recuerde que hoy es el ultimo dia para realizar el registro de compras de cacao:', 'Recuerde que debe realizar el registro de las compras de cacao antes del 10:', '', FALSE, '', 0, 0),
-('Com_ActPS', 'Actualización de Paz y Salvo', 'Alerta para comunicar que un recaudador ha actualizado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha actualizado un Paz y Salvo:', '', '', FALSE, '', 13, 0),
-('Com_RegRec', 'Registro de recaudador', 'Alerta para comunicar a usuario administrador que se registro un nuevo usuario recaudador.', 'EI', 'Com', 0, 0, 0, 0, TRUE, '3', TRUE, 'Se ha realizado un registro de un usuario recaudador:', '', '', FALSE, '', 6, 0),
-('Com_ConAcP', 'Consulta Acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario genera una descarga de un Acuerdo de Pagos con la Federacion', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado una descarga de un acuerdo de pago:', '', '', FALSE, '', 0, 0),
-('Com_GesAcP', 'Gestiona acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno gestiona un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado un acuerdo de pago:', '', '', FALSE, '', 0, 0),
-('Com_GenPS', 'Generación de Paz y Salvo', 'Alerta para comunicar que un recaudador ha generado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha generado un Paz y Salvo por parte del recaudador:', '', '', FALSE, '', 13, 0),
-('Com_ValCom', 'Validar kilos de compras de cacao', 'Alerta para comunicar que se hizo una validacion de los kilos al momento de hacer una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha validado una compra de cacao:', '', '', FALSE, '', 20, 0),
-('Com_NotAcP', 'Notificar acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno notifica un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha notificado un acuerdo de pago:', '', '', FALSE, '', 0, 0);
+('Com_AdmUsu', 'Administración de usuarios', 'Alerta para comunicar a usuario administrador una actualización de un usuario', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una actualizacion de un usuario:', '', '', FALSE, '', NULL, NULL),
+('Com_CobPer', 'Cobro persuasivo', 'Alerta para comunicar a usuario administrador cuando un usuario interno realiza un registro de Acción de Cobro Persuasivo', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado un registro de Acción de Cobro Persuasivo:', '', '', FALSE, '', NULL, NULL),
+('Com_CarSic', 'Cargue Sicex', 'Alerta para comunicar a usuario administrador cuando un usuario interno genera un cargue de los Datos del Sistema SICEX', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado un cargue sicex:', '', '', FALSE, '', NULL, NULL),
+('Com_Aud', 'Auditoria', 'Alerta para comunicar a usuario administrador una descarga de los registros de auditoria', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una descarga de los registros de auditoria:', '', '', FALSE, '', NULL, NULL),
+('Com_AprAcP', 'Aprobar acuerdo de pago', 'Alerta para comunicar a usuario recaudador cuando un usuario interno aprueba un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha aprobado un acuerdo de pago:', '', '', FALSE, '', NULL, NULL),
+('Com_ConCar', 'Consulta cartera', 'Alerta para comunicar a usuario administrador cuando un usuario recaudador genera la descarga del estado de cuenta de una cuota de fomento cacaotero', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una consulta en cartera:', '', '', FALSE, '', NULL, NULL),
+('Com_ConCom', 'Consulta compra de cacao', 'Alerta para comunicar a usuario administrador cuando un usuario realiza el descargue del archivo de la factura unica nacional', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha realizado una consulta de una compra de cacao:', '', '', FALSE, '', NULL, NULL),
+('Com_SolAcP', 'Solicitud Acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando se realice una solicitud acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, TRUE, '1', TRUE, 'Se ha solicitado un acuerdo de pago:', '', '', FALSE, '', NULL, NULL),
+('Com_IdeRec', 'Identificacion de recaudador', 'Alerta para comunicar a usuario administrador que se registro un nuevo usuario recaudador.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', TRUE, 'Se ha realizado la identificación de un recaudador:', '', '', FALSE, '', 17, NULL),
+('Com_RegCom', 'Registro de compras de cacao', 'Alerta para comunicar que se registro de una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado el registro de una compra de cacao:', '', '', FALSE, '', 20, NULL),
+('Com_LiqCoF', 'Liquidacion de cuota de fomento', 'Alerta para comunicar que se realizo la liquidacion de la cuota de fomento.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', TRUE, 'Se ha realizado la liquidacion de la cuota de fomento:', '', '', FALSE, '', NULL, NULL),
+('Com_CarMas', 'Cargue masivo de compras de cacao', 'Alerta para comunicar que se realizo un cargue masivo de compras de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '2', FALSE, 'Se ha realizado un cargue masivo de compras de cacao:', '', '', FALSE, '', 20, NULL),
+('Ale_RegCom', 'Limite para el registro de compras de cacao', 'Alerta para recordar a usuario que debe registrar sus compras de cacao antes del dia 10.', 'FF', 'Ale', 0, 0, 0, 0, FALSE, '1', TRUE, 'Recuerde que hoy es el ultimo dia para realizar el registro de compras de cacao:', 'Recuerde que debe realizar el registro de las compras de cacao antes del 10:', '', FALSE, '', NULL, NULL),
+('Com_ActPS', 'Actualización de Paz y Salvo', 'Alerta para comunicar que un recaudador ha actualizado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha actualizado un Paz y Salvo:', '', '', FALSE, '', 13, NULL),
+('Com_RegRec', 'Registro de recaudador', 'Alerta para comunicar a usuario administrador que se registro un nuevo usuario recaudador.', 'EI', 'Com', 0, 0, 0, 0, TRUE, '3', TRUE, 'Se ha realizado un registro de un usuario recaudador:', '', '', FALSE, '', 6, NULL),
+('Com_ConAcP', 'Consulta Acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario genera una descarga de un Acuerdo de Pagos con la Federacion', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado una descarga de un acuerdo de pago:', '', '', FALSE, '', NULL, NULL),
+('Com_GesAcP', 'Gestiona acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno gestiona un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha realizado un acuerdo de pago:', '', '', FALSE, '', NULL, NULL),
+('Com_GenPS', 'Generación de Paz y Salvo', 'Alerta para comunicar que un recaudador ha generado un Paz y Salvo por cuota de fomento cacaotero.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha generado un Paz y Salvo por parte del recaudador:', '', '', FALSE, '', 13, NULL),
+('Com_ValCom', 'Validar kilos de compras de cacao', 'Alerta para comunicar que se hizo una validacion de los kilos al momento de hacer una compra de cacao.', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha validado una compra de cacao:', '', '', FALSE, '', 20, NULL),
+('Com_NotAcP', 'Notificar acuerdo de pago', 'Alerta para comunicar a usuario administrador cuando un usuario interno notifica un acuerdo de pago', 'EI', 'Com', 0, 0, 0, 0, FALSE, '1', TRUE, 'Se ha notificado un acuerdo de pago:', '', '', FALSE, '', NULL, NULL);
 
 
 -- Carga/actualización masiva del histórico de producción de cacao

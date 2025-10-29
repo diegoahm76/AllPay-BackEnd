@@ -7365,8 +7365,8 @@ class FacturasNoPagadasView(APIView):
                 "fecha_limite_pago_interes": fecha_limite_pago_interes,
                 "nro_factura_unica": factura.nro_factura_unica,
                 "numero_documento_proveedor": proveedor.numero_documento if proveedor else None,
-                # Asegurar que los kilos se envíen con decimales (numérico con 2 decimales)
-                "total_kilos": round(float(factura.total_kilos), 2),
+                # Asegurar que los kilos se envíen como string con 2 decimales
+                "total_kilos": str(Decimal(factura.total_kilos).quantize(Decimal('0.01'))),
                 "cuota_fomento": float(factura.cuota_fomento),
                 "promedio_valor_kilo": promedio_valor_kilo,
                 "valor_bruto": float(factura.valor_bruto),

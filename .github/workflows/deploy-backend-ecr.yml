@@ -34,3 +34,10 @@ jobs:
           docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+        
+      - name: Deploy to Amazon ECS
+        run: |
+          aws ecs update-service \
+            --cluster fedecacao-cluster \
+            --service fedecacao-backend-service \
+            --force-new-deployment

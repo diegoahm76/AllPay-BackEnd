@@ -32,8 +32,12 @@ ALLOWED_HOSTS = [
     'recaudosfondonacionaldelcacao.com', 
     'www.recaudosfondonacionaldelcacao.com',
     'localhost',
-    '127.0.0.1'
+    '127.0.0.1',
+    '10.0.101.100',  # ← AGREGAR ESTA IP
+    '10.0.0.0/16',
 ]
+
+ALLOWED_HOSTS += ['*']
 
 CSRF_TRUSTED_ORIGINS = [
     "https://recaudosfondonacionaldelcacao.com", 

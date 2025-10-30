@@ -28,18 +28,38 @@ SECRET_KEY = os.environ.get('FEDECACAO_SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['recaudosfondonacionaldelcacao.com', 'www.recaudosfondonacionaldelcacao.com']
+ALLOWED_HOSTS = [
+    'recaudosfondonacionaldelcacao.com', 
+    'www.recaudosfondonacionaldelcacao.com',
+    'localhost',
+    '127.0.0.1'
+]
 
-ALLOWED_HOSTS = ['*']
-CSRF_TRUSTED_ORIGINS = ["https://recaudosfondonacionaldelcacao.com", "https://www.recaudosfondonacionaldelcacao.com"]
+CSRF_TRUSTED_ORIGINS = [
+    "https://recaudosfondonacionaldelcacao.com", 
+    "https://www.recaudosfondonacionaldelcacao.com"
+]
 
 CORS_ALLOW_CREDENTIALS = True
 USE_X_FORWARDED_HOST = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-CORS_ALLOWED_ORIGINS = ["https://recaudosfondonacionaldelcacao.com", "https://www.recaudosfondonacionaldelcacao.com"]
+
+CORS_ALLOWED_ORIGINS = [
+    "https://recaudosfondonacionaldelcacao.com", 
+    "https://www.recaudosfondonacionaldelcacao.com",
+    "http://localhost:3000",
+    "http://localhost:5173"
+]
+
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^https://\w+\.recaudosfondonacionaldelcacao\.com$",
+]
+
 # Application definition
 
 INSTALLED_APPS = [
+    "corsheaders",
+    
     "seguridad.apps.SeguridadConfig",
     "recaudos.apps.RecaudosConfig",
     "reportes.apps.ReportesConfig",
@@ -52,8 +72,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     
-    'channels',
-    "corsheaders",
+    'channels',    
     "rest_framework",
     "rest_framework_simplejwt",
     'storages',
@@ -94,6 +113,7 @@ SIMPLE_JWT = {
 }
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -101,7 +121,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    'corsheaders.middleware.CorsMiddleware',
+    
 ]
 
 ROOT_URLCONF = "backend.urls"
@@ -206,8 +226,17 @@ CORS_ALLOW_HEADERS = [
     'accept-encoding',
     'authorization',
     'content-type',
+    'dnt',
     'origin',
     'user-agent',
+    'x-csrftoken',
+    'x-requested-with',
+]
+
+# ✅ NUEVO: Exponer headers personalizados si los necesitas
+CORS_EXPOSE_HEADERS = [
+    'content-type',
+    'authorization',
 ]
 
 

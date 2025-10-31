@@ -2522,11 +2522,14 @@ class PazySalvoCreateView(APIView):
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
             facturas = request.data.get('facturas', [])
 
-            # Marcar puerto como usado
-            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-            if puerto:
-                puerto.item_ya_usado = True
-                puerto.save()
+            # Marcar puerto como usado solo si fue enviado (no aplica para PV)
+            if data.get('id_puerto_exportacion'):
+                puerto = PuertosExportacion.objects.filter(
+                    id_puerto_exportacion=data['id_puerto_exportacion']
+                ).first()
+                if puerto:
+                    puerto.item_ya_usado = True
+                    puerto.save()
 
             consecutivo_nuevo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
             if consecutivo_nuevo:

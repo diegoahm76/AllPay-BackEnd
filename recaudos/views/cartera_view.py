@@ -1840,10 +1840,15 @@ class PazYSalvoGenerarDocumentoView(APIView):
         if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
             raise ValidationError("El tipo de Paz y Salvo no es válido.")
         
-        # Validar el puerto de exportación
-        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-        if not puerto:
-            raise ValidationError("El puerto de exportación no existe.")
+        # Validar el puerto de exportación: obligatorio para PP/PT, opcional para PV (Venta Nacional)
+        puerto = None
+        if tipo_paz_y_salvo in ['PP', 'PT']:
+            id_puerto = data.get('id_puerto_exportacion')
+            if not id_puerto:
+                raise ValidationError("El puerto de exportación es obligatorio para este tipo de Paz y Salvo.")
+            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=id_puerto).first()
+            if not puerto:
+                raise ValidationError("El puerto de exportación no existe.")
               
         if 'fecha_generacion' in data:
             if fecha_generacion > now().date():

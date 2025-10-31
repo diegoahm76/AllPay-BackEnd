@@ -2570,7 +2570,7 @@ class PazySalvoCreateView(APIView):
                            'tipopazysalvo': data['nombre_tipo_paz_y_salvo'],
                            'consepaz': data['nro_paz_y_salvo'],
                            'kilosreportados': data['total_kilos_paz_y_salvo'],
-                           'puerto': data['nombre_puerto']}
+                           'puerto': data.get('nombre_puerto')}
                 template = render_to_string((template), context)
                 email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
                 email = Util.send_email(email_data)

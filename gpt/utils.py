@@ -569,7 +569,7 @@ if OPENAI_API_KEY and TARGET_FILE_IDS:
         # Reemplazar proxy con instancia real
         openai_service = _openai_service_instance
         logger.info("=== OpenAIService inicializado correctamente ===")
-            except Exception as e:
+    except Exception as e:
         logger.error(f"Error inicializando OpenAIService: {str(e)}")
         _openai_service_instance = None
 else:

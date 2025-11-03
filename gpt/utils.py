@@ -55,7 +55,7 @@ ASSISTANT_INSTRUCTIONS = (
     "No respondas preguntas fuera del manual o del contexto de la aplicación; "
     "si ocurre, di que no estás autorizado. "
     "Responde SIEMPRE en pasos claros y concisos para un usuario final. "
-    "Devuelve respuestas consisas, no mayores a 5000 caracteres. "
+    "Devuelve respuestas consisas, no mayores a 1500 caracteres. "
     "Sintetiza: no pegues texto literal del documento. "
     f"Límite por turno: {MAX_OUTPUT_TOKENS} tokens. "
     f"Si no alcanzas a terminar, DETÉN la salida con '{CONT_SENT}'. "
@@ -248,11 +248,28 @@ def _validate_vs(vs_id: str) -> bool:
         raise
 
 def get_or_create_vector_store(name: str) -> str:
+    # 1) Forzar uno nuevo si así se indica
     if FORCE_NEW_VECTOR_STORE:
         return _create_vs(name)
+
+    # 2) Preferir ID desde variable de entorno si está definido y es válido
+    env_vs = os.environ.get("OPENAI_VECTOR_STORE_ID")
+    if env_vs:
+        try:
+            if _validate_vs(env_vs):
+                # Guardar también en archivo para visibilidad/diagnóstico
+                _save_vs_id(env_vs)
+                return env_vs
+        except Exception:
+            # Si falla la validación del env, continuar con las otras rutas
+            logger.warning("OPENAI_VECTOR_STORE_ID inválido o no accesible; se intentará con caché de archivo o creación.")
+
+    # 3) Usar el ID cacheado en archivo si existe y es válido
     cached = _load_vs_id()
     if cached and _validate_vs(cached):
         return cached
+
+    # 4) Crear uno nuevo como último recurso
     return _create_vs(name)
 
 def list_vector_store_file_ids(vs_id: str) -> List[str]:

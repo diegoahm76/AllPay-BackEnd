@@ -3004,9 +3004,9 @@ class ProovedorCreateView(generics.CreateAPIView):
         proveedor = Personas.objects.create(
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
-            cod_municipio_expedicion_id=(municipio_expedicion.cod_municipio if municipio_expedicion else None),
+            cod_municipio_expedicion_id=municipio_expedicion,
             municipio_residencia=municipio_residencia if tipo_persona == "N" else None,
-            cod_municipio_laboral_nal_id=(municipio_laboral.cod_municipio if municipio_laboral else None) if tipo_persona == "J" else None,
+            cod_municipio_laboral_nal=municipio_laboral if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
             direccion_notificaciones=direccion_notificaciones,

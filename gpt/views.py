@@ -123,7 +123,8 @@ def ask_question(request):
                 properties={
                     'status': openapi.Schema(type=openapi.TYPE_STRING),
                     'model': openapi.Schema(type=openapi.TYPE_STRING),
-                    'file_configured': openapi.Schema(type=openapi.TYPE_BOOLEAN),
+                    'files_configured': openapi.Schema(type=openapi.TYPE_BOOLEAN),
+                    'file_count': openapi.Schema(type=openapi.TYPE_INTEGER),
                 }
             )
         )
@@ -140,14 +141,38 @@ def service_status(request):
     """
     try:
         import os
+        from .utils import TARGET_FILE_IDS, MODEL, OPENAI_API_KEY, VS_NAME
+        
+        # Intentar obtener VS ID de entorno y/o archivo
+        vector_store_id = "No configurado"
+        vector_store_source = "none"
+        try:
+            from .utils import load_vs_id
+            env_vs = os.environ.get("OPENAI_VECTOR_STORE_ID")
+            if env_vs:
+                vector_store_id = env_vs
+                vector_store_source = "env"
+            else:
+                cached_vs_id = load_vs_id()
+                if cached_vs_id:
+                    vector_store_id = cached_vs_id
+                    vector_store_source = "file"
+        except Exception:
+            pass
         
         status_info = {
             "status": "active",
-            "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
-            "file_configured": bool(os.environ.get("OPENAI_FILE_ID")),
-            "api_key_configured": bool(os.environ.get("OPENAI_API_KEY")),
-            "vector_store_configured": bool(os.environ.get("OPENAI_VECTOR_STORE_ID")),
-            "vector_store_id": os.environ.get("OPENAI_VECTOR_STORE_ID", "No configurado")
+            "model": MODEL,
+            "api_key_configured": bool(OPENAI_API_KEY),
+            "files_configured": len(TARGET_FILE_IDS) > 0,
+            "file_count": len(TARGET_FILE_IDS),
+            "file_ids": TARGET_FILE_IDS if len(TARGET_FILE_IDS) <= 5 else TARGET_FILE_IDS[:5] + ["..."],
+            "vector_store_name": VS_NAME,
+            "vector_store_id": vector_store_id,
+            "vector_store_source": vector_store_source,
+            "reasoning_effort": os.environ.get("OPENAI_REASONING_EFFORT", "low"),
+            "max_output_tokens": int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "2000")),
+            "max_continuations": int(os.environ.get("OPENAI_MAX_CONTINUATIONS", "4")),
         }
         
         return Response(status_info, status=status.HTTP_200_OK)

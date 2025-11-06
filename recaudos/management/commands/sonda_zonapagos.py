@@ -3,8 +3,7 @@ from django.utils import timezone
 from datetime import timedelta
 from django.conf import settings
 from recaudos.models.recaudos_models import Pagos
-from recaudos.integrations.zonapagos_client import verificacion_pago
-from recaudos.integrations.zonapagos_parser import parse_str_res_pago
+from recaudos.integrations.zonapagos_soap import verificacion_pago_soap
 from recaudos.views.pagos_zonapagos_views import VerificarPagoRESTView
 from recaudos.integrations.zonapagos_utils import ESTADOS_PEND
 
@@ -28,24 +27,34 @@ class Command(BaseCommand):
 
         for p in qs:
             try:
-                body = {
-                    "int_id_comercio": ID_COMERCIO,
-                    "str_usr_comercio": USR,
-                    "str_pwd_Comercio": PWD,
-                    "str_id_pago": str(p.id_pago),
-                    "int_no_pago": -1
-                }
-                resp = verificacion_pago(body)
-                raw = resp.get("str_res_pago", "")
-                pagos = parse_str_res_pago(raw)
-                # Guardar raw
+                # Usar el ID que enviamos a ZonaPagos (str_id_pago_zp) o fallback al id_pago
+                id_pago_buscar = p.str_id_pago_zp or str(p.id_pago)
+                
+                # Usar SOAP para verificar
+                resp = verificacion_pago_soap(
+                    int_id_comercio=str(ID_COMERCIO),
+                    str_usr_comercio=USR,
+                    str_pwd_Comercio=PWD,
+                    str_id_pago=id_pago_buscar,
+                    int_no_pago=-1
+                )
+                
+                if not resp["success"]:
+                    self.stdout.write(f"Error en pago {p.id_pago}: {resp.get('error', 'Sin respuesta')}")
+                    continue
+                
+                # Los pagos ya vienen parseados en la respuesta SOAP
+                pagos = resp.get("res_pago", [])
+                
+                # Guardar respuesta raw para debugging
                 try:
-                    p.raw_respuesta = raw
+                    p.raw_respuesta = str(resp)
                     p.save(update_fields=["raw_respuesta"])
                 except Exception:
                     pass
-                asentar(p.id_pago, pagos)
-                self.stdout.write(f"Pago {p.id_pago} actualizado")
+                
+                asentar(id_pago_buscar, pagos)
+                self.stdout.write(f"Pago {p.id_pago} actualizado - Estado: {pagos[0].get('int_estado_pago') if pagos else 'N/A'}")
             except Exception as e:
                 self.stdout.write(f"Error en pago {p.id_pago}: {e}")
 

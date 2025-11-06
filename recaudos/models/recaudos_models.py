@@ -69,7 +69,7 @@ class FacturaUnica(models.Model):
     id_liq_factura_unica = models.ForeignKey(LiquidacionesFacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_LiqFacturaUnica')
     fecha_compra = models.DateTimeField(db_column='fechaCompra')
     nro_factura_unica = models.IntegerField(unique=True, db_column='nroFacturaUnica')
-    total_kilos = models.BigIntegerField(db_column='totalKilos')
+    total_kilos = models.DecimalField(max_digits=12, decimal_places=2, db_column='totalKilos')
     valor_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorBruto')
     cuota_fomento = models.DecimalField(max_digits=30, decimal_places=2, db_column='cuotaFomento')
     valor_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorNeto')
@@ -100,8 +100,8 @@ class TiposCacao(models.Model):
     id_tipo_cacao = models.AutoField(primary_key=True, editable=False, db_column='IdTipoCacao')
     nombre = models.CharField(max_length=100, unique=True, db_column='nombre')
     activo = models.BooleanField(default=False, db_column='activo')
-    valor_minimo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMinimo')
-    valor_maximo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorMaximo')
+    valor_minimo = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorMinimo')
+    valor_maximo = models.DecimalField(max_digits=30, decimal_places=2, null=True, blank=True, db_column='valorMaximo')
     item_ya_usado = models.BooleanField(default=False, db_column='itemYaUsado')
     fecha_creacion = models.DateTimeField(auto_now_add=True, db_column='fechaCreacion')
     fecha_actualizacion = models.DateTimeField(auto_now=False, null=True, blank=True, db_column='fechaActualizacion')
@@ -119,7 +119,7 @@ class DetallesFacturaUnica(models.Model):
     id_detalle_factura_unica = models.AutoField(primary_key=True, editable=False, db_column='IdDetalle_FacturaUnica')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.SET_NULL, null=True, blank=True, db_column='Id_FacturaUnica')
     id_tipo_cacao = models.ForeignKey(TiposCacao, on_delete=models.CASCADE, db_column='Id_TipoCacao')
-    nro_kilos = models.BigIntegerField(db_column='nroKilos')
+    nro_kilos = models.DecimalField(max_digits=12, decimal_places=2, db_column='nroKilos')
     valor_kilo = models.DecimalField(max_digits=30, decimal_places=2, db_column='valorKilo')
 
     def __str__(self):
@@ -171,7 +171,7 @@ class FechasCierre(models.Model):
 class CargueSicex (models.Model):
     id_cargue_sicex = models.AutoField(primary_key=True, editable=False, db_column='IdCargueSicex')
     cod_tipo_cargue = models.CharField(max_length=3, choices=cod_tipo_cargue_CHOICES, db_column='CodTipoCargue')
-    agno = models.CharField(max_length=4, db_column='agno')
+    agno = models.CharField(max_length=4, null=True, blank=True, db_column='agno')
     aduana_embarque = models.CharField(max_length=50, db_column='aduanaEmbarque', default='')
     auto_embarque = models.CharField(max_length=20, null=True, blank=True, db_column='autoEmbarque')
     ciudad_ingreso = models.CharField(max_length=50, null=True, blank=True, db_column='ciudadIngreso')
@@ -179,26 +179,26 @@ class CargueSicex (models.Model):
     departamento = models.CharField(max_length=50, null=True, blank=True, db_column='departamento')
     descripcion_arancel = models.CharField(max_length=255, db_column='descripcionArancel')
     empresa_declarante = models.CharField(max_length=100, db_column='empresaDeclarante')
-    empresa_operadora = models.CharField(max_length=100, db_column='empresaOperadora')
+    empresa_operadora = models.CharField(max_length=100, null=True, blank=True, db_column='empresaOperadora')
     fecha = models.DateTimeField(db_column='fecha')
-    mes = models.CharField(max_length=10, db_column='mes')
+    mes = models.CharField(max_length=10, null=True, blank=True, db_column='mes')
     nit = models.CharField(max_length=20, db_column='nit')
     nro_declaracion = models.CharField(max_length=20, db_column='nroDeclaracion')
     pais = models.CharField(max_length=50, db_column='pais')
     posicion = models.CharField(max_length=20, db_column='posicion')
-    pos = models.CharField(max_length=10, db_column='pos')
+    pos = models.CharField(max_length=10, null=True, blank=True, db_column='pos')
     proveedor = models.CharField(max_length=100, null=True, blank=True, db_column='proveedor')
-    total_peso_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoBruto')
-    total_toneladas_bruto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladasBruto')
-    total_peso_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalPesoNeto')
-    total_toneladas_neto = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalToneladasNeto')
-    factor_conversion = models.DecimalField(max_digits=30, decimal_places=2, db_column='factorConversion')
-    total_valor_cif = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorCIF')
-    total_valor_fob = models.DecimalField(max_digits=30, decimal_places=2, db_column='totalValorFOB')
+    total_peso_bruto = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalPesoBruto')
+    total_toneladas_bruto = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalToneladasBruto')
+    total_peso_neto = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalPesoNeto')
+    total_toneladas_neto = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalToneladasNeto')
+    factor_conversion = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='factorConversion')
+    total_valor_cif = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalValorCIF')
+    total_valor_fob = models.DecimalField(max_digits=30, decimal_places=2, default=0, db_column='totalValorFOB')
     via = models.CharField(max_length=20, db_column='via')
     fecha_cargue = models.DateTimeField(auto_now_add=True, db_column='fechaCargue')
-    consecutivo_sicex = models.SmallIntegerField(db_column='consecutivoSicex')
-    id_persona_cargue = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaCargue')
+    consecutivo_sicex = models.SmallIntegerField(default=0, db_column='consecutivoSicex')
+    id_persona_cargue = models.ForeignKey(Personas, on_delete=models.CASCADE, null=True, blank=True, db_column='Id_PersonaCargue')
 
     class Meta:
         db_table = 'CargueSicex'
@@ -253,8 +253,15 @@ class PazYSalvo (models.Model):
     fecha_generacion = models.DateTimeField(db_column='fechaGeneracion')
     fecha_actualizacion = models.DateTimeField(null=True, blank=True, db_column='fechaActualizacion')
     tipo_paz_y_salvo = models.CharField(max_length=2, choices=cod_tipo_paz_y_salvo_CHOICES, db_column='tipoPazYSalvo')
-    total_kilos_paz_y_salvo = models.BigIntegerField(db_column='totalKilosPazYSalvo')
-    id_puerto_exportacion = models.ForeignKey(PuertosExportacion, on_delete=models.CASCADE, db_column='Id_PuertoExportacion')
+    # Permitimos decimales en los kilos reportados en el Paz y Salvo
+    total_kilos_paz_y_salvo = models.DecimalField(max_digits=12, decimal_places=2, db_column='totalKilosPazYSalvo')
+    id_puerto_exportacion = models.ForeignKey(
+        PuertosExportacion,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        db_column='Id_PuertoExportacion'
+    )
     id_persona_genera = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_PersonaGenera')
     razon_social_tercero = models.CharField(null=True, blank=True,max_length=255, db_column='razonSocialTercero')
     id_tipo_doc_tercero = models.ForeignKey(TipoDocumento, null=True, blank=True, on_delete=models.SET_NULL, db_column='Id_TipoDocTercero')
@@ -270,7 +277,8 @@ class PazYSalvoFacturas(models.Model):
     id_paz_y_salvo_factura = models.AutoField(primary_key=True, editable=False, db_column='IdPazYSalvo_Facturas')
     id_factura_unica = models.ForeignKey(FacturaUnica, on_delete=models.CASCADE, db_column='Id_FacturaUnica')
     id_paz_y_salvo = models.ForeignKey(PazYSalvo, on_delete=models.CASCADE, db_column='Id_PazYSalvo')
-    kilos_reportados = models.BigIntegerField(db_column='kilosReportados')
+    # Permitimos decimales en los kilos reportados por factura
+    kilos_reportados = models.DecimalField(max_digits=12, decimal_places=2, db_column='kilosReportados')
 
     class Meta:
         db_table = 'PazYSalvo_Facturas'
@@ -294,7 +302,8 @@ class Pagos(models.Model):
     bank_code = models.CharField(max_length=10, null=True, blank=True, db_column='bankCode')
     doc_pago = models.ForeignKey(DocumentosGenerados, on_delete=models.SET_NULL, null=True, blank=True, db_column='docPago')
     # --- Campos de trazabilidad ZonaPagos ---
-    int_no_pago = models.CharField(max_length=50, null=True, blank=True, db_column='intNoPago', unique=False)
+    str_id_pago_zp = models.CharField(max_length=50, null=True, blank=True, db_column='strIdPagoZp', help_text='ID enviado a ZonaPagos en inicio_pago')
+    int_no_pago = models.CharField(max_length=50, null=True, blank=True, db_column='intNoPago', unique=False, help_text='Identificador retornado por ZonaPagos')
     int_estado_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intEstadoPago')
     int_id_forma_pago = models.CharField(max_length=10, null=True, blank=True, db_column='intIdFormaPago')
     cus = models.CharField(max_length=100, null=True, blank=True, db_column='cus')

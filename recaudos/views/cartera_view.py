@@ -1823,8 +1823,9 @@ class PazYSalvoGenerarDocumentoView(APIView):
 
     def generar_paz_y_salvo(self, request, id_recaudador):
         data = request.data
-        total_kilos_paz = 0
-        cuota_fomento = 0
+        # Usar Decimal para evitar artefactos binarios y permitir formateo correcto en documento
+        total_kilos_paz = Decimal('0')
+        cuota_fomento = Decimal(0)  # Inicializar como Decimal para mantener consistencia de tipos
         grupo_departamento = ""
         fecha_generacion = now().date()
         tipo_paz_y_salvo = data.get('tipo_paz_y_salvo')
@@ -1839,10 +1840,15 @@ class PazYSalvoGenerarDocumentoView(APIView):
         if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
             raise ValidationError("El tipo de Paz y Salvo no es válido.")
         
-        # Validar el puerto de exportación
-        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-        if not puerto:
-            raise ValidationError("El puerto de exportación no existe.")
+        # Validar el puerto de exportación: obligatorio para PP/PT, opcional para PV (Venta Nacional)
+        puerto = None
+        if tipo_paz_y_salvo in ['PP', 'PT']:
+            id_puerto = data.get('id_puerto_exportacion')
+            if not id_puerto:
+                raise ValidationError("El puerto de exportación es obligatorio para este tipo de Paz y Salvo.")
+            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=id_puerto).first()
+            if not puerto:
+                raise ValidationError("El puerto de exportación no existe.")
               
         if 'fecha_generacion' in data:
             if fecha_generacion > now().date():
@@ -1855,22 +1861,68 @@ class PazYSalvoGenerarDocumentoView(APIView):
         for factura in facturas:
             id_factura = factura.get('id_factura')
             kilos_reportados = factura.get('kilos_reportar')
+            
+            print(f"\n🔍 DEBUG PAZ Y SALVO - Procesando factura:")
+            print(f"   ID Factura: {id_factura}")
+            print(f"   Kilos a reportar: {kilos_reportados}")
+            
             if id_factura and kilos_reportados:
                 factura_obj = FacturaUnica.objects.filter(id_factura_unica=id_factura).first()
                 if not factura_obj:
                     raise ValidationError(f"Factura con ID {id_factura} no encontrada.")
+                
+                print(f"   ✅ Factura encontrada:")
+                print(f"      Nro factura: {factura_obj.nro_factura_unica}")
+                print(f"      Total kilos (BD): {factura_obj.total_kilos} (tipo: {type(factura_obj.total_kilos).__name__})")
+                print(f"      Cuota fomento: {factura_obj.cuota_fomento}")
+                print(f"      Valor bruto: {factura_obj.valor_bruto}")
+                
                 if kilos_reportados <= 0:
                     raise ValidationError(f"Los kilos reportados deben ser mayores a cero para la factura {factura_obj.nro_factura_unica}.")
-                total_kilos_paz += kilos_reportados
-                cuota_fomento += ((factura_obj.cuota_fomento * kilos_reportados) / factura_obj.total_kilos) if factura_obj.total_kilos else 0
+                
+                # Validar que total_kilos sea mayor a cero para evitar división por cero
+                if not factura_obj.total_kilos or factura_obj.total_kilos <= 0:
+                    print(f"   ❌ ERROR: total_kilos es cero o None")
+                    raise ValidationError(f"La factura {factura_obj.nro_factura_unica} no tiene kilos totales válidos (total_kilos = {factura_obj.total_kilos}). No se puede generar el Paz y Salvo.")
+                
+                print(f"   📊 Calculando cuota de fomento proporcional:")
+                print(f"      cuota_fomento: {factura_obj.cuota_fomento}")
+                print(f"      kilos_reportados: {kilos_reportados}")
+                print(f"      total_kilos: {factura_obj.total_kilos}")
+                print(f"      Fórmula: ({factura_obj.cuota_fomento} * {kilos_reportados}) / {factura_obj.total_kilos}")
+                
+                # Convertir kilos_reportados a Decimal para evitar errores de tipo
+                kilos_reportados_decimal = Decimal(str(kilos_reportados))
+                # Acumular como Decimal (no float) para preservar precisión y permitir formateo ES
+                total_kilos_paz += kilos_reportados_decimal
+                
+                cuota_proporcional = (factura_obj.cuota_fomento * kilos_reportados_decimal) / factura_obj.total_kilos
+                cuota_fomento += cuota_proporcional
+                
+                print(f"      Cuota proporcional: {cuota_proporcional}")
+                print(f"      Cuota acumulada: {cuota_fomento}")
+                
                 grupo_departamento = factura_obj.id_departamento_cacao.nombre if grupo_departamento == "" else " - ".join([grupo_departamento, factura_obj.id_departamento_cacao.nombre])
 
+        print(f"\n📝 DEBUG - Preparando variables del documento:")
+        print(f"   fecha_generacion: {fecha_generacion}")
+        print(f"   mes_actual_letra...")
+        
         mes_actual_letra = Utils.mes_en_letras(fecha_generacion)
+        print(f"   ✅ mes_actual_letra: {mes_actual_letra}")
+        
+        print(f"   Buscando FechasVigencia...")
         fecha = FechasVigencia.objects.filter(cod_tipo_fecha='PS').first()
         if not fecha:
             raise ValidationError("No se encontró la fecha de cierre para Paz y Salvo.")
         dia_valido = fecha.dias_vigencia
-        valor_letras = Utils.convertir_numeros_a_letras(int(cuota_fomento))
+        print(f"   ✅ dia_valido: {dia_valido}")
+        
+        print(f"   Convirtiendo cuota a letras: {cuota_fomento}")
+        cuota_rounded = float(cuota_fomento)  # Convertir Decimal a float para round()
+        print(f"   round(cuota_rounded): {round(cuota_rounded)}")
+        valor_letras = Utils.convertir_numeros_a_letras(round(cuota_rounded))
+        print(f"   ✅ valor_letras: {valor_letras}")
 
         contenido_qr = request.build_absolute_uri(
                     f"/apii/cartera/paz-salvo-verificar/{data.get('consecutivo')}/"
@@ -1893,7 +1945,8 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "documento": str(persona.numero_documento),
             "totalvalorcuotaletras": f'{str(valor_letras).upper()} PESOS /CTE',
             "totalvalorcuotapesos": Utils.formato_peso(cuota_fomento),
-            "totalkilospaz": str(total_kilos_paz),
+            # Enviar como float (JSON válido) y dejar que el finalizador ES lo formatee a es-CO con 2 decimales
+            "totalkilospaz": float(total_kilos_paz),
             "gruponombredepartamento": grupo_departamento,
             "dia": str(fecha_generacion.day),
             "mes": mes_actual_letra,
@@ -1902,19 +1955,62 @@ class PazYSalvoGenerarDocumentoView(APIView):
             "qrimagen": contenido_qr
         }
 
-        # Obtener el archivo asociado a la factura 
+        # Obtener el archivo asociado a la factura
+        print(f"\n📄 DEBUG - Preparando plantilla:")
+        print(f"   tipo_paz_y_salvo: {tipo_paz_y_salvo}")
+        
+        # Buscar la plantilla según el tipo
         if tipo_paz_y_salvo == 'PP':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Propio").first()
+            nombre_plantilla = "Paz Y Salvo Propio"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PT':
             variables['nombrepuerto'] = str(puerto.nombre).upper()
             variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
             variables['documentotercero'] = str(data['documento_tercero'])
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Tercero").first()
+            nombre_plantilla = "Paz Y Salvo Tercero"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
-            id_plantilla = PlantillasDoc.objects.filter(nombre="Paz Y Salvo Venta Nacional").first()
+            # En Venta Nacional, el documento se emite por la persona en sesión
+            # (razonsocial/documento ya vienen del recaudador en 'variables').
+            # Se agregan explícitamente los datos del tercero para la plantilla.
+            # Variables adicionales para la plantilla de Venta Nacional
+            variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
+            variables['documentotercero'] = str(data['documento_tercero'])
+            nombre_plantilla = "Paz Y Salvo Venta Nacional"
+            print(f"   Buscando plantilla: '{nombre_plantilla}'")
+            id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
+        else:
+            raise ValidationError(f"Tipo de Paz y Salvo '{tipo_paz_y_salvo}' no válido.")
 
-        url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+        # Validar que la plantilla existe
+        if not id_plantilla:
+            print(f"   ❌ ERROR: Plantilla '{nombre_plantilla}' NO encontrada en la BD")
+            print(f"   📋 Plantillas disponibles en BD:")
+            plantillas_disponibles = PlantillasDoc.objects.all().values_list('nombre', flat=True)
+            for p in plantillas_disponibles:
+                print(f"      - '{p}'")
+            raise ValidationError(f"La plantilla '{nombre_plantilla}' no existe en la base de datos. Verifica que el nombre sea exacto (respetando mayúsculas, espacios y tildes).")
+        
+        print(f"   ✅ Plantilla encontrada: ID={id_plantilla.id_plantilla_doc}, Nombre='{id_plantilla.nombre}'")
+
+        print(f"\n🎯 DEBUG - Variables completas para el documento:")
+        for key, value in variables.items():
+            print(f"   {key}: {value} (tipo: {type(value).__name__})")
+        
+        print(f"\n📝 DEBUG - Llamando a obtener_url_documento...")
+        try:
+            url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
+            print(f"   ✅ Documento generado: {url_documento}")
+        except Exception as e:
+            print(f"   ❌ ERROR al generar documento:")
+            print(f"      Tipo: {e.__class__.__name__}")
+            print(f"      Mensaje: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            raise
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
             raise ValidationError("Documento no encontrado.")
@@ -1993,14 +2089,45 @@ class LiquidacionesPagadasView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
         liquidaciones = self.get_queryset(persona, es_usuario_interno)
+        # Optimizar: filtrar en BD las liquidaciones con kilos pendientes > 0 usando subconsulta
+        from django.db.models import Sum, Case, When, F, Value, DecimalField, OuterRef, Exists
+        from django.db.models.functions import Coalesce, Cast
+        from decimal import Decimal
+        porcentaje_valor = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').values_list('valor', flat=True).first()
+        try:
+            porcentaje_valor = Decimal(str(porcentaje_valor)) if porcentaje_valor is not None else Decimal('1')
+        except Exception:
+            porcentaje_valor = Decimal('1')
 
-        if not liquidaciones.exists():
-            return Response({
-                "success": False,
-                "detail": "No se encontraron liquidaciones pagadas."
-            }, status=status.HTTP_404_NOT_FOUND)
+        cert_expr = Coalesce(
+            Sum(
+                Case(
+                    When(
+                        detallesfacturaunica__id_tipo_cacao__nombre='Cacao en baba',
+                        then=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)) * Value(porcentaje_valor, output_field=DecimalField(max_digits=20, decimal_places=2))
+                    ),
+                    default=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)),
+                    output_field=DecimalField(max_digits=20, decimal_places=2)
+                ),
+                output_field=DecimalField(max_digits=20, decimal_places=2)
+            ),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
 
-        # Paginación y serialización
+        rep_expr = Coalesce(
+            Sum('pazysalvofacturas__kilos_reportados', output_field=DecimalField(max_digits=20, decimal_places=2)),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
+
+        facturas_sub = (
+            FacturaUnica.objects.filter(id_liq_factura_unica=OuterRef('pk'))
+            .annotate(cert=cert_expr, rep=rep_expr)
+            .filter(cert__gt=F('rep'))
+        )
+
+        liquidaciones = liquidaciones.annotate(tiene_pendientes=Exists(facturas_sub)).filter(tiene_pendientes=True)
+
+        # Paginación y serialización sobre queryset filtrado en BD
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(liquidaciones, request)
         serializer = self.serializer_class(page, many=True)
@@ -2100,6 +2227,7 @@ class FacturasPagadasView(APIView):
         return getattr(user, 'persona', None)
 
     def obtener_facturas_pagadas(self, liquidacion_ids):
+        print(f"[FacturasPagadasView] obtener_facturas_pagadas() -> liquidacion_ids: {liquidacion_ids}")
         porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
         fecha_vigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
         dias_pagados = fecha_vigencia.dias_vigencia if fecha_vigencia else 0
@@ -2112,6 +2240,8 @@ class FacturasPagadasView(APIView):
             Prefetch('pazysalvofacturas_set')
         ).order_by('-fecha_creacion')
 
+        print(f"[FacturasPagadasView] Facturas candidates count: {facturas.count()}")
+
         facturas_validas = []
 
         for factura in facturas:
@@ -2121,10 +2251,12 @@ class FacturasPagadasView(APIView):
             kilos_reportados = factura.pazysalvofacturas_set.aggregate(
                 total=Sum('kilos_reportados')
             )['total'] or 0
-
-            if kilos_certificados > kilos_reportados:
+            print(f"[FacturasPagadasView] Factura {factura.id_factura_unica} -> kilos_certificados={kilos_certificados}, kilos_reportados={kilos_reportados}, liq_estado={getattr(factura.id_liq_factura_unica, 'cod_estado', None)}")
+            # Incluir facturas sin kilos disponibles (kilos_certificados == kilos_reportados)
+            if kilos_certificados >= kilos_reportados:
                 facturas_validas.append(factura)
 
+        print(f"[FacturasPagadasView] Facturas válidas (certificados>reportados): {len(facturas_validas)}")
         return facturas_validas
 
     def validar_fechas(self, fecha_inicio, fecha_fin):
@@ -2149,14 +2281,22 @@ class FacturasPagadasView(APIView):
 
     def get(self, request):
         ids_param = request.query_params.get('ids_liquidacion')
+        print(f"[FacturasPagadasView] GET ids_liquidacion raw: {ids_param}")
         if not ids_param:
             return Response({"success": False, "detail": "No se proporcionaron IDs de liquidación."}, status=400)
 
-        liquidacion_ids = [int(i) for i in ids_param.split(',') if i.isdigit()]
+        try:
+            liquidacion_ids = [int(i) for i in ids_param.split(',') if str(i).strip().isdigit()]
+        except Exception as e:
+            print(f"[FacturasPagadasView] Error parsing ids_liquidacion: {e}")
+            return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
+
+        print(f"[FacturasPagadasView] liquidacion_ids parsed: {liquidacion_ids}")
         if not liquidacion_ids:
             return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
 
         persona = self.get_persona(request.user)
+        print(f"[FacturasPagadasView] persona: {getattr(persona, 'id_persona', None)}")
         if not persona:
             return Response({"success": False, "detail": "No se encontraron datos del recaudador."}, status=404)
 
@@ -2165,15 +2305,26 @@ class FacturasPagadasView(APIView):
             cod_estado='P'
         )
 
-        if not liquidaciones.exists() or liquidaciones.count() != len(liquidacion_ids):
-            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas."}, status=404)
+        found_count = liquidaciones.count()
+        print(f"[FacturasPagadasView] Liquidaciones pagadas encontradas: {found_count} de {len(liquidacion_ids)}")
+        if not liquidaciones.exists() or found_count != len(liquidacion_ids):
+            faltantes = set(liquidacion_ids) - set(liquidaciones.values_list('id_liq_factura_unica', flat=True))
+            print(f"[FacturasPagadasView] IDs faltantes (no pagadas o inexistentes): {sorted(list(faltantes))}")
+            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas.", "faltantes": sorted(list(faltantes))}, status=404)
 
         facturas_pagadas = self.obtener_facturas_pagadas(liquidacion_ids)
         if not facturas_pagadas:
-            return Response({"success": False, "detail": "No se encontraron registros."}, status=404)
+            print(f"[FacturasPagadasView] No se encontraron facturas pagadas para las liquidaciones {liquidacion_ids}")
+            # Responder 200 con lista vacía para no confundir con Not Found
+            return Response({
+                "success": True,
+                "detail": "No hay facturas pagadas para los criterios indicados.",
+                "data": []
+            }, status=200)
 
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        print(f"[FacturasPagadasView] filtros -> fecha_inicio={fecha_inicio}, fecha_fin={fecha_fin}")
 
         if fecha_inicio and fecha_fin:
             try:
@@ -2181,11 +2332,13 @@ class FacturasPagadasView(APIView):
                 facturas_pagadas = self.filtrar_por_fechas(facturas_pagadas, fi, ff)
 
                 if not facturas_pagadas:
+                    print(f"[FacturasPagadasView] Sin resultados tras filtrar por fechas {fi} a {ff}")
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
                     }, status=404)
             except ValidationError as e:
+                print(f"[FacturasPagadasView] Error de validación de fechas: {e}")
                 return Response({"success": False, "detail": str(e)}, status=400)
 
         paginator = self.pagination_class()
@@ -2264,13 +2417,15 @@ class PazySalvoCreateView(APIView):
         except Exception as e:
             raise ValidationError(f"Error al buscar el Paz y Salvo: {str(e)}")
         
-        if not kilos_reportar:
+        if kilos_reportar is None:
             raise ValidationError("Los kilos a reportar son obligatorios.")
-        
+
+        # Aceptar decimales para kilos
         try:
-            Utils.validador_dato_tipo("entero", kilos_reportar)
+            Utils.validador_dato_tipo("decimal", kilos_reportar)
+            kilos_reportar = float(kilos_reportar)
         except ValueError:
-            raise ValidationError("Los kilos a reportar deben ser un número entero.")
+            raise ValidationError("Los kilos a reportar deben ser un número válido.")
         
         # Obtener kilos reportados de la factura
         paz_y_salvo_registrados = PazYSalvoFacturas.objects.filter(
@@ -2280,9 +2435,9 @@ class PazySalvoCreateView(APIView):
             detalle.kilos_reportados for detalle in paz_y_salvo_registrados
         )
 
-        if kilos_reportar > kilos_factura_pendientes:
+        if float(kilos_reportar) > float(kilos_factura_pendientes):
             raise ValidationError(f"Los kilos a reportar no deben superar los {kilos_factura_pendientes} kilos restantes de la factura.")
-       
+
         try:
             detalle = self.serializer_class_detalle(data={
                 'id_factura_unica': factura.id_factura_unica,
@@ -2308,16 +2463,16 @@ class PazySalvoCreateView(APIView):
         data = request.data.copy()
         data['id_persona_genera'] = persona.id_persona
         data['fecha_generacion'] = now()
-        if data['razon_social_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['nro_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El numero de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-
-        if data['id_tipo_doc_tercero'] == '' and data['tipo_paz_y_salvo'] == 'PT':
-            raise ValidationError("El tipo de documento es obligatoria para el tipo de Paz y Salvo Tercero.")
-        
-        if data['tipo_paz_y_salvo'] != 'PT':
+        # Reglas: Para PT y PV se requieren los datos de tercero
+        if data['tipo_paz_y_salvo'] in ['PT', 'PV']:
+            if data.get('razon_social_tercero', '') == '':
+                raise ValidationError("La razón social es obligatoria para el tipo de Paz y Salvo seleccionado.")
+            if data.get('nro_doc_tercero', '') == '':
+                raise ValidationError("El número de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+            if data.get('id_tipo_doc_tercero', '') == '':
+                raise ValidationError("El tipo de documento es obligatorio para el tipo de Paz y Salvo seleccionado.")
+        else:
+            # Para tipos distintos a PT/PV, limpiar campos de tercero
             data['razon_social_tercero'] = None
             data['nro_doc_tercero'] = None
             data['id_tipo_doc_tercero'] = None
@@ -2328,12 +2483,14 @@ class PazySalvoCreateView(APIView):
         if not consecutivo:
             raise ValidationError("No se pudo generar el consecutivo de Paz y Salvo.")
         
+        
         data['nro_paz_y_salvo'] = consecutivo
 
         request.data["consecutivo"] = data['nro_paz_y_salvo']
         request.data["id_documento_anterior"] = data['doc_paz_y_salvo'] if data['doc_paz_y_salvo'] != '' else None
-        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
-        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] == 'PT' else None
+        # Pasar datos de tercero a la generación del documento cuando sea PT o PV
+        request.data["razon_social_tercero"] = data['razon_social_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
+        request.data["documento_tercero"] = data['nro_doc_tercero'] if data['tipo_paz_y_salvo'] in ['PT','PV'] else None
 
         print('data: ', data)
 
@@ -2367,11 +2524,14 @@ class PazySalvoCreateView(APIView):
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
             facturas = request.data.get('facturas', [])
 
-            # Marcar puerto como usado
-            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-            if puerto:
-                puerto.item_ya_usado = True
-                puerto.save()
+            # Marcar puerto como usado solo si fue enviado (no aplica para PV)
+            if data.get('id_puerto_exportacion'):
+                puerto = PuertosExportacion.objects.filter(
+                    id_puerto_exportacion=data['id_puerto_exportacion']
+                ).first()
+                if puerto:
+                    puerto.item_ya_usado = True
+                    puerto.save()
 
             consecutivo_nuevo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
             if consecutivo_nuevo:
@@ -2412,7 +2572,7 @@ class PazySalvoCreateView(APIView):
                            'tipopazysalvo': data['nombre_tipo_paz_y_salvo'],
                            'consepaz': data['nro_paz_y_salvo'],
                            'kilosreportados': data['total_kilos_paz_y_salvo'],
-                           'puerto': data['nombre_puerto']}
+                           'puerto': data.get('nombre_puerto')}
                 template = render_to_string((template), context)
                 email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
                 email = Util.send_email(email_data)
@@ -2476,6 +2636,8 @@ class PazySalvoGetView(APIView):
         fecha_fin = request.query_params.get('fecha_fin')
 
         paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if fecha_inicio and fecha_fin:
@@ -2557,6 +2719,8 @@ class PazySalvoInternoView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio') if request.query_params.get('fecha_inicio') != '' else None
         fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None   
         paz_y_salvo = PazYSalvo.objects.all().order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if nro_documento:
@@ -2834,8 +2998,8 @@ class PazySalvoAprobarView(APIView):
             request.data["fecha_generacion"] = now().date()
             request.data["tipo_paz_y_salvo"] = paz_y_salvo.tipo_paz_y_salvo
             request.data["id_puerto_exportacion"] = paz_y_salvo.id_puerto_exportacion.id_puerto_exportacion
-            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
-            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo == 'PT' else None
+            request.data["razon_social_tercero"] = paz_y_salvo.razon_social_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
+            request.data["documento_tercero"] = paz_y_salvo.nro_doc_tercero if paz_y_salvo.tipo_paz_y_salvo in ['PT','PV'] else None
             request.data["facturas"] = facturas
 
             # Generar el documento de Paz y Salvo

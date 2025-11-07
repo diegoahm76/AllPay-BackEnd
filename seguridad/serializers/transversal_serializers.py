@@ -1461,14 +1461,22 @@ class ProveedorSerializer(serializers.ModelSerializer):
         return value
 
     def validate_numero_documento(self, value):
-        """ Validación: El documento no debe estar registrado previamente (solo si se proporciona) """
-        if value:
-            # Excluir la instancia actual si se está actualizando
-            queryset = Personas.objects.filter(numero_documento=value)
+        """ Validación: Documento único dentro del mismo tipo de persona """
+        if not value:
+            return value
+
+        tipo_persona = self.initial_data.get('tipo_persona') if hasattr(self, 'initial_data') else None
+        if not tipo_persona and self.instance:
+            tipo_persona = self.instance.tipo_persona
+
+        if tipo_persona:
+            tipo_persona = str(tipo_persona).upper()
+            queryset = Personas.objects.filter(numero_documento=value, tipo_persona=tipo_persona)
             if self.instance:
                 queryset = queryset.exclude(id_persona=self.instance.id_persona)
             if queryset.exists():
-                raise serializers.ValidationError("El número de documento ya existe.")
+                raise serializers.ValidationError("El número de documento ya existe para este tipo de persona.")
+
         return value
     
 

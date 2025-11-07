@@ -2914,7 +2914,8 @@ class ProovedorCreateView(generics.CreateAPIView):
 
         persona_existente = Personas.objects.filter(
             numero_documento=numero_documento,
-            tipo_documento_id=tipo_documento
+            tipo_documento_id=tipo_documento,
+            tipo_persona=tipo_persona
         ).first()
 
         if persona_existente:

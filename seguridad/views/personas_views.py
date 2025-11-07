@@ -3255,21 +3255,26 @@ class ProveedorUpdateView(generics.UpdateAPIView):
                     'detail': 'Las coordenadas deben ser números válidos.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Resolver municipios si se proporcionan
-        if 'cod_municipio_expedicion_id' in data:
-            cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
-            if cod_municipio_expedicion_id:
-                try:
-                    municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
-                    data['cod_municipio_expedicion_id'] = municipio_expedicion.cod_municipio
-                except Municipio.DoesNotExist:
-                    return Response({
-                        'success': False,
-                        'detail': 'El municipio de expedición no existe.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
+        # Resolver municipio de expedición (igual que en CREATE)
+        cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
+        municipio_expedicion = None
+        if cod_municipio_expedicion_id:
+            try:
+                municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
+                data['cod_municipio_expedicion_id'] = municipio_expedicion.cod_municipio
+            except Municipio.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'detail': 'El municipio de expedición no existe.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        elif cod_municipio_expedicion_id is not None:
+            # Si se envía None explícitamente, limpiar el campo
+            data['cod_municipio_expedicion_id'] = None
 
-        if 'municipio_residencia' in data and proveedor.tipo_persona == "N":
+        # Resolver municipio de residencia (solo para persona natural, igual que en CREATE)
+        if proveedor.tipo_persona == "N":
             municipio_residencia_id = _none_if_empty(data.get("municipio_residencia"))
+            municipio_residencia = None
             if municipio_residencia_id:
                 try:
                     municipio_residencia = Municipio.objects.get(pk=municipio_residencia_id)
@@ -3279,18 +3284,26 @@ class ProveedorUpdateView(generics.UpdateAPIView):
                         'success': False,
                         'detail': 'El municipio de residencia no existe.'
                     }, status=status.HTTP_400_BAD_REQUEST)
+            elif municipio_residencia_id is not None:
+                # Si se envía None explícitamente, limpiar el campo
+                data['municipio_residencia'] = None
 
-        if 'cod_municipio_laboral_nal' in data and proveedor.tipo_persona == "J":
+        # Resolver municipio laboral (solo para persona jurídica, igual que en CREATE)
+        if proveedor.tipo_persona == "J":
             cod_municipio_laboral_nal = _none_if_empty(data.get("cod_municipio_laboral_nal"))
+            municipio_laboral = None
             if cod_municipio_laboral_nal:
                 try:
                     municipio_laboral = Municipio.objects.get(pk=cod_municipio_laboral_nal)
-                    data['cod_municipio_laboral_nal_id'] = municipio_laboral.cod_municipio
+                    data['cod_municipio_laboral_nal'] = municipio_laboral
                 except Municipio.DoesNotExist:
                     return Response({
                         'success': False,
                         'detail': 'El municipio laboral no existe.'
                     }, status=status.HTTP_400_BAD_REQUEST)
+            elif cod_municipio_laboral_nal is not None:
+                # Si se envía None explícitamente, limpiar el campo
+                data['cod_municipio_laboral_nal'] = None
 
         # Actualizar campos de fecha
         data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()

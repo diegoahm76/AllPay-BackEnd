@@ -1401,10 +1401,7 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
 class ProveedorSerializer(serializers.ModelSerializer):
     """ Serializador para la creación de un Proveedor """
     
-    # Sobrescribir campos para mostrar nombres en lugar de códigos
-    tipo_persona = serializers.CharField(source='get_tipo_persona_display', read_only=True)
-    tipo_documento = serializers.CharField(source='tipo_documento.nombre', read_only=True)
-    municipio_residencia = serializers.SerializerMethodField()
+    # Campos adicionales solo lectura para mostrar nombres y departamentos
     departamento_residencia = serializers.SerializerMethodField()
     municipio_expedicion = serializers.SerializerMethodField()
     departamento_expedicion = serializers.SerializerMethodField()
@@ -1427,8 +1424,23 @@ class ProveedorSerializer(serializers.ModelSerializer):
             'id_persona': {'read_only': True},
         }
     
-    def get_municipio_residencia(self, obj):
-        return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+    def to_representation(self, instance):
+        """ Sobrescribir para mostrar nombres en lugar de códigos """
+        representation = super().to_representation(instance)
+        
+        # Reemplazar tipo_persona con display
+        if representation.get('tipo_persona'):
+            representation['tipo_persona'] = instance.get_tipo_persona_display()
+        
+        # Reemplazar tipo_documento con nombre
+        if representation.get('tipo_documento') and instance.tipo_documento:
+            representation['tipo_documento'] = instance.tipo_documento.nombre
+        
+        # Reemplazar municipio_residencia con nombre
+        if representation.get('municipio_residencia') and instance.municipio_residencia:
+            representation['municipio_residencia'] = instance.municipio_residencia.nombre
+        
+        return representation
     
     def get_departamento_residencia(self, obj):
         return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None

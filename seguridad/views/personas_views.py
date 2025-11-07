@@ -3382,7 +3382,7 @@ class ProveedorUpdateView(generics.UpdateAPIView):
             if municipio_residencia_id:
                 try:
                     municipio_residencia = Municipio.objects.get(pk=municipio_residencia_id)
-                    data['municipio_residencia'] = municipio_residencia
+                    data['municipio_residencia'] = municipio_residencia.pk
                 except Municipio.DoesNotExist:
                     return Response({
                         'success': False,
@@ -3399,7 +3399,7 @@ class ProveedorUpdateView(generics.UpdateAPIView):
             if cod_municipio_laboral_nal:
                 try:
                     municipio_laboral = Municipio.objects.get(pk=cod_municipio_laboral_nal)
-                    data['cod_municipio_laboral_nal'] = municipio_laboral
+                    data['cod_municipio_laboral_nal'] = municipio_laboral.pk
                 except Municipio.DoesNotExist:
                     return Response({
                         'success': False,

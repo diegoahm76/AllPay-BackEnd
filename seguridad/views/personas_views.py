@@ -3069,8 +3069,11 @@ class ProveedoresListView(generics.ListAPIView):
         queryset = Personas.objects.filter(proveedor=True).select_related(
             'tipo_documento',
             'municipio_residencia',
+            'municipio_residencia__cod_departamento',
             'cod_municipio_expedicion_id',
-            'cod_municipio_laboral_nal'
+            'cod_municipio_expedicion_id__cod_departamento',
+            'cod_municipio_laboral_nal',
+            'cod_municipio_laboral_nal__cod_departamento'
         )
 
         # Filtros opcionales

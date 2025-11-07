@@ -1401,19 +1401,49 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
 class ProveedorSerializer(serializers.ModelSerializer):
     """ Serializador para la creación de un Proveedor """
     
+    # Sobrescribir campos para mostrar nombres en lugar de códigos
+    tipo_persona = serializers.CharField(source='get_tipo_persona_display', read_only=True)
+    tipo_documento = serializers.CharField(source='tipo_documento.nombre', read_only=True)
+    municipio_residencia = serializers.SerializerMethodField()
+    departamento_residencia = serializers.SerializerMethodField()
+    municipio_expedicion = serializers.SerializerMethodField()
+    departamento_expedicion = serializers.SerializerMethodField()
+    municipio_laboral = serializers.SerializerMethodField()
+    departamento_laboral = serializers.SerializerMethodField()
+    
     class Meta:
         model = Personas
         fields = [
-            'id_persona', 'tipo_persona','tipo_documento', 'numero_documento', 
+            'id_persona', 'tipo_persona', 'tipo_documento', 'numero_documento', 
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 
             'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
             'razon_social', 'nombre_comercial', 'cod_municipio_expedicion_id',
+            'municipio_expedicion', 'departamento_expedicion',
             'direccion_residencia', 'direccion_notificaciones', 'coordenada_x','proveedor',
-            'coordenada_y', 'municipio_residencia', 'cod_municipio_laboral_nal',
+            'coordenada_y', 'municipio_residencia', 'departamento_residencia', 
+            'cod_municipio_laboral_nal', 'municipio_laboral', 'departamento_laboral',
         ]
         extra_kwargs = {
             'id_persona': {'read_only': True},
         }
+    
+    def get_municipio_residencia(self, obj):
+        return obj.municipio_residencia.nombre if obj.municipio_residencia else None
+    
+    def get_departamento_residencia(self, obj):
+        return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None
+    
+    def get_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+    
+    def get_departamento_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.cod_departamento.nombre if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento else None
+    
+    def get_municipio_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.nombre if obj.cod_municipio_laboral_nal else None
+    
+    def get_departamento_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.cod_departamento.nombre if obj.cod_municipio_laboral_nal and obj.cod_municipio_laboral_nal.cod_departamento else None
 
     def validate_email(self, value):
         """ Validación: El email no debe estar registrado previamente (solo si se proporciona) """

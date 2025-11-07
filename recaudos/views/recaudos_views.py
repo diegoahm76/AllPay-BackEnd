@@ -7238,6 +7238,7 @@ class FacturasNoPagadasView(APIView):
         persona = request.user.persona
         nro_factura_unica = request.query_params.get('nro_factura_unica', None)
 
+        # Filtrar facturas NO pagadas ANTES de paginar
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona
         ).select_related(
@@ -7249,18 +7250,80 @@ class FacturasNoPagadasView(APIView):
         if nro_factura_unica:
             facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
 
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(facturas, request)
-        if page is None:
+        # Filtrar facturas pagadas en la consulta SQL
+        from django.db.models import Q
+        facturas = facturas.filter(
+            ~Q(id_liq_factura_unica__cod_estado='P') & ~Q(estado_factura='PA')
+        )
+
+        # Obtener configuración de fechas una sola vez
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+        if dias_pago_interes is None:
+            return Response({
+                'success': False,
+                'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        if dias_pago is None:
+            return Response({
+                'success': False,
+                'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        if not porcentaje_cobro:
+            return Response({
+                'success': False,
+                'detail': "No se encontró el porcentaje de interés por mora (PI)."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        tasa_interes_dian = porcentaje_cobro.valor
+        fecha_actual = timezone.now().date()
+
+        # Procesar TODAS las facturas para filtrar por días de mora
+        facturas_no_pagadas_filtradas = []
+        for factura in facturas:
+            # Calcular días de mora
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Solo incluir si tiene al menos 1 día de mora
+            if dias_mora <= 1:
+                continue
+
+            facturas_no_pagadas_filtradas.append(factura)
+
+        # Paginar sobre las facturas ya filtradas (lista)
+        from django.core.paginator import Paginator
+        page_number = request.query_params.get('page', 1)
+        page_size = int(request.query_params.get('page_size', 10))
+        
+        paginator_obj = Paginator(facturas_no_pagadas_filtradas, page_size)
+        total_pages = paginator_obj.num_pages
+        total_count = paginator_obj.count
+        
+        try:
+            page = paginator_obj.page(page_number)
+        except:
             return Response({
                 "success": False,
                 "detail": "No se encontraron facturas no pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        facturas_paginadas = page.object_list
 
         facturas_no_pagadas = []
         valor_total_general = Decimal("0")
 
-        for factura in page:
+        for factura in facturas_paginadas:
 
             # Verificar si la factura tiene solicitud de acuerdo de pago
             tiene_solicitud = DetalleAcuerdoPago.objects.filter(id_factura_unica=factura).exists()
@@ -7287,24 +7350,7 @@ class FacturasNoPagadasView(APIView):
             cod_estado_liq = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
             estado_factura = factura.estado_factura
 
-            # Excluir facturas pagadas (en liquidación o factura)
-            if cod_estado_liq == 'P' or estado_factura == 'PA':
-                continue
-
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
-            if dias_pago_interes is None:
-                return Response({
-                    'success': False,
-                    'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
-            if dias_pago is None:
-                return Response({
-                    'success': False,
-                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
+            # Calcular fechas y días de mora (ya se filtró antes, pero necesitamos calcular para mostrar)
             mes_siguiente = factura.fecha_compra + relativedelta(months=1)
             try:
                 fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
@@ -7319,24 +7365,12 @@ class FacturasNoPagadasView(APIView):
                 if fecha_limite_pago_interes.day < fecha_limite_pago.day:
                     fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
 
-            fecha_actual = timezone.now().date()
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
-            # Solo incluir si tiene al menos 1 día de mora
-            if dias_mora <= 1:
-                continue
-
+            # Calcular intereses
             intereses = Decimal("0")
-            if fecha_actual > fecha_limite_pago.date():
-                porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
-                if not porcentaje_cobro:
-                    return Response({
-                        'success': False,
-                        'detail': "No se encontró el porcentaje de interés por mora (PI)."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
-                tasa_interes_dian = porcentaje_cobro.valor
+            if fecha_actual > fecha_limite_pago_date:
                 intereses = (factura.cuota_fomento * tasa_interes_dian * dias_mora) / 365
 
             valor_total_pagar = factura.cuota_fomento + intereses
@@ -7376,8 +7410,26 @@ class FacturasNoPagadasView(APIView):
                 "estado_liquidacion_display": cod_estado_display
             })
 
-        return paginator.get_paginated_response({
+        # Construir respuesta paginada manualmente
+        base_url = request.build_absolute_uri().split('?')[0]
+        query_params = request.query_params.copy()
+        next_url = None
+        previous_url = None
+        
+        if page.has_next():
+            query_params['page'] = page.next_page_number()
+            next_url = f"{base_url}?{query_params.urlencode()}"
+        if page.has_previous():
+            query_params['page'] = page.previous_page_number()
+            previous_url = f"{base_url}?{query_params.urlencode()}"
+        
+        return Response({
             "success": True,
+            "count": total_count,
+            "total_pages": total_pages,
+            "current_page": page.number,
+            "next": next_url,
+            "previous": previous_url,
             "facturas": facturas_no_pagadas,
             "valor_total_general": round(float(valor_total_general), 2)
         })

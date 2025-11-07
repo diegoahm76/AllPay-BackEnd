@@ -2061,22 +2061,57 @@ class LiquidacionesPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_queryset(self, persona, es_usuario_interno=False):
+    def get_queryset(self, persona, es_usuario_interno=False, fecha_inicio=None, fecha_fin=None, tipo_documento=None, numero_documento=None):
         if es_usuario_interno:
             # Si es usuario interno, traer todas las liquidaciones pagadas
-            return LiquidacionesFacturaUnica.objects.filter(
+            queryset = LiquidacionesFacturaUnica.objects.filter(
                 cod_estado='P'
             ).select_related(
-                'doc_pago'
-            ).order_by('-nro_doc_pago').distinct()
+                'doc_pago',
+                'id_persona_liquida',
+                'id_persona_liquida__tipo_documento'
+            )
+            
+            # Filtros por fecha de liquidación
+            if fecha_inicio:
+                queryset = queryset.filter(fecha_liquidacion__date__gte=fecha_inicio)
+            if fecha_fin:
+                queryset = queryset.filter(fecha_liquidacion__date__lte=fecha_fin)
+            
+            # Filtros por tipo de documento y número de documento (solo para usuarios internos)
+            if tipo_documento or numero_documento:
+                # Filtrar por recaudador (persona que liquidó)
+                if tipo_documento and numero_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__tipo_documento__cod_tipo_documento=tipo_documento,
+                        id_persona_liquida__numero_documento=numero_documento
+                    )
+                elif tipo_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__tipo_documento__cod_tipo_documento=tipo_documento
+                    )
+                elif numero_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__numero_documento=numero_documento
+                    )
+            
+            return queryset.order_by('-fecha_liquidacion').distinct()
         else:
             # Si es usuario externo, traer solo las liquidaciones del recaudador
-            return LiquidacionesFacturaUnica.objects.filter(
+            queryset = LiquidacionesFacturaUnica.objects.filter(
                 cod_estado='P',
                 facturaunica__id_persona_recaudador=persona
             ).select_related(
                 'doc_pago'
-            ).order_by('-nro_doc_pago').distinct()
+            )
+            
+            # Filtros por fecha de liquidación (solo para usuarios externos)
+            if fecha_inicio:
+                queryset = queryset.filter(fecha_liquidacion__date__gte=fecha_inicio)
+            if fecha_fin:
+                queryset = queryset.filter(fecha_liquidacion__date__lte=fecha_fin)
+            
+            return queryset.order_by('-fecha_liquidacion').distinct()
 
     def get(self, request):
         persona = getattr(request.user, 'persona', None)
@@ -2088,7 +2123,54 @@ class LiquidacionesPagadasView(APIView):
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        liquidaciones = self.get_queryset(persona, es_usuario_interno)
+        # Obtener parámetros de filtro
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
+
+        # Validar y convertir fechas
+        if fecha_inicio:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha_inicio inválido. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_fin:
+            try:
+                fecha_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha_fin inválido. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que fecha_inicio no sea mayor que fecha_fin
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+            return Response({
+                "success": False,
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que los filtros de documento solo se usen para usuarios internos
+        if not es_usuario_interno and (tipo_documento or numero_documento):
+            return Response({
+                "success": False,
+                "detail": "Los filtros de tipo de documento y número de documento solo están disponibles para usuarios internos."
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        liquidaciones = self.get_queryset(
+            persona, 
+            es_usuario_interno,
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+            tipo_documento=tipo_documento,
+            numero_documento=numero_documento
+        )
+        
         # Optimizar: filtrar en BD las liquidaciones con kilos pendientes > 0 usando subconsulta
         from django.db.models import Sum, Case, When, F, Value, DecimalField, OuterRef, Exists
         from django.db.models.functions import Coalesce, Cast
@@ -2127,16 +2209,91 @@ class LiquidacionesPagadasView(APIView):
 
         liquidaciones = liquidaciones.annotate(tiene_pendientes=Exists(facturas_sub)).filter(tiene_pendientes=True)
 
+        # Forzar paginación siempre a nivel de backend
+        if 'page' not in request.query_params:
+            request.query_params._mutable = True
+            request.query_params['page'] = '1'
+            request.query_params._mutable = False
+
         # Paginación y serialización sobre queryset filtrado en BD
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(liquidaciones, request)
-        serializer = self.serializer_class(page, many=True)
-
-        return paginator.get_paginated_response({
+        
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": "Liquidaciones pagadas encontradas correctamente.",
+                "data": serializer.data
+            })
+        
+        # Si no hay resultados después de paginar
+        return Response({
             "success": True,
-            "detail": "Liquidaciones pagadas encontradas correctamente.",
-            "data": serializer.data
-        })
+            "count": 0,
+            "total_pages": 0,
+            "current_page": 1,
+            "next": None,
+            "previous": None,
+            "detail": "No se encontraron liquidaciones pagadas con los filtros especificados.",
+            "data": []
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        """Generar Paz y Salvo para liquidaciones pagadas"""
+        try:
+            # Obtener consecutivo de Paz y Salvo
+            instance_consecutivo = ConsecutivoPazySalvoView()
+            consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+            if not consecutivo:
+                return Response({
+                    "success": False,
+                    "detail": "No se pudo generar el consecutivo de Paz y Salvo."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            persona = getattr(request.user, 'persona', None)
+            if not persona:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron datos del recaudador."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            id_documento_anterior = request.data.get('id_documento_anterior') if request.data.get('id_documento_anterior') != '' else None
+
+            # Generar el documento de Paz y Salvo
+            request.data['consecutivo'] = consecutivo
+            documento_id = PazYSalvoGenerarDocumentoView().generar_paz_y_salvo(request, persona.id_persona)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontró el documento generado."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            data_response = {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name)
+            }
+            
+            if id_documento_anterior is not None:
+                eliminar_documento(id_documento_anterior)
+            
+            return Response({
+                "success": True,
+                "detail": "Documento de Paz y Salvo generado correctamente.",
+                "data": data_response
+            }, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al generar el Paz y Salvo: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # class LiquidacionesPagadasView(APIView):

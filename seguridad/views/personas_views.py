@@ -3208,26 +3208,130 @@ class ProveedorUpdateView(generics.UpdateAPIView):
         def _none_if_empty(v):
             return None if v is None or (isinstance(v, str) and v.strip() == "") else v
 
-        # Validar que no se intente cambiar el tipo de persona
-        if 'tipo_persona' in data and data['tipo_persona'] != proveedor.tipo_persona:
+        tipo_persona_actual = proveedor.tipo_persona
+        nuevo_tipo_persona = data.get('tipo_persona')
+        if nuevo_tipo_persona is None:
+            nuevo_tipo_persona = tipo_persona_actual
+        else:
+            nuevo_tipo_persona = nuevo_tipo_persona.upper()
+            data['tipo_persona'] = nuevo_tipo_persona
+        if nuevo_tipo_persona not in ("N", "J"):
             return Response({
                 'success': False,
-                'detail': 'No se puede cambiar el tipo de persona de un proveedor existente'
+                'detail': 'Tipo de persona inválido. Use "N" o "J".'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Validar tipo de documento según tipo de persona
-        tipo_documento = data.get('tipo_documento', proveedor.tipo_documento_id)
-        if proveedor.tipo_persona == "N" and tipo_documento == "NT":
+        if 'tipo_documento' in data:
+            tipo_documento_value = data['tipo_documento']
+            if isinstance(tipo_documento_value, str):
+                tipo_documento_value = tipo_documento_value.upper()
+                data['tipo_documento'] = tipo_documento_value
+        else:
+            tipo_documento_value = proveedor.tipo_documento_id
+
+        tipo_documento_comparable = str(tipo_documento_value).upper() if isinstance(tipo_documento_value, str) else str(tipo_documento_value)
+
+        if nuevo_tipo_persona == "N" and tipo_documento_comparable == "NT":
             return Response({
                 'success': False,
                 'detail': 'El tipo de documento NIT no es válido para persona natural.'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if proveedor.tipo_persona == "J" and tipo_documento != "NT":
+
+        if nuevo_tipo_persona == "J" and tipo_documento_comparable != "NT":
             return Response({
                 'success': False,
                 'detail': 'El tipo de documento para persona jurídica debe ser NT.'
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        if nuevo_tipo_persona == "N":
+            primer_nombre = data.get("primer_nombre", proveedor.primer_nombre)
+            primer_apellido = data.get("primer_apellido", proveedor.primer_apellido)
+            if not primer_nombre or not primer_apellido:
+                return Response({
+                    'success': False,
+                    'detail': 'Para persona natural debe proporcionar primer nombre y primer apellido.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("nombre_comercial")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombre comercial para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("razon_social")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar razón social para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("telefono_celular_empresa")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar teléfono empresarial para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("cod_municipio_laboral_nal")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar municipio laboral para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data['nombre_comercial'] = None
+            data['razon_social'] = None
+            data['telefono_celular_empresa'] = None
+            data['cod_municipio_laboral_nal'] = None
+
+        if nuevo_tipo_persona == "J":
+            nombre_comercial = data.get("nombre_comercial", proveedor.nombre_comercial)
+            razon_social = data.get("razon_social", proveedor.razon_social)
+            if not nombre_comercial or not razon_social:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe enviar nombre comercial y razón social para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("primer_nombre")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombres personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("primer_apellido")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar apellidos personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("segundo_nombre")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombres personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("segundo_apellido")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar apellidos personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("telefono_celular")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar teléfono personal para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("municipio_residencia")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar municipio de residencia para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data['primer_nombre'] = None
+            data['segundo_nombre'] = None
+            data['primer_apellido'] = None
+            data['segundo_apellido'] = None
+            data['telefono_celular'] = None
+            data['municipio_residencia'] = None
 
         # Validar coordenadas si se proporcionan
         coordenada_x = _none_if_empty(data.get("coordenada_x"))
@@ -3272,7 +3376,7 @@ class ProveedorUpdateView(generics.UpdateAPIView):
             data['cod_municipio_expedicion_id'] = None
 
         # Resolver municipio de residencia (solo para persona natural, igual que en CREATE)
-        if proveedor.tipo_persona == "N":
+        if nuevo_tipo_persona == "N":
             municipio_residencia_id = _none_if_empty(data.get("municipio_residencia"))
             municipio_residencia = None
             if municipio_residencia_id:
@@ -3289,7 +3393,7 @@ class ProveedorUpdateView(generics.UpdateAPIView):
                 data['municipio_residencia'] = None
 
         # Resolver municipio laboral (solo para persona jurídica, igual que en CREATE)
-        if proveedor.tipo_persona == "J":
+        if nuevo_tipo_persona == "J":
             cod_municipio_laboral_nal = _none_if_empty(data.get("cod_municipio_laboral_nal"))
             municipio_laboral = None
             if cod_municipio_laboral_nal:

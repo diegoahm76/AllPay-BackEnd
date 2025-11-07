@@ -1458,14 +1458,6 @@ class ProveedorSerializer(serializers.ModelSerializer):
         return obj.cod_municipio_laboral_nal.cod_departamento.nombre if obj.cod_municipio_laboral_nal and obj.cod_municipio_laboral_nal.cod_departamento else None
 
     def validate_email(self, value):
-        """ Validación: El email no debe estar registrado previamente (solo si se proporciona) """
-        if value:
-            # Excluir la instancia actual si se está actualizando
-            queryset = Personas.objects.filter(email=value)
-            if self.instance:
-                queryset = queryset.exclude(id_persona=self.instance.id_persona)
-            if queryset.exists():
-                raise serializers.ValidationError("El correo electrónico ya está en uso.")
         return value
 
     def validate_numero_documento(self, value):

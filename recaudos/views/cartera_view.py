@@ -957,6 +957,40 @@ class SicexListView(APIView):
         }, status=status.HTTP_200_OK)
         
 
+class SicexDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+
+    def delete(self, request, consecutivo):
+        
+        cargues_sicex = CargueSicex.objects.all()
+        if consecutivo:
+            cargues_sicex = cargues_sicex.filter(consecutivo_sicex=consecutivo)
+        else:
+            return Response({
+                "success": False,
+                "detail": "El consecutivo sicex es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not cargues_sicex.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros para eliminar."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        cantidad_eliminados = cargues_sicex.count()
+        cargues_sicex.delete()
+        
+        return Response({
+            "success": True,
+            "detail": f"Se eliminaron {cantidad_eliminados} registro(s) exitosamente.",
+            "data": {
+                "consecutivo_sicex": consecutivo,
+                "cantidad_eliminados": cantidad_eliminados
+            }
+        }, status=status.HTTP_200_OK)
+        
+
 class UpdateCargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
@@ -1409,6 +1443,8 @@ class CarteraInternoView(generics.ListAPIView):
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
         solo_mora_sin_acuerdo = request.query_params.get('solo_mora_sin_acuerdo')
+        nro_factura = request.query_params.get('nro_factura')
+        tiene_acuerdo_pago = request.query_params.get('tiene_acuerdo_pago')
         sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).select_related(
@@ -1465,6 +1501,22 @@ class CarteraInternoView(generics.ListAPIView):
                             facturas_filtradas.append(factura.id_factura_unica)
                     
                     facturas = facturas.filter(id_factura_unica__in=facturas_filtradas)
+
+            # Filtro por número de factura
+            if nro_factura:
+                Utils.validador_dato_tipo("entero", nro_factura)
+                facturas = facturas.filter(nro_factura_unica=nro_factura)
+
+            # Filtro por acuerdo de pago (sí/no)
+            if tiene_acuerdo_pago:
+                Utils.validador_dato_tipo("booleano", tiene_acuerdo_pago)
+                facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                if tiene_acuerdo_pago.lower() == 'true':
+                    # Solo facturas con acuerdo de pago
+                    facturas = facturas.filter(id_factura_unica__in=facturas_con_acuerdo)
+                else:
+                    # Solo facturas sin acuerdo de pago
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)

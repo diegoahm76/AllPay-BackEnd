@@ -12760,6 +12760,12 @@ class CrearNotificacionPlanAcuerdoView(APIView):
             # Obtener el recaudador asociado
             recaudador = plan_pago.id_solicitud_acuerdo_pago.id_persona_solicita
             if recaudador:
+                # Construir el nombre del recaudador
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
                 Util.notificacion(
                     recaudador,  
                     subject,
@@ -12767,7 +12773,8 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     fecha_registro=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
                     nsolicitud=solicitud.nro_solicitud,
                     faprobada=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))
+                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar)))),
+                    nombre_de_usuario=nombre_de_usuario
                 )
 
                 # Enviar SMS de notificación al recaudador

@@ -1353,6 +1353,8 @@ class CarteraTotalesView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        nro_factura = request.query_params.get('nro_factura')
+        tiene_acuerdo_pago = request.query_params.get('tiene_acuerdo_pago')
         usuario = request.user
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
@@ -1378,6 +1380,23 @@ class CarteraTotalesView(APIView):
                 Utils.validador_dato_tipo("entero", numero_documento)
                 persona = Personas.objects.filter(numero_documento=numero_documento).first()
                 facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+            # Filtro por número de factura
+            if nro_factura:
+                Utils.validador_dato_tipo("entero", nro_factura)
+                facturas = facturas.filter(nro_factura_unica=nro_factura)
+
+            # Filtro por acuerdo de pago (sí/no)
+            if tiene_acuerdo_pago:
+                from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                Utils.validador_dato_tipo("booleano", tiene_acuerdo_pago)
+                facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                if tiene_acuerdo_pago.lower() == 'true':
+                    # Solo facturas con acuerdo de pago
+                    facturas = facturas.filter(id_factura_unica__in=facturas_con_acuerdo)
+                else:
+                    # Solo facturas sin acuerdo de pago
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)

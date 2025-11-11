@@ -67,6 +67,217 @@ from recaudos.views.pagos_views import PagosWebhookView
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 
+class GenerarFacturaUnicaNacionalZipView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    # POST: recibir lista explícita de 10 números de factura
+    def post(self, request):
+        """
+        Recibe JSON con 'nros_factura': lista de exactamente 10 números de factura.
+        Genera los PDFs de la 'Factura Única Nacional' para esos números, los comprime
+        en un ZIP, sube el ZIP a S3 y retorna el enlace de descarga.
+        """
+        try:
+            data = request.data if isinstance(request.data, dict) else {}
+            nros = data.get('nros_factura') or data.get('nros') or data.get('facturas')
+            if not isinstance(nros, list):
+                return Response({"success": False, "detail": "Debe enviar un arreglo 'nros_factura'."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if len(nros) != 10:
+                return Response({"success": False, "detail": "Debe enviar exactamente 10 números de factura."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            try:
+                nros = [int(x) for x in nros]
+            except Exception:
+                return Response({"success": False, "detail": "Todos los elementos de 'nros_factura' deben ser enteros."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+            plantilla = PlantillasDoc.objects.filter(nombre="Factura Unica Nacional").first()
+            if not plantilla:
+                return Response({
+                    "success": False,
+                    "detail": "No existe la plantilla 'Factura Unica Nacional' en la base de datos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            facturas = list(FacturaUnica.objects.filter(nro_factura_unica__in=nros).order_by('nro_factura_unica'))
+            faltantes = sorted(list(set(nros) - set([f.nro_factura_unica for f in facturas])))
+            if faltantes:
+                return Response({
+                    "success": False,
+                    "detail": f"No se encontraron las siguientes facturas: {faltantes}"
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            ids_documentos = []
+            for factura in facturas:
+                variables = self._construir_variables_factura(factura)
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                if not id_doc:
+                    return Response({
+                        "success": False,
+                        "detail": f"No se pudo generar documento para la factura {factura.nro_factura_unica}."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                ids_documentos.append(id_doc)
+
+            s3 = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+
+            from zipfile import ZipFile  # import local para evitar conflictos
+            import os
+            import uuid as _uuid
+
+            zip_buffer = BytesIO()
+            with ZipFile(zip_buffer, 'w') as zip_out:
+                for id_doc in ids_documentos:
+                    doc = DocumentosGenerados.objects.filter(id_documento_generado=id_doc).first()
+                    if not doc or not doc.documento_generado:
+                        return Response({
+                            "success": False,
+                            "detail": f"Documento generado {id_doc} no encontrado o sin archivo PDF."
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    s3_key = doc.documento_generado.name
+                    pdf_bytes = BytesIO()
+                    s3.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, s3_key, pdf_bytes)
+                    pdf_bytes.seek(0)
+
+                    nombre_pdf = os.path.basename(s3_key)
+                    zip_out.writestr(nombre_pdf, pdf_bytes.read())
+
+            zip_buffer.seek(0)
+
+            zip_s3_key = f"documentos_zip/factura_unica_custom_x10_{_uuid.uuid4()}.zip"
+            s3.upload_fileobj(zip_buffer, settings.AWS_STORAGE_BUCKET_NAME, zip_s3_key, ExtraArgs={'ContentType': 'application/zip'})
+
+            url_descarga = Util.obtener_archivos(zip_s3_key)
+
+            return Response({
+                "success": True,
+                "detail": "ZIP generado correctamente",
+                "facturas_encontradas": [f.nro_factura_unica for f in facturas],
+                "archivo_zip": zip_s3_key,
+                "url_descarga": url_descarga
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"success": False, "detail": f"Error generando ZIP: {str(e)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+    def get(self, request, nro_factura: int):
+        """
+        Genera los PDF de la 'Factura Única Nacional' para 10 facturas consecutivas
+        iniciando en 'nro_factura', comprime todo en un ZIP (compatible con WinRAR),
+        lo sube a S3 y retorna el enlace de descarga.
+        """
+        try:
+            # 1) Buscar plantilla por nombre
+            plantilla = PlantillasDoc.objects.filter(nombre="Factura Unica Nacional").first()
+            if not plantilla:
+                return Response({
+                    "success": False,
+                    "detail": "No existe la plantilla 'Factura Unica Nacional' en la base de datos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # 2) Buscar las 10 facturas consecutivas
+            numeros = [nro_factura + i for i in range(10)]
+            facturas = list(FacturaUnica.objects.filter(nro_factura_unica__in=numeros).order_by('nro_factura_unica'))
+            if not facturas:
+                return Response({"success": False, "detail": "No se encontraron facturas con el rango solicitado."},
+                                status=status.HTTP_404_NOT_FOUND)
+
+            # 3) Generar documentos PDF por factura usando el motor de plantillas existente
+            ids_documentos = []
+            for factura in facturas:
+                variables = self._construir_variables_factura(factura)
+                # Generar documento y convertir a PDF
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                if not id_doc:
+                    return Response({
+                        "success": False,
+                        "detail": f"No se pudo generar documento para la factura {factura.nro_factura_unica}."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                ids_documentos.append(id_doc)
+
+            # 4) Descargar PDFs desde S3 y crear ZIP en memoria
+            s3 = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+
+            zip_buffer = BytesIO()
+            with ZipFile(zip_buffer, 'w') as zip_out:
+                for id_doc in ids_documentos:
+                    doc = DocumentosGenerados.objects.filter(id_documento_generado=id_doc).first()
+                    if not doc or not doc.documento_generado:
+                        return Response({
+                            "success": False,
+                            "detail": f"Documento generado {id_doc} no encontrado o sin archivo PDF."
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    s3_key = doc.documento_generado.name
+                    pdf_bytes = BytesIO()
+                    s3.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, s3_key, pdf_bytes)
+                    pdf_bytes.seek(0)
+
+                    nombre_pdf = os.path.basename(s3_key)
+                    zip_out.writestr(nombre_pdf, pdf_bytes.read())
+
+            zip_buffer.seek(0)
+
+            # 5) Subir ZIP a S3 y retornar URL firmada
+            zip_s3_key = f"documentos_zip/factura_unica_{nro_factura}_x10_{uuid.uuid4()}.zip"
+            s3.upload_fileobj(zip_buffer, settings.AWS_STORAGE_BUCKET_NAME, zip_s3_key, ExtraArgs={'ContentType': 'application/zip'})
+
+            url_descarga = Util.obtener_archivos(zip_s3_key)
+
+            return Response({
+                "success": True,
+                "detail": "ZIP generado correctamente",
+                "nro_factura_inicial": nro_factura,
+                "facturas_encontradas": [f.nro_factura_unica for f in facturas],
+                "archivo_zip": zip_s3_key,
+                "url_descarga": url_descarga
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"success": False, "detail": f"Error generando ZIP: {str(e)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+    def _construir_variables_factura(self, factura: FacturaUnica) -> dict:
+        """
+        Construye un conjunto de variables genéricas para la plantilla de
+        'Factura Unica Nacional' a partir del modelo FacturaUnica.
+        Si la plantilla requiere otros nombres de campos, ajustarlos aquí.
+        """
+        proveedor = factura.id_persona_proveedor
+        recaudador = factura.id_persona_recaudador
+        municipio = factura.id_municipio_cacao
+        departamento = factura.id_departamento_cacao
+
+        proveedor_nombre = proveedor.razon_social if getattr(proveedor, 'tipo_persona', None) == 'J' else f"{getattr(proveedor, 'primer_nombre', '')} {getattr(proveedor, 'primer_apellido', '')}".strip()
+        recaudador_nombre = recaudador.razon_social if getattr(recaudador, 'tipo_persona', None) == 'J' else f"{getattr(recaudador, 'primer_nombre', '')} {getattr(recaudador, 'primer_apellido', '')}".strip()
+
+        return {
+            "numero_factura": factura.nro_factura_unica,
+            "fecha_compra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else "",
+            "total_kilos": f"{float(factura.total_kilos):,.2f}",
+            "valor_bruto": f"{float(factura.valor_bruto):,.2f}",
+            "cuota_fomento": f"{float(factura.cuota_fomento):,.2f}",
+            "valor_neto": f"{float(factura.valor_neto):,.2f}",
+            "proveedor": proveedor_nombre,
+            "recaudador": recaudador_nombre,
+            "municipio": getattr(municipio, 'nombre_municipio', "") if municipio else "",
+            "departamento": getattr(departamento, 'nombre_departamento', "") if departamento else "",
+            "nombre_vereda": factura.nombre_vereda or "",
+            "nombre_finca": factura.nombre_finca or "",
+            "nro_documento_soporte": factura.nro_documento_soporte or "",
+        }
+
 # Definir extensiones permitidas
 ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
 ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]

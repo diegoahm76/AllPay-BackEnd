@@ -259,24 +259,131 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
         municipio = factura.id_municipio_cacao
         departamento = factura.id_departamento_cacao
 
-        proveedor_nombre = proveedor.razon_social if getattr(proveedor, 'tipo_persona', None) == 'J' else f"{getattr(proveedor, 'primer_nombre', '')} {getattr(proveedor, 'primer_apellido', '')}".strip()
-        recaudador_nombre = recaudador.razon_social if getattr(recaudador, 'tipo_persona', None) == 'J' else f"{getattr(recaudador, 'primer_nombre', '')} {getattr(recaudador, 'primer_apellido', '')}".strip()
+        # Nombres amigables
+        def nombre_persona(persona):
+            if not persona:
+                return ""
+            if getattr(persona, "tipo_persona", None) == "J":
+                return (persona.razon_social or persona.nombre_comercial or "").strip()
+            pn = getattr(persona, "primer_nombre", "") or ""
+            sn = getattr(persona, "segundo_nombre", "") or ""
+            pa = getattr(persona, "primer_apellido", "") or ""
+            sa = getattr(persona, "segundo_apellido", "") or ""
+            return f"{pn} {sn} {pa} {sa}".strip()
 
-        return {
-            "numero_factura": factura.nro_factura_unica,
-            "fecha_compra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else "",
-            "total_kilos": f"{float(factura.total_kilos):,.2f}",
-            "valor_bruto": f"{float(factura.valor_bruto):,.2f}",
-            "cuota_fomento": f"{float(factura.cuota_fomento):,.2f}",
-            "valor_neto": f"{float(factura.valor_neto):,.2f}",
-            "proveedor": proveedor_nombre,
-            "recaudador": recaudador_nombre,
-            "municipio": getattr(municipio, 'nombre_municipio', "") if municipio else "",
+        proveedor_nombre = nombre_persona(proveedor)
+        recaudador_nombre = nombre_persona(recaudador)
+
+        # Datos de contacto recaudador
+        direccion_recaudador = getattr(recaudador, "direccion_notificaciones", "") or getattr(recaudador, "direccion_residencia", "") or getattr(recaudador, "direccion_laboral", "") or ""
+        # Preferencia de ciudad: notificación -> residencia -> laboral
+        ciudad_recaudador = ""
+        if getattr(recaudador, "cod_municipio_notificacion_nal", None):
+            ciudad_recaudador = getattr(recaudador.cod_municipio_notificacion_nal, "nombre", "") or ""
+        elif getattr(recaudador, "municipio_residencia", None):
+            ciudad_recaudador = getattr(recaudador.municipio_residencia, "nombre", "") or ""
+        elif getattr(recaudador, "cod_municipio_laboral_nal", None):
+            ciudad_recaudador = getattr(recaudador.cod_municipio_laboral_nal, "nombre", "") or ""
+
+        telefono_recaudador = getattr(recaudador, "telefono_celular", None) or getattr(recaudador, "telefono_celular_empresa", None) or getattr(recaudador, "telefono_empresa", None) or getattr(recaudador, "telefono_empresa_2", None) or ""
+        email_recaudador = getattr(recaudador, "email", None) or getattr(recaudador, "email_empresarial", None) or ""
+
+        # Tipo de comprador (checkbox X)
+        tcp = tce = tcc = ""  # Procesador / Exportador / Comerciante
+        tipo_comprador = (getattr(recaudador, "cod_tipo_comprador", None) or "").upper()
+        if tipo_comprador in ("P", "PR", "PROC", "PROCESADOR"):
+            tcp = "X"
+        elif tipo_comprador in ("E", "EXP", "EXPORTADOR"):
+            tce = "X"
+        elif tipo_comprador in ("C", "COM", "COMERCIANTE"):
+            tcc = "X"
+
+        # Fecha desglosada
+        if factura.fecha_compra:
+            dia = factura.fecha_compra.day
+            mes = factura.fecha_compra.strftime("%B")  # nombre de mes
+            anio = factura.fecha_compra.year
+        else:
+            dia = ""
+            mes = ""
+            anio = ""
+
+        # Detalle de la compra (items)
+        detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
+        items = []
+        for d in detalles:
+            kilos = float(d.nro_kilos or 0)
+            precio = float(d.valor_kilo or 0)
+            valor_bruto_item = round(kilos * precio, 2)
+            # La plantilla muestra 3%: usar total configurado si existe, pero por item estimamos 3%
+            cuota_fomento_item = round(valor_bruto_item * 0.03, 2)
+            valor_neto_item = round(valor_bruto_item - cuota_fomento_item, 2)
+            items.append({
+                "tipocacao": getattr(d.id_tipo_cacao, "nombre", ""),
+                "kilos": f"{kilos:,.2f}",
+                "preciokilo": f"{precio:,.2f}",
+                "valorbruto": f"{valor_bruto_item:,.2f}",
+                "cuotafomento": f"{cuota_fomento_item:,.2f}",
+                "valorneto": f"{valor_neto_item:,.2f}",
+            })
+
+        # Subtotales (usar totales de la factura)
+        subtotalkilos = f"{float(factura.total_kilos):,.2f}" if factura.total_kilos is not None else "0.00"
+        subtotalvalorbruto = f"{float(factura.valor_bruto):,.2f}" if factura.valor_bruto is not None else "0.00"
+        totalcuotafomento = f"{float(factura.cuota_fomento):,.2f}" if factura.cuota_fomento is not None else "0.00"
+        totalvalorneto = f"{float(factura.valor_neto):,.2f}" if factura.valor_neto is not None else "0.00"
+
+        # Variables esperadas por la plantilla “Factura Unica Nacional”
+        variables_plantilla = {
+            # Encabezado y datos recaudador
+            "dia": dia,
+            "mes": mes,
+            "año": anio,
+            "razonsocialrecaudador": recaudador_nombre,
+            "ndocumentorecaudador": getattr(recaudador, "numero_documento", "") or "",
+            "direccionrecaudador": direccion_recaudador,
+            "ciudadrecaudador": ciudad_recaudador,
+            "numerofactura": factura.nro_factura_unica,
+            "telefonorecaudador": telefono_recaudador,
+            "emailrecaudador": email_recaudador,
+
+            # Tipo de comprador (checkbox X)
+            "tcp": tcp,  # PROCESADOR
+            "tce": tce,  # EXPORTADOR
+            "tcc": tcc,  # COMERCIANTE
+
+            # Datos del proveedor
+            "documentoproveedor": getattr(proveedor, "numero_documento", "") or "",
+            "nombreproveedor": proveedor_nombre,
+            "ndocsoporte": factura.nro_documento_soporte or "",
+
+            # Procedencia
             "departamento": getattr(departamento, 'nombre_departamento', "") if departamento else "",
+            "municipio": getattr(municipio, 'nombre_municipio', "") if municipio else "",
             "nombre_vereda": factura.nombre_vereda or "",
             "nombre_finca": factura.nombre_finca or "",
-            "nro_documento_soporte": factura.nro_documento_soporte or "",
+
+            # Detalle e importes
+            "items": items,
+            "subtotalkilos": subtotalkilos,
+            "subtotalvalorbruto": subtotalvalorbruto,
+            "totalcuotafomento": totalcuotafomento,
+            "totalvalorneto": totalvalorneto,
         }
+
+        # Aliases de compatibilidad con otros usos previos
+        variables_compat = {
+            "numero_factura": factura.nro_factura_unica,
+            "fecha_compra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else "",
+            "total_kilos": subtotalkilos,
+            "valor_bruto": subtotalvalorbruto,
+            "cuota_fomento": totalcuotafomento,
+            "valor_neto": totalvalorneto,
+            "proveedor": proveedor_nombre,
+            "recaudador": recaudador_nombre,
+        }
+
+        return {**variables_plantilla, **variables_compat}
 
 # Definir extensiones permitidas
 ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]

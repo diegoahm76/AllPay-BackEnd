@@ -70,10 +70,10 @@ max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 class GenerarFacturaUnicaNacionalZipView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # POST: recibir lista explícita de 10 números de factura
+    # POST: recibir lista explícita de N números de factura
     def post(self, request):
         """
-        Recibe JSON con 'nros_factura': lista de exactamente 10 números de factura.
+        Recibe JSON con 'nros_factura': lista de números de factura (cantidad variable).
         Genera los PDFs de la 'Factura Única Nacional' para esos números, los comprime
         en un ZIP, sube el ZIP a S3 y retorna el enlace de descarga.
         """
@@ -83,8 +83,8 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
             if not isinstance(nros, list):
                 return Response({"success": False, "detail": "Debe enviar un arreglo 'nros_factura'."},
                                 status=status.HTTP_400_BAD_REQUEST)
-            if len(nros) != 10:
-                return Response({"success": False, "detail": "Debe enviar exactamente 10 números de factura."},
+            if len(nros) == 0:
+                return Response({"success": False, "detail": "Debe enviar al menos un número de factura."},
                                 status=status.HTTP_400_BAD_REQUEST)
             try:
                 nros = [int(x) for x in nros]
@@ -149,7 +149,8 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
 
             zip_buffer.seek(0)
 
-            zip_s3_key = f"documentos_zip/factura_unica_custom_x10_{_uuid.uuid4()}.zip"
+            cantidad_facturas = len(facturas)
+            zip_s3_key = f"documentos_zip/factura_unica_custom_x{cantidad_facturas}_{_uuid.uuid4()}.zip"
             s3.upload_fileobj(zip_buffer, settings.AWS_STORAGE_BUCKET_NAME, zip_s3_key, ExtraArgs={'ContentType': 'application/zip'})
 
             url_descarga = Util.obtener_archivos(zip_s3_key)

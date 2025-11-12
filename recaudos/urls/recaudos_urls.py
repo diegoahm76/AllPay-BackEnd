@@ -166,9 +166,9 @@ urlpatterns = [
     # Incluir URLs de Siesa
     path('', include('recaudos.urls.siesa_urls')),
 
-    # Generación y descarga: Factura Única Nacional de 10 facturas
+    # Generación y descarga: Factura Única Nacional (POST con N facturas, GET con 10 consecutivas)
     path('factura-unica/zip/<int:nro_factura>/', views.GenerarFacturaUnicaNacionalZipView.as_view(), name='factura-unica-zip'),  # compat GET secuencial
-    path('factura-unica/zip/', views.GenerarFacturaUnicaNacionalZipView.as_view(), name='factura-unica-zip-post'),  # POST con 10 números
+    path('factura-unica/zip/', views.GenerarFacturaUnicaNacionalZipView.as_view(), name='factura-unica-zip-post'),  # POST con N números
 
     
 ]

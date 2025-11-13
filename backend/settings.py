@@ -51,6 +51,8 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CORS_ALLOWED_ORIGINS = [
     "https://recaudosfondonacionaldelcacao.com", 
     "https://www.recaudosfondonacionaldelcacao.com",
+    "https://recaudosfondonacionaldelcacao.com/", 
+    "https://www.recaudosfondonacionaldelcacao.com/",
     "http://localhost:3000",
     "http://localhost:5173"
 ]

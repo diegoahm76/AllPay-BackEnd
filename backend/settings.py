@@ -319,12 +319,15 @@ SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SAMESITE = 'None'
 CSRF_COOKIE_SECURE = True
 
-# Añadido para mitigar el conflicto CSRF en APIs JWT
+# Si usas JWT y no sesiones/cookies, es buena práctica desactivar el nombre de la cookie.
+# La línea siguiente define la variable que causó el error:
+CSRF_COOKIE_NAME = None 
+
+# Este bloque elimina el middleware CSRF si no se va a usar la cookie.
+# (Esto es común en APIs REST basadas en Token como JWT)
 if not CSRF_COOKIE_NAME and 'django.middleware.csrf.CsrfViewMiddleware' in MIDDLEWARE:
     MIDDLEWARE.remove('django.middleware.csrf.CsrfViewMiddleware')
-    
-# Si usas JWT y no sesiones/cookies, esto también es una buena práctica:
-CSRF_COOKIE_NAME = None
+
 
 if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000  # 1 año
@@ -332,7 +335,6 @@ if not DEBUG:
     SECURE_HSTS_PRELOAD = True
     SECURE_SSL_REDIRECT = True
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-
 
 # """
 # Django settings for backend project.

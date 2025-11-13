@@ -51,8 +51,6 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CORS_ALLOWED_ORIGINS = [
     "https://recaudosfondonacionaldelcacao.com", 
     "https://www.recaudosfondonacionaldelcacao.com",
-    "https://recaudosfondonacionaldelcacao.com/", 
-    "https://www.recaudosfondonacionaldelcacao.com/",
     "http://localhost:3000",
     "http://localhost:5173"
 ]
@@ -268,7 +266,6 @@ STATIC_URL = "static/"
 # con python manage.py collectstatic centralizamos todos los arhivos 
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedStaticFilesStorage"
-STATICFILES_DIRS = [BASE_DIR / "static"]
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'

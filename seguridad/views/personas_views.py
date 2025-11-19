@@ -2893,9 +2893,9 @@ class ProovedorCreateView(generics.CreateAPIView):
             return None if v is None or (isinstance(v, str) and v.strip() == "") else v
 
         email = _none_if_empty(data.get("email"))
-        direccion_notificaciones = _none_if_empty(data.get("direccion_notificaciones"))
-        coordenada_x = _none_if_empty(data.get("coordenada_x"))
-        coordenada_y = _none_if_empty(data.get("coordenada_y"))
+        # direccion_notificaciones = _none_if_empty(data.get("direccion_notificaciones"))
+        # coordenada_x = _none_if_empty(data.get("coordenada_x"))
+        # coordenada_y = _none_if_empty(data.get("coordenada_y"))
         cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
 
         # Resolver municipio de expedición (opcional). Si no existe, ignorar (no obligatorio)
@@ -2980,18 +2980,18 @@ class ProovedorCreateView(generics.CreateAPIView):
             return Response({'success': False, 'detail': 'Tipo de persona inválido. Use "N" o "J".'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar coordenadas (si se proporcionan)
-        if coordenada_x is not None or coordenada_y is not None:
-            try:
-                if coordenada_x is not None:
-                    coordenada_x = float(coordenada_x)
-                    if not (-180 <= coordenada_x <= 180):
-                        return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
-                if coordenada_y is not None:
-                    coordenada_y = float(coordenada_y)
-                    if not (-90 <= coordenada_y <= 90):
-                        return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
-            except ValueError:
-                return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
+        # if coordenada_x is not None or coordenada_y is not None:
+        #     try:
+        #         if coordenada_x is not None:
+        #             coordenada_x = float(coordenada_x)
+        #             if not (-180 <= coordenada_x <= 180):
+        #                 return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+        #         if coordenada_y is not None:
+        #             coordenada_y = float(coordenada_y)
+        #             if not (-90 <= coordenada_y <= 90):
+        #                 return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+        #     except ValueError:
+        #         return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Resolver municipio laboral (opcional)
         municipio_laboral = None
@@ -3010,9 +3010,9 @@ class ProovedorCreateView(generics.CreateAPIView):
             cod_municipio_laboral_nal=municipio_laboral if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
-            direccion_notificaciones=direccion_notificaciones,
-            coordenada_x=coordenada_x if coordenada_x is not None else None,
-            coordenada_y=coordenada_y if coordenada_y is not None else None,
+            # direccion_notificaciones=direccion_notificaciones,
+            # coordenada_x=coordenada_x if coordenada_x is not None else None,
+            # coordenada_y=coordenada_y if coordenada_y is not None else None,
             email=email,
             proveedor=True,
             primer_nombre=data.get("primer_nombre") if tipo_persona == "N" else None,
@@ -3335,30 +3335,30 @@ class ProveedorUpdateView(generics.UpdateAPIView):
             data['municipio_residencia'] = None
 
         # Validar coordenadas si se proporcionan
-        coordenada_x = _none_if_empty(data.get("coordenada_x"))
-        coordenada_y = _none_if_empty(data.get("coordenada_y"))
+        # coordenada_x = _none_if_empty(data.get("coordenada_x"))
+        # coordenada_y = _none_if_empty(data.get("coordenada_y"))
         
-        if coordenada_x is not None or coordenada_y is not None:
-            try:
-                if coordenada_x is not None:
-                    coordenada_x = float(coordenada_x)
-                    if not (-180 <= coordenada_x <= 180):
-                        return Response({
-                            'success': False,
-                            'detail': 'La coordenada X debe estar entre -180 y 180.'
-                        }, status=status.HTTP_400_BAD_REQUEST)
-                if coordenada_y is not None:
-                    coordenada_y = float(coordenada_y)
-                    if not (-90 <= coordenada_y <= 90):
-                        return Response({
-                            'success': False,
-                            'detail': 'La coordenada Y debe estar entre -90 y 90.'
-                        }, status=status.HTTP_400_BAD_REQUEST)
-            except ValueError:
-                return Response({
-                    'success': False,
-                    'detail': 'Las coordenadas deben ser números válidos.'
-                }, status=status.HTTP_400_BAD_REQUEST)
+        # if coordenada_x is not None or coordenada_y is not None:
+        #     try:
+        #         if coordenada_x is not None:
+        #             coordenada_x = float(coordenada_x)
+        #             if not (-180 <= coordenada_x <= 180):
+        #                 return Response({
+        #                     'success': False,
+        #                     'detail': 'La coordenada X debe estar entre -180 y 180.'
+        #                 }, status=status.HTTP_400_BAD_REQUEST)
+        #         if coordenada_y is not None:
+        #             coordenada_y = float(coordenada_y)
+        #             if not (-90 <= coordenada_y <= 90):
+        #                 return Response({
+        #                     'success': False,
+        #                     'detail': 'La coordenada Y debe estar entre -90 y 90.'
+        #                 }, status=status.HTTP_400_BAD_REQUEST)
+        #     except ValueError:
+        #         return Response({
+        #             'success': False,
+        #             'detail': 'Las coordenadas deben ser números válidos.'
+        #         }, status=status.HTTP_400_BAD_REQUEST)
 
         # Resolver municipio de expedición (igual que en CREATE)
         cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))

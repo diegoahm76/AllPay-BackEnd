@@ -4034,6 +4034,15 @@ class MunicipioListCreateView(generics.ListCreateAPIView):
         Lista todos los municipios con paginación
         """
         queryset = self.get_queryset()
+        sin_paginacion = self.request.query_params.get('sin_paginacion')
+        if sin_paginacion == 'true':
+            serializer = self.get_serializer(queryset, many=True)
+            return Response({
+                "success": True,
+                "detail": "Municipios obtenidos correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)

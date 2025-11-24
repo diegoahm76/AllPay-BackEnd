@@ -1257,35 +1257,6 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
         ]
 
 
-class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
-    nombre_tipo_2fa = serializers.ReadOnlyField(source='get_tipo_2fa_display', default=None)
-    class Meta:
-        model = SegundoFactorAutenticacion
-        fields = '__all__'
-
-
-class SegundoFAPersonaSerializer(serializers.ModelSerializer):
-    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
-    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
-    descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
-    codigo_verificacion = serializers.SerializerMethodField()
-    id_verificacion_2fa = serializers.SerializerMethodField()
-
-    class Meta:
-        model = SegundoFAPersona
-        fields = '__all__'
-
-    def get_id_verificacion_2fa(self, obj):
-        """Obtiene el ID de la última verificación 2FA asociada a esta persona."""
-        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
-        return ultima_verificacion.id_verificacion_2fa if ultima_verificacion else None
-
-    def get_codigo_verificacion(self, obj):
-        """Obtiene el código de verificación más reciente."""
-        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
-        return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
-
-
 class PersonasFilterRepresentanteSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
     tiene_usuario = serializers.SerializerMethodField()
@@ -1661,3 +1632,94 @@ class DatosPersonaPagosSerializer(serializers.ModelSerializer):
             'telefono_empresa',
             'direccion_residencia'
         ]
+
+# SERIALIZADORES DE 2 FACTOR AUTENTICACION
+class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='get_tipo_2fa_display', default=None)
+    class Meta:
+        model = SegundoFactorAutenticacion
+        fields = '__all__'
+
+
+# class SegundoFAPersonaSerializer(serializers.ModelSerializer):
+#     tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
+#     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
+#     descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
+#     codigo_verificacion = serializers.SerializerMethodField()
+#     id_verificacion_2fa = serializers.SerializerMethodField()
+
+#     class Meta:
+#         model = SegundoFAPersona
+#         fields = '__all__'
+
+#     def get_id_verificacion_2fa(self, obj):
+#         """Obtiene el ID de la última verificación 2FA asociada a esta persona."""
+#         ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+#         return ultima_verificacion.id_verificacion_2fa if ultima_verificacion else None
+
+#     def get_codigo_verificacion(self, obj):
+#         """Obtiene el código de verificación más reciente."""
+#         ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+#         return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
+
+
+class SegundoFAPersonaSerializer(serializers.ModelSerializer):
+    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa')
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display')
+    descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion')
+
+    ultimo_request_id = serializers.SerializerMethodField()
+    ultimo_estado = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SegundoFAPersona
+        fields = [
+            'id_2fa_persona',
+            'id_persona',
+            'tipo_2fa',
+            'nombre_tipo_2fa',
+            'descripcion_2fa',
+            'email_verificacion',
+            'tel_verificacion',
+            'verificado',
+            'activo',
+            'fecha_registro',
+            'fecha_actualizacion',
+            'ultimo_request_id',
+            'ultimo_estado'
+        ]
+
+    def get_ultimo_request_id(self, obj):
+        verif = obj.verificacion2fa_set.order_by('-fecha_verificacion').first()
+        return verif.request_id if verif else None
+
+    def get_ultimo_estado(self, obj):
+        verif = obj.verificacion2fa_set.order_by('-fecha_verificacion').first()
+        return verif.verificacion_exitosa if verif else None
+
+
+class Configurar2FASerializer(serializers.Serializer):
+    id_persona = serializers.IntegerField()
+    tipo_2fa = serializers.CharField()
+    email = serializers.EmailField(required=False)
+    telefono = serializers.CharField(required=False)
+
+    def validate(self, data):
+        tipo = data.get('tipo_2fa')
+
+        if tipo == 'email' and not data.get('email'):
+            raise serializers.ValidationError("Debe proporcionar un email.")
+
+        if tipo in ['sms', 'whatsapp'] and not data.get('telefono'):
+            raise serializers.ValidationError("Debe proporcionar un teléfono.")
+
+        return data
+
+
+class EnviarCodigo2FASerializer(serializers.Serializer):
+    id_2fa_persona = serializers.IntegerField()
+
+
+class ValidarCodigoSerializer(serializers.Serializer):
+    id_2fa_persona = serializers.IntegerField()
+    codigo = serializers.CharField(max_length=10)

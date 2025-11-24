@@ -28,7 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
-from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, SegundoFAPersonaSerializer
+from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -1739,28 +1739,7 @@ class SegundoFAPersonaGet(generics.RetrieveAPIView):
         }, status=status.HTTP_200_OK)
     
 
-# class SegundoFAPersonaPost(generics.CreateAPIView):
-#     serializer_class = SegundoFAPersonaSerializer
-    
-#     def post(self, request):
-#         data = request.data
-#         data['id_persona'] = request.user.persona.id_persona
-#         print(data)
-#         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
-
-#         if segundo_factor.tipo_2fa == 'VEMAIL' and not data.get('email_verificacion'):
-#             raise ValidationError('Debe ingresar un correo electrónico')
-        
-#         if segundo_factor.tipo_2fa == 'VSMS' and not data.get('tel_verificacion'):
-#             raise ValidationError('Debe ingresar un número de teléfono celular')
-
-        
-#         serializador = self.serializer_class(data=data)
-#         serializador.is_valid(raise_exception=True)
-#         serializador.save()
-        
-#         return Response({'success':True, 'detail':'Se guardó el segundo factor de autenticación', 'data':serializador.data}, status=status.HTTP_201_CREATED)
-    
+ 
 class SegundoFAPersonaPost(generics.CreateAPIView):
     serializer_class = SegundoFAPersonaSerializer
     

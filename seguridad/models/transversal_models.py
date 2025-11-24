@@ -233,6 +233,7 @@ class SegundoFAPersona(models.Model):
     id_2fa = models.ForeignKey(SegundoFactorAutenticacion, on_delete=models.CASCADE, db_column='Id_2FA')
     email_verificacion = models.EmailField(max_length=100, null=True, blank=True, db_column='emailVerificacion')
     tel_verificacion = models.CharField(max_length=20, null=True, blank=True, db_column='telVerificacion')
+    secret_key = models.CharField(max_length=100, null=True, blank=True, db_column='secretKey')
     authy_id = models.CharField(max_length=50, null=True, blank=True, db_column='authy_id')
     verificado = models.BooleanField(default=False, db_column='verificado')
     activo = models.BooleanField(default=True, db_column='activo')

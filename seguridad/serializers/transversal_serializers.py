@@ -1668,8 +1668,12 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display')
     descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion')
 
+    ultimo_codigo_enviado = serializers.SerializerMethodField()
     ultimo_request_id = serializers.SerializerMethodField()
+    ultimo_canal = serializers.SerializerMethodField()
     ultimo_estado = serializers.SerializerMethodField()
+    ultimo_intentos = serializers.SerializerMethodField()
+    ultima_fecha = serializers.SerializerMethodField()
 
     class Meta:
         model = SegundoFAPersona
@@ -1685,33 +1689,59 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
             'activo',
             'fecha_registro',
             'fecha_actualizacion',
+            'ultimo_codigo_enviado',
             'ultimo_request_id',
-            'ultimo_estado'
+            'ultimo_canal',
+            'ultimo_estado',
+            'ultimo_intentos',
+            'ultima_fecha',
         ]
 
+    # Evitamos repetir el mismo query muchas veces
+    def _get_ultima_verificacion(self, obj):
+        return getattr(obj, '_ultima_verificacion',
+                       obj.verificacion_2fa_set.order_by('-fecha_verificacion').first())
+
+    def get_ultimo_codigo_enviado(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.codigo_verificacion if ver else None
+
     def get_ultimo_request_id(self, obj):
-        verif = obj.verificacion2fa_set.order_by('-fecha_verificacion').first()
-        return verif.request_id if verif else None
+        ver = self._get_ultima_verificacion(obj)
+        return ver.request_id if ver else None
+
+    def get_ultimo_canal(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.canal if ver else None
 
     def get_ultimo_estado(self, obj):
-        verif = obj.verificacion2fa_set.order_by('-fecha_verificacion').first()
-        return verif.verificacion_exitosa if verif else None
+        ver = self._get_ultima_verificacion(obj)
+        return ver.verificacion_exitosa if ver else None
+
+    def get_ultimo_intentos(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.intentos if ver else None
+
+    def get_ultima_fecha(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.fecha_verificacion if ver else None
 
 
 class Configurar2FASerializer(serializers.Serializer):
     id_persona = serializers.IntegerField()
-    tipo_2fa = serializers.CharField()
+    tipo_2fa = serializers.ChoiceField(choices=['email', 'sms', 'whatsapp', 'totp'])
     email = serializers.EmailField(required=False)
     telefono = serializers.CharField(required=False)
 
     def validate(self, data):
         tipo = data.get('tipo_2fa')
 
+        # Validación según método
         if tipo == 'email' and not data.get('email'):
-            raise serializers.ValidationError("Debe proporcionar un email.")
+            raise serializers.ValidationError("Debe proporcionar un email para 2FA por correo.")
 
         if tipo in ['sms', 'whatsapp'] and not data.get('telefono'):
-            raise serializers.ValidationError("Debe proporcionar un teléfono.")
+            raise serializers.ValidationError("Debe proporcionar un teléfono para SMS/WhatsApp.")
 
         return data
 
@@ -1719,7 +1749,32 @@ class Configurar2FASerializer(serializers.Serializer):
 class EnviarCodigo2FASerializer(serializers.Serializer):
     id_2fa_persona = serializers.IntegerField()
 
+    def validate_id_2fa_persona(self, value):
+        if not SegundoFAPersona.objects.filter(id_2fa_persona=value, activo=True).exists():
+            raise serializers.ValidationError("No existe este método 2FA o está inactivo.")
+        return value
+
 
 class ValidarCodigoSerializer(serializers.Serializer):
     id_2fa_persona = serializers.IntegerField()
     codigo = serializers.CharField(max_length=10)
+
+    def validate(self, data):
+        if not data.get("codigo"):
+            raise serializers.ValidationError("Debe ingresar un código OTP.")
+        return data
+
+
+class TOTPGenerateSerializer(serializers.Serializer):
+    id_persona = serializers.IntegerField(read_only=True)
+    secret = serializers.CharField(read_only=True)
+    qr_url = serializers.CharField(read_only=True)
+
+
+class TOTPValidateSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=6)
+
+
+class TOTPActivateSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=6)
+

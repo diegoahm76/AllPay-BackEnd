@@ -1666,8 +1666,6 @@ class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
 class SegundoFAPersonaSerializer(serializers.ModelSerializer):
     tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa')
     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display')
-    descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion')
-
     ultimo_codigo_enviado = serializers.SerializerMethodField()
     ultimo_request_id = serializers.SerializerMethodField()
     ultimo_canal = serializers.SerializerMethodField()
@@ -1680,11 +1678,12 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
         fields = [
             'id_2fa_persona',
             'id_persona',
+            'id_2fa', 
             'tipo_2fa',
             'nombre_tipo_2fa',
-            'descripcion_2fa',
             'email_verificacion',
             'tel_verificacion',
+            'secret_key',
             'verificado',
             'activo',
             'fecha_registro',

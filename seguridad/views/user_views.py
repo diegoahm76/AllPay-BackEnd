@@ -32,7 +32,7 @@ from seguridad.serializers.transversal_serializers import PersonasFilterSerializ
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
-import jwt, os
+import jwt, os, pyotp
 from django.conf import settings
 from seguridad.serializers.user_serializers import ChangePasswordSerializer, ChangeSuperUserSerializer, EmailVerificationSerializer, RecuperarUsuarioSerializer, ResetPasswordEmailRequestSerializer, SetNewPasswordSerializer, SuperUserSerializer, UserPutAdminSerializer,  UserPutSerializer, UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer  ,LoginSerializer, DesbloquearUserSerializer, SetNewPasswordUnblockUserSerializer, HistoricoActivacionSerializers, UsuarioBasicoSerializer, UsuarioFullSerializer, UsuarioInternoAExternoSerializers
 from rest_framework.generics import RetrieveUpdateAPIView
@@ -41,7 +41,7 @@ from rest_framework import status
 from seguridad.serializers.user_serializers import EmailVerificationSerializer ,UserSerializer, UserSerializerWithToken, UserRolesSerializer, RegisterSerializer, RegisterExternoSerializer, LoginErroneoPostSerializers,LoginErroneoSerializers,LoginSerializers,LoginPostSerializers
 from seguridad.serializers.roles_serializers import UsuarioRolesSerializers
 from django.template.loader import render_to_string
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.contrib import auth
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.utils import encoding, http
@@ -54,6 +54,12 @@ from seguridad.models.transversal_models import Personas, SegundoFAPersona, Segu
 from django.db import transaction
 from django.utils import timezone
 from seguridad.models.alertas_models import ConfiguracionClaseAlerta
+import qrcode
+from io import BytesIO
+import base64
+from rest_framework.views import APIView
+
+
 
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -2118,7 +2124,6 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
         persona = usuario.persona
         data = request.data.copy()
 
-        # Forzamos id_persona al usuario autenticado
         data["id_persona"] = persona.id_persona
 
         id_2fa = data.get("id_2fa")
@@ -2129,7 +2134,7 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
         if not segundo_factor:
             raise ValidationError("El método 2FA solicitado no existe.")
 
-        # Verificar duplicados
+        # Buscar si ya existe un método de este tipo
         existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=id_2fa).first()
         if existente:
             return Response({
@@ -2142,20 +2147,30 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
                 }
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Ajusta dinámicamente
-        if segundo_factor.tipo_2fa == "VEMAIL":
-            data["email_verificacion"] = data.get("email_verificacion") or persona.email
+        # ======================================
+        # CONFIGURACIÓN SEGÚN EL TIPO DE FACTOR
+        # ======================================
 
+        if segundo_factor.tipo_2fa == "VEMAIL":
+            email = data.get("canal_verificacion")
+            data["email_verificacion"] = email or persona.email
             if not data["email_verificacion"]:
                 raise ValidationError("La persona no tiene email registrado.")
 
-        if segundo_factor.tipo_2fa in ["VSMS", "WAPP"]:
-            data["tel_verificacion"] = data.get("tel_verificacion") or persona.telefono_celular
-
+        if segundo_factor.tipo_2fa in ["VSMS", "VWHATS"]:
+            telefono = data.get("canal_verificacion")
+            data["tel_verificacion"] = telefono or persona.telefono_celular
             if not data["tel_verificacion"]:
                 raise ValidationError("La persona no tiene teléfono registrado.")
 
-        # Guardar
+        if segundo_factor.tipo_2fa == "VTOTP":
+            # Generar secret único
+            secret = pyotp.random_base32()
+            data["secret_key"] = secret
+            data["activo"] = False
+            data["verificado"] = False  # Pendiente de validar
+
+        # Guardar registro
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
         metodo = serializer.save()
@@ -2191,82 +2206,164 @@ class SegundoFAPersonaDelete(generics.DestroyAPIView):
 class CrearCodigoVerificacion(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
+    EXPIRACION_MINUTOS = 5 
+
     def post(self, request, pk):
-        persona = request.user.persona
+        usuario = request.user
+        persona = usuario.persona
 
-        metodo = SegundoFAPersona.objects.filter(id_2fa_persona=pk, id_persona=persona).first()
+        # Verificar método 2FA asociado al usuario
+        metodo = SegundoFAPersona.objects.filter(
+            id_2fa_persona=pk,
+            id_persona=persona
+        ).first()
+
         if not metodo:
-            raise ValidationError("No tiene acceso a este método 2FA.")
+            raise ValidationError("No tiene acceso a este método de verificación.")
 
-        # Generar código 6 dígitos
-        codigo = f"{secrets.randbelow(10**6):06}"
+        # Generar y guardar código OTP
+        codigo = f"{secrets.randbelow(1_000_000):06}"
         ahora = timezone.now()
+        expiracion = ahora + timedelta(minutes=self.EXPIRACION_MINUTOS)
 
-        verificacion, created = Verificacion_2FA.objects.update_or_create(
+        verificacion = Verificacion_2FA.objects.create(
             id_2fa_persona=metodo,
-            defaults={
-                "codigo_verificacion": codigo,
-                "fecha_verificacion": ahora,
-                "canal": metodo.id_2fa.tipo_2fa,
-            }
+            codigo_verificacion=codigo,
+            fecha_verificacion=ahora,
+            canal=metodo.id_2fa.tipo_2fa,
+            expiracion=expiracion
         )
 
-        # Envío
-        match metodo.id_2fa.tipo_2fa:
-            case "VSMS":
-                Util.send_sms(metodo.tel_verificacion, f"Su código OTP es: {codigo}")
-
-            case "WAPP":
-                Util.send_whatsapp(metodo.tel_verificacion, f"Su código OTP es: {codigo}")
-
-            case "VEMAIL":
-                Util.notificacion(
-                    persona,
-                    subject="Código de verificación",
-                    template="otp-email.html",
-                    verification_code=codigo
-                )
+        # Enviar código según el tipo de 2FA
+        self._enviar_codigo(metodo, persona, codigo)
 
         return Response({
             "success": True,
             "detail": "Código enviado correctamente.",
             "data": {
                 "id_verificacion_2fa": verificacion.id_verificacion_2fa,
-                "codigo": codigo,
-                "fecha": ahora
+                "fecha_envio": ahora,
+                "expira_en": expiracion
             }
         }, status=status.HTTP_201_CREATED)
+
+    def _enviar_codigo(self, metodo, persona, codigo):
+        tipo = metodo.id_2fa.tipo_2fa
+
+        if tipo == "VSMS":
+            Util.send_sms(
+                metodo.tel_verificacion,
+                f"Su código de verificación es: {codigo}"
+            )
+
+        elif tipo == "WAPP":
+            Util.send_whatsapp(
+                metodo.tel_verificacion,
+                f"Su código de verificación es: {codigo}"
+            )
+
+        elif tipo == "VEMAIL":
+            nombre = self._obtener_nombre_persona(persona)
+
+            context = {
+                'fecha_actual': str(datetime.now().replace(microsecond=0)),
+                'email': metodo.email_verificacion,
+                'nombre_de_usuario': Util.limpiar_caracteres_unicode(nombre),
+                'verification_code_str': codigo
+            }
+
+            template = render_to_string("codigo-verificacion-firma.html", context)
+
+            email_data = {
+                'template': template,
+                'email_subject': Util.limpiar_caracteres_unicode("Código de verificación"),
+                'to_email': metodo.email_verificacion
+            }
+
+            Util.send_email(email_data)
+
+    def _obtener_nombre_persona(self, persona):
+        if persona.tipo_persona == "N":
+            return f"{persona.primer_nombre} {persona.primer_apellido}"
+        return persona.razon_social
 
 
 class VerificarCodigoVerificacion(generics.UpdateAPIView):
     permission_classes = [IsAuthenticated]
+    MAX_INTENTOS = 4  
 
-    def update(self, request, *args, **kwargs):
+    def put(self, request, *args, **kwargs):
+        usuario = request.user
+        persona = usuario.persona
+
         codigo = request.data.get("codigo")
         id_verificacion = request.data.get("id_verificacion_2fa")
 
         if not codigo:
-            raise ValidationError("Debe enviar el código.")
+            raise ValidationError("Debe enviar el código de verificación.")
 
-        ver = Verificacion_2FA.objects.filter(id_verificacion_2fa=id_verificacion).first()
+        if not id_verificacion:
+            raise ValidationError("Debe enviar el ID de la verificación.")
+
+        # Obtener registro de verificación
+        ver = Verificacion_2FA.objects.filter(
+            id_verificacion_2fa=id_verificacion
+        ).select_related("id_2fa_persona", "id_2fa_persona__id_2fa").first()
+
         if not ver:
             raise ValidationError("No existe esta solicitud de verificación.")
 
-        # Expiración
-        delta = (timezone.now() - ver.fecha_verificacion).total_seconds() / 60
-        if delta > 5:
-            raise ValidationError("El código ha expirado.")
+        metodo = ver.id_2fa_persona  # 2FA_Persona
+        tipo = metodo.id_2fa.tipo_2fa  # VSMS, VEMAIL, VTOTP
 
-        if ver.codigo_verificacion != codigo:
-            ver.intentos += 1
-            ver.save()
-            raise ValidationError("El código es incorrecto.")
+        # Seguridad: validar que pertenece al usuario autenticado
+        if metodo.id_persona != persona:
+            raise ValidationError("No tiene acceso a este método.")
 
-        # Éxito
+        #  Bloqueo por intentos
+        if ver.intentos >= self.MAX_INTENTOS:
+            raise ValidationError("Ha superado el número máximo de intentos permitidos.")
+
+        # ============================================
+        #  VALIDACIÓN SEGÚN EL TIPO DE 2FA
+        # ============================================
+
+        ahora = timezone.now()
+
+        # 🍀 1. VALIDACIÓN EMAIL O SMS (CÓDIGOS OTP)
+        if tipo in ("VSMS", "VEMAIL"):
+
+            # Expiración
+            if ver.expiracion and ahora > ver.expiracion:
+                raise ValidationError("El código ha expirado. Solicite uno nuevo.")
+
+            # Código incorrecto
+            if ver.codigo_verificacion != codigo:
+                ver.intentos += 1
+                ver.save(update_fields=["intentos"])
+                raise ValidationError("El código es incorrecto.")
+
+        # 🍀 2. VALIDACIÓN TOTP (GOOGLE AUTHENTICATOR)
+        elif tipo == "VTOTP":
+            import pyotp
+
+            totp = pyotp.TOTP(metodo.totp_secret)
+
+            if not totp.verify(codigo):
+                ver.intentos += 1
+                ver.save(update_fields=["intentos"])
+                raise ValidationError("El código TOTP no es válido.")
+
+        else:
+            raise ValidationError(f"Tipo de verificación '{tipo}' no soportado.")
+
+        # ----- Si llegamos aquí → código correcto -----
+
         ver.verificacion_exitosa = True
-        ver.save()
+        ver.intentos = 0
+        ver.fecha_validacion = ahora
+        ver.save(update_fields=["verificacion_exitosa", "intentos", "fecha_validacion"])
 
-        metodo = ver.id_2fa_persona
         metodo.verificado = True
         metodo.save(update_fields=["verificado"])
 
@@ -2275,33 +2372,120 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
             "detail": "Código verificado correctamente.",
             "data": {
                 "id_2fa_persona": metodo.id_2fa_persona,
-                "estado": "verificado"
+                "canal": tipo,
+                "estado": "verificado",
+                "fecha_validacion": ahora
             }
         }, status=status.HTTP_200_OK)
 
+# class VerificarCodigoVerificacion(APIView):
+#     permission_classes = [IsAuthenticated]
+#     MAX_INTENTOS = 4  
+
+#     def post(self, request):
+#         usuario = request.user
+#         persona = usuario.persona
+
+#         codigo = request.data.get("codigo")
+#         id_verificacion = request.data.get("id_verificacion_2fa")
+
+#         if not codigo:
+#             raise ValidationError("Debe enviar el código de verificación.")
+
+#         if not id_verificacion:
+#             raise ValidationError("Debe enviar el ID de la verificación.")
+
+#         # Obtener registro de verificación
+#         ver = Verificacion_2FA.objects.filter(
+#             id_verificacion_2fa=id_verificacion
+#         ).select_related("id_2fa_persona", "id_2fa_persona__id_2fa").first()
+
+#         if not ver:
+#             raise ValidationError("No existe esta solicitud de verificación.")
+
+#         metodo = ver.id_2fa_persona  
+#         tipo = metodo.id_2fa.tipo_2fa  
+
+#         # Validar propietario
+#         if metodo.id_persona != persona:
+#             raise ValidationError("No tiene acceso a este método.")
+
+#         ahora = timezone.now()
+
+#         # Limite de intentos
+#         if ver.intentos >= self.MAX_INTENTOS:
+#             raise ValidationError("Ha superado el número máximo de intentos permitidos.")
+
+#         # Validaciones por tipo
+#         if tipo in ("VSMS", "VEMAIL"):
+#             if ver.expiracion and ahora > ver.expiracion:
+#                 raise ValidationError("El código ha expirado. Solicite uno nuevo.")
+
+#             if ver.codigo_verificacion != codigo:
+#                 ver.intentos += 1
+#                 ver.codigo_ingresado = codigo
+#                 ver.save(update_fields=["intentos", "codigo_ingresado"])
+#                 raise ValidationError("El código es incorrecto.")
+
+#         elif tipo == "VTOTP":
+#             import pyotp
+#             totp = pyotp.TOTP(metodo.totp_secret)
+#             if not totp.verify(codigo):
+#                 ver.intentos += 1
+#                 ver.codigo_ingresado = codigo
+#                 ver.save(update_fields=["intentos", "codigo_ingresado"])
+#                 raise ValidationError("El código TOTP no es válido.")
+
+#         # Código correcto
+#         ver.verificacion_exitosa = True
+#         ver.intentos = 0
+#         ver.fecha_validacion = ahora
+#         ver.codigo_ingresado = codigo
+#         ver.save(update_fields=[
+#             "verificacion_exitosa", 
+#             "intentos",
+#             "fecha_validacion", 
+#             "codigo_ingresado"
+#         ])
+
+#         metodo.verificado = True
+#         metodo.save(update_fields=["verificado"])
+
+#         return Response({
+#             "success": True,
+#             "detail": "Código verificado correctamente.",
+#         }, status=200)
 
 class GenerarTOTPView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TOTPGenerateSerializer
 
     def post(self, request):
-        persona = request.user.persona
+        usuario = request.user
+        persona = usuario.persona
 
-        # 1. Generar secreto
-        secret = pyotp.random_base32()
+        metodo = SegundoFAPersona.objects.filter(
+            id_persona=persona,
+            id_2fa__tipo_2fa="VTOTP"
+        ).first()
 
-        # 2. Construir URL compatible con Google Authenticator
-        issuer = "Fedecacao - Portal Recaudo"
-        label = f"{issuer}:{persona.numero_documento}"
+        if not metodo:
+            raise ValidationError("El usuario no tiene registrado un método TOTP.")
+
+        secret = metodo.secret_key
+        if not secret:
+            raise ValidationError("El método TOTP no tiene un secret_key asociado.")
+
+        issuer = "Fedecacao - AllPay"
+
+        label = usuario.nombre_de_usuario or persona.email or "Fedecacao"
 
         totp = pyotp.TOTP(secret)
-        otpauth_url = totp.provisioning_uri(name=label, issuer_name=issuer)
+        otpauth_url = totp.provisioning_uri(
+            name=label,
+            issuer_name=issuer
+        )
 
-        # Opcional: Guardar temporalmente el secret para activación final
-        request.user.temp_totp_secret = secret
-        request.user.save(update_fields=['temp_totp_secret'])
-
-        # 3. Generar QR en base64
         qr = qrcode.make(otpauth_url)
         buffer = BytesIO()
         qr.save(buffer, format="PNG")
@@ -2309,7 +2493,7 @@ class GenerarTOTPView(generics.GenericAPIView):
 
         return Response({
             "success": True,
-            "detail": "Se generó correctamente el secreto TOTP",
+            "detail": "QR TOTP generado correctamente",
             "data": {
                 "secret": secret,
                 "qr_base64": f"data:image/png;base64,{qr_base64}",
@@ -2323,51 +2507,80 @@ class ValidarTOTPView(generics.GenericAPIView):
     serializer_class = TOTPValidateSerializer
 
     def post(self, request):
-        serializer = self.serializer_class(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        codigo = serializer.validated_data["codigo"]
-
-        secret = request.user.temp_totp_secret
-        if not secret:
-            raise ValidationError("No existe un TOTP pendiente por validar")
-
-        totp = pyotp.TOTP(secret)
-
-        if not totp.verify(codigo, valid_window=1):
-            raise ValidationError("El código no es válido")
-
-        return Response({
-            "success": True,
-            "detail": "El código TOTP es válido"
-        }, status=status.HTTP_200_OK)
-
-
-class ActivarTOTPView(generics.UpdateAPIView):
-    permission_classes = [IsAuthenticated]
-    serializer_class = TOTPActivateSerializer
-
-    def update(self, request, *args, **kwargs):
-        serializer = self.serializer_class(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         codigo = serializer.validated_data["codigo"]
         usuario = request.user
+        persona = usuario.persona
 
-        if not usuario.temp_totp_secret:
-            raise ValidationError("No existe una configuración TOTP pendiente de activación.")
+        metodo = SegundoFAPersona.objects.filter(
+            id_2fa_persona=3,
+            id_persona=persona,
+            verificado=False
+        ).first()
 
-        # Validar nuevamente
-        totp = pyotp.TOTP(usuario.temp_totp_secret)
+        if not metodo:
+            raise ValidationError("No existe configuración TOTP para este usuario.")
+
+        if not metodo.secret_key:
+            raise ValidationError("No existe un TOTP pendiente de validar.")
+
+        if metodo.verificado:
+            return Response({
+                "success": True,
+                "detail": "El TOTP ya está verificado. Solo falta la activación.",
+            })
+
+        totp = pyotp.TOTP(metodo.secret_key)
+
         if not totp.verify(codigo, valid_window=1):
-            raise ValidationError("El código TOTP es incorrecto.")
-
-        # Activar y guardar permanentemente
-        usuario.totp_secret = usuario.temp_totp_secret
-        usuario.temp_totp_secret = None
-        usuario.tiene_2FA = True
-        usuario.save(update_fields=['totp_secret', 'temp_totp_secret', 'tiene_2FA'])
+            raise ValidationError("El código TOTP ingresado es incorrecto.")
 
         return Response({
             "success": True,
-            "detail": "El método TOTP fue activado exitosamente."
-        }, status=status.HTTP_200_OK)
+            "detail": "Código válido. Puedes continuar con la activación."
+        }, status=200)
+
+
+
+class ActivarTOTPView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = TOTPActivateSerializer
+
+    def put(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        codigo = serializer.validated_data["codigo"]
+        usuario = request.user
+        persona = usuario.persona
+
+        metodo = SegundoFAPersona.objects.filter(
+            id_2fa_persona=3,
+            id_persona=persona
+        ).first()
+
+        if not metodo:
+            raise ValidationError("No existe configuración TOTP para este usuario.")
+
+        if metodo.verificado:
+            raise ValidationError("El TOTP ya está activado y verificado.")
+
+        if not metodo.secret_key:
+            raise ValidationError("No hay TOTP pendiente por activar.")
+
+        totp = pyotp.TOTP(metodo.secret_key)
+
+        if not totp.verify(codigo, valid_window=1):
+            raise ValidationError("El código TOTP es incorrecto.")
+
+        # Guardar activación real
+        metodo.activo = True
+        metodo.verificado = True
+        metodo.save(update_fields=["activo", "verificado"])
+
+        return Response({
+            "success": True,
+            "detail": "El método TOTP fue activado correctamente."
+        }, status=200)

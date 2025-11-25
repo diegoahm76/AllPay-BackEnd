@@ -266,6 +266,7 @@ class Verificacion_2FA(models.Model):
     request_id = models.CharField(max_length=100, null=True, blank=True, db_column='request_id')
     expiracion = models.DateTimeField(null=True, blank=True, db_column='expiracion')
     intentos = models.IntegerField(default=0, db_column='intentos')
+    fecha_validacion = models.DateTimeField(null=True, blank=True, db_column="fechaValidacion")
 
     class Meta:
         db_table = 'Verificacion_2FA'

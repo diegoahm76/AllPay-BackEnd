@@ -2163,12 +2163,12 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
             if not data["tel_verificacion"]:
                 raise ValidationError("La persona no tiene teléfono registrado.")
 
-        if segundo_factor.tipo_2fa == "VTOTP":
-            # Generar secret único
-            secret = pyotp.random_base32()
-            data["secret_key"] = secret
-            data["activo"] = False
-            data["verificado"] = False  # Pendiente de validar
+        # if segundo_factor.tipo_2fa == "VTOTP":
+        #     # Generar secret único
+        #     secret = pyotp.random_base32()
+        #     data["secret_key"] = secret
+        #     data["activo"] = False
+        #     data["verificado"] = False  # Pendiente de validar
 
         # Guardar registro
         serializer = self.serializer_class(data=data)
@@ -2459,22 +2459,63 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 class GenerarTOTPView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TOTPGenerateSerializer
+    serializer_class_2FA = SegundoFAPersonaSerializer
 
     def post(self, request):
         usuario = request.user
         persona = usuario.persona
+        data = request.data.copy()
 
-        metodo = SegundoFAPersona.objects.filter(
-            id_persona=persona,
-            id_2fa__tipo_2fa="VTOTP"
-        ).first()
+        data["id_persona"] = persona.id_persona
 
-        if not metodo:
-            raise ValidationError("El usuario no tiene registrado un método TOTP.")
+        id_2fa = data.get("id_2fa")
+        if not id_2fa:
+            raise ValidationError("Debe enviar el ID del método 2FA.")
 
-        secret = metodo.secret_key
-        if not secret:
-            raise ValidationError("El método TOTP no tiene un secret_key asociado.")
+        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=id_2fa).first()
+        if not segundo_factor:
+            raise ValidationError("El método 2FA solicitado no existe.")
+
+        # Buscar si ya existe un método de este tipo
+        existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=id_2fa, verificado=True).first()
+        if existente:
+            return Response({
+                "success": False,
+                "detail": "El usuario ya tiene este método 2FA registrado.",
+                "data": {
+                    "id_2fa": existente.id_2fa.id_2fa,
+                    "tipo_2fa": existente.id_2fa.tipo_2fa,
+                    "descripcion": existente.id_2fa.descripcion
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        existente_2 = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=id_2fa, verificado=False).first()
+        if existente_2:
+            existente_2.delete()
+
+        # metodo = SegundoFAPersona.objects.filter(
+        #     id_persona=persona,
+        #     id_2fa__tipo_2fa="VTOTP"
+        # ).first()
+
+        # if not metodo:
+        #     raise ValidationError("El usuario no tiene registrado un método TOTP.")
+        if segundo_factor.tipo_2fa != "VTOTP":
+            return Response({
+                "success": False,
+                "detail": "El método 2FA no es correcto."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+        secret = pyotp.random_base32()
+        data["secret_key"] = secret
+        data["activo"] = False
+        data["verificado"] = False  # Pendiente de validar
+
+        # Guardar registro
+        serializer = self.serializer_class_2FA(data=data)
+        serializer.is_valid(raise_exception=True)
+        metodo = serializer.save()
 
         issuer = "Fedecacao - AllPay"
 

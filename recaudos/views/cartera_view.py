@@ -957,6 +957,40 @@ class SicexListView(APIView):
         }, status=status.HTTP_200_OK)
         
 
+class SicexDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = CargueSicexSerializer
+
+    def delete(self, request, consecutivo):
+        
+        cargues_sicex = CargueSicex.objects.all()
+        if consecutivo:
+            cargues_sicex = cargues_sicex.filter(consecutivo_sicex=consecutivo)
+        else:
+            return Response({
+                "success": False,
+                "detail": "El consecutivo sicex es obligatorio."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not cargues_sicex.exists():
+            return Response({
+                "success": False,
+                "detail": "No se encontraron registros para eliminar."
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        cantidad_eliminados = cargues_sicex.count()
+        cargues_sicex.delete()
+        
+        return Response({
+            "success": True,
+            "detail": f"Se eliminaron {cantidad_eliminados} registro(s) exitosamente.",
+            "data": {
+                "consecutivo_sicex": consecutivo,
+                "cantidad_eliminados": cantidad_eliminados
+            }
+        }, status=status.HTTP_200_OK)
+        
+
 class UpdateCargueMasivoSicexView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
@@ -1319,6 +1353,8 @@ class CarteraTotalesView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
+        nro_factura = request.query_params.get('nro_factura')
+        tiene_acuerdo_pago = request.query_params.get('tiene_acuerdo_pago')
         usuario = request.user
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2)
@@ -1344,6 +1380,23 @@ class CarteraTotalesView(APIView):
                 Utils.validador_dato_tipo("entero", numero_documento)
                 persona = Personas.objects.filter(numero_documento=numero_documento).first()
                 facturas = facturas.filter(id_persona_recaudador=persona.id_persona) if persona else facturas.filter(id_persona_recaudador__isnull=True)
+
+            # Filtro por número de factura
+            if nro_factura:
+                Utils.validador_dato_tipo("entero", nro_factura)
+                facturas = facturas.filter(nro_factura_unica=nro_factura)
+
+            # Filtro por acuerdo de pago (sí/no)
+            if tiene_acuerdo_pago:
+                from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago
+                Utils.validador_dato_tipo("booleano", tiene_acuerdo_pago)
+                facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                if tiene_acuerdo_pago.lower() == 'true':
+                    # Solo facturas con acuerdo de pago
+                    facturas = facturas.filter(id_factura_unica__in=facturas_con_acuerdo)
+                else:
+                    # Solo facturas sin acuerdo de pago
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -1409,6 +1462,8 @@ class CarteraInternoView(generics.ListAPIView):
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')
         solo_mora_sin_acuerdo = request.query_params.get('solo_mora_sin_acuerdo')
+        nro_factura = request.query_params.get('nro_factura')
+        tiene_acuerdo_pago = request.query_params.get('tiene_acuerdo_pago')
         sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
 
         facturas = FacturaUnica.objects.filter(id_porcentaje_cobro=2).select_related(
@@ -1465,6 +1520,22 @@ class CarteraInternoView(generics.ListAPIView):
                             facturas_filtradas.append(factura.id_factura_unica)
                     
                     facturas = facturas.filter(id_factura_unica__in=facturas_filtradas)
+
+            # Filtro por número de factura
+            if nro_factura:
+                Utils.validador_dato_tipo("entero", nro_factura)
+                facturas = facturas.filter(nro_factura_unica=nro_factura)
+
+            # Filtro por acuerdo de pago (sí/no)
+            if tiene_acuerdo_pago:
+                Utils.validador_dato_tipo("booleano", tiene_acuerdo_pago)
+                facturas_con_acuerdo = DetalleAcuerdoPago.objects.values_list('id_factura_unica', flat=True)
+                if tiene_acuerdo_pago.lower() == 'true':
+                    # Solo facturas con acuerdo de pago
+                    facturas = facturas.filter(id_factura_unica__in=facturas_con_acuerdo)
+                else:
+                    # Solo facturas sin acuerdo de pago
+                    facturas = facturas.exclude(id_factura_unica__in=facturas_con_acuerdo)
 
         except (ValueError, ValidationError) as e:
             return Response({"success": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -1840,10 +1911,15 @@ class PazYSalvoGenerarDocumentoView(APIView):
         if tipo_paz_y_salvo not in ['PP', 'PT', 'PV']:
             raise ValidationError("El tipo de Paz y Salvo no es válido.")
         
-        # Validar el puerto de exportación
-        puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-        if not puerto:
-            raise ValidationError("El puerto de exportación no existe.")
+        # Validar el puerto de exportación: obligatorio para PP/PT, opcional para PV (Venta Nacional)
+        puerto = None
+        if tipo_paz_y_salvo in ['PP', 'PT']:
+            id_puerto = data.get('id_puerto_exportacion')
+            if not id_puerto:
+                raise ValidationError("El puerto de exportación es obligatorio para este tipo de Paz y Salvo.")
+            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=id_puerto).first()
+            if not puerto:
+                raise ValidationError("El puerto de exportación no existe.")
               
         if 'fecha_generacion' in data:
             if fecha_generacion > now().date():
@@ -1968,10 +2044,12 @@ class PazYSalvoGenerarDocumentoView(APIView):
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
         elif tipo_paz_y_salvo == 'PV':
-            # En Venta Nacional, el documento debe reflejar los datos del tercero
-            # y no los del recaudador.
-            variables['razonsocial'] = str(data["razon_social_tercero"]).upper()
-            variables['documento'] = str(data['documento_tercero'])
+            # En Venta Nacional, el documento se emite por la persona en sesión
+            # (razonsocial/documento ya vienen del recaudador en 'variables').
+            # Se agregan explícitamente los datos del tercero para la plantilla.
+            # Variables adicionales para la plantilla de Venta Nacional
+            variables['razonsocialtercero'] = str(data["razon_social_tercero"]).upper()
+            variables['documentotercero'] = str(data['documento_tercero'])
             nombre_plantilla = "Paz Y Salvo Venta Nacional"
             print(f"   Buscando plantilla: '{nombre_plantilla}'")
             id_plantilla = PlantillasDoc.objects.filter(nombre=nombre_plantilla).first()
@@ -2054,22 +2132,57 @@ class LiquidacionesPagadasView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = CustomPagination
 
-    def get_queryset(self, persona, es_usuario_interno=False):
+    def get_queryset(self, persona, es_usuario_interno=False, fecha_inicio=None, fecha_fin=None, tipo_documento=None, numero_documento=None):
         if es_usuario_interno:
             # Si es usuario interno, traer todas las liquidaciones pagadas
-            return LiquidacionesFacturaUnica.objects.filter(
+            queryset = LiquidacionesFacturaUnica.objects.filter(
                 cod_estado='P'
             ).select_related(
-                'doc_pago'
-            ).order_by('-nro_doc_pago').distinct()
+                'doc_pago',
+                'id_persona_liquida',
+                'id_persona_liquida__tipo_documento'
+            )
+            
+            # Filtros por fecha de liquidación
+            if fecha_inicio:
+                queryset = queryset.filter(fecha_liquidacion__date__gte=fecha_inicio)
+            if fecha_fin:
+                queryset = queryset.filter(fecha_liquidacion__date__lte=fecha_fin)
+            
+            # Filtros por tipo de documento y número de documento (solo para usuarios internos)
+            if tipo_documento or numero_documento:
+                # Filtrar por recaudador (persona que liquidó)
+                if tipo_documento and numero_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__tipo_documento__cod_tipo_documento=tipo_documento,
+                        id_persona_liquida__numero_documento=numero_documento
+                    )
+                elif tipo_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__tipo_documento__cod_tipo_documento=tipo_documento
+                    )
+                elif numero_documento:
+                    queryset = queryset.filter(
+                        id_persona_liquida__numero_documento=numero_documento
+                    )
+            
+            return queryset.order_by('-fecha_liquidacion').distinct()
         else:
             # Si es usuario externo, traer solo las liquidaciones del recaudador
-            return LiquidacionesFacturaUnica.objects.filter(
+            queryset = LiquidacionesFacturaUnica.objects.filter(
                 cod_estado='P',
                 facturaunica__id_persona_recaudador=persona
             ).select_related(
                 'doc_pago'
-            ).order_by('-nro_doc_pago').distinct()
+            )
+            
+            # Filtros por fecha de liquidación (solo para usuarios externos)
+            if fecha_inicio:
+                queryset = queryset.filter(fecha_liquidacion__date__gte=fecha_inicio)
+            if fecha_fin:
+                queryset = queryset.filter(fecha_liquidacion__date__lte=fecha_fin)
+            
+            return queryset.order_by('-fecha_liquidacion').distinct()
 
     def get(self, request):
         persona = getattr(request.user, 'persona', None)
@@ -2081,24 +2194,177 @@ class LiquidacionesPagadasView(APIView):
                 "detail": "No se encontraron datos del recaudador."
             }, status=status.HTTP_404_NOT_FOUND)
 
-        liquidaciones = self.get_queryset(persona, es_usuario_interno)
+        # Obtener parámetros de filtro
+        fecha_inicio = request.query_params.get('fecha_inicio', None)
+        fecha_fin = request.query_params.get('fecha_fin', None)
+        tipo_documento = request.query_params.get('tipo_documento', None)
+        numero_documento = request.query_params.get('numero_documento', None)
 
-        if not liquidaciones.exists():
+        # Validar y convertir fechas
+        if fecha_inicio:
+            try:
+                fecha_inicio = datetime.strptime(fecha_inicio, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha_inicio inválido. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if fecha_fin:
+            try:
+                fecha_fin = datetime.strptime(fecha_fin, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({
+                    "success": False,
+                    "detail": "Formato de fecha_fin inválido. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validar que fecha_inicio no sea mayor que fecha_fin
+        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             return Response({
                 "success": False,
-                "detail": "No se encontraron liquidaciones pagadas."
-            }, status=status.HTTP_404_NOT_FOUND)
+                "detail": "La fecha de inicio no puede ser mayor que la fecha de fin."
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Paginación y serialización
+        # Validar que los filtros de documento solo se usen para usuarios internos
+        if not es_usuario_interno and (tipo_documento or numero_documento):
+            return Response({
+                "success": False,
+                "detail": "Los filtros de tipo de documento y número de documento solo están disponibles para usuarios internos."
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        liquidaciones = self.get_queryset(
+            persona, 
+            es_usuario_interno,
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+            tipo_documento=tipo_documento,
+            numero_documento=numero_documento
+        )
+        
+        # Optimizar: filtrar en BD las liquidaciones con kilos pendientes > 0 usando subconsulta
+        from django.db.models import Sum, Case, When, F, Value, DecimalField, OuterRef, Exists
+        from django.db.models.functions import Coalesce, Cast
+        from decimal import Decimal
+        porcentaje_valor = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').values_list('valor', flat=True).first()
+        try:
+            porcentaje_valor = Decimal(str(porcentaje_valor)) if porcentaje_valor is not None else Decimal('1')
+        except Exception:
+            porcentaje_valor = Decimal('1')
+
+        cert_expr = Coalesce(
+            Sum(
+                Case(
+                    When(
+                        detallesfacturaunica__id_tipo_cacao__nombre='Cacao en baba',
+                        then=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)) * Value(porcentaje_valor, output_field=DecimalField(max_digits=20, decimal_places=2))
+                    ),
+                    default=Cast(F('detallesfacturaunica__nro_kilos'), DecimalField(max_digits=20, decimal_places=2)),
+                    output_field=DecimalField(max_digits=20, decimal_places=2)
+                ),
+                output_field=DecimalField(max_digits=20, decimal_places=2)
+            ),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
+
+        rep_expr = Coalesce(
+            Sum('pazysalvofacturas__kilos_reportados', output_field=DecimalField(max_digits=20, decimal_places=2)),
+            Value(0, output_field=DecimalField(max_digits=20, decimal_places=2))
+        )
+
+        facturas_sub = (
+            FacturaUnica.objects.filter(id_liq_factura_unica=OuterRef('pk'))
+            .annotate(cert=cert_expr, rep=rep_expr)
+            .filter(cert__gt=F('rep'))
+        )
+
+        liquidaciones = liquidaciones.annotate(tiene_pendientes=Exists(facturas_sub)).filter(tiene_pendientes=True)
+
+        # Forzar paginación siempre a nivel de backend
+        if 'page' not in request.query_params:
+            request.query_params._mutable = True
+            request.query_params['page'] = '1'
+            request.query_params._mutable = False
+
+        # Paginación y serialización sobre queryset filtrado en BD
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(liquidaciones, request)
-        serializer = self.serializer_class(page, many=True)
-
-        return paginator.get_paginated_response({
+        
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": "Liquidaciones pagadas encontradas correctamente.",
+                "data": serializer.data
+            })
+        
+        # Si no hay resultados después de paginar
+        return Response({
             "success": True,
-            "detail": "Liquidaciones pagadas encontradas correctamente.",
-            "data": serializer.data
-        })
+            "count": 0,
+            "total_pages": 0,
+            "current_page": 1,
+            "next": None,
+            "previous": None,
+            "detail": "No se encontraron liquidaciones pagadas con los filtros especificados.",
+            "data": []
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        """Generar Paz y Salvo para liquidaciones pagadas"""
+        try:
+            # Obtener consecutivo de Paz y Salvo
+            instance_consecutivo = ConsecutivoPazySalvoView()
+            consecutivo = instance_consecutivo.get_consecutivo_paz_y_salvo()
+            if not consecutivo:
+                return Response({
+                    "success": False,
+                    "detail": "No se pudo generar el consecutivo de Paz y Salvo."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            persona = getattr(request.user, 'persona', None)
+            if not persona:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontraron datos del recaudador."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            id_documento_anterior = request.data.get('id_documento_anterior') if request.data.get('id_documento_anterior') != '' else None
+
+            # Generar el documento de Paz y Salvo
+            request.data['consecutivo'] = consecutivo
+            documento_id = PazYSalvoGenerarDocumentoView().generar_paz_y_salvo(request, persona.id_persona)
+            documento = DocumentosGenerados.objects.filter(id_documento_generado=documento_id).first()
+            if not documento:
+                return Response({
+                    "success": False,
+                    "detail": "No se encontró el documento generado."
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            data_response = {
+                "id_documento_generado": documento.id_documento_generado,
+                "documento_generado": documento.documento_generado.name,
+                "archivo": Util.obtener_archivos(documento.documento_generado.name)
+            }
+            
+            if id_documento_anterior is not None:
+                eliminar_documento(id_documento_anterior)
+            
+            return Response({
+                "success": True,
+                "detail": "Documento de Paz y Salvo generado correctamente.",
+                "data": data_response
+            }, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({
+                "success": False,
+                "detail": str(e)
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({
+                "success": False,
+                "detail": f"Error al generar el Paz y Salvo: {str(e)}"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # class LiquidacionesPagadasView(APIView):
@@ -2189,6 +2455,7 @@ class FacturasPagadasView(APIView):
         return getattr(user, 'persona', None)
 
     def obtener_facturas_pagadas(self, liquidacion_ids):
+        print(f"[FacturasPagadasView] obtener_facturas_pagadas() -> liquidacion_ids: {liquidacion_ids}")
         porcentaje_cacao = PorcentajesCobro.objects.filter(cod_tipo_cobro='PC').first()
         fecha_vigencia = FechasVigencia.objects.filter(cod_tipo_fecha='FP').first()
         dias_pagados = fecha_vigencia.dias_vigencia if fecha_vigencia else 0
@@ -2201,6 +2468,8 @@ class FacturasPagadasView(APIView):
             Prefetch('pazysalvofacturas_set')
         ).order_by('-fecha_creacion')
 
+        print(f"[FacturasPagadasView] Facturas candidates count: {facturas.count()}")
+
         facturas_validas = []
 
         for factura in facturas:
@@ -2210,10 +2479,12 @@ class FacturasPagadasView(APIView):
             kilos_reportados = factura.pazysalvofacturas_set.aggregate(
                 total=Sum('kilos_reportados')
             )['total'] or 0
-
-            if kilos_certificados > kilos_reportados:
+            print(f"[FacturasPagadasView] Factura {factura.id_factura_unica} -> kilos_certificados={kilos_certificados}, kilos_reportados={kilos_reportados}, liq_estado={getattr(factura.id_liq_factura_unica, 'cod_estado', None)}")
+            # Incluir facturas sin kilos disponibles (kilos_certificados == kilos_reportados)
+            if kilos_certificados >= kilos_reportados:
                 facturas_validas.append(factura)
 
+        print(f"[FacturasPagadasView] Facturas válidas (certificados>reportados): {len(facturas_validas)}")
         return facturas_validas
 
     def validar_fechas(self, fecha_inicio, fecha_fin):
@@ -2238,14 +2509,22 @@ class FacturasPagadasView(APIView):
 
     def get(self, request):
         ids_param = request.query_params.get('ids_liquidacion')
+        print(f"[FacturasPagadasView] GET ids_liquidacion raw: {ids_param}")
         if not ids_param:
             return Response({"success": False, "detail": "No se proporcionaron IDs de liquidación."}, status=400)
 
-        liquidacion_ids = [int(i) for i in ids_param.split(',') if i.isdigit()]
+        try:
+            liquidacion_ids = [int(i) for i in ids_param.split(',') if str(i).strip().isdigit()]
+        except Exception as e:
+            print(f"[FacturasPagadasView] Error parsing ids_liquidacion: {e}")
+            return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
+
+        print(f"[FacturasPagadasView] liquidacion_ids parsed: {liquidacion_ids}")
         if not liquidacion_ids:
             return Response({"success": False, "detail": "IDs de liquidación no válidos."}, status=400)
 
         persona = self.get_persona(request.user)
+        print(f"[FacturasPagadasView] persona: {getattr(persona, 'id_persona', None)}")
         if not persona:
             return Response({"success": False, "detail": "No se encontraron datos del recaudador."}, status=404)
 
@@ -2254,15 +2533,26 @@ class FacturasPagadasView(APIView):
             cod_estado='P'
         )
 
-        if not liquidaciones.exists() or liquidaciones.count() != len(liquidacion_ids):
-            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas."}, status=404)
+        found_count = liquidaciones.count()
+        print(f"[FacturasPagadasView] Liquidaciones pagadas encontradas: {found_count} de {len(liquidacion_ids)}")
+        if not liquidaciones.exists() or found_count != len(liquidacion_ids):
+            faltantes = set(liquidacion_ids) - set(liquidaciones.values_list('id_liq_factura_unica', flat=True))
+            print(f"[FacturasPagadasView] IDs faltantes (no pagadas o inexistentes): {sorted(list(faltantes))}")
+            return Response({"success": False, "detail": "No se encontraron todas las liquidaciones pagadas.", "faltantes": sorted(list(faltantes))}, status=404)
 
         facturas_pagadas = self.obtener_facturas_pagadas(liquidacion_ids)
         if not facturas_pagadas:
-            return Response({"success": False, "detail": "No se encontraron registros."}, status=404)
+            print(f"[FacturasPagadasView] No se encontraron facturas pagadas para las liquidaciones {liquidacion_ids}")
+            # Responder 200 con lista vacía para no confundir con Not Found
+            return Response({
+                "success": True,
+                "detail": "No hay facturas pagadas para los criterios indicados.",
+                "data": []
+            }, status=200)
 
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
+        print(f"[FacturasPagadasView] filtros -> fecha_inicio={fecha_inicio}, fecha_fin={fecha_fin}")
 
         if fecha_inicio and fecha_fin:
             try:
@@ -2270,11 +2560,13 @@ class FacturasPagadasView(APIView):
                 facturas_pagadas = self.filtrar_por_fechas(facturas_pagadas, fi, ff)
 
                 if not facturas_pagadas:
+                    print(f"[FacturasPagadasView] Sin resultados tras filtrar por fechas {fi} a {ff}")
                     return Response({
                         "success": False,
                         "detail": "No se encontraron registros dentro del rango de fechas especificado."
                     }, status=404)
             except ValidationError as e:
+                print(f"[FacturasPagadasView] Error de validación de fechas: {e}")
                 return Response({"success": False, "detail": str(e)}, status=400)
 
         paginator = self.pagination_class()
@@ -2460,11 +2752,14 @@ class PazySalvoCreateView(APIView):
             id_paz_y_salvo = serializer.data['id_paz_y_salvo']
             facturas = request.data.get('facturas', [])
 
-            # Marcar puerto como usado
-            puerto = PuertosExportacion.objects.filter(id_puerto_exportacion=data['id_puerto_exportacion']).first()
-            if puerto:
-                puerto.item_ya_usado = True
-                puerto.save()
+            # Marcar puerto como usado solo si fue enviado (no aplica para PV)
+            if data.get('id_puerto_exportacion'):
+                puerto = PuertosExportacion.objects.filter(
+                    id_puerto_exportacion=data['id_puerto_exportacion']
+                ).first()
+                if puerto:
+                    puerto.item_ya_usado = True
+                    puerto.save()
 
             consecutivo_nuevo = ConfiguracionConsecutivo.objects.filter(prefijo_consecutivo='PS').first()
             if consecutivo_nuevo:
@@ -2505,7 +2800,7 @@ class PazySalvoCreateView(APIView):
                            'tipopazysalvo': data['nombre_tipo_paz_y_salvo'],
                            'consepaz': data['nro_paz_y_salvo'],
                            'kilosreportados': data['total_kilos_paz_y_salvo'],
-                           'puerto': data['nombre_puerto']}
+                           'puerto': data.get('nombre_puerto')}
                 template = render_to_string((template), context)
                 email_data = {'template': template, 'email_subject': subject, 'to_email':persona.email}
                 email = Util.send_email(email_data)
@@ -2569,6 +2864,8 @@ class PazySalvoGetView(APIView):
         fecha_fin = request.query_params.get('fecha_fin')
 
         paz_y_salvo = PazYSalvo.objects.filter(id_persona_genera=persona.id_persona).order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if fecha_inicio and fecha_fin:
@@ -2650,6 +2947,8 @@ class PazySalvoInternoView(APIView):
         fecha_inicio = request.query_params.get('fecha_inicio') if request.query_params.get('fecha_inicio') != '' else None
         fecha_fin = request.query_params.get('fecha_fin') if request.query_params.get('fecha_fin') != '' else None   
         paz_y_salvo = PazYSalvo.objects.all().order_by('-nro_paz_y_salvo')
+        # Excluir Paz y Salvo sin facturas con kilos asociados
+        paz_y_salvo = paz_y_salvo.filter(pazysalvofacturas__kilos_reportados__gt=0).distinct()
 
         try:
             if nro_documento:

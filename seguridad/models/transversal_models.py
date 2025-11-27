@@ -208,18 +208,23 @@ class HistoricoAutorizacionNotificaciones(models.Model):
 
 
 class SegundoFactorAutenticacion(models.Model):
-    id_2fa = models.AutoField(primary_key=True, editable=False, db_column='Id2FA')
-    tipo_2fa = models.CharField(max_length=6, choices=cod_tipo_2FA_CHOICES, db_column='codTipo2FA')
+    id_2fa = models.AutoField(primary_key=True, db_column='Id2FA')
+    tipo_2fa = models.CharField(max_length=10, choices=cod_tipo_2FA_CHOICES, db_column='codTipo2FA')
     descripcion = models.CharField(max_length=500, db_column='descripcion')
     fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
-    
+    activo = models.BooleanField(default=True, db_column='activo')
+
     def __str__(self):
-        return str(self.id_2fa)
-    
+        return f"{self.tipo_2fa} - {self.descripcion}"
+
     class Meta:
         db_table = '2FA'
         verbose_name = '2FA'
         verbose_name_plural = '2FA'
+        indexes = [
+            models.Index(fields=['tipo_2fa']),
+            models.Index(fields=['activo']),
+        ]
 
 
 class SegundoFAPersona(models.Model):
@@ -227,33 +232,51 @@ class SegundoFAPersona(models.Model):
     id_persona = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Persona')
     id_2fa = models.ForeignKey(SegundoFactorAutenticacion, on_delete=models.CASCADE, db_column='Id_2FA')
     email_verificacion = models.EmailField(max_length=100, null=True, blank=True, db_column='emailVerificacion')
-    tel_verificacion = models.CharField(max_length=15, null=True, blank=True, db_column='telVerificacion')
+    tel_verificacion = models.CharField(max_length=20, null=True, blank=True, db_column='telVerificacion')
+    secret_key = models.CharField(max_length=100, null=True, blank=True, db_column='secretKey')
+    authy_id = models.CharField(max_length=50, null=True, blank=True, db_column='authy_id')
+    verificado = models.BooleanField(default=False, db_column='verificado')
+    activo = models.BooleanField(default=True, db_column='activo')
+    fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
     
     def __str__(self):
-        return str(self.id_2fa_persona)
-    
+        return f"{self.id_persona} → {self.id_2fa}"
+      
     class Meta:
         db_table = '2FAPersona'
         verbose_name = '2FA de persona'
         verbose_name_plural = '2FA de personas'
         unique_together = ['id_persona', 'id_2fa']
-
+        indexes = [
+            models.Index(fields=['id_persona', 'id_2fa']),
+            models.Index(fields=['verificado']),
+            models.Index(fields=['activo']),
+        ]
 
 
 class Verificacion_2FA(models.Model):
     id_verificacion_2fa = models.AutoField(primary_key=True, editable=False, db_column='IdVerificacion_2FA')
-    id_2fa_persona = models.ForeignKey(SegundoFAPersona, on_delete=models.CASCADE, db_column='Id_2FAPersona')
-    codigo_verificacion = models.CharField(max_length=6, db_column='codigoVerificacion')
+    id_2fa_persona = models.ForeignKey(SegundoFAPersona, on_delete=models.CASCADE, db_column='Id_2FAPersona') 
+    codigo_verificacion = models.CharField(max_length=10, db_column='codigoEnviado')
     verificacion_exitosa = models.BooleanField(default=False, db_column='verificacionExitosa')
-    fecha_verificacion = models.DateTimeField(auto_now_add=True, db_column='fechaVerificacion')
-    
-    def __str__(self):
-        return str(self.id_verificacion_2fa)
-    
+    fecha_verificacion = models.DateTimeField(auto_now=True, db_column='fechaVerificacion')
+    codigo_ingresado = models.CharField(max_length=10, null=True, blank=True, db_column='codigoIngresado')
+    canal = models.CharField(max_length=10, null=True, blank=True, db_column='canal')
+    request_id = models.CharField(max_length=100, null=True, blank=True, db_column='request_id')
+    expiracion = models.DateTimeField(null=True, blank=True, db_column='expiracion')
+    intentos = models.IntegerField(default=0, db_column='intentos')
+    fecha_validacion = models.DateTimeField(null=True, blank=True, db_column="fechaValidacion")
+
     class Meta:
         db_table = 'Verificacion_2FA'
         verbose_name = 'Verificación 2FA'
         verbose_name_plural = 'Verificaciones 2FA'
+        indexes = [
+            models.Index(fields=['id_2fa_persona']),
+            models.Index(fields=['verificacion_exitosa']),
+            models.Index(fields=['fecha_verificacion']),
+        ]
 
 
 class DocumentosPersona(models.Model):

@@ -16,6 +16,7 @@ urlpatterns = [
     path('sicex-cargue/resumen/', views.SicexResumenView.as_view(), name='sicex-resumen'),
     path('sicex-cargue/resumen/<int:consecutivo>/archivo/', views.SicexCargueDownloadView.as_view()),
     path('sicex-cargue/list/<int:consecutivo>/', views.SicexListView.as_view(), name='sicex-list'),
+    path('sicex-cargue/delete/<int:consecutivo>/', views.SicexDeleteView.as_view(), name='sicex-delete'),
     path('sicex-cargue/update/<int:consecutivo>/', views.UpdateCargueMasivoSicexView.as_view(), name='sicex-update'),
 
     # Cartera

@@ -67,6 +67,325 @@ from recaudos.views.pagos_views import PagosWebhookView
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 
+class GenerarFacturaUnicaNacionalZipView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    # POST: recibir lista explícita de N números de factura
+    def post(self, request):
+        """
+        Recibe JSON con 'nros_factura': lista de números de factura (cantidad variable).
+        Genera los PDFs de la 'Factura Única Nacional' para esos números, los comprime
+        en un ZIP, sube el ZIP a S3 y retorna el enlace de descarga.
+        """
+        try:
+            data = request.data if isinstance(request.data, dict) else {}
+            nros = data.get('nros_factura') or data.get('nros') or data.get('facturas')
+            if not isinstance(nros, list):
+                return Response({"success": False, "detail": "Debe enviar un arreglo 'nros_factura'."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if len(nros) == 0:
+                return Response({"success": False, "detail": "Debe enviar al menos un número de factura."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            try:
+                nros = [int(x) for x in nros]
+            except Exception:
+                return Response({"success": False, "detail": "Todos los elementos de 'nros_factura' deben ser enteros."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+            plantilla = PlantillasDoc.objects.filter(nombre="Factura Unica Nacional").first()
+            if not plantilla:
+                return Response({
+                    "success": False,
+                    "detail": "No existe la plantilla 'Factura Unica Nacional' en la base de datos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            facturas = list(FacturaUnica.objects.filter(nro_factura_unica__in=nros).order_by('nro_factura_unica'))
+            faltantes = sorted(list(set(nros) - set([f.nro_factura_unica for f in facturas])))
+            if faltantes:
+                return Response({
+                    "success": False,
+                    "detail": f"No se encontraron las siguientes facturas: {faltantes}"
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            ids_documentos = []
+            for factura in facturas:
+                variables = self._construir_variables_factura(factura)
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                if not id_doc:
+                    return Response({
+                        "success": False,
+                        "detail": f"No se pudo generar documento para la factura {factura.nro_factura_unica}."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                ids_documentos.append(id_doc)
+
+            s3 = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+
+            from zipfile import ZipFile  # import local para evitar conflictos
+            import os
+            import uuid as _uuid
+
+            zip_buffer = BytesIO()
+            with ZipFile(zip_buffer, 'w') as zip_out:
+                for id_doc in ids_documentos:
+                    doc = DocumentosGenerados.objects.filter(id_documento_generado=id_doc).first()
+                    if not doc or not doc.documento_generado:
+                        return Response({
+                            "success": False,
+                            "detail": f"Documento generado {id_doc} no encontrado o sin archivo PDF."
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    s3_key = doc.documento_generado.name
+                    pdf_bytes = BytesIO()
+                    s3.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, s3_key, pdf_bytes)
+                    pdf_bytes.seek(0)
+
+                    nombre_pdf = os.path.basename(s3_key)
+                    zip_out.writestr(nombre_pdf, pdf_bytes.read())
+
+            zip_buffer.seek(0)
+
+            cantidad_facturas = len(facturas)
+            zip_s3_key = f"documentos_zip/factura_unica_custom_x{cantidad_facturas}_{_uuid.uuid4()}.zip"
+            s3.upload_fileobj(zip_buffer, settings.AWS_STORAGE_BUCKET_NAME, zip_s3_key, ExtraArgs={'ContentType': 'application/zip'})
+
+            url_descarga = Util.obtener_archivos(zip_s3_key)
+
+            return Response({
+                "success": True,
+                "detail": "ZIP generado correctamente",
+                "facturas_encontradas": [f.nro_factura_unica for f in facturas],
+                "archivo_zip": zip_s3_key,
+                "url_descarga": url_descarga
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"success": False, "detail": f"Error generando ZIP: {str(e)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+    def get(self, request, nro_factura: int):
+        """
+        Genera los PDF de la 'Factura Única Nacional' para 10 facturas consecutivas
+        iniciando en 'nro_factura', comprime todo en un ZIP (compatible con WinRAR),
+        lo sube a S3 y retorna el enlace de descarga.
+        """
+        try:
+            # 1) Buscar plantilla por nombre
+            plantilla = PlantillasDoc.objects.filter(nombre="Factura Unica Nacional").first()
+            if not plantilla:
+                return Response({
+                    "success": False,
+                    "detail": "No existe la plantilla 'Factura Unica Nacional' en la base de datos."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # 2) Buscar las 10 facturas consecutivas
+            numeros = [nro_factura + i for i in range(10)]
+            facturas = list(FacturaUnica.objects.filter(nro_factura_unica__in=numeros).order_by('nro_factura_unica'))
+            if not facturas:
+                return Response({"success": False, "detail": "No se encontraron facturas con el rango solicitado."},
+                                status=status.HTTP_404_NOT_FOUND)
+
+            # 3) Generar documentos PDF por factura usando el motor de plantillas existente
+            ids_documentos = []
+            for factura in facturas:
+                variables = self._construir_variables_factura(factura)
+                # Generar documento y convertir a PDF
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                if not id_doc:
+                    return Response({
+                        "success": False,
+                        "detail": f"No se pudo generar documento para la factura {factura.nro_factura_unica}."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                ids_documentos.append(id_doc)
+
+            # 4) Descargar PDFs desde S3 y crear ZIP en memoria
+            s3 = boto3.client(
+                's3',
+                aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                region_name=settings.AWS_S3_REGION_NAME
+            )
+
+            zip_buffer = BytesIO()
+            with ZipFile(zip_buffer, 'w') as zip_out:
+                for id_doc in ids_documentos:
+                    doc = DocumentosGenerados.objects.filter(id_documento_generado=id_doc).first()
+                    if not doc or not doc.documento_generado:
+                        return Response({
+                            "success": False,
+                            "detail": f"Documento generado {id_doc} no encontrado o sin archivo PDF."
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    s3_key = doc.documento_generado.name
+                    pdf_bytes = BytesIO()
+                    s3.download_fileobj(settings.AWS_STORAGE_BUCKET_NAME, s3_key, pdf_bytes)
+                    pdf_bytes.seek(0)
+
+                    nombre_pdf = os.path.basename(s3_key)
+                    zip_out.writestr(nombre_pdf, pdf_bytes.read())
+
+            zip_buffer.seek(0)
+
+            # 5) Subir ZIP a S3 y retornar URL firmada
+            zip_s3_key = f"documentos_zip/factura_unica_{nro_factura}_x10_{uuid.uuid4()}.zip"
+            s3.upload_fileobj(zip_buffer, settings.AWS_STORAGE_BUCKET_NAME, zip_s3_key, ExtraArgs={'ContentType': 'application/zip'})
+
+            url_descarga = Util.obtener_archivos(zip_s3_key)
+
+            return Response({
+                "success": True,
+                "detail": "ZIP generado correctamente",
+                "nro_factura_inicial": nro_factura,
+                "facturas_encontradas": [f.nro_factura_unica for f in facturas],
+                "archivo_zip": zip_s3_key,
+                "url_descarga": url_descarga
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"success": False, "detail": f"Error generando ZIP: {str(e)}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+    def _construir_variables_factura(self, factura: FacturaUnica) -> dict:
+        """
+        Construye un conjunto de variables genéricas para la plantilla de
+        'Factura Unica Nacional' a partir del modelo FacturaUnica.
+        Si la plantilla requiere otros nombres de campos, ajustarlos aquí.
+        """
+        proveedor = factura.id_persona_proveedor
+        recaudador = factura.id_persona_recaudador
+        municipio = factura.id_municipio_cacao
+        departamento = factura.id_departamento_cacao
+
+        # Nombres amigables
+        def nombre_persona(persona):
+            if not persona:
+                return ""
+            if getattr(persona, "tipo_persona", None) == "J":
+                return (persona.razon_social or persona.nombre_comercial or "").strip()
+            pn = getattr(persona, "primer_nombre", "") or ""
+            sn = getattr(persona, "segundo_nombre", "") or ""
+            pa = getattr(persona, "primer_apellido", "") or ""
+            sa = getattr(persona, "segundo_apellido", "") or ""
+            return f"{pn} {sn} {pa} {sa}".strip()
+
+        proveedor_nombre = nombre_persona(proveedor)
+        recaudador_nombre = nombre_persona(recaudador)
+
+        # Datos de contacto recaudador
+        direccion_recaudador = getattr(recaudador, "direccion_notificaciones", "") or getattr(recaudador, "direccion_residencia", "") or getattr(recaudador, "direccion_laboral", "") or ""
+        # Preferencia de ciudad: notificación -> residencia -> laboral
+        ciudad_recaudador = ""
+        if getattr(recaudador, "cod_municipio_notificacion_nal", None):
+            ciudad_recaudador = getattr(recaudador.cod_municipio_notificacion_nal, "nombre", "") or ""
+        elif getattr(recaudador, "municipio_residencia", None):
+            ciudad_recaudador = getattr(recaudador.municipio_residencia, "nombre", "") or ""
+        elif getattr(recaudador, "cod_municipio_laboral_nal", None):
+            ciudad_recaudador = getattr(recaudador.cod_municipio_laboral_nal, "nombre", "") or ""
+
+        telefono_recaudador = getattr(recaudador, "telefono_celular", None) or getattr(recaudador, "telefono_celular_empresa", None) or getattr(recaudador, "telefono_empresa", None) or getattr(recaudador, "telefono_empresa_2", None) or ""
+        email_recaudador = getattr(recaudador, "email", None) or getattr(recaudador, "email_empresarial", None) or ""
+
+        # Tipo de comprador (checkbox X)
+        tcp = tce = tcc = ""  # Procesador / Exportador / Comerciante
+        tipo_comprador = (getattr(recaudador, "cod_tipo_comprador", None) or "").upper()
+        if tipo_comprador in ("P", "PR", "PROC", "PROCESADOR"):
+            tcp = "X"
+        elif tipo_comprador in ("E", "EXP", "EXPORTADOR"):
+            tce = "X"
+        elif tipo_comprador in ("C", "COM", "COMERCIANTE"):
+            tcc = "X"
+
+        # Fecha desglosada
+        if factura.fecha_compra:
+            dia = factura.fecha_compra.day
+            mes = factura.fecha_compra.strftime("%B")  # nombre de mes
+            anio = factura.fecha_compra.year
+        else:
+            dia = ""
+            mes = ""
+            anio = ""
+
+        # Detalle de la compra (items)
+        detalles = DetallesFacturaUnica.objects.filter(id_factura_unica=factura.id_factura_unica)
+        items = []
+        for d in detalles:
+            kilos = float(d.nro_kilos or 0)
+            precio = float(d.valor_kilo or 0)
+            valor_bruto_item = round(kilos * precio, 2)
+            # La plantilla muestra 3%: usar total configurado si existe, pero por item estimamos 3%
+            cuota_fomento_item = round(valor_bruto_item * 0.03, 2)
+            valor_neto_item = round(valor_bruto_item - cuota_fomento_item, 2)
+            items.append({
+                "tipocacao": getattr(d.id_tipo_cacao, "nombre", ""),
+                "kilos": f"{kilos:,.2f}",
+                "preciokilo": f"{precio:,.2f}",
+                "valorbruto": f"{valor_bruto_item:,.2f}",
+                "cuotafomento": f"{cuota_fomento_item:,.2f}",
+                "valorneto": f"{valor_neto_item:,.2f}",
+            })
+
+        # Subtotales (usar totales de la factura)
+        subtotalkilos = f"{float(factura.total_kilos):,.2f}" if factura.total_kilos is not None else "0.00"
+        subtotalvalorbruto = f"{float(factura.valor_bruto):,.2f}" if factura.valor_bruto is not None else "0.00"
+        totalcuotafomento = f"{float(factura.cuota_fomento):,.2f}" if factura.cuota_fomento is not None else "0.00"
+        totalvalorneto = f"{float(factura.valor_neto):,.2f}" if factura.valor_neto is not None else "0.00"
+
+        # Variables esperadas por la plantilla “Factura Unica Nacional”
+        variables_plantilla = {
+            # Encabezado y datos recaudador
+            "dia": dia,
+            "mes": mes,
+            "año": anio,
+            "razonsocialrecaudador": recaudador_nombre,
+            "ndocumentorecaudador": getattr(recaudador, "numero_documento", "") or "",
+            "direccionrecaudador": direccion_recaudador,
+            "ciudadrecaudador": ciudad_recaudador,
+            "numerofactura": factura.nro_factura_unica,
+            "telefonorecaudador": telefono_recaudador,
+            "emailrecaudador": email_recaudador,
+
+            # Tipo de comprador (checkbox X)
+            "tcp": tcp,  # PROCESADOR
+            "tce": tce,  # EXPORTADOR
+            "tcc": tcc,  # COMERCIANTE
+
+            # Datos del proveedor
+            "documentoproveedor": getattr(proveedor, "numero_documento", "") or "",
+            "nombreproveedor": proveedor_nombre,
+            "ndocsoporte": factura.nro_documento_soporte or "",
+
+            # Procedencia
+            "departamento": getattr(departamento, 'nombre_departamento', "") if departamento else "",
+            "municipio": getattr(municipio, 'nombre_municipio', "") if municipio else "",
+            "nombre_vereda": factura.nombre_vereda or "",
+            "nombre_finca": factura.nombre_finca or "",
+
+            # Detalle e importes
+            "items": items,
+            "subtotalkilos": subtotalkilos,
+            "subtotalvalorbruto": subtotalvalorbruto,
+            "totalcuotafomento": totalcuotafomento,
+            "totalvalorneto": totalvalorneto,
+        }
+
+        # Aliases de compatibilidad con otros usos previos
+        variables_compat = {
+            "numero_factura": factura.nro_factura_unica,
+            "fecha_compra": factura.fecha_compra.strftime('%Y-%m-%d') if factura.fecha_compra else "",
+            "total_kilos": subtotalkilos,
+            "valor_bruto": subtotalvalorbruto,
+            "cuota_fomento": totalcuotafomento,
+            "valor_neto": totalvalorneto,
+            "proveedor": proveedor_nombre,
+            "recaudador": recaudador_nombre,
+        }
+
+        return {**variables_plantilla, **variables_compat}
+
 # Definir extensiones permitidas
 ALLOWED_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png"]
 ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"]
@@ -7238,6 +7557,7 @@ class FacturasNoPagadasView(APIView):
         persona = request.user.persona
         nro_factura_unica = request.query_params.get('nro_factura_unica', None)
 
+        # Filtrar facturas NO pagadas ANTES de paginar
         facturas = FacturaUnica.objects.filter(
             id_persona_recaudador=persona
         ).select_related(
@@ -7249,18 +7569,80 @@ class FacturasNoPagadasView(APIView):
         if nro_factura_unica:
             facturas = facturas.filter(nro_factura_unica=nro_factura_unica)
 
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(facturas, request)
-        if page is None:
+        # Filtrar facturas pagadas en la consulta SQL
+        from django.db.models import Q
+        facturas = facturas.filter(
+            ~Q(id_liq_factura_unica__cod_estado='P') & ~Q(estado_factura='PA')
+        )
+
+        # Obtener configuración de fechas una sola vez
+        dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
+        if dias_pago_interes is None:
+            return Response({
+                'success': False,
+                'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
+        if dias_pago is None:
+            return Response({
+                'success': False,
+                'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
+        if not porcentaje_cobro:
+            return Response({
+                'success': False,
+                'detail': "No se encontró el porcentaje de interés por mora (PI)."
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        tasa_interes_dian = porcentaje_cobro.valor
+        fecha_actual = timezone.now().date()
+
+        # Procesar TODAS las facturas para filtrar por días de mora
+        facturas_no_pagadas_filtradas = []
+        for factura in facturas:
+            # Calcular días de mora
+            mes_siguiente = factura.fecha_compra + relativedelta(months=1)
+            try:
+                fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
+            except ValueError:
+                primer_dia_siguiente_mes = (mes_siguiente + relativedelta(months=1)).replace(day=1)
+                fecha_limite_pago = primer_dia_siguiente_mes - timedelta(days=1)
+
+            fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
+            dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
+
+            # Solo incluir si tiene al menos 1 día de mora
+            if dias_mora <= 1:
+                continue
+
+            facturas_no_pagadas_filtradas.append(factura)
+
+        # Paginar sobre las facturas ya filtradas (lista)
+        from django.core.paginator import Paginator
+        page_number = request.query_params.get('page', 1)
+        page_size = int(request.query_params.get('page_size', 10))
+        
+        paginator_obj = Paginator(facturas_no_pagadas_filtradas, page_size)
+        total_pages = paginator_obj.num_pages
+        total_count = paginator_obj.count
+        
+        try:
+            page = paginator_obj.page(page_number)
+        except:
             return Response({
                 "success": False,
                 "detail": "No se encontraron facturas no pagadas."
             }, status=status.HTTP_404_NOT_FOUND)
+        
+        facturas_paginadas = page.object_list
 
         facturas_no_pagadas = []
         valor_total_general = Decimal("0")
 
-        for factura in page:
+        for factura in facturas_paginadas:
 
             # Verificar si la factura tiene solicitud de acuerdo de pago
             tiene_solicitud = DetalleAcuerdoPago.objects.filter(id_factura_unica=factura).exists()
@@ -7287,24 +7669,7 @@ class FacturasNoPagadasView(APIView):
             cod_estado_liq = factura.id_liq_factura_unica.cod_estado if factura.id_liq_factura_unica else None
             estado_factura = factura.estado_factura
 
-            # Excluir facturas pagadas (en liquidación o factura)
-            if cod_estado_liq == 'P' or estado_factura == 'PA':
-                continue
-
-            dias_pago_interes = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago_interes', flat=True).first()
-            if dias_pago_interes is None:
-                return Response({
-                    'success': False,
-                    'detail': "No se encontró la configuración de 'dias_pago_interes' en la tabla FechasCierre."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
-            dias_pago = FechasCierre.objects.filter(cod_tipo_cobro_fecha="CF").values_list('dias_pago', flat=True).first()
-            if dias_pago is None:
-                return Response({
-                    'success': False,
-                    'detail': "No se encontró la configuración de 'dias_pago' en la tabla FechasCierre."
-                }, status=status.HTTP_400_BAD_REQUEST)
-
+            # Calcular fechas y días de mora (ya se filtró antes, pero necesitamos calcular para mostrar)
             mes_siguiente = factura.fecha_compra + relativedelta(months=1)
             try:
                 fecha_limite_pago = mes_siguiente.replace(day=dias_pago)
@@ -7319,24 +7684,12 @@ class FacturasNoPagadasView(APIView):
                 if fecha_limite_pago_interes.day < fecha_limite_pago.day:
                     fecha_limite_pago_interes = fecha_limite_pago_interes + relativedelta(day=31)
 
-            fecha_actual = timezone.now().date()
             fecha_limite_pago_date = fecha_limite_pago.date() if isinstance(fecha_limite_pago, datetime) else fecha_limite_pago
             dias_mora = max((fecha_actual - fecha_limite_pago_date).days, 0)
 
-            # Solo incluir si tiene al menos 1 día de mora
-            if dias_mora <= 1:
-                continue
-
+            # Calcular intereses
             intereses = Decimal("0")
-            if fecha_actual > fecha_limite_pago.date():
-                porcentaje_cobro = PorcentajesCobro.objects.filter(cod_tipo_cobro="PI").first()
-                if not porcentaje_cobro:
-                    return Response({
-                        'success': False,
-                        'detail': "No se encontró el porcentaje de interés por mora (PI)."
-                    }, status=status.HTTP_400_BAD_REQUEST)
-
-                tasa_interes_dian = porcentaje_cobro.valor
+            if fecha_actual > fecha_limite_pago_date:
                 intereses = (factura.cuota_fomento * tasa_interes_dian * dias_mora) / 365
 
             valor_total_pagar = factura.cuota_fomento + intereses
@@ -7376,8 +7729,26 @@ class FacturasNoPagadasView(APIView):
                 "estado_liquidacion_display": cod_estado_display
             })
 
-        return paginator.get_paginated_response({
+        # Construir respuesta paginada manualmente
+        base_url = request.build_absolute_uri().split('?')[0]
+        query_params = request.query_params.copy()
+        next_url = None
+        previous_url = None
+        
+        if page.has_next():
+            query_params['page'] = page.next_page_number()
+            next_url = f"{base_url}?{query_params.urlencode()}"
+        if page.has_previous():
+            query_params['page'] = page.previous_page_number()
+            previous_url = f"{base_url}?{query_params.urlencode()}"
+        
+        return Response({
             "success": True,
+            "count": total_count,
+            "total_pages": total_pages,
+            "current_page": page.number,
+            "next": next_url,
+            "previous": previous_url,
             "facturas": facturas_no_pagadas,
             "valor_total_general": round(float(valor_total_general), 2)
         })
@@ -12708,6 +13079,12 @@ class CrearNotificacionPlanAcuerdoView(APIView):
             # Obtener el recaudador asociado
             recaudador = plan_pago.id_solicitud_acuerdo_pago.id_persona_solicita
             if recaudador:
+                # Construir el nombre del recaudador
+                if recaudador.tipo_persona == 'N':
+                    nombre_de_usuario = f"{recaudador.primer_nombre or ''} {recaudador.segundo_nombre or ''} {recaudador.primer_apellido or ''} {recaudador.segundo_apellido or ''}".strip()
+                else:
+                    nombre_de_usuario = recaudador.razon_social
+
                 Util.notificacion(
                     recaudador,  
                     subject,
@@ -12715,7 +13092,8 @@ class CrearNotificacionPlanAcuerdoView(APIView):
                     fecha_registro=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
                     nsolicitud=solicitud.nro_solicitud,
                     faprobada=plan_pago.fecha_notificacion.strftime('%d-%b-%Y'),
-                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar))))
+                    valortotalcuota = Utils.formato_peso(str(int(round(plan_pago.valor_total_pagar)))),
+                    nombre_de_usuario=nombre_de_usuario
                 )
 
                 # Enviar SMS de notificación al recaudador

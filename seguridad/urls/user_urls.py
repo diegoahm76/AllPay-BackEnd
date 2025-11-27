@@ -57,6 +57,13 @@ urlpatterns = [
     path('enviar-codigo-segundo-facto-autenticacion/<str:pk>/', views.CrearCodigoVerificacion.as_view(), name='enviar-codigo-segundo-facto-autenticacion'),
     path('verificar-codigo-segundo-facto-autenticacion/', views.VerificarCodigoVerificacion.as_view(), name='verificar-codigo-segundo-facto-autenticacion'),
 
+    # ---------- TOTP (Google Authenticator) ----------
+    path('segundo-facto-autenticacion/totp/generar/', views.GenerarTOTPView.as_view(), name='segundo-facto-autenticacion-totp-generar'),
+    path('segundo-facto-autenticacion/totp/validar/', views.ValidarTOTPView.as_view(), name='segundo-facto-autenticacion-totp-validar'),
+    path('segundo-facto-autenticacion/totp/activar/', views.ActivarTOTPView.as_view(), name='segundo-facto-autenticacion-totp-activar'),
+
+
+
     #Super Usuario
     path('get-superusers/', views.GetSuperUserList.as_view(), name='get_super_users'),
     path('change-superuser/<int:id_persona>/', views.ChangeSuperUserView.as_view(), name='change_superuser'),

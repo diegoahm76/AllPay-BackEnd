@@ -1192,6 +1192,8 @@ class RegisterPersonaJuridicaAdmin(generics.CreateAPIView):
             persona = request.data
             persona_logueada = request.user.persona.id_persona
             request.POST._mutable = True
+            # Forzar que en el registro jurídico por admin NO se marque como proveedor
+            persona['proveedor'] = False
 
             # Validación: documento ya registrado
             tipo_documento = persona.get('tipo_documento')
@@ -2004,10 +2006,8 @@ class CreatePersonaJuridicaAndUsuario(generics.CreateAPIView):
 
         data = request.data
         request.POST._mutable = True
-        # Asegurar que proveedor no quede True por defecto si no lo envían
-        # Respetar el valor enviado explícitamente; si no está presente o es None, dejarlo en False
-        if 'proveedor' not in data or data.get('proveedor') is None:
-            data['proveedor'] = False
+        # Forzar que en el registro jurídico NO se marque como proveedor
+        data['proveedor'] = False
         # Validación: número de documento ya registrado
         tipo_documento = data.get('tipo_documento')
         numero_documento = data.get('numero_documento')
@@ -2893,9 +2893,9 @@ class ProovedorCreateView(generics.CreateAPIView):
             return None if v is None or (isinstance(v, str) and v.strip() == "") else v
 
         email = _none_if_empty(data.get("email"))
-        direccion_notificaciones = _none_if_empty(data.get("direccion_notificaciones"))
-        coordenada_x = _none_if_empty(data.get("coordenada_x"))
-        coordenada_y = _none_if_empty(data.get("coordenada_y"))
+        # direccion_notificaciones = _none_if_empty(data.get("direccion_notificaciones"))
+        # coordenada_x = _none_if_empty(data.get("coordenada_x"))
+        # coordenada_y = _none_if_empty(data.get("coordenada_y"))
         cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
 
         # Resolver municipio de expedición (opcional). Si no existe, ignorar (no obligatorio)
@@ -2914,7 +2914,8 @@ class ProovedorCreateView(generics.CreateAPIView):
 
         persona_existente = Personas.objects.filter(
             numero_documento=numero_documento,
-            tipo_documento_id=tipo_documento
+            tipo_documento_id=tipo_documento,
+            tipo_persona=tipo_persona
         ).first()
 
         if persona_existente:
@@ -2979,18 +2980,18 @@ class ProovedorCreateView(generics.CreateAPIView):
             return Response({'success': False, 'detail': 'Tipo de persona inválido. Use "N" o "J".'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar coordenadas (si se proporcionan)
-        if coordenada_x is not None or coordenada_y is not None:
-            try:
-                if coordenada_x is not None:
-                    coordenada_x = float(coordenada_x)
-                    if not (-180 <= coordenada_x <= 180):
-                        return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
-                if coordenada_y is not None:
-                    coordenada_y = float(coordenada_y)
-                    if not (-90 <= coordenada_y <= 90):
-                        return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
-            except ValueError:
-                return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
+        # if coordenada_x is not None or coordenada_y is not None:
+        #     try:
+        #         if coordenada_x is not None:
+        #             coordenada_x = float(coordenada_x)
+        #             if not (-180 <= coordenada_x <= 180):
+        #                 return Response({'success': False, 'detail': 'La coordenada X debe estar entre -180 y 180.'}, status=status.HTTP_400_BAD_REQUEST)
+        #         if coordenada_y is not None:
+        #             coordenada_y = float(coordenada_y)
+        #             if not (-90 <= coordenada_y <= 90):
+        #                 return Response({'success': False, 'detail': 'La coordenada Y debe estar entre -90 y 90.'}, status=status.HTTP_400_BAD_REQUEST)
+        #     except ValueError:
+        #         return Response({'success': False, 'detail': 'Las coordenadas deben ser números válidos.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Resolver municipio laboral (opcional)
         municipio_laboral = None
@@ -3004,14 +3005,14 @@ class ProovedorCreateView(generics.CreateAPIView):
         proveedor = Personas.objects.create(
             tipo_documento_id=tipo_documento,
             numero_documento=numero_documento,
-            cod_municipio_expedicion_id=(municipio_expedicion.cod_municipio if municipio_expedicion else None),
+            cod_municipio_expedicion_id=municipio_expedicion,
             municipio_residencia=municipio_residencia if tipo_persona == "N" else None,
-            cod_municipio_laboral_nal_id=(municipio_laboral.cod_municipio if municipio_laboral else None) if tipo_persona == "J" else None,
+            cod_municipio_laboral_nal=municipio_laboral if tipo_persona == "J" else None,
             tipo_persona=tipo_persona,
             id_persona_crea=persona_logueada,
-            direccion_notificaciones=direccion_notificaciones,
-            coordenada_x=coordenada_x if coordenada_x is not None else None,
-            coordenada_y=coordenada_y if coordenada_y is not None else None,
+            # direccion_notificaciones=direccion_notificaciones,
+            # coordenada_x=coordenada_x if coordenada_x is not None else None,
+            # coordenada_y=coordenada_y if coordenada_y is not None else None,
             email=email,
             proveedor=True,
             primer_nombre=data.get("primer_nombre") if tipo_persona == "N" else None,
@@ -3057,6 +3058,400 @@ class ProovedorCreateView(generics.CreateAPIView):
             "detail": "Proveedor creado correctamente.",
             "data": ProveedorSerializer(proveedor).data
         }, status=status.HTTP_201_CREATED)
+
+
+class ProveedoresListView(generics.ListAPIView):
+    """ Vista para listar proveedores con filtros opcionales """
+    serializer_class = ProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+
+    def get_queryset(self):
+        queryset = Personas.objects.filter(proveedor=True).select_related(
+            'tipo_documento',
+            'municipio_residencia',
+            'municipio_residencia__cod_departamento',
+            'cod_municipio_expedicion_id',
+            'cod_municipio_expedicion_id__cod_departamento',
+            'cod_municipio_laboral_nal',
+            'cod_municipio_laboral_nal__cod_departamento'
+        )
+
+        # Filtros opcionales
+        nombre = self.request.query_params.get('nombre', None)
+        apellido = self.request.query_params.get('apellido', None)
+        razon_social = self.request.query_params.get('razon_social', None)
+        nombre_comercial = self.request.query_params.get('nombre_comercial', None)
+        cod_tipo_documento = self.request.query_params.get('cod_tipo_documento', None)
+        tipo_documento = self.request.query_params.get('tipo_documento', None)  # Para compatibilidad con ID
+        numero_documento = self.request.query_params.get('numero_documento', None)
+        tipo_persona = self.request.query_params.get('tipo_persona', None)
+        email = self.request.query_params.get('email', None)
+
+        if nombre:
+            queryset = queryset.filter(
+                Q(primer_nombre__icontains=nombre) | 
+                Q(segundo_nombre__icontains=nombre)
+            )
+
+        if apellido:
+            queryset = queryset.filter(
+                Q(primer_apellido__icontains=apellido) | 
+                Q(segundo_apellido__icontains=apellido)
+            )
+
+        if razon_social:
+            queryset = queryset.filter(razon_social__icontains=razon_social)
+
+        if nombre_comercial:
+            queryset = queryset.filter(nombre_comercial__icontains=nombre_comercial)
+
+        # Filtro por código de tipo de documento (preferido) o por ID (para compatibilidad)
+        if cod_tipo_documento:
+            queryset = queryset.filter(tipo_documento__cod_tipo_documento=cod_tipo_documento)
+        elif tipo_documento:
+            # Si se envía tipo_documento, puede ser ID o código, intentamos ambos
+            try:
+                # Intentar como ID numérico
+                tipo_doc_id = int(tipo_documento)
+                queryset = queryset.filter(tipo_documento_id=tipo_doc_id)
+            except ValueError:
+                # Si no es numérico, tratar como código
+                queryset = queryset.filter(tipo_documento__cod_tipo_documento=tipo_documento)
+
+        # Filtro por número de documento (búsqueda exacta)
+        if numero_documento:
+            queryset = queryset.filter(numero_documento=numero_documento)
+
+        # Filtro por tipo de persona
+        if tipo_persona:
+            queryset = queryset.filter(tipo_persona=tipo_persona)
+
+        if email:
+            queryset = queryset.filter(email__icontains=email)
+
+        return queryset.order_by('-id_persona')
+
+    def get(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+
+        # Forzar paginación siempre a nivel de backend
+        # Si no se envía el parámetro page, usar página 1 por defecto
+        if 'page' not in request.query_params:
+            request.query_params._mutable = True
+            request.query_params['page'] = '1'
+            request.query_params._mutable = False
+
+        # Aplicar paginación
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.serializer_class(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        # Si no hay resultados después de paginar, devolver respuesta vacía con estructura de paginación
+        return Response({
+            'success': True,
+            'count': 0,
+            'total_pages': 0,
+            'current_page': 1,
+            'next': None,
+            'previous': None,
+            'detail': 'No se encontraron proveedores con los filtros especificados',
+            'data': []
+        }, status=status.HTTP_200_OK)
+
+
+class ProveedorRetrieveView(generics.RetrieveAPIView):
+    """ Vista para obtener un proveedor por ID """
+    serializer_class = ProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Personas.objects.filter(proveedor=True)
+    lookup_field = 'id_persona'
+
+    def get(self, request, *args, **kwargs):
+        try:
+            proveedor = self.get_object()
+        except Http404:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró el proveedor con el ID proporcionado'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(proveedor)
+        return Response({
+            'success': True,
+            'detail': 'Proveedor obtenido correctamente',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+
+class ProveedorUpdateView(generics.UpdateAPIView):
+    """ Vista para actualizar un proveedor """
+    serializer_class = ProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Personas.objects.filter(proveedor=True)
+    lookup_field = 'id_persona'
+
+    def patch(self, request, *args, **kwargs):
+        data = request.data.copy()
+        user = request.user
+        persona_logueada = getattr(user, 'persona', None)
+
+        try:
+            proveedor = self.get_object()
+        except Http404:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró el proveedor con el ID proporcionado'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Sanitizar opcionales (vacío -> None)
+        def _none_if_empty(v):
+            return None if v is None or (isinstance(v, str) and v.strip() == "") else v
+
+        tipo_persona_actual = proveedor.tipo_persona
+        nuevo_tipo_persona = data.get('tipo_persona')
+        if nuevo_tipo_persona is None:
+            nuevo_tipo_persona = tipo_persona_actual
+        else:
+            nuevo_tipo_persona = nuevo_tipo_persona.upper()
+            data['tipo_persona'] = nuevo_tipo_persona
+        if nuevo_tipo_persona not in ("N", "J"):
+            return Response({
+                'success': False,
+                'detail': 'Tipo de persona inválido. Use "N" o "J".'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if 'tipo_documento' in data:
+            tipo_documento_value = data['tipo_documento']
+            if isinstance(tipo_documento_value, str):
+                tipo_documento_value = tipo_documento_value.upper()
+                data['tipo_documento'] = tipo_documento_value
+        else:
+            tipo_documento_value = proveedor.tipo_documento_id
+
+        tipo_documento_comparable = str(tipo_documento_value).upper() if isinstance(tipo_documento_value, str) else str(tipo_documento_value)
+
+        if nuevo_tipo_persona == "N" and tipo_documento_comparable == "NT":
+            return Response({
+                'success': False,
+                'detail': 'El tipo de documento NIT no es válido para persona natural.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if nuevo_tipo_persona == "J" and tipo_documento_comparable != "NT":
+            return Response({
+                'success': False,
+                'detail': 'El tipo de documento para persona jurídica debe ser NT.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if nuevo_tipo_persona == "N":
+            primer_nombre = data.get("primer_nombre", proveedor.primer_nombre)
+            primer_apellido = data.get("primer_apellido", proveedor.primer_apellido)
+            if not primer_nombre or not primer_apellido:
+                return Response({
+                    'success': False,
+                    'detail': 'Para persona natural debe proporcionar primer nombre y primer apellido.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("nombre_comercial")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombre comercial para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("razon_social")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar razón social para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("telefono_celular_empresa")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar teléfono empresarial para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("cod_municipio_laboral_nal")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar municipio laboral para persona natural.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data['nombre_comercial'] = None
+            data['razon_social'] = None
+            data['telefono_celular_empresa'] = None
+            data['cod_municipio_laboral_nal'] = None
+
+        if nuevo_tipo_persona == "J":
+            nombre_comercial = data.get("nombre_comercial", proveedor.nombre_comercial)
+            razon_social = data.get("razon_social", proveedor.razon_social)
+            if not nombre_comercial or not razon_social:
+                return Response({
+                    'success': False,
+                    'detail': 'Debe enviar nombre comercial y razón social para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("primer_nombre")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombres personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("primer_apellido")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar apellidos personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("segundo_nombre")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar nombres personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("segundo_apellido")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar apellidos personales para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("telefono_celular")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar teléfono personal para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if _none_if_empty(data.get("municipio_residencia")) not in (None, ""):
+                return Response({
+                    'success': False,
+                    'detail': 'No debe enviar municipio de residencia para persona jurídica.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data['primer_nombre'] = None
+            data['segundo_nombre'] = None
+            data['primer_apellido'] = None
+            data['segundo_apellido'] = None
+            data['telefono_celular'] = None
+            data['municipio_residencia'] = None
+
+        # Validar coordenadas si se proporcionan
+        # coordenada_x = _none_if_empty(data.get("coordenada_x"))
+        # coordenada_y = _none_if_empty(data.get("coordenada_y"))
+        
+        # if coordenada_x is not None or coordenada_y is not None:
+        #     try:
+        #         if coordenada_x is not None:
+        #             coordenada_x = float(coordenada_x)
+        #             if not (-180 <= coordenada_x <= 180):
+        #                 return Response({
+        #                     'success': False,
+        #                     'detail': 'La coordenada X debe estar entre -180 y 180.'
+        #                 }, status=status.HTTP_400_BAD_REQUEST)
+        #         if coordenada_y is not None:
+        #             coordenada_y = float(coordenada_y)
+        #             if not (-90 <= coordenada_y <= 90):
+        #                 return Response({
+        #                     'success': False,
+        #                     'detail': 'La coordenada Y debe estar entre -90 y 90.'
+        #                 }, status=status.HTTP_400_BAD_REQUEST)
+        #     except ValueError:
+        #         return Response({
+        #             'success': False,
+        #             'detail': 'Las coordenadas deben ser números válidos.'
+        #         }, status=status.HTTP_400_BAD_REQUEST)
+
+        # Resolver municipio de expedición (igual que en CREATE)
+        cod_municipio_expedicion_id = _none_if_empty(data.get("cod_municipio_expedicion_id"))
+        municipio_expedicion = None
+        if cod_municipio_expedicion_id:
+            try:
+                municipio_expedicion = Municipio.objects.get(pk=cod_municipio_expedicion_id)
+                data['cod_municipio_expedicion_id'] = municipio_expedicion.cod_municipio
+            except Municipio.DoesNotExist:
+                return Response({
+                    'success': False,
+                    'detail': 'El municipio de expedición no existe.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        elif cod_municipio_expedicion_id is not None:
+            # Si se envía None explícitamente, limpiar el campo
+            data['cod_municipio_expedicion_id'] = None
+
+        # Resolver municipio de residencia (solo para persona natural, igual que en CREATE)
+        if nuevo_tipo_persona == "N":
+            municipio_residencia_id = _none_if_empty(data.get("municipio_residencia"))
+            municipio_residencia = None
+            if municipio_residencia_id:
+                try:
+                    municipio_residencia = Municipio.objects.get(pk=municipio_residencia_id)
+                    data['municipio_residencia'] = municipio_residencia.pk
+                except Municipio.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'detail': 'El municipio de residencia no existe.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            elif municipio_residencia_id is not None:
+                # Si se envía None explícitamente, limpiar el campo
+                data['municipio_residencia'] = None
+
+        # Resolver municipio laboral (solo para persona jurídica, igual que en CREATE)
+        if nuevo_tipo_persona == "J":
+            cod_municipio_laboral_nal = _none_if_empty(data.get("cod_municipio_laboral_nal"))
+            municipio_laboral = None
+            if cod_municipio_laboral_nal:
+                try:
+                    municipio_laboral = Municipio.objects.get(pk=cod_municipio_laboral_nal)
+                    data['cod_municipio_laboral_nal'] = municipio_laboral.pk
+                except Municipio.DoesNotExist:
+                    return Response({
+                        'success': False,
+                        'detail': 'El municipio laboral no existe.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
+            elif cod_municipio_laboral_nal is not None:
+                # Si se envía None explícitamente, limpiar el campo
+                data['cod_municipio_laboral_nal'] = None
+
+        # Actualizar campos de fecha
+        data['fecha_ultim_actualiz_diferente_crea'] = datetime.now()
+        if persona_logueada:
+            data['id_persona_ultim_actualiz_diferente_crea'] = persona_logueada
+
+        # Serializar y validar
+        serializer = self.get_serializer(proveedor, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        proveedor_actualizado = serializer.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Proveedor actualizado correctamente.',
+            'data': ProveedorSerializer(proveedor_actualizado).data
+        }, status=status.HTTP_200_OK)
+
+
+class ProveedorDeleteView(generics.DestroyAPIView):
+    """ Vista para eliminar un proveedor (soft delete - cambia proveedor a False) """
+    serializer_class = ProveedorSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Personas.objects.filter(proveedor=True)
+    lookup_field = 'id_persona'
+
+    def delete(self, request, *args, **kwargs):
+        try:
+            proveedor = self.get_object()
+        except Http404:
+            return Response({
+                'success': False,
+                'detail': 'No se encontró el proveedor con el ID proporcionado'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # Soft delete: cambiar proveedor a False en lugar de eliminar físicamente
+        proveedor.proveedor = False
+        proveedor.save()
+
+        return Response({
+            'success': True,
+            'detail': 'Proveedor eliminado correctamente (ya no es proveedor).',
+            'data': ProveedorSerializer(proveedor).data
+        }, status=status.HTTP_200_OK)
 
 
 class IdentificacionTemporalView(generics.GenericAPIView):
@@ -3639,6 +4034,15 @@ class MunicipioListCreateView(generics.ListCreateAPIView):
         Lista todos los municipios con paginación
         """
         queryset = self.get_queryset()
+        sin_paginacion = self.request.query_params.get('sin_paginacion')
+        if sin_paginacion == 'true':
+            serializer = self.get_serializer(queryset, many=True)
+            return Response({
+                "success": True,
+                "detail": "Municipios obtenidos correctamente.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)

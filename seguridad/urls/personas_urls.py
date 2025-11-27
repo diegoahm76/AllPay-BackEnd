@@ -83,6 +83,10 @@ urlpatterns = [
 
     #Proveedores
     path('proveedores/create/', views.ProovedorCreateView.as_view(), name='proveedores-register'),
+    path('proveedores/', views.ProveedoresListView.as_view(), name='proveedores-list'),
+    path('proveedores/<str:id_persona>/', views.ProveedorRetrieveView.as_view(), name='proveedores-retrieve'),
+    path('proveedores/<str:id_persona>/update/', views.ProveedorUpdateView.as_view(), name='proveedores-update'),
+    path('proveedores/<str:id_persona>/delete/', views.ProveedorDeleteView.as_view(), name='proveedores-delete'),
 
     # Identificacion temporal
     path('identificacion-temporal/', views.IdentificacionTemporalView.as_view(), name='identificacion-temporal'),

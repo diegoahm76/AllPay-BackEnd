@@ -1,11 +1,27 @@
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from .jobs import generar_alerta
+from .jobs import generar_alerta, sonda_pagos
 
 scheduler = None
 
 def start():
 	global scheduler
 	scheduler = BackgroundScheduler()
-	scheduler.add_job(generar_alerta, trigger=CronTrigger(hour='9,13,16,17', minute=59, second=0))
+
+	# Tarea programada para generar alertas en horarios específicos
+	scheduler.add_job(
+		generar_alerta, 
+		trigger=CronTrigger(hour='9,13,16,17', minute=59, second=0),
+		id='alerta_job'
+	)
+
+	# Tarea programada para sonda_pagos cada 10 minutos entre 8 AM y 6 PM
+	# scheduler.add_job(
+	# 	sonda_pagos,
+	# 	trigger=CronTrigger(hour='8-18', minute='*/10', second=0),
+	# 	id='sonda_pagos_job'
+	# )
+
 	scheduler.start()
+
+

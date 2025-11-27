@@ -1257,35 +1257,6 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
         ]
 
 
-class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
-    nombre_tipo_2fa = serializers.ReadOnlyField(source='get_tipo_2fa_display', default=None)
-    class Meta:
-        model = SegundoFactorAutenticacion
-        fields = '__all__'
-
-
-class SegundoFAPersonaSerializer(serializers.ModelSerializer):
-    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
-    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
-    descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
-    codigo_verificacion = serializers.SerializerMethodField()
-    id_verificacion_2fa = serializers.SerializerMethodField()
-
-    class Meta:
-        model = SegundoFAPersona
-        fields = '__all__'
-
-    def get_id_verificacion_2fa(self, obj):
-        """Obtiene el ID de la última verificación 2FA asociada a esta persona."""
-        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
-        return ultima_verificacion.id_verificacion_2fa if ultima_verificacion else None
-
-    def get_codigo_verificacion(self, obj):
-        """Obtiene el código de verificación más reciente."""
-        ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
-        return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
-
-
 class PersonasFilterRepresentanteSerializer(serializers.ModelSerializer):
     nombre_completo = serializers.SerializerMethodField()
     tiene_usuario = serializers.SerializerMethodField()
@@ -1401,30 +1372,82 @@ class RepresentanteLegalSerializer(serializers.ModelSerializer):
 class ProveedorSerializer(serializers.ModelSerializer):
     """ Serializador para la creación de un Proveedor """
     
+    # Campos adicionales solo lectura para mostrar nombres y departamentos
+    departamento_residencia = serializers.SerializerMethodField()
+    municipio_expedicion = serializers.SerializerMethodField()
+    departamento_expedicion = serializers.SerializerMethodField()
+    municipio_laboral = serializers.SerializerMethodField()
+    departamento_laboral = serializers.SerializerMethodField()
+    
     class Meta:
         model = Personas
         fields = [
-            'id_persona', 'tipo_persona','tipo_documento', 'numero_documento', 
+            'id_persona', 'tipo_persona', 'tipo_documento', 'numero_documento', 
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 
             'segundo_apellido', 'email', 'telefono_celular', 'telefono_celular_empresa',
             'razon_social', 'nombre_comercial', 'cod_municipio_expedicion_id',
+            'municipio_expedicion', 'departamento_expedicion',
             'direccion_residencia', 'direccion_notificaciones', 'coordenada_x','proveedor',
-            'coordenada_y', 'municipio_residencia', 'cod_municipio_laboral_nal',
+            'coordenada_y', 'municipio_residencia', 'departamento_residencia', 
+            'cod_municipio_laboral_nal', 'municipio_laboral', 'departamento_laboral',
         ]
         extra_kwargs = {
             'id_persona': {'read_only': True},
         }
+    
+    def to_representation(self, instance):
+        """ Sobrescribir para mostrar nombres en lugar de códigos """
+        representation = super().to_representation(instance)
+        
+        # Reemplazar tipo_persona con display
+        if representation.get('tipo_persona'):
+            representation['tipo_persona'] = instance.get_tipo_persona_display()
+        
+        # Reemplazar tipo_documento con nombre
+        if representation.get('tipo_documento') and instance.tipo_documento:
+            representation['tipo_documento'] = instance.tipo_documento.nombre
+        
+        # Reemplazar municipio_residencia con nombre
+        if representation.get('municipio_residencia') and instance.municipio_residencia:
+            representation['municipio_residencia'] = instance.municipio_residencia.nombre
+        
+        return representation
+    
+    def get_departamento_residencia(self, obj):
+        return obj.municipio_residencia.cod_departamento.nombre if obj.municipio_residencia and obj.municipio_residencia.cod_departamento else None
+    
+    def get_municipio_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.nombre if obj.cod_municipio_expedicion_id else None
+    
+    def get_departamento_expedicion(self, obj):
+        return obj.cod_municipio_expedicion_id.cod_departamento.nombre if obj.cod_municipio_expedicion_id and obj.cod_municipio_expedicion_id.cod_departamento else None
+    
+    def get_municipio_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.nombre if obj.cod_municipio_laboral_nal else None
+    
+    def get_departamento_laboral(self, obj):
+        return obj.cod_municipio_laboral_nal.cod_departamento.nombre if obj.cod_municipio_laboral_nal and obj.cod_municipio_laboral_nal.cod_departamento else None
 
     def validate_email(self, value):
-        """ Validación: El email no debe estar registrado previamente (solo si se proporciona) """
-        if value and Personas.objects.filter(email=value).exists():
-            raise serializers.ValidationError("El correo electrónico ya está en uso.")
         return value
 
     def validate_numero_documento(self, value):
-        """ Validación: El documento no debe estar registrado previamente (solo si se proporciona) """
-        if value and Personas.objects.filter(numero_documento=value).exists():
-            raise serializers.ValidationError("El número de documento ya existe.")
+        """ Validación: Documento único dentro del mismo tipo de persona """
+        if not value:
+            return value
+
+        tipo_persona = self.initial_data.get('tipo_persona') if hasattr(self, 'initial_data') else None
+        if not tipo_persona and self.instance:
+            tipo_persona = self.instance.tipo_persona
+
+        if tipo_persona:
+            tipo_persona = str(tipo_persona).upper()
+            queryset = Personas.objects.filter(numero_documento=value, tipo_persona=tipo_persona)
+            if self.instance:
+                queryset = queryset.exclude(id_persona=self.instance.id_persona)
+            if queryset.exists():
+                raise serializers.ValidationError("El número de documento ya existe para este tipo de persona.")
+
         return value
     
 
@@ -1609,3 +1632,148 @@ class DatosPersonaPagosSerializer(serializers.ModelSerializer):
             'telefono_empresa',
             'direccion_residencia'
         ]
+
+# SERIALIZADORES DE 2 FACTOR AUTENTICACION
+class SegundoFactorAutenticacionSerielizer(serializers.ModelSerializer):
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='get_tipo_2fa_display', default=None)
+    class Meta:
+        model = SegundoFactorAutenticacion
+        fields = '__all__'
+
+
+# class SegundoFAPersonaSerializer(serializers.ModelSerializer):
+#     tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa', default=None)
+#     nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display', default=None)
+#     descripcion_2fa = serializers.ReadOnlyField(source='id_2fa.descripcion', default=None)
+#     codigo_verificacion = serializers.SerializerMethodField()
+#     id_verificacion_2fa = serializers.SerializerMethodField()
+
+#     class Meta:
+#         model = SegundoFAPersona
+#         fields = '__all__'
+
+#     def get_id_verificacion_2fa(self, obj):
+#         """Obtiene el ID de la última verificación 2FA asociada a esta persona."""
+#         ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+#         return ultima_verificacion.id_verificacion_2fa if ultima_verificacion else None
+
+#     def get_codigo_verificacion(self, obj):
+#         """Obtiene el código de verificación más reciente."""
+#         ultima_verificacion = Verificacion_2FA.objects.filter(id_2fa_persona=obj).order_by('-fecha_verificacion').first()
+#         return ultima_verificacion.codigo_verificacion if ultima_verificacion else None
+
+
+class SegundoFAPersonaSerializer(serializers.ModelSerializer):
+    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa')
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display')
+    ultimo_codigo_enviado = serializers.SerializerMethodField()
+    ultimo_request_id = serializers.SerializerMethodField()
+    ultimo_canal = serializers.SerializerMethodField()
+    ultimo_estado = serializers.SerializerMethodField()
+    ultimo_intentos = serializers.SerializerMethodField()
+    ultima_fecha = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SegundoFAPersona
+        fields = [
+            'id_2fa_persona',
+            'id_persona',
+            'id_2fa', 
+            'tipo_2fa',
+            'nombre_tipo_2fa',
+            'email_verificacion',
+            'tel_verificacion',
+            'secret_key',
+            'verificado',
+            'activo',
+            'fecha_registro',
+            'fecha_actualizacion',
+            'ultimo_codigo_enviado',
+            'ultimo_request_id',
+            'ultimo_canal',
+            'ultimo_estado',
+            'ultimo_intentos',
+            'ultima_fecha',
+        ]
+
+    # Evitamos repetir el mismo query muchas veces
+    def _get_ultima_verificacion(self, obj):
+        return getattr(obj, '_ultima_verificacion',
+                       obj.verificacion_2fa_set.order_by('-fecha_verificacion').first())
+
+    def get_ultimo_codigo_enviado(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.codigo_verificacion if ver else None
+
+    def get_ultimo_request_id(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.request_id if ver else None
+
+    def get_ultimo_canal(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.canal if ver else None
+
+    def get_ultimo_estado(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.verificacion_exitosa if ver else None
+
+    def get_ultimo_intentos(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.intentos if ver else None
+
+    def get_ultima_fecha(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.fecha_verificacion if ver else None
+
+
+class Configurar2FASerializer(serializers.Serializer):
+    id_persona = serializers.IntegerField()
+    tipo_2fa = serializers.ChoiceField(choices=['email', 'sms', 'whatsapp', 'totp'])
+    email = serializers.EmailField(required=False)
+    telefono = serializers.CharField(required=False)
+
+    def validate(self, data):
+        tipo = data.get('tipo_2fa')
+
+        # Validación según método
+        if tipo == 'email' and not data.get('email'):
+            raise serializers.ValidationError("Debe proporcionar un email para 2FA por correo.")
+
+        if tipo in ['sms', 'whatsapp'] and not data.get('telefono'):
+            raise serializers.ValidationError("Debe proporcionar un teléfono para SMS/WhatsApp.")
+
+        return data
+
+
+class EnviarCodigo2FASerializer(serializers.Serializer):
+    id_2fa_persona = serializers.IntegerField()
+
+    def validate_id_2fa_persona(self, value):
+        if not SegundoFAPersona.objects.filter(id_2fa_persona=value, activo=True).exists():
+            raise serializers.ValidationError("No existe este método 2FA o está inactivo.")
+        return value
+
+
+class ValidarCodigoSerializer(serializers.Serializer):
+    id_2fa_persona = serializers.IntegerField()
+    codigo = serializers.CharField(max_length=10)
+
+    def validate(self, data):
+        if not data.get("codigo"):
+            raise serializers.ValidationError("Debe ingresar un código OTP.")
+        return data
+
+
+class TOTPGenerateSerializer(serializers.Serializer):
+    id_persona = serializers.IntegerField(read_only=True)
+    secret = serializers.CharField(read_only=True)
+    qr_url = serializers.CharField(read_only=True)
+
+
+class TOTPValidateSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=6)
+
+
+class TOTPActivateSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=6)
+

@@ -6,12 +6,9 @@ from django.shortcuts import get_object_or_404
 from rest_framework import generics, status, permissions
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
-from decimal import Decimal, ROUND_HALF_UP
-import re
-import unicodedata
-import json
-import traceback
-from recaudos.models.recaudos_models import Pagos, LiquidacionesFacturaUnica, Personas, FacturaUnica
+from decimal import Decimal
+
+from recaudos.models.recaudos_models import Pagos, LiquidacionesFacturaUnica, Personas
 from recaudos.serializers.pagos_zonapagos_serializers import InicioPagoInputSerializer, VerificarInputSerializer
 from recaudos.integrations.zonapagos_client import inicio_pago, verificacion_pago
 from recaudos.integrations.zonapagos_soap import inicio_pago_soap, verificacion_pago_soap, TIPO_ID
@@ -61,6 +58,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         def _fmt_amount_str(x):
             """Devuelve el monto como cadena con punto y dos decimales (p.ej. '1234.50')."""
             try:
+                from decimal import Decimal, ROUND_HALF_UP
                 d = Decimal(str(x or 0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                 return format(d, '.2f')
             except Exception:
@@ -71,6 +69,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
             return "".join(ch for ch in s if ch.isdigit())
 
         def _sanitize_name(s: str) -> str:
+            import re
             s = str(s or "")
             return re.sub(r"[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9\s]", "", s).strip()
 
@@ -151,7 +150,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         # Limpiar descripción para V1 (quitar tildes y caracteres especiales)
         desc = f"Pago liquidacion"
         # Quitar tildes y caracteres especiales
-        
+        import unicodedata
         desc = ''.join(c for c in unicodedata.normalize('NFD', desc) if unicodedata.category(c) != 'Mn')
         if len(desc) > 70:
             desc = desc[:70]
@@ -224,7 +223,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         
         # Extraer solo dígitos del id_pago (LQF2025001363 → 2025001363)
         # Usar el nro_doc_pago de la liquidación como referencia única
-
+        import re
         id_pago_raw = str(getattr(liq, 'nro_doc_pago', liq.id_liq_factura_unica))
         id_pago_digitos = re.sub(r'\D', '', id_pago_raw) or str(liq.id_liq_factura_unica)
         # Convertir a int para enviarlo como número
@@ -234,6 +233,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
             id_pago_numerico = int(liq.id_liq_factura_unica)
         
         # Convertir montos a float con 2 decimales exactos
+        from decimal import Decimal, ROUND_HALF_UP
         total_numerico = float(Decimal(str(total_con_iva)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
         iva_numerico = float(Decimal(str(valor_iva)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
         
@@ -287,6 +287,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         try:
             # ===== LOGS DE DIAGNÓSTICO V1 =====
             try:
+                import json
                 print("\n" + "="*80)
                 print("DEBUG-ZPAGOS - PAYLOAD FINAL V1")
                 print("="*80)
@@ -440,6 +441,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
             }, status=status.HTTP_200_OK)
         except Exception as e:
             print(f"❌ ERROR en VerificarPago: {e}")
+            import traceback
             traceback.print_exc()
             raise ValidationError(f"Error al verificar pago: {str(e)}")
 
@@ -547,6 +549,7 @@ def _finalizar_documentos(pago: Pagos):
     - actualizar planes de pago, etc.
     Debe ser idempotente.
     """
+    from recaudos.models.recaudos_models import FacturaUnica
     
     try:
         liq = pago.id_liquidacion_pago
@@ -591,6 +594,7 @@ def _finalizar_documentos(pago: Pagos):
     except Exception as e:
         # Log del error pero no fallar (para no bloquear el asentamiento)
         print(f"  ❌ Error al finalizar documentos: {e}")
+        import traceback
         traceback.print_exc()
 
 class NotificarPagoRESTView(generics.GenericAPIView):
@@ -627,6 +631,7 @@ class NotificarPagoRESTView(generics.GenericAPIView):
         
         # Validar IP
         print(f"\n🔒 VALIDACIÓN DE IP:")
+        from django.conf import settings
         ips_permitidas = settings.ZPAGOS.get("IPS_PERMITIDAS", [])
         print(f"   IPs configuradas: {ips_permitidas}")
         
@@ -693,6 +698,7 @@ class NotificarPagoRESTView(generics.GenericAPIView):
             print(f"\n❌ ERROR EN CALLBACK ZONAPAGOS:")
             print(f"   Tipo: {e.__class__.__name__}")
             print(f"   Mensaje: {str(e)}")
+            import traceback
             print(f"\n📜 TRACEBACK:")
             traceback.print_exc()
             print("="*80 + "\n")

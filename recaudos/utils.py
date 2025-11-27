@@ -470,6 +470,7 @@ def verificar_pago(id_pago: str) -> dict:
 @shared_task
 def verificar_pago_recurrente(id_pago):
     ESTADOS_FINALES = {"1", "1000", "1001", "4000", "4003"}
+    print("Entra aqui al pago recurrente")
 
     pago = Pagos.objects.filter(str_id_pago_zp=id_pago).first()
     if not pago:
@@ -482,7 +483,7 @@ def verificar_pago_recurrente(id_pago):
         return "Expirado"
 
     # Verificar
-    resp = verificar_pago(id_pago)
+    resp = verificar_pago(pago.str_id_pago_zp)
 
     # Estado final?
     estado = resp["data"][0].get("int_estado_pago")

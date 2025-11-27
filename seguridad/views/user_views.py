@@ -28,7 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
-from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPActivateSerializer
+from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPValidateActivateSerializer
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -2556,7 +2556,7 @@ class ValidarTOTPView(generics.GenericAPIView):
         persona = usuario.persona
 
         metodo = SegundoFAPersona.objects.filter(
-            id_2fa_persona=3,
+            id_2fa=3,
             id_persona=persona,
             verificado=False
         ).first()
@@ -2587,18 +2587,19 @@ class ValidarTOTPView(generics.GenericAPIView):
 
 class ActivarTOTPView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
-    serializer_class = TOTPActivateSerializer
+    serializer_class = TOTPValidateActivateSerializer
 
     def put(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         codigo = serializer.validated_data["codigo"]
+        id_2fa = serializer.validated_data["id_2fa"]
         usuario = request.user
         persona = usuario.persona
 
         metodo = SegundoFAPersona.objects.filter(
-            id_2fa_persona=3,
+            id_2fa=id_2fa,
             id_persona=persona
         ).first()
 

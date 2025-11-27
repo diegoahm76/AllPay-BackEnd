@@ -848,10 +848,10 @@ class IniciarPagoRESTView(generics.CreateAPIView):
             )
 
         # Programar la primera verificación dentro de 5 minutos
-        verificar_pago_recurrente.apply_async(
-            args=[pago.id_pago],
-            countdown=5 * 60
-        )
+        # verificar_pago_recurrente.apply_async(
+        #     args=[pago.id_pago],
+        #     countdown=5 * 60
+        # )
 
         return Response(
             {

@@ -2570,7 +2570,7 @@ class ValidarTOTPView(generics.GenericAPIView):
         if metodo.verificado:
             return Response({
                 "success": True,
-                "detail": "El TOTP ya está verificado. Solo falta la activación.",
+                "detail": "El TOTP ya está verificado.",
             })
 
         totp = pyotp.TOTP(metodo.secret_key)
@@ -2594,12 +2594,11 @@ class ActivarTOTPView(generics.GenericAPIView):
         serializer.is_valid(raise_exception=True)
 
         codigo = serializer.validated_data["codigo"]
-        id_2fa = serializer.validated_data["id_2fa"]
         usuario = request.user
         persona = usuario.persona
 
         metodo = SegundoFAPersona.objects.filter(
-            id_2fa=id_2fa,
+            id_2fa=3,
             id_persona=persona
         ).first()
 
@@ -2617,6 +2616,16 @@ class ActivarTOTPView(generics.GenericAPIView):
         if not totp.verify(codigo, valid_window=1):
             raise ValidationError("El código TOTP es incorrecto.")
 
+        # eliminar los demas
+        metodo_eli = SegundoFAPersona.objects.filter(
+            id_persona=persona
+        ).exclude(
+            id_2fa=metodo.id_2fa  # Filtra todos menos este ID
+        )
+
+        metodo_eli.delete()
+
+
         # Guardar activación real
         metodo.activo = True
         metodo.verificado = True
@@ -2626,3 +2635,10 @@ class ActivarTOTPView(generics.GenericAPIView):
             "success": True,
             "detail": "El método TOTP fue activado correctamente."
         }, status=200)
+
+
+
+# https://www.allpayfedecacao.com/apii/users/segundo-facto-autenticacion/usuario/get/
+# https://www.allpayfedecacao.com/apii/users/enviar-codigo-segundo-facto-autenticacion/92/
+# https://www.allpayfedecacao.com/apii/users/segundo-facto-autenticacion/usuario/get/
+# https://www.allpayfedecacao.com/apii/users/verificar-codigo-segundo-facto-autenticacion/

@@ -1777,4 +1777,3 @@ class TOTPValidateSerializer(serializers.Serializer):
 
 class TOTPValidateActivateSerializer(serializers.Serializer):
     codigo = serializers.CharField(max_length=6)
-    id_2fa = serializers.IntegerField()

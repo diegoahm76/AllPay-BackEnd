@@ -1745,56 +1745,56 @@ class SegundoFactorAutenticacionGet(generics.ListAPIView):
 #         }, status=status.HTTP_200_OK)
     
 
-# class SegundoFAPersonaPost(generics.CreateAPIView):
-#     serializer_class = SegundoFAPersonaSerializer
+class SegundoFAPersonaPost(generics.CreateAPIView):
+    serializer_class = SegundoFAPersonaSerializer
     
-#     def post(self, request):
-#         data = request.data
-#         usuario = request.user  
-#         persona = usuario.persona  
+    def post(self, request):
+        data = request.data
+        usuario = request.user  
+        persona = usuario.persona  
 
-#         # Asignar id_persona al request
-#         data['id_persona'] = persona.id_persona
+        # Asignar id_persona al request
+        data['id_persona'] = persona.id_persona
 
-#         #Verificar si el usuario ya tiene un registro con este 2FA
-#         existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=data['id_2fa']).select_related('id_2fa').first()
-#         if existente:
-#             return Response({
-#                 "success": False,
-#                 "detail": f"El usuario ya tiene un método de autenticación registrado",
-#                 "id_2fa": existente.id_2fa.id_2fa,
-#                 "tipo_2fa": existente.id_2fa.tipo_2fa,
-#                 "descripcion": existente.id_2fa.descripcion
-#             }, status=status.HTTP_400_BAD_REQUEST)
+        #Verificar si el usuario ya tiene un registro con este 2FA
+        existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=data['id_2fa']).select_related('id_2fa').first()
+        if existente:
+            return Response({
+                "success": False,
+                "detail": f"El usuario ya tiene un método de autenticación registrado",
+                "id_2fa": existente.id_2fa.id_2fa,
+                "tipo_2fa": existente.id_2fa.tipo_2fa,
+                "descripcion": existente.id_2fa.descripcion
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-#         # Obtener el segundo factor de autenticación
-#         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
-#         if not segundo_factor:
-#             raise ValidationError('El tipo de 2FA proporcionado no es válido')
+        # Obtener el segundo factor de autenticación
+        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=data['id_2fa']).first()
+        if not segundo_factor:
+            raise ValidationError('El tipo de 2FA proporcionado no es válido')
 
-#         # Validaciones según el tipo de 2FA**
-#         if segundo_factor.tipo_2fa == 'VEMAIL':
-#             if not data.get('email_verificacion'):
-#                 if not persona.email:
-#                     raise ValidationError('La persona no tiene email registrado')
-#                 data['email_verificacion'] = persona.email
+        # Validaciones según el tipo de 2FA**
+        if segundo_factor.tipo_2fa == 'VEMAIL':
+            if not data.get('email_verificacion'):
+                if not persona.email:
+                    raise ValidationError('La persona no tiene email registrado')
+                data['email_verificacion'] = persona.email
 
-#         elif segundo_factor.tipo_2fa == 'VSMS':
-#             if not data.get('tel_verificacion'):
-#                 if not persona.telefono_celular:
-#                     raise ValidationError('La persona no tiene teléfono registrado')
-#                 data['tel_verificacion'] = persona.telefono_celular
+        elif segundo_factor.tipo_2fa == 'VSMS':
+            if not data.get('tel_verificacion'):
+                if not persona.telefono_celular:
+                    raise ValidationError('La persona no tiene teléfono registrado')
+                data['tel_verificacion'] = persona.telefono_celular
 
-#         # Guardar el segundo factor de autenticación
-#         serializador = self.serializer_class(data=data)
-#         serializador.is_valid(raise_exception=True)
-#         serializador.save()
+        # Guardar el segundo factor de autenticación
+        serializador = self.serializer_class(data=data)
+        serializador.is_valid(raise_exception=True)
+        serializador.save()
 
-#         # Actualizar el campo tiene_2FA en User
-#         usuario.tiene_2FA = True
-#         usuario.save(update_fields=['tiene_2FA'])
+        # Actualizar el campo tiene_2FA en User
+        usuario.tiene_2FA = True
+        usuario.save(update_fields=['tiene_2FA'])
 
-#         return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
+        return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
 
 
 # class SegundoFAPersonaDelete(generics.DestroyAPIView):
@@ -2114,75 +2114,74 @@ class SegundoFAPersonaGet(generics.ListAPIView):
         }, status=status.HTTP_200_OK)
 
 
+# class SegundoFAPersonaPost(generics.CreateAPIView):
+#     serializer_class = SegundoFAPersonaSerializer
+#     permission_classes = [IsAuthenticated]
 
-class SegundoFAPersonaPost(generics.CreateAPIView):
-    serializer_class = SegundoFAPersonaSerializer
-    permission_classes = [IsAuthenticated]
+#     def post(self, request, *args, **kwargs):
+#         usuario = request.user
+#         persona = usuario.persona
+#         data = request.data.copy()
 
-    def post(self, request, *args, **kwargs):
-        usuario = request.user
-        persona = usuario.persona
-        data = request.data.copy()
+#         data["id_persona"] = persona.id_persona
 
-        data["id_persona"] = persona.id_persona
+#         id_2fa = data.get("id_2fa")
+#         if not id_2fa:
+#             raise ValidationError("Debe enviar el ID del método 2FA.")
 
-        id_2fa = data.get("id_2fa")
-        if not id_2fa:
-            raise ValidationError("Debe enviar el ID del método 2FA.")
+#         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=id_2fa).first()
+#         if not segundo_factor:
+#             raise ValidationError("El método 2FA solicitado no existe.")
 
-        segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=id_2fa).first()
-        if not segundo_factor:
-            raise ValidationError("El método 2FA solicitado no existe.")
+#         # Buscar si ya existe un método de este tipo
+#         existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=id_2fa).first()
+#         if existente:
+#             return Response({
+#                 "success": False,
+#                 "detail": "El usuario ya tiene este método 2FA registrado.",
+#                 "data": {
+#                     "id_2fa": existente.id_2fa.id_2fa,
+#                     "tipo_2fa": existente.id_2fa.tipo_2fa,
+#                     "descripcion": existente.id_2fa.descripcion
+#                 }
+#             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Buscar si ya existe un método de este tipo
-        existente = SegundoFAPersona.objects.filter(id_persona=persona, id_2fa=id_2fa).first()
-        if existente:
-            return Response({
-                "success": False,
-                "detail": "El usuario ya tiene este método 2FA registrado.",
-                "data": {
-                    "id_2fa": existente.id_2fa.id_2fa,
-                    "tipo_2fa": existente.id_2fa.tipo_2fa,
-                    "descripcion": existente.id_2fa.descripcion
-                }
-            }, status=status.HTTP_400_BAD_REQUEST)
+#         # ======================================
+#         # CONFIGURACIÓN SEGÚN EL TIPO DE FACTOR
+#         # ======================================
 
-        # ======================================
-        # CONFIGURACIÓN SEGÚN EL TIPO DE FACTOR
-        # ======================================
+#         if segundo_factor.tipo_2fa == "VEMAIL":
+#             email = data.get("canal_verificacion")
+#             data["email_verificacion"] = email or persona.email
+#             if not data["email_verificacion"]:
+#                 raise ValidationError("La persona no tiene email registrado.")
 
-        if segundo_factor.tipo_2fa == "VEMAIL":
-            email = data.get("canal_verificacion")
-            data["email_verificacion"] = email or persona.email
-            if not data["email_verificacion"]:
-                raise ValidationError("La persona no tiene email registrado.")
+#         if segundo_factor.tipo_2fa in ["VSMS", "VWHATS"]:
+#             telefono = data.get("canal_verificacion")
+#             data["tel_verificacion"] = telefono or persona.telefono_celular
+#             if not data["tel_verificacion"]:
+#                 raise ValidationError("La persona no tiene teléfono registrado.")
 
-        if segundo_factor.tipo_2fa in ["VSMS", "VWHATS"]:
-            telefono = data.get("canal_verificacion")
-            data["tel_verificacion"] = telefono or persona.telefono_celular
-            if not data["tel_verificacion"]:
-                raise ValidationError("La persona no tiene teléfono registrado.")
+#         # if segundo_factor.tipo_2fa == "VTOTP":
+#         #     # Generar secret único
+#         #     secret = pyotp.random_base32()
+#         #     data["secret_key"] = secret
+#         #     data["activo"] = False
+#         #     data["verificado"] = False  # Pendiente de validar
 
-        # if segundo_factor.tipo_2fa == "VTOTP":
-        #     # Generar secret único
-        #     secret = pyotp.random_base32()
-        #     data["secret_key"] = secret
-        #     data["activo"] = False
-        #     data["verificado"] = False  # Pendiente de validar
+#         # Guardar registro
+#         serializer = self.serializer_class(data=data)
+#         serializer.is_valid(raise_exception=True)
+#         metodo = serializer.save()
 
-        # Guardar registro
-        serializer = self.serializer_class(data=data)
-        serializer.is_valid(raise_exception=True)
-        metodo = serializer.save()
+#         usuario.tiene_2FA = True
+#         usuario.save(update_fields=["tiene_2FA"])
 
-        usuario.tiene_2FA = True
-        usuario.save(update_fields=["tiene_2FA"])
-
-        return Response({
-            "success": True,
-            "detail": "Método 2FA registrado correctamente.",
-            "data": serializer.data
-        }, status=status.HTTP_201_CREATED)
+#         return Response({
+#             "success": True,
+#             "detail": "Método 2FA registrado correctamente.",
+#             "data": serializer.data
+#         }, status=status.HTTP_201_CREATED)
 
 
 class SegundoFAPersonaDelete(generics.DestroyAPIView):
@@ -2465,12 +2464,10 @@ class GenerarTOTPView(generics.GenericAPIView):
         usuario = request.user
         persona = usuario.persona
         data = request.data.copy()
+        id_2fa = SegundoFactorAutenticacion.objects.filter(tipo_2fa="VTOTP").first().id_2fa
 
         data["id_persona"] = persona.id_persona
-
-        id_2fa = data.get("id_2fa")
-        if not id_2fa:
-            raise ValidationError("Debe enviar el ID del método 2FA.")
+        data["id_2fa"] = id_2fa
 
         segundo_factor = SegundoFactorAutenticacion.objects.filter(id_2fa=id_2fa).first()
         if not segundo_factor:
@@ -2493,13 +2490,6 @@ class GenerarTOTPView(generics.GenericAPIView):
         if existente_2:
             existente_2.delete()
 
-        # metodo = SegundoFAPersona.objects.filter(
-        #     id_persona=persona,
-        #     id_2fa__tipo_2fa="VTOTP"
-        # ).first()
-
-        # if not metodo:
-        #     raise ValidationError("El usuario no tiene registrado un método TOTP.")
         if segundo_factor.tipo_2fa != "VTOTP":
             return Response({
                 "success": False,
@@ -2554,24 +2544,14 @@ class ValidarTOTPView(generics.GenericAPIView):
         codigo = serializer.validated_data["codigo"]
         usuario = request.user
         persona = usuario.persona
-
-        metodo = SegundoFAPersona.objects.filter(
-            id_2fa=3,
-            id_persona=persona,
-            verificado=False
-        ).first()
+        id_2fa = SegundoFactorAutenticacion.objects.filter(tipo_2fa="VTOTP").first().id_2fa
+        metodo = SegundoFAPersona.objects.filter(id_2fa=id_2fa, id_persona=persona, verificado=True).first()
 
         if not metodo:
-            raise ValidationError("No existe configuración TOTP para este usuario.")
+            raise ValidationError("No existe configuración TOTP verificado para este usuario.")
 
         if not metodo.secret_key:
             raise ValidationError("No existe un TOTP pendiente de validar.")
-
-        if metodo.verificado:
-            return Response({
-                "success": True,
-                "detail": "El TOTP ya está verificado.",
-            })
 
         totp = pyotp.TOTP(metodo.secret_key)
 
@@ -2580,9 +2560,8 @@ class ValidarTOTPView(generics.GenericAPIView):
 
         return Response({
             "success": True,
-            "detail": "Código válido. Puedes continuar con la activación."
+            "detail": "Código válido. Puedes continuar."
         }, status=200)
-
 
 
 class ActivarTOTPView(generics.GenericAPIView):
@@ -2596,9 +2575,10 @@ class ActivarTOTPView(generics.GenericAPIView):
         codigo = serializer.validated_data["codigo"]
         usuario = request.user
         persona = usuario.persona
+        id_2fa = SegundoFactorAutenticacion.objects.filter(tipo_2fa="VTOTP").first().id_2fa
 
         metodo = SegundoFAPersona.objects.filter(
-            id_2fa=3,
+            id_2fa=id_2fa,
             id_persona=persona
         ).first()
 
@@ -2623,13 +2603,13 @@ class ActivarTOTPView(generics.GenericAPIView):
             id_2fa=metodo.id_2fa  # Filtra todos menos este ID
         )
 
-        metodo_eli.delete()
-
-
         # Guardar activación real
         metodo.activo = True
         metodo.verificado = True
         metodo.save(update_fields=["activo", "verificado"])
+
+        if metodo.activo == True:
+            metodo_eli.delete()
 
         return Response({
             "success": True,

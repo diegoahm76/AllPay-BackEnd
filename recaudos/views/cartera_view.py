@@ -95,6 +95,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import pandas as pd
 from django.utils.timezone import make_aware
+from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
 
 
 ALLOWED_EXCEL_EXTENSIONS = ["xlsx", "xls"]
@@ -1286,9 +1287,7 @@ class CarteraDownloadView(APIView):
 
         mes_compra = fecha_compra.month + 1 if fecha_compra.month < 12 else 1
         anio_compra = fecha_compra.year if mes_compra > 1 else fecha_compra.year + 1
-        
         fecha_limite = datetime(anio_compra, mes_compra, dia_limite).date()
-
 
         variables = {
             "fechadepago": Utils.formatear_fecha(str(fecha_actual)),
@@ -1310,8 +1309,6 @@ class CarteraDownloadView(APIView):
 
         # Obtener el archivo asociado a la factura
         id_plantilla = PlantillasDoc.objects.filter(nombre="Cartera").first()
-
-
         url_documento = obtener_url_documento(request, id_plantilla.id_plantilla_doc, variables, True)
         documento_generado = DocumentosGenerados.objects.filter(id_documento_generado=url_documento).first()
         if not documento_generado:
@@ -1455,9 +1452,6 @@ class CarteraInternoView(generics.ListAPIView):
 
     def get(self, request):
         # Imports necesarios para el procesamiento
-        from recaudos.models.recaudos_models import FechasCierre, PorcentajesCobro
-        from recaudos.models.acuerdos_pago_models import DetalleAcuerdoPago, SolicitudAcuerdosPago
-        
         fecha_inicio = request.query_params.get('fecha_inicio')
         fecha_fin = request.query_params.get('fecha_fin')
         numero_documento = request.query_params.get('numero_documento')

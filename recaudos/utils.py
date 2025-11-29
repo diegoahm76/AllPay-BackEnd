@@ -179,7 +179,7 @@ class Utils:
             raise ValidationError("El valor no es un número válido.")
 
 
-def ejecutar_sonda_pagos(id_pago):
+def ejecutar_sonda_pagos():
     """
     Tarea cron: Busca todos los pagos pendientes y verifica su estado
     con el servicio SOAP.

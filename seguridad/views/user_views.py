@@ -2097,10 +2097,10 @@ class SegundoFAPersonaGet(generics.ListAPIView):
 
     def get(self, request, *args, **kwargs):
         persona = request.user.persona
-        queryset = SegundoFAPersona.objects.filter(id_persona=persona)
+        queryset = SegundoFAPersona.objects.filter(id_persona=persona, verificado=True)
 
         if not queryset.exists():
-            raise NotFound({
+            return Response({
                 "success": False,
                 "detail": "El usuario no tiene métodos 2FA registrados."
             })
@@ -2610,6 +2610,9 @@ class ActivarTOTPView(generics.GenericAPIView):
 
         if metodo.activo == True:
             metodo_eli.delete()
+            # Actualizar el campo tiene_2FA en User
+            usuario.tiene_2FA = True
+            usuario.save(update_fields=['tiene_2FA'])
 
         return Response({
             "success": True,
@@ -2617,8 +2620,3 @@ class ActivarTOTPView(generics.GenericAPIView):
         }, status=200)
 
 
-
-# https://www.allpayfedecacao.com/apii/users/segundo-facto-autenticacion/usuario/get/
-# https://www.allpayfedecacao.com/apii/users/enviar-codigo-segundo-facto-autenticacion/92/
-# https://www.allpayfedecacao.com/apii/users/segundo-facto-autenticacion/usuario/get/
-# https://www.allpayfedecacao.com/apii/users/verificar-codigo-segundo-facto-autenticacion/

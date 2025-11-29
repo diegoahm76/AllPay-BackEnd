@@ -110,7 +110,7 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
             ids_documentos = []
             for factura in facturas:
                 variables = self._construir_variables_factura(factura)
-                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True)
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False) # TODO: Cambiar a True
                 if not id_doc:
                     return Response({
                         "success": False,
@@ -359,8 +359,8 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
             "ndocsoporte": factura.nro_documento_soporte or "",
 
             # Procedencia
-            "departamento": getattr(departamento, 'nombre_departamento', "") if departamento else "",
-            "municipio": getattr(municipio, 'nombre_municipio', "") if municipio else "",
+            "departamento": getattr(departamento, 'nombre', "") if departamento else "",
+            "municipio": getattr(municipio, 'nombre', "") if municipio else "",
             "nombre_vereda": factura.nombre_vereda or "",
             "nombre_finca": factura.nombre_finca or "",
 

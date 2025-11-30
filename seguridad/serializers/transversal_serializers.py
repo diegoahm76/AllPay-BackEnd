@@ -1683,7 +1683,6 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
             'nombre_tipo_2fa',
             'email_verificacion',
             'tel_verificacion',
-            'secret_key',
             'verificado',
             'activo',
             'fecha_registro',

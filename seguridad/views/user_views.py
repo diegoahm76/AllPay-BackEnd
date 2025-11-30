@@ -1785,14 +1785,21 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
                     raise ValidationError('La persona no tiene teléfono registrado')
                 data['tel_verificacion'] = persona.telefono_celular
 
+        data["verificado"] = True
         # Guardar el segundo factor de autenticación
         serializador = self.serializer_class(data=data)
         serializador.is_valid(raise_exception=True)
-        serializador.save()
+        instancia_guardada = serializador.save() 
 
+        metodo_eli = SegundoFAPersona.objects.filter(
+            id_persona=persona
+        ).exclude(
+            id_2fa_persona=instancia_guardada.id_2fa_persona
+        )
         # Actualizar el campo tiene_2FA en User
         usuario.tiene_2FA = True
         usuario.save(update_fields=['tiene_2FA'])
+        metodo_eli.delete()
 
         return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
 
@@ -2600,7 +2607,7 @@ class ActivarTOTPView(generics.GenericAPIView):
         metodo_eli = SegundoFAPersona.objects.filter(
             id_persona=persona
         ).exclude(
-            id_2fa=metodo.id_2fa  # Filtra todos menos este ID
+            id_2fa_persona=metodo.id_2fa_persona
         )
 
         # Guardar activación real

@@ -408,6 +408,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
         data = self.serializer_class(data=request.data)
         data.is_valid(raise_exception=True)
         id_pago = data.validated_data["id_pago"]
+        # pagos = Pagos.objects.get(id_pago=id_pago)
 
         try:
             # Usar SOAP para verificar el pago
@@ -415,12 +416,14 @@ class VerificarPagoRESTView(generics.CreateAPIView):
                 int_id_comercio=str(ID_COMERCIO),
                 str_usr_comercio=USR,
                 str_pwd_Comercio=PWD,
-                str_id_pago=str(id_pago),
+                str_id_pago=id_pago,
                 int_no_pago=-1
             )
             
             if not resp["success"]:
                 raise ValidationError(resp.get("error") or "Verificación sin pagos")
+            
+            print("Res: ", resp)
 
             # Los pagos ya vienen parseados en la respuesta SOAP
             pagos = resp.get("res_pago", [])

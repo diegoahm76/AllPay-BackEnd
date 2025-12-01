@@ -15,8 +15,6 @@ import traceback
 from celery import shared_task
 
 
-
-
 # Definir tamaño máximo de archivos (10MB)
 max_file_size = settings.FILE_UPLOAD_MAX_MEMORY_SIZE
 
@@ -180,10 +178,6 @@ class Utils:
 
 
 def ejecutar_sonda_pagos():
-    """
-    Tarea cron: Busca todos los pagos pendientes y verifica su estado
-    con el servicio SOAP.
-    """
     print(f"\n--- ⏳ INICIANDO TAREA CRON: VERIFICACIÓN DE PAGOS PENDIENTES ({timezone.now()}) ---")
     
     # 1. Buscar todos los pagos en estado pendiente.
@@ -467,7 +461,6 @@ def verificar_pago(id_pago: str) -> dict:
         raise e
 
 
-@shared_task
 def verificar_pago_recurrente(id_pago):
     ESTADOS_FINALES = {"1", "1000", "1001", "4000", "4003"}
     print("Entra aqui al pago recurrente")

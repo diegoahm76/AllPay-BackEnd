@@ -2303,18 +2303,22 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
         persona = usuario.persona
 
         codigo = request.data.get("codigo")
-        id_verificacion = request.data.get("id_verificacion_2fa")
 
         if not codigo:
             raise ValidationError("Debe enviar el código de verificación.")
 
-        if not id_verificacion:
-            raise ValidationError("Debe enviar el ID de la verificación.")
+        per_2fa = SegundoFAPersona.objects.filter(
+            id_persona=persona
+        ).first()
 
-        # Obtener registro de verificación
+        # Obtener el ultimo registro de verificación
+        # Obtener el ultimo registro de verificación
         ver = Verificacion_2FA.objects.filter(
-            id_verificacion_2fa=id_verificacion
-        ).select_related("id_2fa_persona", "id_2fa_persona__id_2fa").first()
+            id_2fa_persona=per_2fa,
+        ).select_related(
+            "id_2fa_persona", 
+            "id_2fa_persona__id_2fa"
+        ).order_by('-fecha_verificacion').first()
 
         if not ver:
             raise ValidationError("No existe esta solicitud de verificación.")

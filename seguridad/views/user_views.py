@@ -28,7 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
-from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPValidateActivateSerializer
+from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPValidateActivateSerializer, SegundoFAPersonaTOTPSerializer
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -2469,7 +2469,7 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 class GenerarTOTPView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TOTPGenerateSerializer
-    serializer_class_2FA = SegundoFAPersonaSerializer
+    serializer_class_2FA = SegundoFAPersonaTOTPSerializer
 
     def post(self, request):
         usuario = request.user

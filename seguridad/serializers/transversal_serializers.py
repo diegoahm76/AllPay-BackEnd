@@ -1725,6 +1725,69 @@ class SegundoFAPersonaSerializer(serializers.ModelSerializer):
         return ver.fecha_verificacion if ver else None
 
 
+class SegundoFAPersonaTOTPSerializer(serializers.ModelSerializer):
+    tipo_2fa = serializers.ReadOnlyField(source='id_2fa.tipo_2fa')
+    nombre_tipo_2fa = serializers.ReadOnlyField(source='id_2fa.get_tipo_2fa_display')
+    ultimo_codigo_enviado = serializers.SerializerMethodField()
+    ultimo_request_id = serializers.SerializerMethodField()
+    ultimo_canal = serializers.SerializerMethodField()
+    ultimo_estado = serializers.SerializerMethodField()
+    ultimo_intentos = serializers.SerializerMethodField()
+    ultima_fecha = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SegundoFAPersona
+        fields = [
+            'id_2fa_persona',
+            'id_persona',
+            'id_2fa', 
+            'tipo_2fa',
+            'nombre_tipo_2fa',
+            'email_verificacion',
+            'tel_verificacion',
+            'secret_key',
+            'verificado',
+            'activo',
+            'fecha_registro',
+            'fecha_actualizacion',
+            'ultimo_codigo_enviado',
+            'ultimo_request_id',
+            'ultimo_canal',
+            'ultimo_estado',
+            'ultimo_intentos',
+            'ultima_fecha',
+        ]
+
+    # Evitamos repetir el mismo query muchas veces
+    def _get_ultima_verificacion(self, obj):
+        return getattr(obj, '_ultima_verificacion',
+                       obj.verificacion_2fa_set.order_by('-fecha_verificacion').first())
+
+    def get_ultimo_codigo_enviado(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.codigo_verificacion if ver else None
+
+    def get_ultimo_request_id(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.request_id if ver else None
+
+    def get_ultimo_canal(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.canal if ver else None
+
+    def get_ultimo_estado(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.verificacion_exitosa if ver else None
+
+    def get_ultimo_intentos(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.intentos if ver else None
+
+    def get_ultima_fecha(self, obj):
+        ver = self._get_ultima_verificacion(obj)
+        return ver.fecha_verificacion if ver else None
+
+
 class Configurar2FASerializer(serializers.Serializer):
     id_persona = serializers.IntegerField()
     tipo_2fa = serializers.ChoiceField(choices=['email', 'sms', 'whatsapp', 'totp'])

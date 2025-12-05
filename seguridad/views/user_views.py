@@ -28,7 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework import generics, views
 from django.db.models import Q
 from django.contrib.sites.shortcuts import get_current_site
-from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPValidateActivateSerializer
+from seguridad.serializers.transversal_serializers import PersonasFilterSerializer, PersonasSerializer, RepresentanteLegalGetSerializer, SegundoFAPersonaSerializer, SegundoFactorAutenticacionSerielizer, TOTPGenerateSerializer, TOTPValidateSerializer, TOTPValidateActivateSerializer, SegundoFAPersonaTOTPSerializer
 from seguridad.utils import Util
 from django.contrib.auth.hashers import make_password
 from rest_framework import status
@@ -1785,14 +1785,21 @@ class SegundoFAPersonaPost(generics.CreateAPIView):
                     raise ValidationError('La persona no tiene teléfono registrado')
                 data['tel_verificacion'] = persona.telefono_celular
 
+        data["verificado"] = True
         # Guardar el segundo factor de autenticación
         serializador = self.serializer_class(data=data)
         serializador.is_valid(raise_exception=True)
-        serializador.save()
+        instancia_guardada = serializador.save() 
 
+        metodo_eli = SegundoFAPersona.objects.filter(
+            id_persona=persona
+        ).exclude(
+            id_2fa_persona=instancia_guardada.id_2fa_persona
+        )
         # Actualizar el campo tiene_2FA en User
         usuario.tiene_2FA = True
         usuario.save(update_fields=['tiene_2FA'])
+        metodo_eli.delete()
 
         return Response({'success': True, 'detail': 'Se guardó el segundo factor de autenticación', 'data': serializador.data}, status=status.HTTP_201_CREATED)
 
@@ -2296,18 +2303,22 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
         persona = usuario.persona
 
         codigo = request.data.get("codigo")
-        id_verificacion = request.data.get("id_verificacion_2fa")
 
         if not codigo:
             raise ValidationError("Debe enviar el código de verificación.")
 
-        if not id_verificacion:
-            raise ValidationError("Debe enviar el ID de la verificación.")
+        per_2fa = SegundoFAPersona.objects.filter(
+            id_persona=persona
+        ).first()
 
-        # Obtener registro de verificación
+        # Obtener el ultimo registro de verificación
+        # Obtener el ultimo registro de verificación
         ver = Verificacion_2FA.objects.filter(
-            id_verificacion_2fa=id_verificacion
-        ).select_related("id_2fa_persona", "id_2fa_persona__id_2fa").first()
+            id_2fa_persona=per_2fa,
+        ).select_related(
+            "id_2fa_persona", 
+            "id_2fa_persona__id_2fa"
+        ).order_by('-fecha_verificacion').first()
 
         if not ver:
             raise ValidationError("No existe esta solicitud de verificación.")
@@ -2458,7 +2469,7 @@ class VerificarCodigoVerificacion(generics.UpdateAPIView):
 class GenerarTOTPView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TOTPGenerateSerializer
-    serializer_class_2FA = SegundoFAPersonaSerializer
+    serializer_class_2FA = SegundoFAPersonaTOTPSerializer
 
     def post(self, request):
         usuario = request.user
@@ -2600,7 +2611,7 @@ class ActivarTOTPView(generics.GenericAPIView):
         metodo_eli = SegundoFAPersona.objects.filter(
             id_persona=persona
         ).exclude(
-            id_2fa=metodo.id_2fa  # Filtra todos menos este ID
+            id_2fa_persona=metodo.id_2fa_persona
         )
 
         # Guardar activación real

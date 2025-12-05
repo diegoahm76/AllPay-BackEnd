@@ -2193,6 +2193,7 @@ class LiquidacionesPagadasView(APIView):
         fecha_fin = request.query_params.get('fecha_fin', None)
         tipo_documento = request.query_params.get('tipo_documento', None)
         numero_documento = request.query_params.get('numero_documento', None)
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() == 'true'
 
         # Validar y convertir fechas
         if fecha_inicio:
@@ -2273,36 +2274,45 @@ class LiquidacionesPagadasView(APIView):
         )
 
         liquidaciones = liquidaciones.annotate(tiene_pendientes=Exists(facturas_sub)).filter(tiene_pendientes=True)
+            
+        if sin_paginacion:
+            # Sin paginación
+            serializador = self.serializer_class(liquidaciones, many=True)
+            return Response({
+                'success': True, 
+                'detail': 'Se encontraron los siguientes registros.', 
+                'data': serializador.data
+            }, status=status.HTTP_200_OK)
+        else:
+            # Forzar paginación siempre a nivel de backend
+            if 'page' not in request.query_params:
+                request.query_params._mutable = True
+                request.query_params['page'] = '1'
+                request.query_params._mutable = False
 
-        # Forzar paginación siempre a nivel de backend
-        if 'page' not in request.query_params:
-            request.query_params._mutable = True
-            request.query_params['page'] = '1'
-            request.query_params._mutable = False
-
-        # Paginación y serialización sobre queryset filtrado en BD
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(liquidaciones, request)
-        
-        if page is not None:
-            serializer = self.serializer_class(page, many=True)
-            return paginator.get_paginated_response({
+            # Paginación y serialización sobre queryset filtrado en BD
+            paginator = self.pagination_class()
+            page = paginator.paginate_queryset(liquidaciones, request)
+            
+            if page is not None:
+                serializer = self.serializer_class(page, many=True)
+                return paginator.get_paginated_response({
+                    "success": True,
+                    "detail": "Liquidaciones pagadas encontradas correctamente.",
+                    "data": serializer.data
+                })
+            
+            # Si no hay resultados después de paginar
+            return Response({
                 "success": True,
-                "detail": "Liquidaciones pagadas encontradas correctamente.",
-                "data": serializer.data
-            })
-        
-        # Si no hay resultados después de paginar
-        return Response({
-            "success": True,
-            "count": 0,
-            "total_pages": 0,
-            "current_page": 1,
-            "next": None,
-            "previous": None,
-            "detail": "No se encontraron liquidaciones pagadas con los filtros especificados.",
-            "data": []
-        }, status=status.HTTP_200_OK)
+                "count": 0,
+                "total_pages": 0,
+                "current_page": 1,
+                "next": None,
+                "previous": None,
+                "detail": "No se encontraron liquidaciones pagadas con los filtros especificados.",
+                "data": []
+            }, status=status.HTTP_200_OK)
 
     def post(self, request):
         """Generar Paz y Salvo para liquidaciones pagadas"""

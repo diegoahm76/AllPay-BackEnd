@@ -110,7 +110,7 @@ class GenerarFacturaUnicaNacionalZipView(APIView):
             ids_documentos = []
             for factura in facturas:
                 variables = self._construir_variables_factura(factura)
-                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, False) # TODO: Cambiar a True
+                id_doc = cartera_view.obtener_url_documento(request, plantilla.id_plantilla_doc, variables, True) 
                 if not id_doc:
                     return Response({
                         "success": False,

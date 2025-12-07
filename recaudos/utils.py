@@ -4,7 +4,7 @@ from django.conf import settings
 from datetime import datetime, timedelta
 from num2words import num2words
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, NotFound
 from decimal import Decimal
 from recaudos.models.recaudos_models import Pagos, LiquidacionesFacturaUnica, Personas, FacturaUnica
 from recaudos.integrations.zonapagos_client import inicio_pago, verificacion_pago
@@ -174,14 +174,26 @@ class Utils:
             raise ValidationError("El valor no es un número válido.")
 
 
+def activarSonda():
+    fecha_limite = datetime.now() - timedelta(hours=1)
+    pagos_pendientes = Pagos.objects.filter(
+        cod_estado_pago__in=('PE', 'IN'),
+        fecha_estado_pago__gte=fecha_limite, 
+        str_id_pago_zp__isnull=False 
+    ).exclude(
+        str_id_pago_zp=''
+    )
+    return pagos_pendientes.exists()
+
 def ejecutar_sonda_pagos():
-    print(f"--- INICIANDO TAREA CRON: VERIFICACIÓN DE PAGOS PENDIENTES ({timezone.now()}) ---")
-    
     # 1. Buscar todos los pagos en estado pendiente.
     # Filtra por el campo que almacena el ID que se envía a la pasarela (ZP)
+    fecha_limite = datetime.now() - timedelta(hours=1)
+
     pagos_pendientes = Pagos.objects.filter(
-        cod_estado_pago__in=('PE','IN'),
-        str_id_pago_zp__isnull=False # Asegurar que tiene el ID para verificar
+        cod_estado_pago__in=('PE'),
+        fecha_estado_pago__gte=fecha_limite, 
+        str_id_pago_zp__isnull=False 
     ).exclude(
         str_id_pago_zp=''
     )
@@ -309,78 +321,38 @@ def ejecutar_sonda_pagos():
 #     print(f"  ✅ Pago actualizado en BD\n")
 
 def _asentar(id_pago, pagos):
-    """Asienta los pagos verificados, utilizando los datos del pago más reciente."""
-    print(f"\n🔄 ASENTANDO PAGO:")
-    print(f"  id_pago recibido: {id_pago}")
-    print(f"  cantidad de pagos recibidos: {len(pagos) if pagos else 0}")
     
     if not pagos:
         print("  ⚠️  No hay pagos para asentar")
         return
         
-    # 💡 CAMBIO CLAVE: Buscar el pago más reciente en la lista 'pagos'
-    # Asumo que el pago más reciente es el que se encuentra al final de la lista
-    # si viniera ordenado, o simplemente el último en el caso de que la API
-    # los entregue en orden cronológico o el más importante al final.
-    # Si 'pagos' es una lista de pagos en el tiempo, el último elemento (pagos[-1])
-    # es el más reciente en la mayoría de los casos de APIs de pasarelas.
-    
-    # Si necesitas una lógica más compleja (ej. buscar por campo de fecha),
-    # tendrías que usar: p_reciente = max(pagos, key=lambda p: p.get('fecha_pago_zp', 0))
-    # Por ahora, usaré el último elemento como "más reciente"
-    p_reciente = pagos[-1] 
-    print(f"  datos del pago más reciente: {p_reciente}")
-    
+    p_reciente = pagos[-1]
     estado = str(p_reciente.get("int_estado_pago")).strip()
-    print(f"  estado extraído: '{estado}'")
-    
-    # BUSCAR EL PAGO CON PRIORIDADES (fix para matching correcto)
     obj = None
-    
-    # 1. Buscar por str_id_pago_zp (el que enviamos a ZonaPagos)
-    print(f"  🔍 Buscando por str_id_pago_zp={id_pago}...")
-    obj = Pagos.objects.filter(id_pago=id_pago).order_by('-id_pago').first()
-    
-    # 2. Fallback: buscar por int_no_pago si coincide con el identificador de ZP
-    if not obj and p_reciente.get('int_n_pago'):
-        int_n_pago = str(p_reciente.get('int_n_pago')).strip()
-        print(f"  🔍 No encontrado. Intentando por int_no_pago={int_n_pago}...")
-        obj = Pagos.objects.filter(int_no_pago=int_n_pago).order_by('-id_pago').first()
-    
-    # 3. Fallback final: buscar por id_pago autoincremental (legacy)
-    if not obj:
-        print(f"  🔍 No encontrado. Intentando por id_pago={id_pago}...")
-        try:
-            # Uso select_for_update() solo en el fallback final
-            obj = Pagos.objects.filter(id_pago=int(id_pago)).select_for_update().first() 
-        except (ValueError, TypeError):
-            pass
-    
-    if not obj:
-        print(f"  ❌ No se encontró el pago con ningún criterio. Valores buscados:")
-        print(f"    - str_id_pago_zp: {id_pago}")
-        print(f"    - int_n_pago: {p_reciente.get('int_n_pago')}")
-        print(f"    - id_pago (PK): {id_pago}")
-        return
-    
-    print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago}, str_id_pago_zp: {obj.str_id_pago_zp})")
+    try:
+        obj = Pagos.objects.get(id_pago=id_pago)
+    except Pagos.DoesNotExist:
+        raise NotFound(" se encontró el pago")
+
+    medio_pago = str(p_reciente.get("int_id_forma_pago")) if p_reciente.get("int_id_forma_pago") != "" else None
     
     # 📝 Asentar los datos del pago más reciente (p_reciente)
-
-
     obj.cod_estado_pago = _estado(estado)
     obj.valor_pagado = _to_dec(p_reciente.get("dbl_valor_pagado"))
     obj.fecha_estado_pago = timezone.now()
-    obj.cod_medio_pago = _medio(str(p_reciente.get("int_id_forma_pago")))
-    
-    # Persistir trazabilidad Zonapagos
+    obj.cod_medio_pago = _medio(medio_pago) if medio_pago is not None else "bank_account"
+    obj.apellidos_persona_paga = p_reciente.get("str_apellido")
+    obj.nombres_persona_paga = p_reciente.get("str_nombre")
+    obj.email_persona_paga = p_reciente.get("str_email")
+    obj.nro_celular_persona_paga = p_reciente.get("str_telefono")
+    obj.bank_code = p_reciente.get("int_codigo_banco")
     obj.int_no_pago = str(p_reciente.get("int_n_pago") or "").strip()
     obj.int_estado_pago = estado
     obj.int_id_forma_pago = str(p_reciente.get("int_id_forma_pago") or "").strip()
-    
-    # Campos adicionales PSE (CORREGIDOS: CUS y Ticket estaban intercambiados)
     obj.ticket_id = p_reciente.get("str_ticketID") or obj.ticket_id 
     obj.cus = p_reciente.get("str_codigo_transaccion") or obj.cus 
+    obj.franquicia = p_reciente.get("str_nombre_banco")
+    obj.num_recibo = p_reciente.get("str_codigo_transaccion")
     
     print(f"  📝 Actualizando:")
     print(f"    cod_estado_pago: {obj.cod_estado_pago}")
@@ -392,36 +364,26 @@ def _asentar(id_pago, pagos):
     print(f"    cod_medio_pago: {obj.cod_medio_pago}")
         
     if estado in ESTADOS_FINALES:
-        print(f"  ✅ Estado FINAL detectado ({estado}), finalizando documentos...")
+        print(f"Estado FINAL detectado ({estado}), finalizando documentos...")
         obj.fecha_pago = timezone.now()
-        _finalizar_documentos(obj)  # actualiza liquidación, facturas, PDFs
-    else:
-        print(f"  ⏳ Estado NO FINAL ({estado}), no se finalizan documentos aún")
+        _finalizar_documentos(obj)
         
     obj.save()
     print(f"  ✅ Pago actualizado en BD\n")
 
 
 def _estado(id_estado: str) -> str:
-    """
-    Mapea un ID de estado de pago (de la pasarela) a un código de estado interno.
-    """
-    
-    # Define el diccionario de mapeo de estados: {ID_ORIGEN: CODIGO_DESTINO}
     MAPEO_ESTADOS = {
-        '1': 'AP',      # Pago exitoso (aprobado)
-        '888': 'IN',    # Pago pendiente por iniciar
-        '999': 'PE',    # Pago pendiente por finalizar
-        '4001': 'PE',   # Pendiente por CR
-        '4000': 'RE',   # Rechazado CR
-        '4003': 'FA',   # Error CR
-        '1000': 'RE',   # Pago rechazado
-        '1001': 'FA',   # Error entre PSE y la entidad bancaria, pago rechazado
+        '1': 'AP',
+        '888': 'PE',
+        '999': 'PE',
+        '4001': 'PE',
+        '4000': 'RE',
+        '4003': 'FA',
+        '1000': 'RE',
+        '1001': 'FA',
     }
-    
-    # Usa .get() para buscar el código. Si no se encuentra, retorna un valor por defecto.
-    # Se recomienda usar un estado como 'OT' (Otro) o 'ND' (No definido) para los casos desconocidos.
-    return MAPEO_ESTADOS.get(id_estado, 'ND')
+    return MAPEO_ESTADOS.get(id_estado, 'PE')
 
 
 def _medio(id_forma: str) -> str:

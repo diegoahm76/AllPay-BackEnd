@@ -5,7 +5,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status, permissions
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, NotFound
 from decimal import Decimal
 
 from recaudos.models.recaudos_models import Pagos, LiquidacionesFacturaUnica, Personas
@@ -374,8 +374,7 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                     # Guardar el ID que enviamos a ZonaPagos (para buscar en verificación)
                     str_id_pago_zp=str(id_pago_numerico)
                 )
-            
-            print(f"✅ Registro de Pago creado: ID={pago.id_pago}\n")
+        
 
             return Response({
                 "success": True,
@@ -399,6 +398,133 @@ class IniciarPagoRESTView(generics.CreateAPIView):
             }
             raise ValidationError(err)
 
+# class VerificarPagoRESTView(generics.CreateAPIView):
+#     """Vista para verificar el estado de un pago"""
+#     permission_classes = [permissions.IsAuthenticated]
+#     serializer_class = VerificarInputSerializer
+
+#     def create(self, request, *args, **kwargs):
+#         data = self.serializer_class(data=request.data)
+#         data.is_valid(raise_exception=True)
+#         id_pago = data.validated_data["id_pago"]
+#         # pagos = Pagos.objects.get(id_pago=id_pago)
+
+#         try:
+#             # Usar SOAP para verificar el pago
+#             resp = verificacion_pago_soap(
+#                 int_id_comercio=str(ID_COMERCIO),
+#                 str_usr_comercio=USR,
+#                 str_pwd_Comercio=PWD,
+#                 str_id_pago=id_pago,
+#                 int_no_pago=-1
+#             )
+            
+#             if not resp["success"]:
+#                 raise ValidationError(resp.get("error") or "Verificación sin pagos")
+            
+#             print("Res: ", resp)
+
+#             # Los pagos ya vienen parseados en la respuesta SOAP
+#             pagos = resp.get("res_pago", [])
+#             cantidad = resp.get("cantidad_pagos", "0")
+
+#             print(f"  Cantidad de pagos: {cantidad}")
+#             print(f"  Pagos encontrados: {len(pagos)}")
+#             if pagos:
+#                 print(f"  Estado primer pago: {pagos[0].get('int_estado_pago')}")
+#             print()
+
+#             self._asentar(id_pago, pagos)
+#             return Response({
+#                 "success": True,
+#                 "cantidad_pagos": cantidad,
+#                 "data": pagos
+#             }, status=status.HTTP_200_OK)
+#         except Exception as e:
+#             print(f"❌ ERROR en VerificarPago: {e}")
+#             import traceback
+#             traceback.print_exc()
+#             raise ValidationError(f"Error al verificar pago: {str(e)}")
+
+#     def _asentar(self, id_pago, pagos):
+#         """Asienta los pagos verificados"""
+#         print(f"\n🔄 ASENTANDO PAGO:")
+#         print(f"  id_pago recibido: {id_pago}")
+#         print(f"  cantidad de pagos recibidos: {len(pagos) if pagos else 0}")
+        
+#         if not pagos:
+#             print("  ⚠️  No hay pagos para asentar")
+#             return
+            
+#         p0 = pagos[0]
+#         print(f"  datos del primer pago: {p0}")
+        
+#         estado = str(p0.get("int_estado_pago")).strip()
+#         print(f"  estado extraído: '{estado}'")
+        
+#         # BUSCAR EL PAGO CON PRIORIDADES (fix para matching correcto)
+#         obj = None
+        
+#         # 1. Buscar por str_id_pago_zp (el que enviamos a ZonaPagos)
+#         print(f"  🔍 Buscando por str_id_pago_zp={id_pago}...")
+#         obj = Pagos.objects.filter(str_id_pago_zp=str(id_pago)).order_by('-id_pago').first()
+        
+#         # 2. Fallback: buscar por int_no_pago si coincide con el identificador de ZP
+#         if not obj and p0.get('int_n_pago'):
+#             int_n_pago = str(p0.get('int_n_pago')).strip()
+#             print(f"  🔍 No encontrado. Intentando por int_no_pago={int_n_pago}...")
+#             obj = Pagos.objects.filter(int_no_pago=int_n_pago).order_by('-id_pago').first()
+        
+#         # 3. Fallback final: buscar por id_pago autoincremental (legacy)
+#         if not obj:
+#             print(f"  🔍 No encontrado. Intentando por id_pago={id_pago}...")
+#             try:
+#                 obj = Pagos.objects.filter(id_pago=int(id_pago)).select_for_update().first()
+#             except (ValueError, TypeError):
+#                 pass
+        
+#         if not obj:
+#             print(f"  ❌ No se encontró el pago con ningún criterio. Valores buscados:")
+#             print(f"     - str_id_pago_zp: {id_pago}")
+#             print(f"     - int_n_pago: {p0.get('int_n_pago')}")
+#             print(f"     - id_pago (PK): {id_pago}")
+#             return
+        
+#         print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago}, str_id_pago_zp: {obj.str_id_pago_zp})")
+        
+#         obj.cod_estado_pago = estado
+#         obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))
+#         obj.fecha_estado_pago = timezone.now()
+#         obj.cod_medio_pago = _medio(str(p0.get("int_id_forma_pago")))
+        
+#         # Persistir trazabilidad Zonapagos
+#         obj.int_no_pago = str(p0.get("int_n_pago") or "").strip()
+#         obj.int_estado_pago = estado
+#         obj.int_id_forma_pago = str(p0.get("int_id_forma_pago") or "").strip()
+        
+#         # Campos adicionales PSE (CORREGIDOS: CUS y Ticket estaban intercambiados)
+#         obj.ticket_id = p0.get("str_ticketID") or obj.ticket_id  # ej: 8365100007
+#         obj.cus = p0.get("str_codigo_transaccion") or obj.cus    # ej: 5084156 (CUS correcto)
+        
+#         print(f"  📝 Actualizando:")
+#         print(f"    cod_estado_pago: {obj.cod_estado_pago}")
+#         print(f"    valor_pagado: {obj.valor_pagado}")
+#         print(f"    int_estado_pago: {obj.int_estado_pago}")
+#         print(f"    int_no_pago: {obj.int_no_pago}")
+#         print(f"    ticket_id: {obj.ticket_id}")
+#         print(f"    cus: {obj.cus}")
+#         print(f"    cod_medio_pago: {obj.cod_medio_pago}")
+            
+#         if estado in ESTADOS_FINALES:
+#             print(f"  ✅ Estado FINAL detectado ({estado}), finalizando documentos...")
+#             obj.fecha_pago = timezone.now()
+#             _finalizar_documentos(obj)  # actualiza liquidación, facturas, PDFs
+#         else:
+#             print(f"  ⏳ Estado NO FINAL ({estado}), no se finalizan documentos aún")
+            
+#         obj.save()
+#         print(f"  ✅ Pago actualizado en BD\n")
+
 class VerificarPagoRESTView(generics.CreateAPIView):
     """Vista para verificar el estado de un pago"""
     permission_classes = [permissions.IsAuthenticated]
@@ -408,7 +534,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
         data = self.serializer_class(data=request.data)
         data.is_valid(raise_exception=True)
         id_pago = data.validated_data["id_pago"]
-        # pagos = Pagos.objects.get(id_pago=id_pago)
+        pago = Pagos.objects.get(id_pago=id_pago)
 
         try:
             # Usar SOAP para verificar el pago
@@ -416,7 +542,7 @@ class VerificarPagoRESTView(generics.CreateAPIView):
                 int_id_comercio=str(ID_COMERCIO),
                 str_usr_comercio=USR,
                 str_pwd_Comercio=PWD,
-                str_id_pago=id_pago,
+                str_id_pago=pago.str_id_pago_zp,
                 int_no_pago=-1
             )
             
@@ -428,15 +554,14 @@ class VerificarPagoRESTView(generics.CreateAPIView):
             # Los pagos ya vienen parseados en la respuesta SOAP
             pagos = resp.get("res_pago", [])
             cantidad = resp.get("cantidad_pagos", "0")
-            
-            print(f"\n🔍 Verificación SOAP:")
+
             print(f"  Cantidad de pagos: {cantidad}")
             print(f"  Pagos encontrados: {len(pagos)}")
             if pagos:
-                print(f"  Estado primer pago: {pagos[0].get('int_estado_pago')}")
+                print(f"  Estado del ultimo pago: {pagos[-1].get('int_estado_pago')}")
             print()
 
-            self._asentar(id_pago, pagos)
+            _asentar(pago.id_pago, pagos)
             return Response({
                 "success": True,
                 "cantidad_pagos": cantidad,
@@ -448,84 +573,71 @@ class VerificarPagoRESTView(generics.CreateAPIView):
             traceback.print_exc()
             raise ValidationError(f"Error al verificar pago: {str(e)}")
 
-    def _asentar(self, id_pago, pagos):
-        """Asienta los pagos verificados"""
-        print(f"\n🔄 ASENTANDO PAGO:")
-        print(f"  id_pago recibido: {id_pago}")
-        print(f"  cantidad de pagos recibidos: {len(pagos) if pagos else 0}")
+def _asentar(id_pago, pagos):
+    
+    if not pagos:
+        print("  ⚠️  No hay pagos para asentar")
+        return
         
-        if not pagos:
-            print("  ⚠️  No hay pagos para asentar")
-            return
-            
-        p0 = pagos[0]
-        print(f"  datos del primer pago: {p0}")
+    p_reciente = pagos[-1]
+    estado = str(p_reciente.get("int_estado_pago")).strip()
+    obj = None
+    try:
+        obj = Pagos.objects.get(id_pago=id_pago)
+    except Pagos.DoesNotExist:
+        raise NotFound(" se encontró el pago")
+
+    medio_pago = str(p_reciente.get("int_id_forma_pago")) if p_reciente.get("int_id_forma_pago") != "" else None
+    
+    # 📝 Asentar los datos del pago más reciente (p_reciente)
+    obj.cod_estado_pago = _estado(estado)
+    obj.valor_pagado = _to_dec(p_reciente.get("dbl_valor_pagado"))
+    obj.fecha_estado_pago = timezone.now()
+    obj.cod_medio_pago = _medio(medio_pago) if medio_pago is not None else "bank_account"
+    obj.apellidos_persona_paga = p_reciente.get("str_apellido")
+    obj.nombres_persona_paga = p_reciente.get("str_nombre")
+    obj.email_persona_paga = p_reciente.get("str_email")
+    obj.nro_celular_persona_paga = p_reciente.get("str_telefono")
+    obj.bank_code = p_reciente.get("int_codigo_banco")
+    obj.int_no_pago = str(p_reciente.get("int_n_pago") or "").strip()
+    obj.int_estado_pago = estado
+    obj.int_id_forma_pago = str(p_reciente.get("int_id_forma_pago") or "").strip()
+    obj.ticket_id = p_reciente.get("str_ticketID") or obj.ticket_id 
+    obj.cus = p_reciente.get("str_codigo_transaccion") or obj.cus 
+    obj.franquicia = p_reciente.get("str_nombre_banco")
+    obj.num_recibo = p_reciente.get("str_codigo_transaccion")
+    
+    print(f"  📝 Actualizando:")
+    print(f"    cod_estado_pago: {obj.cod_estado_pago}")
+    print(f"    valor_pagado: {obj.valor_pagado}")
+    print(f"    int_estado_pago: {obj.int_estado_pago}")
+    print(f"    int_no_pago: {obj.int_no_pago}")
+    print(f"    ticket_id: {obj.ticket_id}")
+    print(f"    cus: {obj.cus}")
+    print(f"    cod_medio_pago: {obj.cod_medio_pago}")
         
-        estado = str(p0.get("int_estado_pago")).strip()
-        print(f"  estado extraído: '{estado}'")
+    if estado in ESTADOS_FINALES:
+        print(f"Estado FINAL detectado ({estado}), finalizando documentos...")
+        obj.fecha_pago = timezone.now()
+        _finalizar_documentos(obj)
         
-        # BUSCAR EL PAGO CON PRIORIDADES (fix para matching correcto)
-        obj = None
-        
-        # 1. Buscar por str_id_pago_zp (el que enviamos a ZonaPagos)
-        print(f"  🔍 Buscando por str_id_pago_zp={id_pago}...")
-        obj = Pagos.objects.filter(str_id_pago_zp=str(id_pago)).order_by('-id_pago').first()
-        
-        # 2. Fallback: buscar por int_no_pago si coincide con el identificador de ZP
-        if not obj and p0.get('int_n_pago'):
-            int_n_pago = str(p0.get('int_n_pago')).strip()
-            print(f"  🔍 No encontrado. Intentando por int_no_pago={int_n_pago}...")
-            obj = Pagos.objects.filter(int_no_pago=int_n_pago).order_by('-id_pago').first()
-        
-        # 3. Fallback final: buscar por id_pago autoincremental (legacy)
-        if not obj:
-            print(f"  🔍 No encontrado. Intentando por id_pago={id_pago}...")
-            try:
-                obj = Pagos.objects.filter(id_pago=int(id_pago)).select_for_update().first()
-            except (ValueError, TypeError):
-                pass
-        
-        if not obj:
-            print(f"  ❌ No se encontró el pago con ningún criterio. Valores buscados:")
-            print(f"     - str_id_pago_zp: {id_pago}")
-            print(f"     - int_n_pago: {p0.get('int_n_pago')}")
-            print(f"     - id_pago (PK): {id_pago}")
-            return
-        
-        print(f"  ✅ Pago encontrado: {obj.id_pago} (estado actual: {obj.cod_estado_pago}, str_id_pago_zp: {obj.str_id_pago_zp})")
-        
-        obj.cod_estado_pago = estado
-        obj.valor_pagado = _to_dec(p0.get("dbl_valor_pagado"))
-        obj.fecha_estado_pago = timezone.now()
-        obj.cod_medio_pago = _medio(str(p0.get("int_id_forma_pago")))
-        
-        # Persistir trazabilidad Zonapagos
-        obj.int_no_pago = str(p0.get("int_n_pago") or "").strip()
-        obj.int_estado_pago = estado
-        obj.int_id_forma_pago = str(p0.get("int_id_forma_pago") or "").strip()
-        
-        # Campos adicionales PSE (CORREGIDOS: CUS y Ticket estaban intercambiados)
-        obj.ticket_id = p0.get("str_ticketID") or obj.ticket_id  # ej: 8365100007
-        obj.cus = p0.get("str_codigo_transaccion") or obj.cus    # ej: 5084156 (CUS correcto)
-        
-        print(f"  📝 Actualizando:")
-        print(f"    cod_estado_pago: {obj.cod_estado_pago}")
-        print(f"    valor_pagado: {obj.valor_pagado}")
-        print(f"    int_estado_pago: {obj.int_estado_pago}")
-        print(f"    int_no_pago: {obj.int_no_pago}")
-        print(f"    ticket_id: {obj.ticket_id}")
-        print(f"    cus: {obj.cus}")
-        print(f"    cod_medio_pago: {obj.cod_medio_pago}")
-            
-        if estado in ESTADOS_FINALES:
-            print(f"  ✅ Estado FINAL detectado ({estado}), finalizando documentos...")
-            obj.fecha_pago = timezone.now()
-            _finalizar_documentos(obj)  # actualiza liquidación, facturas, PDFs
-        else:
-            print(f"  ⏳ Estado NO FINAL ({estado}), no se finalizan documentos aún")
-            
-        obj.save()
-        print(f"  ✅ Pago actualizado en BD\n")
+    obj.save()
+    print(f"  ✅ Pago actualizado en BD\n")
+
+
+def _estado(id_estado: str) -> str:
+    MAPEO_ESTADOS = {
+        '1': 'AP',
+        '888': 'PE',
+        '999': 'PE',
+        '4001': 'PE',
+        '4000': 'RE',
+        '4003': 'FA',
+        '1000': 'RE',
+        '1001': 'FA',
+    }
+    return MAPEO_ESTADOS.get(id_estado, 'PE')
+
 
 def _medio(id_forma: str) -> str:
     """Mapea el ID de forma de pago a descripción"""

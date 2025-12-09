@@ -3,7 +3,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
-from datetime import datetime
+from datetime import datetime, timedelta
 from recaudos.models.recaudos_models import Pagos, FacturaUnica, LiquidacionesFacturaUnica, Personas
 from recaudos.serializers.pagos_serializer import ObtenerPagosSerializer, PagosSerializer
 from recaudos.models.documento_models import DocumentosGenerados, PlantillasDoc
@@ -722,6 +722,20 @@ class IniciarPagoRESTView(generics.CreateAPIView):
         # 1️⃣ Liquidación
         liq = get_object_or_404(LiquidacionesFacturaUnica, pk=id_liq)
 
+        if liq.cod_estado == 'P':
+            raise ValidationError("La liquidacion ya se encuentra pagada")
+        
+        fecha_limite = datetime.now() - timedelta(hours=1)
+        pago_pendiente = Pagos.objects.filter(
+            cod_estado_pago__in=('PE', 'IN'),
+            id_liquidacion_pago = liq.id_liq_factura_unica,
+            fecha_estado_pago__gte=fecha_limite
+        )
+
+        if pago_pendiente.exists():
+            raise ValidationError("La liquidacion ya se encuentra en un proceso pediente de pago")
+
+
         # 2️⃣ Persona o crear temporal
         if id_per:
             per = get_object_or_404(Personas, pk=id_per)
@@ -846,12 +860,6 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                 int_no_pago=identificador,
                 str_id_pago_zp=str(id_pago_num)
             )
-
-        # Programar la primera verificación dentro de 5 minutos
-        # verificar_pago_recurrente.apply_async(
-        #     args=[pago.id_pago],
-        #     countdown=5 * 60
-        # )
 
         return Response(
             {

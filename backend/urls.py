@@ -20,6 +20,7 @@ from django.conf import settings
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", include("seguridad.urls.health_urls")),
+    # path("health/", include("seguridad.urls.health_urls")),
 
     #USUARIOS
     path('apii/users/', include('seguridad.urls.user_urls')),

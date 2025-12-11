@@ -1,12 +1,36 @@
+aws ecs register-task-definition --cli-input-json file://ecs-task-backend.json
+
+aws ecs describe-services `
+    --cluster fedecacao-cluster `
+    --services fedecacao-backend-service `
+    --region us-east-1
+
+aws ecs delete-service `
+    --cluster fedecacao-cluster `
+    --service fedecacao-backend-service `
+    --force `
+    --region us-east-1
 
 aws ecs create-service `
     --cluster fedecacao-cluster `
     --service-name fedecacao-backend-service `
-    --task-definition fedecacao-backend-task:6 `
+    --task-definition fedecacao-backend-task:11 `
     --desired-count 1 `
     --launch-type FARGATE `
     --network-configuration "awsvpcConfiguration={subnets=[subnet-05d12bd1843748aa1,subnet-0b00ea3deb888c1a6],securityGroups=[sg-02b908e78f8ba6668],assignPublicIp=DISABLED}" `
     --load-balancers "targetGroupArn=arn:aws:elasticloadbalancing:us-east-1:356712705756:targetgroup/tg-backend/5fe30c78535dd907,containerName=backend,containerPort=8000" `
+    --region us-east-1
+
+#Con periodo de gracia
+aws ecs create-service `
+    --cluster fedecacao-cluster `
+    --service-name fedecacao-backend-service `
+    --task-definition fedecacao-backend-task:11 `
+    --desired-count 1 `
+    --launch-type FARGATE `
+    --network-configuration "awsvpcConfiguration={subnets=[subnet-05d12bd1843748aa1,subnet-0b00ea3deb888c1a6],securityGroups=[sg-02b908e78f8ba6668],assignPublicIp=DISABLED}" `
+    --load-balancers "targetGroupArn=arn:aws:elasticloadbalancing:us-east-1:356712705756:targetgroup/tg-backend/5fe30c78535dd907,containerName=backend,containerPort=8000" `
+    --health-check-grace-period-seconds 120 `
     --region us-east-1
 
 aws ecs update-service `
@@ -16,3 +40,57 @@ aws ecs update-service `
   --force-new-deployment `
   --region us-east-1
 
+  # Ver logs
+aws logs get-log-events `
+    --log-group-name "/ecs/fedecacao-backend" `
+    --log-stream-name "ecs/backend/$taskId" `
+    --region us-east-1 `
+    --query "events[*].message" `
+    --output text `
+    --limit 50
+
+# Conéctate a RDS
+PGPASSWORD='7z#qOTSy206O1ODagKIXgVxkUg)v' psql \
+  -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
+  -p 5432 \
+  -U postgres \
+  -d bd_fedecacao \
+  -c "SELECT pid, usename, application_name, client_addr, state, query FROM pg_stat_activity WHERE state != 'idle';"
+
+aws elbv2 modify-target-group `
+    --target-group-arn arn:aws:elasticloadbalancing:us-east-1:356712705756:targetgroup/tg-backend/5fe30c78535dd907 `
+    --health-check-path "/health/" `
+    --health-check-timeout-seconds 15 `
+    --health-check-interval-seconds 60 ` 
+    --healthy-threshold-count 2 `
+    --unhealthy-threshold-count 5 `  
+    --region us-east-1
+
+psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
+     -p 5432 \
+     -U postgres \
+     -d bd_fedecacao
+
+     -- Esto elimina TODOS los objetos del schema y lo recrea (MUY PELIGROSO)
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+
+-- Luego restaurar permisos
+GRANT ALL ON SCHEMA public TO postgres;
+GRANT ALL ON SCHEMA public TO PUBLIC;
+
+find . -path "*/migrations/*.py" -not -name "__init__.py" -delete
+find . -path "*/migrations/*.pyc" -delete
+
+# Activar el entorno virtual si no está activado
+source /home/ubuntu/FedecacaoBack/venv/bin/activate
+
+ python manage.py makemigrations
+ python migrate
+
+ psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com -U postgres -d bd_fedecacao -c "COPY (SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position) TO STDOUT WITH CSV HEADER" > estructura.csv
+
+ 
+deactivate
+cd /home/ubuntu/FedecacaoBack
+rm -rf venv

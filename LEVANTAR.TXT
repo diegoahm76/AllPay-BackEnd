@@ -1,0 +1,18 @@
+
+aws ecs create-service `
+    --cluster fedecacao-cluster `
+    --service-name fedecacao-backend-service `
+    --task-definition fedecacao-backend-task:6 `
+    --desired-count 1 `
+    --launch-type FARGATE `
+    --network-configuration "awsvpcConfiguration={subnets=[subnet-05d12bd1843748aa1,subnet-0b00ea3deb888c1a6],securityGroups=[sg-02b908e78f8ba6668],assignPublicIp=DISABLED}" `
+    --load-balancers "targetGroupArn=arn:aws:elasticloadbalancing:us-east-1:356712705756:targetgroup/tg-backend/5fe30c78535dd907,containerName=backend,containerPort=8000" `
+    --region us-east-1
+
+aws ecs update-service `
+  --cluster fedecacao-cluster `
+  --service fedecacao-backend-service `
+  --desired-count 1 `
+  --force-new-deployment `
+  --region us-east-1
+

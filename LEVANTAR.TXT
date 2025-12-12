@@ -108,6 +108,11 @@ pip install -r requirements.txt
      -U postgres \
      -d bd_fedecacao \
      -f insertInicial.sql
+
+psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
+     -U postgres \
+     -d bd_fedecacao \
+     -f cargos.sql
      
      7z#qOTSy206O1ODagKIXgVxkUg)v
 

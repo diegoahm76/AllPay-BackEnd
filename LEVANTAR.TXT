@@ -90,7 +90,11 @@ source /home/ubuntu/FedecacaoBack/venv/bin/activate
 
  psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com -U postgres -d bd_fedecacao -c "COPY (SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position) TO STDOUT WITH CSV HEADER" > estructura.csv
 
- 
+ psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
+     -U postgres \
+     -d bd_fedecacao \
+     -f insertInicial.sql
+     
 deactivate
 cd /home/ubuntu/FedecacaoBack
 rm -rf venv

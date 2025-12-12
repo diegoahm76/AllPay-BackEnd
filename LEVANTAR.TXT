@@ -82,11 +82,19 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
 find . -path "*/migrations/*.py" -not -name "__init__.py" -delete
 find . -path "*/migrations/*.pyc" -delete
 
-# Activar el entorno virtual si no está activado
-source /home/ubuntu/FedecacaoBack/venv/bin/activate
 
- python manage.py makemigrations
- python migrate
+# Crear entorno virtual
+python3 -m venv venv
+
+# Activar el entorno virtual si no está activado
+source venv/bin/activate
+
+# Instalar requermientos adentro de la imagen
+pip install -r requirements.txt
+
+ python manage.py makemigrations recaudos
+ python manage.py makemigrations seguridad
+ python manage.py migrate
 
  psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com -U postgres -d bd_fedecacao -c "COPY (SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position) TO STDOUT WITH CSV HEADER" > estructura.csv
 
@@ -94,6 +102,8 @@ source /home/ubuntu/FedecacaoBack/venv/bin/activate
      -U postgres \
      -d bd_fedecacao \
      -f insertInicial.sql
+     
+     7z#qOTSy206O1ODagKIXgVxkUg)v
      
 deactivate
 cd /home/ubuntu/FedecacaoBack

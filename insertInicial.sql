@@ -1576,8 +1576,8 @@ VALUES
 (25, 'Consultar Compras de Cacao', 'Módulo para realizar la consulta de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_factura/', 'test', 'f', 3, 3),
 (26, 'Consultar de Liquidaciones', 'Módulo para realizar la consulta de liquidaciones de compras de cacao por parte de un usuario interno de la federación', 'GERE', '/recaudadores/consultar_liquidacion/', 'test', 'f', 3, 4),
 (27, 'Consultar de Paz y Salvo Interno', 'Módulo para consultar los paz y salvo por parte de un usuario interno de la federación', 'GERE', 'recaudadores/consultar_paz_salvo', 'test', 'f', 3, 5),
-(28, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 6),
-(29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/', 'test', 'f', 3, 7),
+(28, 'Cargue de Datos SICEX', 'Módulo para cargar los datos SICEX', 'GERE', '/recaudadores/sicex/cargue', 'test', 'f', 3, 6),
+(29, 'Consulta Datos SICEX', 'Módulo para consultar los datos SICEX', 'GERE', '/recaudadores/sicex/consulta', 'test', 'f', 3, 7),
 (30, 'Consultar Documentos pagos', 'Módulo para consultar las facturas pagadas', 'GERE', 'recaudadores/consulta_documentos_pagos/', 'test', 'f', 3, 8),
 (31, 'Consulta Facturas Pagadas Interno', 'Modulo para consultar la facturas pagadas como usuario interno', 'GERE', '/PSE/consultar_interno', 'test', 't', 3, 9),
 (32, 'Integracion Sistema Contable', 'Modulo para integrar con el sistema contable de la federacion', 'GERE', '/recaudadores/consultar_sieza', 'test', 't', 3, 10),
@@ -1592,7 +1592,7 @@ VALUES
 (38, 'Aprobar Acuerdos de Pago Gerencia', 'Módulo para Aprobar los acuerdos de pago de los recaudadores por parte de Dirección', 'GEDE', 'acuerdos_pago/aprobacion/direccion', 'test', 'f', 4, 5),
 (39, 'Notificar Acuerdos de Pago', 'Módulo para Notificar los acuerdos de pago de los recaudadores', 'GEDE', '/acuerdos_pago/notificacion/', 'test', 'f', 4, 6),
 (40, 'Cobro Persuasivo', 'Módulo para realizar el cobro persuasivo a un deudor', 'GEDE', '/cobros/consulta', 'test', 'f', 4, 7),
-(41, 'Cobro Coactivo', 'Módulo para realizar el cobro Coactivo a un deudor', 'GEDE', '', 'test', 'f', 4, 8),
+(41, 'Cobro Coactivo', 'Módulo para realizar el cobro Coactivo a un deudor', 'GEDE', '/coactivo/consulta', 'test', 'f', 4, 8),
 (42, 'Liquidación Cuotas Usuario Interno', 'Módulo para realizar la liquidación de las cuotas del plan de pago por parte de un usuario interno', 'GEDE', '/acuerdos_pago/liquidacion', 'test', 'f', 4, 9),
 (43, 'Consulta Pagos en Línea interno', 'Módulo para consultar cuotas pagadas para usuarios internos', 'GEDE', '/acuerdos_pago/consultar_pagadas', 'test', 'f', 4, 10),
 
@@ -1641,7 +1641,7 @@ VALUES
 (78, 'Rendimiento Censo', 'Modulo que permite configurar el rendimiento del censo','CONF', 'configuracion/rendimiento_censo', 'test', 'f', 7, 15),
 (79, 'Configuración de Puertos de Exportación', 'Permite la configuracion del puerto de exportacion','CONF', '/seguridad/puerto_exportacion/', 'test', 'f', 7, 16),
 (80, 'Parametrica Municipios', 'Permite la creación, edición, eliminación y consulta de los municipios','CONF', '/configuracion/parametrica_municipios', 'test', 'f', 7, 17),
-(81, 'Parametrica Sistema Contable', 'Permite administrar los cargos disponibles en el sistema','CONF', '/configuracion/parametrica_sistema_contable', 'test', 'f', 7, 18);
+(81, 'Parametrica Sistema Contable', 'Permite administrar los cargos disponibles en el sistema','CONF', '/configuracion/parametrica_sieza', 'test', 'f', 7, 18);
 
 --
 -- TOC entry 5156 (class 0 OID 18957)

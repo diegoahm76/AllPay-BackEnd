@@ -1539,7 +1539,7 @@ VALUES
 
 -- MODULOS DEL SISTEM ALLPAY.
 
-IINSERT INTO public."Modulos"
+INSERT INTO public."Modulos"
 ("IdModulo", nombre, descripcion, subsistema, "rutaFormulario", "nombreIcono", "soloUsuarioWeb", "Id_Menu", "ordenModulo")
 VALUES
 -- SEGURIDAD

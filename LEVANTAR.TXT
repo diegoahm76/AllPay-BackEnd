@@ -113,6 +113,11 @@ psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
      -U postgres \
      -d bd_fedecacao \
      -f cargos.sql
+
+psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
+     -U postgres \
+     -d bd_fedecacao \
+     -f Consecutivos.sql
      
      7z#qOTSy206O1ODagKIXgVxkUg)v
 

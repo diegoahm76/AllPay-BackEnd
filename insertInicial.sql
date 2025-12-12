@@ -1458,7 +1458,7 @@ INSERT INTO public."TiposDocumentoID" ("CodTipoDocumentoID", nombre, "registroPr
 INSERT INTO public."2FA" ("Id2FA", "codTipo2FA", descripcion, "fechaRegistro", "activo") VALUES
 (1, 'VEMAIL', 'Autenticación de dos factores por correo electrónico', '2025-02-27 07:12:00.297626-05', true),
 (2, 'VSMS', 'Autenticación de dos factores por SMS', '2025-02-27 07:12:00.297626-05', true),
-(3,	"VTOTP",	"Autenticación con Google Authenticator (TOTP)",	"2025-02-27 12:12:00.297626-05",	true)
+(3,	'VTOTP',	'Autenticación con Google Authenticator (TOTP)',	'2025-02-27 12:12:00.297626-05',	true)
 ON CONFLICT ("Id2FA") DO NOTHING;
 
 INSERT INTO public."Roles" ("IdRol", nombre, descripcion, "rolDelSistema") VALUES

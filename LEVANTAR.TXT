@@ -71,6 +71,8 @@ psql -h database-fedecacao-allpay.cezoy2aiuvw4.us-east-1.rds.amazonaws.com \
      -U postgres \
      -d bd_fedecacao
 
+7z#qOTSy206O1ODagKIXgVxkUg)v
+
      -- Esto elimina TODOS los objetos del schema y lo recrea (MUY PELIGROSO)
 DROP SCHEMA public CASCADE;
 CREATE SCHEMA public;
@@ -89,6 +91,10 @@ python3 -m venv venv
 # Activar el entorno virtual si no está activado
 source venv/bin/activate
 
+# Reinstalar Django y dependencias
+pip install --upgrade pip
+pip install django
+
 # Instalar requermientos adentro de la imagen
 pip install -r requirements.txt
 
@@ -104,7 +110,10 @@ pip install -r requirements.txt
      -f insertInicial.sql
      
      7z#qOTSy206O1ODagKIXgVxkUg)v
-     
+
 deactivate
 cd /home/ubuntu/FedecacaoBack
 rm -rf venv
+
+ProyectosIsamc
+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

@@ -362,46 +362,6 @@ class CargueMasivoSicexValidate(APIView):
         ]
     }
 
-    # def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
-    #     if df.empty:
-    #         raise ValidationError("El archivo Excel está vacío.")
-
-    #     tipo_cargue = tipo_cargue.upper()
-    #     if tipo_cargue not in self.CAMPOS_REQUERIDOS:
-    #         raise ValidationError(f"Tipo de cargue inválido: {tipo_cargue}")
-
-    #     campos_requeridos = set(self.CAMPOS_REQUERIDOS[tipo_cargue])
-    #     columnas_archivo = set(df.columns)
-
-    #     # 1️⃣ Validar columnas faltantes
-    #     faltantes = campos_requeridos - columnas_archivo
-    #     if faltantes:
-    #         raise ValidationError(f"Faltan columnas obligatorias en el archivo: {', '.join(faltantes)}")
-
-    #     # 2️⃣ Validar valores nulos
-    #     nulos = {col: df.index[df[col].isnull()].tolist() for col in campos_requeridos if df[col].isnull().any()}
-    #     if nulos:
-    #         errores = "; ".join([f"{col} (filas: {filas})" for col, filas in nulos.items()])
-    #         raise ValidationError(f"Se encontraron valores nulos en columnas: {errores}")
-
-    #     # 3️⃣ Validar rango de fechas
-    #     if 'FECHA (YYYY-MM-DD)' not in df.columns:
-    #         raise ValidationError("No existe la columna 'FECHA (YYYY-MM-DD)' en el archivo.")
-
-    #     df['FECHA (YYYY-MM-DD)'] = pd.to_datetime(df['FECHA (YYYY-MM-DD)'], errors='coerce')
-
-    #     if fecha_inicio and fecha_fin:
-    #         fecha_inicio = pd.to_datetime(fecha_inicio, errors='coerce')
-    #         fecha_fin = pd.to_datetime(fecha_fin, errors='coerce')
-    #         df = df[(df['FECHA (YYYY-MM-DD)'] >= fecha_inicio) & (df['FECHA (YYYY-MM-DD)'] <= fecha_fin)]
-
-    #     cant_registros = len(df)
-    #     if cant_registros == 0:
-    #         raise ValidationError("No se encontraron registros dentro del rango de fechas especificado.")
-
-    #     return df, cant_registros
-
-
     def validar_info_excel(self, df, tipo_cargue, fecha_inicio, fecha_fin):
         if df.empty:
             raise ValidationError("El archivo Excel está vacío.")
@@ -938,24 +898,39 @@ class SicexListView(APIView):
 
     def get(self, request, consecutivo):        
 
+        sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
+
         cargues_sicex = CargueSicex.objects.all()
         if consecutivo:
             cargues_sicex = cargues_sicex.filter(consecutivo_sicex=consecutivo)
         else:
             raise ValidationError("El consecutivo sicex es obligatorio.")
         
-        serializer = self.serializer_class(cargues_sicex, many=True)
         if not cargues_sicex:
             return Response({
                 "success": False,
                 "detail": "No se encontraron registros."
             }, status=status.HTTP_404_NOT_FOUND)
         
-        return Response({
-            "success": True,
-            "detail": "Registros encontrados.",
-            "data": serializer.data
-        }, status=status.HTTP_200_OK)
+        if sin_paginacion:
+            serializer = self.serializer_class(cargues_sicex, many=True)
+            return Response({
+                "success": True,
+                "detail": "Registros encontrados.",
+                "data": serializer.data
+            }, status=status.HTTP_200_OK)
+        else:
+            paginator = PageNumberPagination()
+            paginator.page_size = 10
+            paginated_cargues_sicex = paginator.paginate_queryset(cargues_sicex, request)
+            serializer = self.serializer_class(paginated_cargues_sicex, many=True)
+            data = serializer.data
+
+            return paginator.get_paginated_response({
+                "success": True,
+                "detail": "Registros encontrados.",
+                "data": data
+            })
         
 
 class SicexDeleteView(APIView):

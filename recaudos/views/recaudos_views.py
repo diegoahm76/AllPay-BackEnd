@@ -62,6 +62,7 @@ from dateutil.relativedelta import relativedelta
 from recaudos.choices.cod_tipo_cobro_choices import cod_tipo_cobro_CHOICES
 from recaudos.models.recaudos_models import Pagos
 from recaudos.views.pagos_views import PagosWebhookView
+from django.core.serializers.json import DjangoJSONEncoder
 
 
 # Definir tamaño máximo de archivos (10MB)
@@ -3552,6 +3553,8 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 "Actualizado por": nombre_persona
             }
 
+            print("Pasa aqui sin problemas PASOOOOO")
+
             valores_nuevos = {
                 "Proveedor": factura.id_persona_proveedor_id,
                 "Recaudador": factura.id_persona_recaudador_id,
@@ -3587,8 +3590,10 @@ class UpdateFacturaUnicaAndDetallesInterno(generics.UpdateAPIView):
                 "cod_permiso": "AC",
                 "subsistema": "GERE",
                 "dirip": Util.get_client_ip(request),
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
+                # "descripcion": json.dumps(descripcion),
+                # "valores_actualizados": json.dumps(valores_actualizados)
+                "descripcion": json.dumps(descripcion, cls=DjangoJSONEncoder),
+                "valores_actualizados": json.dumps(valores_actualizados, cls=DjangoJSONEncoder)
             }
 
             Util.save_auditoria(auditoria_data)
@@ -3913,8 +3918,8 @@ class UpdateFacturaUnicaAndDetallesExterno(generics.UpdateAPIView):
                 "cod_permiso": "AC",
                 "subsistema": "RECA",
                 "dirip": Util.get_client_ip(request),
-                "descripcion": json.dumps(descripcion),
-                "valores_actualizados": json.dumps(valores_actualizados)
+                "descripcion": json.dumps(descripcion, cls=DjangoJSONEncoder),
+                "valores_actualizados": json.dumps(valores_actualizados, cls=DjangoJSONEncoder)
             }
 
             Util.save_auditoria(auditoria_data)

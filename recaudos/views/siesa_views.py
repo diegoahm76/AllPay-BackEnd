@@ -462,7 +462,7 @@ class SiesaComprobanteView(APIView):
                 if str(tipo_documento).isdigit():
                     qs = qs.filter(id_persona_recaudador__tipo_documento_id=int(tipo_documento))
                 else:
-                    qs = qs.filter(id_persona_recaudador__tipo_documento__nombre__icontains=tipo_documento)
+                    qs = qs.filter(id_persona_recaudador__tipo_documento__cod_tipo_documento=tipo_documento)
 
             if numero_documento:
                 qs = qs.filter(id_persona_recaudador__numero_documento__icontains=numero_documento)

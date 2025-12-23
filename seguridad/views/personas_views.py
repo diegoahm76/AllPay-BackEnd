@@ -1425,9 +1425,6 @@ class RegisterPersonaNaturalAdmin(generics.CreateAPIView):
                     'detail': 'Ya existe un usuario registrado con este nombre de usuario'
                 }, status=status.HTTP_400_BAD_REQUEST)
                 
-            
-            if not persona.get('cod_tipo_comprador'):
-                raise ValidationError("El campo 'cod_tipo_comprador' es requerido")
 
             # Validaciones de coordenadas
             coordenada_x = persona.get('coordenada_x')

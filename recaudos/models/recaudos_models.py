@@ -572,3 +572,17 @@ class Siesa(models.Model):
 
     def __str__(self):
         return f"{self.descripcion} ({self.auxiliar})"
+
+
+class ComprasNoEfectuadas(models.Model):
+    id_no_compras = models.AutoField(primary_key=True, db_column='IdCompras_No_Efectuadas')
+    descripcion = models.CharField(max_length=200, db_column='descripcion')
+    fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
+    id_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Recaudador')
+    doc_soporte = models.FileField(upload_to='soporte_no_compra/', null=True, blank=True, db_column='docSoporte')
+
+    class Meta:
+        db_table = "ComprasNoEfectuadas"
+        verbose_name = "Compras no fectuadas"
+        verbose_name_plural = "Compra no efectuada"

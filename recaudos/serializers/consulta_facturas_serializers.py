@@ -1,10 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
 from django.utils.timezone import now
-
 from rest_framework import serializers
-
-from recaudos.models.recaudos_models import FacturaUnica, FechasCierre, PorcentajesCobro
+from recaudos.models.recaudos_models import FacturaUnica, FechasCierre, PorcentajesCobro, ComprasNoEfectuadas
+from seguridad.models.transversal_models import Personas
 
 
 class FacturaUnicaConsultaSerializer(serializers.ModelSerializer):
@@ -105,3 +104,16 @@ class FacturaUnicaConsultaSerializer(serializers.ModelSerializer):
         # Regla 11 al 10: si el día es <= 10, el mes corresponde al mes anterior
         mes_idx = fecha.month if fecha.day >= 11 else (12 if fecha.month == 1 else fecha.month - 1)
         return meses[mes_idx - 1]
+
+
+class ComprasNoEfectuadasSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = ComprasNoEfectuadas
+        fields = '__all__'
+
+    def validate_id_recaudador(self, value):
+        if not Personas.objects.filter(id_persona=value.id_persona).exists():
+            raise serializers.ValidationError("El recaudador no existe.")
+        return value
+

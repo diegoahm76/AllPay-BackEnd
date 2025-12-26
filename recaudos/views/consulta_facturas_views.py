@@ -1,17 +1,18 @@
 from datetime import datetime
-
 from django.db.models import Q, Sum
 from decimal import Decimal
 from django.utils.timezone import now
 from rest_framework import generics, status
+from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-
-from recaudos.models.recaudos_models import FacturaUnica, PorcentajesCobro, FechasCierre
+from recaudos.models.recaudos_models import FacturaUnica, PorcentajesCobro, FechasCierre, ComprasNoEfectuadas
 from recaudos.serializers.consulta_facturas_serializers import (
-    FacturaUnicaConsultaSerializer,
+    FacturaUnicaConsultaSerializer, ComprasNoEfectuadasSerializer,
 )
 from reportes.utils import CustomPagination
+from seguridad.models.transversal_models import Personas
+from django.shortcuts import get_object_or_404
 
 
 class ConsultaFacturasUnicasView(generics.ListAPIView):
@@ -199,3 +200,58 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
             "total_cuota_fomento": total_cuota_fomento_db,
             "total_intereses": total_intereses_sum,
         }, status=status.HTTP_200_OK)
+
+
+class ComprasNoEfectuadasViews(APIView):
+    serializer_class = ComprasNoEfectuadasSerializer
+
+    def get(self, request):
+        registros = ComprasNoEfectuadas.objects.all()
+        serializer = ComprasNoEfectuadasSerializer(registros, many=True)
+        return Response({"success": True, "detail" : "Resultados encontrados", "data": serializer.data}, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data)
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response({"success": True, "detail" : "Creado correctamente", "data": serializer.data}, status=status.HTTP_201_CREATED)
+
+        return Response({"success": False, "detail" : "Errores al momento de crear", "data": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+
+    def put(self, request, pk):
+        compra = get_object_or_404(
+            ComprasNoEfectuadas,
+            id_no_compras=pk
+        )
+
+        serializer = self.serializer_class(
+            compra,
+            data=request.data,
+            partial=True  # permite actualización parcial
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response({"success": True, "detail" : "Actualizado correctamente", "data": serializer.data},status=status.HTTP_200_OK)
+
+        return Response({"success": False, "detail" : "Error al actualizar","data": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+
+
+
+class ComprasNoEfectuadasByIdViews(APIView):
+    serializer_class = ComprasNoEfectuadasSerializer
+
+    def get(self, request, pk):
+        registro = get_object_or_404(ComprasNoEfectuadas, id_no_compras=pk)
+        serializer = self.serializer_class(registro, many=False)
+        
+        return Response({"success": True, "detail" : "Resultado encontrado", "data": serializer.data}, status=status.HTTP_200_OK)
+
+        
+
+
+
+

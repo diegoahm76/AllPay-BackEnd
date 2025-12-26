@@ -1,6 +1,6 @@
 from django.urls import path, include
 from recaudos.views import recaudos_views as views
-from recaudos.views.consulta_facturas_views import ConsultaFacturasUnicasView
+from recaudos.views import consulta_facturas_views as views_facturas
 from recaudos.views import pagos_views as views_pagos
 
 
@@ -42,7 +42,7 @@ urlpatterns = [
     path('facturas-recaudador-externo/', views.GetFacturasByRecaudadorExterno.as_view(), name='get-facturas-externo-recaudador'),#externo
     path('facturas-por-cargue/<uuid:uuid_cargue>/', views.GetFacturasByCargueUUID.as_view(), name='facturas-por-cargue'),
     path('factura-detalles/<int:id_factura_unica>/', views.GetFacturaDetalles.as_view(), name='get_factura_detalles'),
-    path('consulta/facturas-unicas/', ConsultaFacturasUnicasView.as_view(), name='consulta-facturas-unicas'),
+    path('consulta/facturas-unicas/', views_facturas.ConsultaFacturasUnicasView.as_view(), name='consulta-facturas-unicas'),
     path('compras-totales/', views.ComprasTotalesView.as_view(), name='compras-totales'),  # Totales de compras
 
     #Registro masivo de compras
@@ -171,5 +171,12 @@ urlpatterns = [
     path('factura-unica/zip/<int:nro_factura>/', views.GenerarFacturaUnicaNacionalZipView.as_view(), name='factura-unica-zip'),  # compat GET secuencial
     path('factura-unica/zip/', views.GenerarFacturaUnicaNacionalZipView.as_view(), name='factura-unica-zip-post'),  # POST con N números
 
+    # Registro de no compras
+    path('registro-no-compras/get/<int:pk>/', views_facturas.ComprasNoEfectuadasByIdViews.as_view(), name='registro-no-compras-get'),
+    path('registro-no-compras/create/', views_facturas.ComprasNoEfectuadasViews.as_view(), name='registro-no-compras-create'),
+    path('registro-no-compras/update/<int:pk>/', views_facturas.ComprasNoEfectuadasViews.as_view(), name='registro-no-compras-update'),
+    path('registro-no-compras/list/', views_facturas.ComprasNoEfectuadasViews.as_view(), name='registro-no-compras-list'),
+
     
+
 ]

@@ -204,6 +204,7 @@ class ConsultaFacturasUnicasView(generics.ListAPIView):
 
 class ComprasNoEfectuadasViews(APIView):
     serializer_class = ComprasNoEfectuadasSerializer
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         registros = ComprasNoEfectuadas.objects.all()
@@ -243,7 +244,7 @@ class ComprasNoEfectuadasViews(APIView):
 
 class ComprasNoEfectuadasByIdViews(APIView):
     serializer_class = ComprasNoEfectuadasSerializer
-
+    permission_classes = [IsAuthenticated]
     def get(self, request, pk):
         registro = get_object_or_404(ComprasNoEfectuadas, id_no_compras=pk)
         serializer = self.serializer_class(registro, many=False)

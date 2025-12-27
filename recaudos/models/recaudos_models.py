@@ -580,7 +580,7 @@ class ComprasNoEfectuadas(models.Model):
     fecha_registro = models.DateTimeField(auto_now_add=True, db_column='fechaRegistro')
     fecha_actualizacion = models.DateTimeField(auto_now=True, db_column='fechaActualizacion')
     id_recaudador = models.ForeignKey(Personas, on_delete=models.CASCADE, db_column='Id_Recaudador')
-    doc_soporte = models.FileField(upload_to='soporte_no_compra/', null=True, blank=True, db_column='docSoporte')
+    doc_soporte = models.FileField(upload_to='soporte_no_compra/', db_column='docSoporte')
 
     class Meta:
         db_table = "ComprasNoEfectuadas"

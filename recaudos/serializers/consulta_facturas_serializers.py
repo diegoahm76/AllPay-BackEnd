@@ -4,6 +4,7 @@ from django.utils.timezone import now
 from rest_framework import serializers
 from recaudos.models.recaudos_models import FacturaUnica, FechasCierre, PorcentajesCobro, ComprasNoEfectuadas
 from seguridad.models.transversal_models import Personas
+from seguridad.utils import Util
 
 
 class FacturaUnicaConsultaSerializer(serializers.ModelSerializer):
@@ -107,13 +108,31 @@ class FacturaUnicaConsultaSerializer(serializers.ModelSerializer):
 
 
 class ComprasNoEfectuadasSerializer(serializers.ModelSerializer):
+    doc_soporte_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ComprasNoEfectuadas
-        fields = '__all__'
+        fields = [
+            "id_no_compras",
+            "fecha_registro",
+            "descripcion",
+            "fecha_actualizacion",
+            "id_recaudador",
+            "doc_soporte",
+            "doc_soporte_url"
+        ]
+        extra_kwargs = {
+            "descripcion": {'required': True, 'allow_null':False},
+            "doc_soporte": {'required': True, 'allow_null':False},
+            "id_recaudador": {'required': True, 'allow_null':False},
+        }
 
     def validate_id_recaudador(self, value):
         if not Personas.objects.filter(id_persona=value.id_persona).exists():
             raise serializers.ValidationError("El recaudador no existe.")
         return value
+    
+    def get_doc_soporte_url(self, obj):
+        if obj.doc_soporte:
+            return Util.obtener_archivos(obj.doc_soporte.name) if len(obj.doc_soporte.name) > 0 else None
 

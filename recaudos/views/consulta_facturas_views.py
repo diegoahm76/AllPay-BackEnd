@@ -211,7 +211,11 @@ class ComprasNoEfectuadasViews(APIView):
     def get(self, request):
         usuario = get_object_or_404(User, id_usuario=request.user.id_usuario)
         sin_paginacion = request.query_params.get('sin_paginacion', 'false').lower() in ['true', '1', 'si', 'yes']
+        id_recaudador = request.query_params.get('id_recaudador', None)
         registros = ComprasNoEfectuadas.objects.all().order_by('-fecha_actualizacion')
+
+        if id_recaudador:
+            registros = registros.filter(id_recaudador__id_persona=id_recaudador)
 
         if usuario.tipo_usuario == 'E':
             persona = get_object_or_404(Personas, id_persona=usuario.persona.id_persona)

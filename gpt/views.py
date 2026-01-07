@@ -36,20 +36,12 @@ def ask_question(request):
     Recibe una pregunta del usuario y retorna una respuesta generada por GPT
     basada en el manual de usuario de Fedecacao.
     """
-    print("\n" + "="*50)
-    print("=== ENDPOINT ASK_QUESTION LLAMADO ===")
-    print(f"Usuario: {request.user.id_usuario}")
-    print(f"Datos recibidos: {request.data}")
+
     
     try:
         start_time = time.time()
-        print(f"Tiempo de inicio: {start_time}")
-        
-        # Validar datos de entrada
-        print("Validando datos de entrada...")
         serializer = QuestionSerializer(data=request.data)
         if not serializer.is_valid():
-            print(f"❌ Datos inválidos: {serializer.errors}")
             return Response(
                 {"error": "Datos inválidos", "details": serializer.errors},
                 status=status.HTTP_400_BAD_REQUEST
@@ -57,18 +49,12 @@ def ask_question(request):
         
         question = serializer.validated_data['question']
         max_tokens = serializer.validated_data['max_output_tokens']
-        print(f"✅ Datos validados - Pregunta: {question[:50]}..., Max tokens: {max_tokens}")
-        
         logger.info(f"Usuario {request.user.id_usuario} pregunta: {question[:100]}...")
         
         # Realizar consulta a OpenAI
-        print("Llamando a openai_service.ask_question...")
         try:
             answer, sources = openai_service.ask_question(question, max_tokens)
-            print(f"✅ Respuesta de OpenAI recibida - Longitud: {len(answer)} chars, Fuentes: {len(sources)}")
         except Exception as e:
-            print(f"❌ ERROR en OpenAI: {str(e)}")
-            print(f"Tipo de error: {type(e)}")
             logger.error(f"Error en OpenAI: {str(e)}")
             return Response(
                 {"error": "Error al procesar la pregunta. Inténtalo de nuevo más tarde."},
@@ -76,10 +62,8 @@ def ask_question(request):
             )
         
         processing_time = time.time() - start_time
-        print(f"Tiempo de procesamiento: {processing_time:.2f}s")
         
         # Preparar respuesta
-        print("Preparando respuesta...")
         response_data = {
             "answer": answer,
             "sources": sources,
@@ -87,14 +71,11 @@ def ask_question(request):
         }
         
         # Validar respuesta
-        print("Validando respuesta...")
         response_serializer = AnswerSerializer(data=response_data)
         if response_serializer.is_valid():
-            print("✅ Respuesta validada exitosamente")
             logger.info(f"Respuesta generada en {processing_time:.2f}s para usuario {request.user.id_usuario}")
             return Response(response_serializer.validated_data, status=status.HTTP_200_OK)
         else:
-            print(f"❌ Error validando respuesta: {response_serializer.errors}")
             logger.error(f"Error validando respuesta: {response_serializer.errors}")
             return Response(
                 {"error": "Error interno al procesar la respuesta"},
@@ -102,10 +83,6 @@ def ask_question(request):
             )
     
     except Exception as e:
-        print(f"❌ ERROR INESPERADO: {str(e)}")
-        print(f"Tipo de error: {type(e)}")
-        import traceback
-        print(f"Traceback: {traceback.format_exc()}")
         logger.error(f"Error inesperado: {str(e)}")
         return Response(
             {"error": "Error interno del servidor"},

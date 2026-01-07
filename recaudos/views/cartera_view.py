@@ -895,6 +895,7 @@ class CargueMasivoSicexView(APIView):
 class SicexListView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = CargueSicexSerializer
+    pagination_class = CustomPagination
 
     def get(self, request, consecutivo):        
 
@@ -920,8 +921,7 @@ class SicexListView(APIView):
                 "data": serializer.data
             }, status=status.HTTP_200_OK)
         else:
-            paginator = PageNumberPagination()
-            paginator.page_size = 10
+            paginator = self.pagination_class()
             paginated_cargues_sicex = paginator.paginate_queryset(cargues_sicex, request)
             serializer = self.serializer_class(paginated_cargues_sicex, many=True)
             data = serializer.data
@@ -1548,6 +1548,7 @@ class CarteraInternoView(generics.ListAPIView):
             return paginator.get_paginated_response({
                 "success": True,
                 "detail": "Se encontraron las siguientes facturas",
+
                 "data": data
             })
 

@@ -17444,3 +17444,4 @@ class ConsultarCuotasPagadasExternoView(APIView):
             "cuotas_pagadas": cuotas_data,
             "recaudador": recaudador_info
         }, status=status.HTTP_200_OK)
+

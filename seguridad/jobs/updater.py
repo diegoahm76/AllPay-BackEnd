@@ -15,12 +15,19 @@ def start():
 		id='alerta_job'
 	)
 
-	# # Tarea programada para sonda_pagos cada 10 minutos entre 8 AM y 6 PM
+	# Tarea programada para sonda_pagos cada 5 minutos
 	scheduler.add_job(
 		sonda_pagos,
 		trigger=CronTrigger(hour='0-23', minute='*/5', second=0),
 		id='sonda_pagos_job'
 	)
+
+	# # Tarea programada para sonda_pagos cada hora
+	# scheduler.add_job(
+	# 	sonda_pagos,
+	# 	trigger=CronTrigger(minute=0, second=0),
+	# 	id='sonda_pagos_hourly_job'
+	# )
 
 	scheduler.start()
 

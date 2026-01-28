@@ -28,7 +28,7 @@ from recaudos.integrations.zonapagos_client import inicio_pago, verificacion_pag
 from recaudos.integrations.zonapagos_soap import inicio_pago_soap, verificacion_pago_soap, TIPO_ID
 from recaudos.integrations.zonapagos_parser import parse_str_res_pago
 from recaudos.integrations.zonapagos_utils import map_doc, ip_permitida, ESTADOS_FINALES, ESTADOS_PEND
-from recaudos.utils import verificar_pago_recurrente
+from recaudos.utils import verificar_pago_recurrente, activarSonda, _asentar, _estado
 
 ID_COMERCIO = settings.ZPAGOS["ID_COMERCIO"]
 USR = settings.ZPAGOS["USUARIO"]
@@ -886,6 +886,154 @@ class IniciarPagoRESTView(generics.CreateAPIView):
                 )()
 
         return PersonaTemporal(data)
+
+
+class PagoVerificadoView(APIView):
+    """Vista para consultar el estado de un pago verificado"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        fecha_limite = datetime.now() - timedelta(hours=1)
+        fecha_limite = datetime.now() - timedelta(hours=1)
+        id_pago_zp = request.query_params.get('id_pago_zp', None)
+        mensajes_pagos = []
+
+        if id_pago_zp is not None:
+            pago_pendiente = Pagos.objects.filter(str_id_pago_zp=str(id_pago_zp).strip()).order_by('-fecha_estado_pago').first()
+            fecha_diferencia = timezone.now() - pago_pendiente.fecha_estado_pago if pago_pendiente else None
+            if not pago_pendiente:
+                return Response({
+                    "success": False,
+                    "detail": f"No se encontró un pago con ID ZP {id_pago_zp}."
+                }, status=status.HTTP_404_NOT_FOUND)
+
+            print(f"\n🔍 Verificando pago pendiente ZP ID: {id_pago_zp} | DB ID: {pago_pendiente.id_pago}")
+            mensajes_pagos.append(f"\n🔍 Verificando pago pendiente ZP ID: {id_pago_zp} | DB ID: {pago_pendiente.id_pago} | fecha estado pago: {pago_pendiente.fecha_estado_pago}")
+            mensajes_pagos.append(f"\n🔍 ZP ID: {id_pago_zp} | Fecha estado pago: {pago_pendiente.fecha_estado_pago} | Fecha diferencia: {fecha_diferencia}")
+
+
+        pagos_pendientes = Pagos.objects.filter(
+            cod_estado_pago__in=('PE', 'IN'),
+            fecha_estado_pago__gte=fecha_limite, # Solo últimos 1 hora
+            str_id_pago_zp__isnull=False 
+        ).exclude(
+            str_id_pago_zp=''
+        )
+        activar_sonda = activarSonda()
+
+        total_pendientes = pagos_pendientes.count()
+        pagos_zp = []
+        p_reciente = None
+
+        for i, pago_obj in enumerate(pagos_pendientes):
+            id_pago_zp = pago_obj.str_id_pago_zp
+            mensajes_pagos.append(f"\n[{i+1}/{total_pendientes}] Procesando pago DB ID: {pago_obj.id_pago} | ZP ID: {id_pago_zp}")
+
+            try:
+                # 2a. Llamada SOAP (misma lógica que en tu view)
+                resp = verificacion_pago_soap(
+                    int_id_comercio=str(ID_COMERCIO), # Asegúrate que estas CONSTANTES estén disponibles
+                    str_usr_comercio=USR,
+                    str_pwd_Comercio=PWD,
+                    str_id_pago=str(id_pago_zp),
+                    int_no_pago=-1
+                )
+                
+                if not resp["success"]:
+                    print(f"  ❌ Verificación falló: {resp.get('error') or 'Error desconocido'}")
+                    continue # Pasa al siguiente pago
+                
+                pagos_zp = resp.get("res_pago", [])
+
+                
+                if pagos_zp:
+                    # 2b. Llamada a la lógica de asentamiento (reutilizando tu método _asentar)
+                    # La función _asentar debe ser capaz de recibir el ID de ZP y los datos de ZP.
+                    mensajes_pagos.append(f"  ✅ Pagos encontrados en ZP: {len(pagos_zp)}. Procediendo a asentar...")
+                    # _asentar(pago_obj.id_pago, pagos_zp)
+
+                    if not pagos_zp:
+                        print("  ⚠️  No hay pagos para asentar")
+                        return
+                        
+                    p_reciente = pagos_zp[-1]
+                    estado = str(p_reciente.get("int_estado_pago")).strip()
+                    print(f"cod_estado_pago_anterior: {pago_obj.cod_estado_pago}")
+                    obj = pago_obj  # Renombrar para claridad
+
+                    medio_pago = str(p_reciente.get("int_id_forma_pago")) if p_reciente.get("int_id_forma_pago") != "" else None
+                    
+                    # 📝 Asentar los datos del pago más reciente (p_reciente)
+                    obj.cod_estado_pago = _estado(estado)
+                    obj.valor_pagado = _to_dec(p_reciente.get("dbl_valor_pagado"))
+                    obj.fecha_estado_pago = timezone.now()
+                    obj.cod_medio_pago = _medio(medio_pago) if medio_pago is not None else "bank_account"
+                    obj.apellidos_persona_paga = p_reciente.get("str_apellido")
+                    obj.nombres_persona_paga = p_reciente.get("str_nombre")
+                    obj.email_persona_paga = p_reciente.get("str_email")
+                    obj.nro_celular_persona_paga = p_reciente.get("str_telefono")
+                    obj.bank_code = p_reciente.get("int_codigo_banco")
+                    obj.int_no_pago = str(p_reciente.get("int_n_pago") or "").strip()
+                    obj.int_estado_pago = estado
+                    obj.int_id_forma_pago = str(p_reciente.get("int_id_forma_pago") or "").strip()
+                    obj.ticket_id = p_reciente.get("str_ticketID") or obj.ticket_id 
+                    obj.cus = p_reciente.get("str_codigo_transaccion") or obj.cus 
+                    obj.franquicia = p_reciente.get("str_nombre_banco")
+                    obj.num_recibo = p_reciente.get("str_codigo_transaccion")
+                    
+                    print(f"  📝 Actualizando:")
+                    print(f"    cod_estado_pago: {obj.cod_estado_pago}")
+                    print(f"    valor_pagado: {obj.valor_pagado}")
+                    print(f"    int_estado_pago: {obj.int_estado_pago}")
+                    print(f"    int_no_pago: {obj.int_no_pago}")
+                    print(f"    ticket_id: {obj.ticket_id}")
+                    print(f"    cus: {obj.cus}")
+                    print(f"    cod_medio_pago: {obj.cod_medio_pago}")
+                        
+                    # if estado in ESTADOS_FINALES:
+                    #     print(f"Estado FINAL detectado ({estado}), finalizando documentos...")
+                    #     obj.fecha_pago = timezone.now()
+                    #     _finalizar_documentos(obj)
+                        
+                    # obj.save()
+
+                    print(f"  ✅ Pago actualizado en BD\n")
+
+
+                else:
+                    print("  ⚠️ No se encontraron pagos en ZP para este ID, saltando asentamiento.")
+
+            except Exception as e:
+                # Capturar errores por pago individual y continuar con el siguiente
+                print(f"  ❌ ERROR FATAL al verificar pago ZP ID {id_pago_zp}: {e}")
+                import traceback
+                traceback.print_exc()
+                continue
+
+        data = {
+            "activar_sonda": activar_sonda,
+            "fecha_limite": fecha_limite,
+            "timestamp_actual": datetime.now(),
+            "pagos_pendientes": [
+                {
+                    "id_pago": pago.id_pago,
+                    "str_id_pago_zp": pago.str_id_pago_zp,
+                    "cod_estado_pago": pago.cod_estado_pago,
+                    "fecha_estado_pago": pago.fecha_estado_pago,
+                }
+                for pago in pagos_pendientes
+            ],
+            "total_pendientes": total_pendientes,
+            "mensajes_pagos": mensajes_pagos,
+            "pagos_zp": pagos_zp,
+            "pago_reciente": p_reciente
+
+        }
+
+        return Response({
+            "success": True,
+            "data": data
+        }, status=status.HTTP_200_OK) 
 
 
 class VerificarPagoRESTView(generics.CreateAPIView):

@@ -160,6 +160,7 @@ urlpatterns = [
     path('pagos/generar-documento/', views_pagos.DocumentoPagoView.as_view(), name='generar-documento-pago'),
     path('pagos/marcar-facturas-pagadas-rango/', views_pagos.MarcarFacturasPagadasPorRangoView.as_view(), name='marcar-facturas-pagadas-rango'),
     path('pagos/iniciar-pago/', views_pagos.IniciarPagoRESTView.as_view(), name='iniciar-pago'),
+    path('pagos/ver-pago/', views_pagos.PagoVerificadoView.as_view(), name='ver-pago'),
     
     # Incluir URLs de ZonaPagos
     path('pagos/', include('recaudos.urls.pagos_zonapagos_urls')),

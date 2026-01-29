@@ -784,7 +784,7 @@ class FechasCierreGetCreateView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validar que los campos de días sean positivos y estén en el rango 1-31
-        for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
+        for campo in ['dias_pago', 'dias_pago_interes']:
             try:
                 valor = int(data.get(campo, 0))
                 if valor < 1 or valor > 31:
@@ -886,7 +886,7 @@ class UpdateFechasCierreView(generics.GenericAPIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # Validación de días del mes
-        for campo in ['dias_registro_compra', 'dias_pago', 'dias_pago_interes']:
+        for campo in ['dias_pago', 'dias_pago_interes']:
             if campo in data:
                 try:
                     int(data[campo])  # Solo valida que sea un entero
